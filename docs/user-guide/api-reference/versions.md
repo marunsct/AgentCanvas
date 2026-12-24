@@ -64,7 +64,7 @@ What callers depend on: input/output fields, required context, pause points, and
 ## `GET /v1/workflows/{wf_id}/export.zip` { #export_zip }
 
 The workflow (draft, or `?version=`) as a deployable project of its framework (or `?framework=`), with the
-deploy kit for `target` (every framework but the Echo demo engine; M6-T2/T3, S16, DEV-11).
+deploy kit for `target`, for every framework but the Echo demo engine.
 
 - **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
 - **Clients:** Python `export_zip`, TypeScript `exportZip`
@@ -83,7 +83,7 @@ deploy kit for `target` (every framework but the Echo demo engine; M6-T2/T3, S16
 
 ## `GET /v1/workflows/{wf_id}/export/plan` { #export_plan }
 
-What deploying the export to `target` will need, before downloading it (S16; every framework's, DEV-11).
+What deploying the export to `target` will need, for any framework, before downloading it.
 
 - **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
 - **Clients:** Python `export_plan`, TypeScript `exportPlan`
@@ -102,8 +102,8 @@ What deploying the export to `target` will need, before downloading it (S16; eve
 
 ## `POST /v1/workflows/{wf_id}/github` { #push_to_github }
 
-Push the export (as `export.zip` would download it) to a Git repository as one commit (S31; any Git host
-since DEV-8, GitHub by default).
+Push the export (as `export.zip` would download it) to a Git repository as one commit: any Git host, GitHub
+by default.
 
 - **Sign-in:** permission `workflow.edit` (built-in roles from builder up)
 - **Clients:** Python `push_to_github`, TypeScript `pushToGithub`
@@ -120,7 +120,7 @@ since DEV-8, GitHub by default).
 | `folder` | string |  | where the export goes in the repository ('' = the root) Default `""`. |
 | `host` | string |  | a self-managed server's https address ('' = the cloud) Default `""`. |
 | `message` | string or null |  | the commit message |
-| `provider` | one of `"github"`, `"gitlab"`, `"bitbucket"`, `"azure"` |  | the Git host (DEV-8) Default `"github"`. |
+| `provider` | one of `"github"`, `"gitlab"`, `"bitbucket"`, `"azure"` |  | the Git host Default `"github"`. |
 | `repo` | string | yes | owner/name of the repository |
 | `target` | one of `"local"`, `"server"`, `"kubernetes"`, `"cloudrun"`, `"aws"`, `"azure"` |  | Default `"local"`. |
 | `token_secret` | string or null |  | project secret (default: GITHUB_TOKEN, GITLAB_TOKEN, BITBUCKET_TOKEN or AZURE_DEVOPS_TOKEN) |
@@ -241,7 +241,7 @@ The workflow's versions, newest first; a page at a time with `limit` and `cursor
 ## `POST /v1/workflows/{wf_id}/versions` { #create_version }
 
 Snapshot the draft IR, layout and workspace commit as the next semver (409 when nothing changed). Blocks that
-take a saved prompt get the text its label points at now first (AIQ-10), so the version holds it.
+take a saved prompt get the text its label points at now first, so the version holds it.
 
 - **Sign-in:** permission `workflow.edit` (built-in roles from builder up)
 - **Clients:** Python `create_version`, TypeScript `createVersion`

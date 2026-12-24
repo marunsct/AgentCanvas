@@ -153,7 +153,7 @@ runs used (names and sizes). A person signed in with OAuth exports their own.
 
 ## `POST /v1/deployments/{dep_id}/files` { #api_upload }
 
-Upload a file for the workflow's file input, with the deployment's key (N-4): the answer is the reference to
+Upload a file for the workflow's file input, with the deployment's key: the answer is the reference to
 put in the run's input, instead of sending the bytes inline as base64. Its media types and the size limit are the
 ones of the file input; only a workflow that has one takes files.
 

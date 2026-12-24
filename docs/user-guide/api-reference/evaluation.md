@@ -10,7 +10,7 @@ The 1 endpoint of this area, as the server of this release describes them. What 
 
 ## `POST /v1/workflows/{wf_id}/finetune-export` { #finetune_export }
 
-Training examples as JSONL (G-10): accepted runs (scored by people, or by online evaluators if asked, with no
+Training examples as JSONL: accepted runs (scored by people, or by online evaluators if asked, with no
 thumbs-down) or a dataset's examples, in OpenAI's chat fine-tuning format or plain messages. It carries run
 content: builders only, and the export is audited.
 

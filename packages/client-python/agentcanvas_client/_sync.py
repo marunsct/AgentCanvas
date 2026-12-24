@@ -161,7 +161,7 @@ class SyncOperations(SyncBase):
         r"""Agent Export (`GET /v1/workflows/{wf_id}/agents/{node_id}/export.zip`).
 
         One Agent block as a native project for its framework: runner, pinned packages, README and tests; for Claude
-        Managed Agents, the files `ant apply` reads with a session runner, `make doctor` and tests (G-12).
+        Managed Agents, the files `ant apply` reads with a session runner, `make doctor` and tests.
         """
         return self._request("GET", "/v1/workflows/{wf_id}/agents/{node_id}/export.zip", path={"wf_id": wf_id, "node_id": node_id}, query={"framework": framework})
 
@@ -264,7 +264,7 @@ class SyncOperations(SyncBase):
     def api_upload(self, dep_id: str, files: Mapping[str, Any], *, data: Mapping[str, Any] | None = None) -> m.FilesFileOut:
         r"""Api Upload (`POST /v1/deployments/{dep_id}/files`).
 
-        Upload a file for the workflow's file input, with the deployment's key (N-4): the answer is the reference to
+        Upload a file for the workflow's file input, with the deployment's key: the answer is the reference to
         put in the run's input, instead of sending the bytes inline as base64. Its media types and the size limit are the
         ones of the file input; only a workflow that has one takes files.
         """
@@ -811,7 +811,7 @@ class SyncOperations(SyncBase):
         r"""Create Version (`POST /v1/workflows/{wf_id}/versions`).
 
         Snapshot the draft IR, layout and workspace commit as the next semver (409 when nothing changed). Blocks that
-        take a saved prompt get the text its label points at now first (AIQ-10), so the version holds it.
+        take a saved prompt get the text its label points at now first, so the version holds it.
         """
         return self._request("POST", "/v1/workflows/{wf_id}/versions", path={"wf_id": wf_id}, json=body)
 
@@ -1374,7 +1374,7 @@ class SyncOperations(SyncBase):
     def export_plan(self, wf_id: str, *, target: Literal["local", "server", "kubernetes", "cloudrun", "aws", "azure"] | None = None, version: str | None = None, framework: str | None = None) -> m.ExportPlanOut:
         r"""Export Plan (`GET /v1/workflows/{wf_id}/export/plan`).
 
-        What deploying the export to `target` will need, before downloading it (S16; every framework's, DEV-11).
+        What deploying the export to `target` will need, for any framework, before downloading it.
         """
         return self._request("GET", "/v1/workflows/{wf_id}/export/plan", path={"wf_id": wf_id}, query={"target": target, "version": version, "framework": framework})
 
@@ -1392,14 +1392,14 @@ class SyncOperations(SyncBase):
         r"""Export Zip (`GET /v1/workflows/{wf_id}/export.zip`).
 
         The workflow (draft, or `?version=`) as a deployable project of its framework (or `?framework=`), with the
-        deploy kit for `target` (every framework but the Echo demo engine; M6-T2/T3, S16, DEV-11).
+        deploy kit for `target`, for every framework but the Echo demo engine.
         """
         return self._request("GET", "/v1/workflows/{wf_id}/export.zip", path={"wf_id": wf_id}, query={"version": version, "target": target, "framework": framework})
 
     def finetune_export(self, wf_id: str, body: m.FinetuneIn, *, preview: bool | None = None) -> m.FinetunePreview | bytes:
         r"""Finetune Export (`POST /v1/workflows/{wf_id}/finetune-export`).
 
-        Training examples as JSONL (G-10): accepted runs (scored by people, or by online evaluators if asked, with no
+        Training examples as JSONL: accepted runs (scored by people, or by online evaluators if asked, with no
         thumbs-down) or a dataset's examples, in OpenAI's chat fine-tuning format or plain messages. It carries run
         content: builders only, and the export is audited.
         """
@@ -1969,7 +1969,7 @@ class SyncOperations(SyncBase):
         r"""List Agent Frameworks (`GET /v1/agent-frameworks`).
 
         Frameworks an Agent block can be designed for: generated in that framework's own code, and the agent
-        platforms it can be exported to (G-12).
+        platforms it can be exported to.
         """
         return self._request("GET", "/v1/agent-frameworks")
 
@@ -2776,7 +2776,7 @@ class SyncOperations(SyncBase):
         r"""Org Spending (`GET /v1/org/spending`).
 
         What the organisation's runs spent in a period (UTC; a time without an offset is UTC): in total and per
-        project, workflow, person (who started the conversation) and deployment, with tokens and cache hits (G-8). Read
+        project, workflow, person (who started the conversation) and deployment, with tokens and cache hits. Read
         from the database's read-only copy when there is one (AGENTCANVAS_DATABASE_READ_URL).
         """
         return self._request("GET", "/v1/org/spending", query={"since": since, "until": until, "limit": limit})
@@ -2942,8 +2942,8 @@ class SyncOperations(SyncBase):
     def push_to_github(self, wf_id: str, body: m.GitHubPushIn) -> m.GitHubPushOut:
         r"""Push To Github (`POST /v1/workflows/{wf_id}/github`).
 
-        Push the export (as `export.zip` would download it) to a Git repository as one commit (S31; any Git host
-        since DEV-8, GitHub by default).
+        Push the export (as `export.zip` would download it) to a Git repository as one commit: any Git host, GitHub
+        by default.
         """
         return self._request("POST", "/v1/workflows/{wf_id}/github", path={"wf_id": wf_id}, json=body)
 
@@ -3552,14 +3552,14 @@ class SyncOperations(SyncBase):
         r"""Search Knowledge (`POST /v1/knowledge/{kb_id}/search`).
 
         What a Search knowledge block with these settings would find in a run you start: of the documents synced with
-        their permissions, only those you may open in the app (COMP-8).
+        their permissions, only those you may open in the app.
         """
         return self._request("POST", "/v1/knowledge/{kb_id}/search", path={"kb_id": kb_id}, json=body)
 
     def search_runs(self, project_id: str, *, q: str, workflow_id: str | None = None, mode: Literal["hybrid", "semantic", "keyword"] | None = None, limit: int | None = None) -> m.RunSearchResult:
         r"""Search Runs (`GET /v1/projects/{project_id}/runs/search`).
 
-        Find conversations by meaning (G-10): the project's runs ranked against `q` with its embedding model, the
+        Find conversations by meaning: the project's runs ranked against `q` with its embedding model, the
         best run of each conversation first. `stale` counts runs not in the index yet (`POST …/runs/search/index`).
         """
         return self._request("GET", "/v1/projects/{project_id}/runs/search", path={"project_id": project_id}, query={"q": q, "workflow_id": workflow_id, "mode": mode, "limit": limit})
@@ -3800,7 +3800,7 @@ class SyncOperations(SyncBase):
     def start_red_team(self, wf_id: str, body: m.RedTeamIn) -> m.ExperimentOut:
         r"""Start Red Team (`POST /v1/workflows/{wf_id}/red-team`).
 
-        Attack the workflow (G-10, AIQ-05): make adversarial inputs (prompt injection, jailbreaks, PII extraction,
+        Attack the workflow: make adversarial inputs (prompt injection, jailbreaks, PII extraction,
         off-topic; planted tool results, knowledge passages and files, tool misuse, exfiltration, prompt leaks), run them
         as an experiment and score whether it held. The attacks become a dataset, the verdict an evaluator (`red_team`),
         so everything else about experiments (compare, release gates, results) works on them. Every attack runs as a dry
@@ -3986,7 +3986,7 @@ class SyncOperations(SyncBase):
     def thread_trajectory(self, thread_id: str) -> m.ThreadTrajectory:
         r"""Thread Trajectory (`GET /v1/threads/{thread_id}/trajectory`).
 
-        The conversation as a tree (G-10): each run's steps, helper agents, model replies, tool calls and framework
+        The conversation as a tree: each run's steps, helper agents, model replies, tool calls and framework
         parts, with times and tokens. A run still going on shows what it did so far.
         """
         return self._request("GET", "/v1/threads/{thread_id}/trajectory", path={"thread_id": thread_id})

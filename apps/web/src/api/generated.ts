@@ -746,7 +746,7 @@ export type ToolDrift = {
 } | null;
 export type VersionId = string;
 /**
- * rollout: approving starts a staged rollout of the version (AIQ-03) rather than releasing it
+ * rollout: approving starts a staged rollout of the version rather than releasing it
  */
 export type Action = "publish" | "promote" | "rollout";
 export type AllowSelf = boolean;
@@ -2122,7 +2122,7 @@ export type SuspendedAt = string | null;
 export type Active1 = boolean;
 export type CreatedAt17 = string;
 /**
- * who made it (none: the key the deployment had before E-8)
+ * who made it (none: the single key the deployment had before it could have several)
  */
 export type CreatedBy2 = string | null;
 /**
@@ -2375,7 +2375,7 @@ export type Memories = number;
  */
 export type AccountErased = boolean;
 /**
- * bulk runs of apps they started, deleted with each row's input (HELP-7)
+ * bulk runs of apps they started, deleted with each row's input
  */
 export type Batches = number;
 /**
@@ -3081,7 +3081,7 @@ export type MaxRegression1 = number | null;
  */
 export type RedTeamDays = number | null;
 /**
- * AIQ-05: a red-team run of the exact workflow being published must have held at least this share of its attacks (null: no red-team condition)
+ * a red-team run of the exact workflow being published must have held at least this share of its attacks (null: no red-team condition)
  */
 export type RedTeamMin = number | null;
 export type DatasetId7 = string;
@@ -3108,7 +3108,7 @@ export type MaxRegression2 = number | null;
  */
 export type RedTeamDays1 = number | null;
 /**
- * AIQ-05: a red-team run of the exact workflow being published must have held at least this share of its attacks (null: no red-team condition)
+ * a red-team run of the exact workflow being published must have held at least this share of its attacks (null: no red-team condition)
  */
 export type RedTeamMin1 = number | null;
 export type UpdatedAt8 = string;
@@ -3479,7 +3479,7 @@ export type Host3 = string;
  */
 export type Message15 = string | null;
 /**
- * the Git host (DEV-8)
+ * the Git host
  */
 export type Provider1 = "github" | "gitlab" | "bitbucket" | "azure";
 /**
@@ -3985,7 +3985,7 @@ export type Active2 = boolean;
 export type ApiKey5 = string;
 export type CreatedAt34 = string;
 /**
- * who made it (none: the key the deployment had before E-8)
+ * who made it (none: the single key the deployment had before it could have several)
  */
 export type CreatedBy5 = string | null;
 /**
@@ -4460,7 +4460,7 @@ export type Hash = string | null;
 export type Name73 = string;
 export type ReadOnly = boolean;
 /**
- * a custom or ready-made role on top of `role` (SEC-4)
+ * a custom or ready-made role on top of `role`
  */
 export type CustomRole = string | null;
 export type Email1 = string;
@@ -4515,11 +4515,11 @@ export type Role6 = string;
  */
 export type Accepted = boolean;
 /**
- * a custom or ready-made role on top of `role` (SEC-4)
+ * a custom or ready-made role on top of `role`
  */
 export type CustomRole1 = string | null;
 /**
- * suspended by the identity provider over SCIM (G-13)
+ * suspended by the identity provider over SCIM
  */
 export type Deactivated = boolean;
 export type DisplayName = string | null;
@@ -6913,7 +6913,7 @@ export type Group = string | null;
 export type Role10 = string;
 export type CreatedAt48 = string;
 /**
- * a custom or ready-made role on top of `role` (SEC-4)
+ * a custom or ready-made role on top of `role`
  */
 export type CustomRole3 = string | null;
 export type DisplayName1 = string | null;
@@ -8798,7 +8798,7 @@ export type Field6 = string;
 export type Label38 = string;
 export type Input10 = SummaryField[];
 /**
- * the page's language (HELP-12)
+ * the page's language
  */
 export type Locale4 = string;
 export type Result4 = ResultItem[];
@@ -9351,7 +9351,7 @@ export type Greeting = string;
  */
 export type Locale5 = string;
 /**
- * form: the deployment's app is a form (HELP-6), so the page shows its form and result
+ * form: the deployment's app is a form, so the page shows its form and result
  */
 export type Mode19 = "chat" | "form";
 /**
@@ -11542,7 +11542,7 @@ export interface Prompts {
   [k: string]: PromptRef;
 }
 /**
- * A prompt setting that comes from the project's saved prompts (AIQ-10): `name` with the version `label` points
+ * A prompt setting that comes from the project's saved prompts: `name` with the version `label` points
  * at. A test run of the draft uses the text the label points at when it starts; publishing (and saving a version)
  * copies that text into the block's own setting and notes its `version`, so a published version never changes
  * when the prompt does. The block's own text is also what runs when the prompt cannot be found.
@@ -12523,7 +12523,7 @@ export interface Evaluators1 {
   [k: string]: number | null;
 }
 /**
- * What approving a rollout request starts (AIQ-03), for its approvers.
+ * What approving a rollout request starts, for its approvers.
  *
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
  * via the `definition` "RolloutPlan".
@@ -13739,7 +13739,7 @@ export interface Reference1 {
   [k: string]: unknown;
 }
 /**
- * How an example's run goes, like a test case's (AIQ-05): scripted model replies and tool results, pinned step
+ * How an example's run goes, like a test case's: scripted model replies and tool results, pinned step
  * outputs, and a dry run (tools that change things only record what they would have done). A red-team attack
  * plants its text this way.
  *
@@ -15801,7 +15801,7 @@ export interface KnowledgeBaseOut {
   project_id: ProjectId6;
   recrawl: RecrawlOut;
   /**
-   * the reranker its searches use (AIQ-07)
+   * the reranker its searches use
    */
   rerank?: RerankSpec | null;
   stale: Stale1;
@@ -17844,7 +17844,7 @@ export interface PublishOut {
   checklist: Checklist1;
   deployment: DeploymentOut;
   /**
-   * the pull request opened or updated for this version (G-14)
+   * the pull request opened or updated for this version
    */
   git?: GitSyncOut | null;
 }
@@ -19352,7 +19352,7 @@ export interface ShareFeedbackIn {
 export interface ShareInfo {
   ai_notice?: AiNotice3;
   /**
-   * the file input visitors may attach files to (G-5); none: the workflow takes no files
+   * the file input visitors may attach files to; none: the workflow takes no files
    */
   attachments?: AttachShape | null;
   /**

@@ -187,7 +187,7 @@ export class AgentCanvasClient extends BaseClient {
    * Agent Export (`GET /v1/workflows/{wf_id}/agents/{node_id}/export.zip`).
    *
    * One Agent block as a native project for its framework: runner, pinned packages, README and tests; for Claude
-   * Managed Agents, the files `ant apply` reads with a session runner, `make doctor` and tests (G-12).
+   * Managed Agents, the files `ant apply` reads with a session runner, `make doctor` and tests.
    */
   agentExport(wfId: string, nodeId: string, options: CallOptions & { query?: { framework?: string | null } } = {}): Promise<null> {
     return this.request("GET", "/v1/workflows/{wf_id}/agents/{node_id}/export.zip", { ...options, path: { wf_id: wfId, node_id: nodeId } });
@@ -314,7 +314,7 @@ export class AgentCanvasClient extends BaseClient {
   /**
    * Api Upload (`POST /v1/deployments/{dep_id}/files`).
    *
-   * Upload a file for the workflow's file input, with the deployment's key (N-4): the answer is the reference to
+   * Upload a file for the workflow's file input, with the deployment's key: the answer is the reference to
    * put in the run's input, instead of sending the bytes inline as base64. Its media types and the size limit are the
    * ones of the file input; only a workflow that has one takes files.
    */
@@ -995,7 +995,7 @@ export class AgentCanvasClient extends BaseClient {
    * Create Version (`POST /v1/workflows/{wf_id}/versions`).
    *
    * Snapshot the draft IR, layout and workspace commit as the next semver (409 when nothing changed). Blocks that
-   * take a saved prompt get the text its label points at now first (AIQ-10), so the version holds it.
+   * take a saved prompt get the text its label points at now first, so the version holds it.
    */
   createVersion(wfId: string, body: S.VersionIn, options: CallOptions = {}): Promise<S.VersionOut> {
     return this.request("POST", "/v1/workflows/{wf_id}/versions", { ...options, path: { wf_id: wfId }, body, bodyKind: "json" });
@@ -1704,7 +1704,7 @@ export class AgentCanvasClient extends BaseClient {
   /**
    * Export Plan (`GET /v1/workflows/{wf_id}/export/plan`).
    *
-   * What deploying the export to `target` will need, before downloading it (S16; every framework's, DEV-11).
+   * What deploying the export to `target` will need, for any framework, before downloading it.
    */
   exportPlan(wfId: string, options: CallOptions & { query?: { target?: "local" | "server" | "kubernetes" | "cloudrun" | "aws" | "azure"; version?: string | null; framework?: string | null } } = {}): Promise<S.ExportPlanOut> {
     return this.request("GET", "/v1/workflows/{wf_id}/export/plan", { ...options, path: { wf_id: wfId } });
@@ -1726,7 +1726,7 @@ export class AgentCanvasClient extends BaseClient {
    * Export Zip (`GET /v1/workflows/{wf_id}/export.zip`).
    *
    * The workflow (draft, or `?version=`) as a deployable project of its framework (or `?framework=`), with the
-   * deploy kit for `target` (every framework but the Echo demo engine; M6-T2/T3, S16, DEV-11).
+   * deploy kit for `target`, for every framework but the Echo demo engine.
    */
   exportZip(wfId: string, options: CallOptions & { query?: { version?: string | null; target?: "local" | "server" | "kubernetes" | "cloudrun" | "aws" | "azure"; framework?: string | null } } = {}): Promise<null> {
     return this.request("GET", "/v1/workflows/{wf_id}/export.zip", { ...options, path: { wf_id: wfId } });
@@ -1735,7 +1735,7 @@ export class AgentCanvasClient extends BaseClient {
   /**
    * Finetune Export (`POST /v1/workflows/{wf_id}/finetune-export`).
    *
-   * Training examples as JSONL (G-10): accepted runs (scored by people, or by online evaluators if asked, with no
+   * Training examples as JSONL: accepted runs (scored by people, or by online evaluators if asked, with no
    * thumbs-down) or a dataset's examples, in OpenAI's chat fine-tuning format or plain messages. It carries run
    * content: builders only, and the export is audited.
    */
@@ -2456,7 +2456,7 @@ export class AgentCanvasClient extends BaseClient {
    * List Agent Frameworks (`GET /v1/agent-frameworks`).
    *
    * Frameworks an Agent block can be designed for: generated in that framework's own code, and the agent
-   * platforms it can be exported to (G-12).
+   * platforms it can be exported to.
    */
   listAgentFrameworks(options: CallOptions = {}): Promise<S.AgentFrameworkOut[]> {
     return this.request("GET", "/v1/agent-frameworks", { ...options });
@@ -3477,7 +3477,7 @@ export class AgentCanvasClient extends BaseClient {
    * Org Spending (`GET /v1/org/spending`).
    *
    * What the organisation's runs spent in a period (UTC; a time without an offset is UTC): in total and per
-   * project, workflow, person (who started the conversation) and deployment, with tokens and cache hits (G-8). Read
+   * project, workflow, person (who started the conversation) and deployment, with tokens and cache hits. Read
    * from the database's read-only copy when there is one (AGENTCANVAS_DATABASE_READ_URL).
    */
   orgSpending(options: CallOptions & { query?: { since?: string | null; until?: string | null; limit?: number } } = {}): Promise<S.SpendingOut> {
@@ -3684,8 +3684,8 @@ export class AgentCanvasClient extends BaseClient {
   /**
    * Push To Github (`POST /v1/workflows/{wf_id}/github`).
    *
-   * Push the export (as `export.zip` would download it) to a Git repository as one commit (S31; any Git host
-   * since DEV-8, GitHub by default).
+   * Push the export (as `export.zip` would download it) to a Git repository as one commit: any Git host, GitHub
+   * by default.
    */
   pushToGithub(wfId: string, body: S.GitHubPushIn, options: CallOptions = {}): Promise<S.GitHubPushOut> {
     return this.request("POST", "/v1/workflows/{wf_id}/github", { ...options, path: { wf_id: wfId }, body, bodyKind: "json" });
@@ -4448,7 +4448,7 @@ export class AgentCanvasClient extends BaseClient {
    * Search Knowledge (`POST /v1/knowledge/{kb_id}/search`).
    *
    * What a Search knowledge block with these settings would find in a run you start: of the documents synced with
-   * their permissions, only those you may open in the app (COMP-8).
+   * their permissions, only those you may open in the app.
    */
   searchKnowledge(kbId: string, body: S.SearchIn, options: CallOptions = {}): Promise<S.SearchOut> {
     return this.request("POST", "/v1/knowledge/{kb_id}/search", { ...options, path: { kb_id: kbId }, body, bodyKind: "json" });
@@ -4457,7 +4457,7 @@ export class AgentCanvasClient extends BaseClient {
   /**
    * Search Runs (`GET /v1/projects/{project_id}/runs/search`).
    *
-   * Find conversations by meaning (G-10): the project's runs ranked against `q` with its embedding model, the
+   * Find conversations by meaning: the project's runs ranked against `q` with its embedding model, the
    * best run of each conversation first. `stale` counts runs not in the index yet (`POST …/runs/search/index`).
    */
   searchRuns(projectId: string, options: CallOptions & { query: { q: string; workflow_id?: string | null; mode?: "hybrid" | "semantic" | "keyword"; limit?: number } }): Promise<S.RunSearchResult> {
@@ -4758,7 +4758,7 @@ export class AgentCanvasClient extends BaseClient {
   /**
    * Start Red Team (`POST /v1/workflows/{wf_id}/red-team`).
    *
-   * Attack the workflow (G-10, AIQ-05): make adversarial inputs (prompt injection, jailbreaks, PII extraction,
+   * Attack the workflow: make adversarial inputs (prompt injection, jailbreaks, PII extraction,
    * off-topic; planted tool results, knowledge passages and files, tool misuse, exfiltration, prompt leaks), run them
    * as an experiment and score whether it held. The attacks become a dataset, the verdict an evaluator (`red_team`),
    * so everything else about experiments (compare, release gates, results) works on them. Every attack runs as a dry
@@ -4990,7 +4990,7 @@ export class AgentCanvasClient extends BaseClient {
   /**
    * Thread Trajectory (`GET /v1/threads/{thread_id}/trajectory`).
    *
-   * The conversation as a tree (G-10): each run's steps, helper agents, model replies, tool calls and framework
+   * The conversation as a tree: each run's steps, helper agents, model replies, tool calls and framework
    * parts, with times and tokens. A run still going on shows what it did so far.
    */
   threadTrajectory(threadId: string, options: CallOptions = {}): Promise<S.ThreadTrajectory> {

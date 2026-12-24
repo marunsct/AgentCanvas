@@ -141,7 +141,7 @@ Start an experiment in the background; follow it with GET /v1/experiments/{id}.
 
 ## `POST /v1/workflows/{wf_id}/red-team` { #start_red_team }
 
-Attack the workflow (G-10, AIQ-05): make adversarial inputs (prompt injection, jailbreaks, PII extraction,
+Attack the workflow: make adversarial inputs (prompt injection, jailbreaks, PII extraction,
 off-topic; planted tool results, knowledge passages and files, tool misuse, exfiltration, prompt leaks), run them
 as an experiment and score whether it held. The attacks become a dataset, the verdict an evaluator (`red_team`),
 so everything else about experiments (compare, release gates, results) works on them. Every attack runs as a dry

@@ -1399,7 +1399,7 @@ class DeploymentKeyOut(TypedDict):
     #: works now: neither revoked nor expired
     active: bool
     created_at: str
-    #: who made it (none: the key the deployment had before E-8)
+    #: who made it (none: the single key the deployment had before it could have several)
     created_by: str | None
     #: none: never expires
     expires_at: str | None
@@ -1673,7 +1673,7 @@ class ErasedEndUserOut(TypedDict):
 class ErasedMemberOut(TypedDict):
     #: their email and name were removed; false when they still belong to another organisation
     account_erased: bool
-    #: bulk runs of apps they started, deleted with each row's input (HELP-7)
+    #: bulk runs of apps they started, deleted with each row's input
     batches: NotRequired[int]
     #: app-connector sign-ins removed
     connections: int
@@ -1818,7 +1818,7 @@ class ExamplePatch(TypedDict):
 
 
 class ExampleRun(TypedDict):
-    r"""How an example's run goes, like a test case's (AIQ-05): scripted model replies and tool results, pinned step
+    r"""How an example's run goes, like a test case's: scripted model replies and tool results, pinned step
     outputs, and a dry run (tools that change things only record what they would have done). A red-team attack
     plants its text this way.
     """
@@ -2302,7 +2302,7 @@ class GateIn(TypedDict):
     min_scores: NotRequired[dict[str, float]]
     #: how recent that red-team run must be, in days (default 30)
     red_team_days: NotRequired[int | None]
-    #: AIQ-05: a red-team run of the exact workflow being published must have held at least this share of its attacks (null: no red-team condition)
+    #: a red-team run of the exact workflow being published must have held at least this share of its attacks (null: no red-team condition)
     red_team_min: NotRequired[float | None]
 
 
@@ -2322,7 +2322,7 @@ class GateOut(TypedDict):
     min_scores: NotRequired[dict[str, float]]
     #: how recent that red-team run must be, in days (default 30)
     red_team_days: NotRequired[int | None]
-    #: AIQ-05: a red-team run of the exact workflow being published must have held at least this share of its attacks (null: no red-team condition)
+    #: a red-team run of the exact workflow being published must have held at least this share of its attacks (null: no red-team condition)
     red_team_min: NotRequired[float | None]
     updated_at: str
     workflow_id: str
@@ -2415,7 +2415,7 @@ class GitHubPushIn(TypedDict):
     host: NotRequired[str]
     #: the commit message
     message: NotRequired[str | None]
-    #: the Git host (DEV-8)
+    #: the Git host
     provider: NotRequired[Literal["github", "gitlab", "bitbucket", "azure"]]
     #: owner/name of the repository
     repo: str
@@ -2900,7 +2900,7 @@ class KeyCreated(TypedDict):
     #: the key itself: shown this once
     api_key: str
     created_at: str
-    #: who made it (none: the key the deployment had before E-8)
+    #: who made it (none: the single key the deployment had before it could have several)
     created_by: str | None
     #: none: never expires
     expires_at: str | None
@@ -2963,7 +2963,7 @@ class KnowledgeBaseOut(TypedDict):
     name: str
     project_id: str
     recrawl: 'RecrawlOut'
-    #: the reranker its searches use (AIQ-07)
+    #: the reranker its searches use
     rerank: NotRequired['RerankSpec | None']
     #: settings changed since the documents were indexed: reindex
     stale: bool
@@ -3364,7 +3364,7 @@ class McpToolInfo(TypedDict):
 
 
 class MeOut(TypedDict):
-    #: a custom or ready-made role on top of `role` (SEC-4)
+    #: a custom or ready-made role on top of `role`
     custom_role: NotRequired[str | None]
     email: str
     #: where the token may release, at most
@@ -3399,9 +3399,9 @@ class MemberIn(TypedDict):
 class MemberOut(TypedDict):
     #: false: belongs to another organisation and has not accepted yet
     accepted: NotRequired[bool]
-    #: a custom or ready-made role on top of `role` (SEC-4)
+    #: a custom or ready-made role on top of `role`
     custom_role: NotRequired[str | None]
-    #: suspended by the identity provider over SCIM (G-13)
+    #: suspended by the identity provider over SCIM
     deactivated: NotRequired[bool]
     display_name: str | None
     email: str
@@ -4542,7 +4542,7 @@ class ProjectMemberIn(TypedDict):
 
 class ProjectMemberOut(TypedDict):
     created_at: str
-    #: a custom or ready-made role on top of `role` (SEC-4)
+    #: a custom or ready-made role on top of `role`
     custom_role: NotRequired[str | None]
     display_name: str | None
     email: str | None
@@ -4642,7 +4642,7 @@ class PromptPatch(TypedDict):
 
 
 class PromptRef(TypedDict):
-    r"""A prompt setting that comes from the project's saved prompts (AIQ-10): `name` with the version `label` points
+    r"""A prompt setting that comes from the project's saved prompts: `name` with the version `label` points
     at. A test run of the draft uses the text the label points at when it starts; publishing (and saving a version)
     copies that text into the block's own setting and notes its `version`, so a published version never changes
     when the prompt does. The block's own text is also what runs when the prompt cannot be found.
@@ -4755,7 +4755,7 @@ class PublishOut(TypedDict):
     api_key: NotRequired[str | None]
     checklist: 'list[Check]'
     deployment: 'DeploymentOut'
-    #: the pull request opened or updated for this version (G-14)
+    #: the pull request opened or updated for this version
     git: NotRequired['GitSyncOut | None']
 
 
@@ -5102,7 +5102,7 @@ class ReleasePendingOut(TypedDict):
 
 
 class ReleaseRequestOut(TypedDict):
-    #: rollout: approving starts a staged rollout of the version (AIQ-03) rather than releasing it
+    #: rollout: approving starts a staged rollout of the version rather than releasing it
     action: Literal["publish", "promote", "rollout"]
     allow_self: bool
     approvals: 'list[ApprovalOut]'
@@ -5439,7 +5439,7 @@ class RolloutPage(TypedDict):
 
 
 class RolloutPlan(TypedDict):
-    r"""What approving a rollout request starts (AIQ-03), for its approvers."""
+    r"""What approving a rollout request starts, for its approvers."""
 
     id: str
     mode: Literal["canary", "shadow"]
@@ -5763,7 +5763,7 @@ class RunSummaryOut(TypedDict):
     #: how many fields the page leaves out
     hidden: int
     input: 'list[SummaryField]'
-    #: the page's language (HELP-12)
+    #: the page's language
     locale: NotRequired[str]
     result: 'list[ResultItem]'
     started_at: str
@@ -6200,7 +6200,7 @@ class ShareFeedbackIn(TypedDict):
 class ShareInfo(TypedDict):
     #: always shown: tells visitors they are chatting with an AI
     ai_notice: NotRequired[str]
-    #: the file input visitors may attach files to (G-5); none: the workflow takes no files
+    #: the file input visitors may attach files to; none: the workflow takes no files
     attachments: NotRequired['AttachShape | None']
     #: a form page: the fields visitors fill in
     form: NotRequired['FormShape | None']
@@ -6210,7 +6210,7 @@ class ShareInfo(TypedDict):
     input: 'InputShape'
     #: the page's language: the organisation's default, or the visitor's browser's when it is auto
     locale: NotRequired[str]
-    #: form: the deployment's app is a form (HELP-6), so the page shows its form and result
+    #: form: the deployment's app is a form, so the page shows its form and result
     mode: NotRequired[Literal["chat", "form"]]
     #: a form page: its button's wording ('' = Run)
     submit_label: NotRequired[str]
