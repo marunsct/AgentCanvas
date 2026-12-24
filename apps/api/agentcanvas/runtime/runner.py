@@ -499,6 +499,9 @@ class Runner:
         self.alert_hooks: list[Callable[[CostAlert], Any]] = []  # S26: called on each new cost alert (metrics)
         # called when a run starts (metrics)
         self.start_hooks: list[Callable[[RunHandle], None]] = []
+        # called once per run with the seconds from its slot to its workflow's first event (metrics: the SLO's
+        # "time to first event", docs/user-guide/slo.md)
+        self.first_event_hooks: list[Callable[[RunHandle, float], None]] = []
         # awaited before a run starts (the project's secrets, reloaded when another instance changed them)
         self.prepare_hooks: list[Callable[[Workflow], Awaitable[None]]] = []
         # awaited once the run's organisation is known, before anything is saved (held runs, the policy gate): one
@@ -1487,8 +1490,13 @@ class Runner:
             h.holds_pauses = supports(adapter, "thread_state")
             h.time_limit_s = await self._time_limit(h, budget)
             events = adapter.execute(spec, resources)
+            first = True
             async with asyncio.timeout(h.time_limit_s):
                 async for unmasked in events:
+                    if first:  # the workflow answered: how long it took from the slot (graph build, state, step)
+                        first = False
+                        for hook in self.first_event_hooks:
+                            hook(h, time.perf_counter() - (h.admitted_at or started))
                     raw, size = hide(unmasked)
                     if raw["type"] == "CUSTOM" and raw.get("name") == "ac.usage":
                         priced = self._priced(h, raw)

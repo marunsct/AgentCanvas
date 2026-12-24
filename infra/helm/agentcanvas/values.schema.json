@@ -245,6 +245,9 @@
             "enabled": {
               "type": "boolean"
             },
+            "slo": {
+              "type": "boolean"
+            },
             "labels": {
               "type": "object",
               "additionalProperties": {
