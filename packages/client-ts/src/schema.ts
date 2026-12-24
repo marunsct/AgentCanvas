@@ -1461,6 +1461,11 @@ export interface DecideTogether {
   message?: string;
 }
 
+export interface Decided {
+  /** your answer was taken, and the run goes on */
+  decided: boolean;
+}
+
 export interface DecidedItem {
   /** why this one was not decided; it still waits unless it says otherwise */
   error?: string | null;
@@ -2273,6 +2278,10 @@ export interface FormInfo {
 
 export interface FormSent {
   message: string;
+  /** when the form has a status page: what opens it (`/f/status#<token>`), for this visitor alone */
+  status_token?: string | null;
+  /** when that link stops working */
+  status_until?: string | null;
 }
 
 export interface FormShape {
@@ -2281,6 +2290,19 @@ export interface FormShape {
   fields?: FormField[];
   /** the values the form starts with */
   sample?: { [key: string]: unknown };
+}
+
+export interface FormStatus {
+  /** what the form's builder shows once it is done */
+  answer: StatusAnswer[];
+  locale?: string;
+  sent_at: string;
+  /** waiting; done; declined: a person did not accept it; stopped: it did not finish */
+  state: "waiting" | "done" | "declined" | "stopped";
+  /** the form's title */
+  title: string;
+  /** when this link stops working */
+  until: string;
 }
 
 export interface FormSubmit {
@@ -5060,7 +5082,7 @@ export interface QuestionOut {
   fields?: string[];
   help?: string;
   id: string;
-  kind: "choice" | "text" | "emails" | "connection" | "knowledge_base" | "members" | "time" | "timezone" | "item" | "example";
+  kind: "choice" | "text" | "emails" | "connection" | "knowledge_base" | "members" | "time" | "timezone" | "item" | "example" | "table";
   label: string;
   /** text: several lines */
   long?: boolean;
@@ -6834,6 +6856,17 @@ export interface StateEdit {
   values: { [key: string]: unknown };
 }
 
+export interface StatusAnswer {
+  kind: "text" | "markdown" | "table" | "json";
+  label: string;
+  value?: unknown;
+}
+
+export interface StatusAsk {
+  /** what the visitor was given on sending the form */
+  token: string;
+}
+
 export interface StatusOut {
   checked_at: string;
   /** degraded: running, but a part (the sandbox for workspace code, the blob store) does not answer */
@@ -7830,6 +7863,22 @@ export interface WaitingApp {
   detail: string;
   /** off (not switched on), missing (not connected), reconnect, choose (this project may use none of them, or must name one) or gone */
   problem: string;
+  title: string;
+}
+
+/** One decision that waits for you: what is asked and what it is about, nothing of the run behind it. */
+export interface WaitingItem {
+  created_at: string;
+  id: string;
+  /** approval, tool_approval (an AI asks to use a tool) or input (a question) */
+  kind: string;
+  /** what is asked, as the Inbox shows it */
+  payload: { [key: string]: unknown };
+  /** a test: nothing it leads to is sent */
+  preview: boolean;
+  /** the step that asks, by its label */
+  step: string | null;
+  /** the workflow's name */
   title: string;
 }
 

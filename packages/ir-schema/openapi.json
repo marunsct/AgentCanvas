@@ -6929,6 +6929,20 @@
         "title": "DecideTogether",
         "type": "object"
       },
+      "Decided": {
+        "properties": {
+          "decided": {
+            "description": "your answer was taken, and the run goes on",
+            "title": "Decided",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "decided"
+        ],
+        "title": "Decided",
+        "type": "object"
+      },
       "DecidedItem": {
         "properties": {
           "error": {
@@ -10829,6 +10843,31 @@
           "message": {
             "title": "Message",
             "type": "string"
+          },
+          "status_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "when the form has a status page: what opens it (`/f/status#<token>`), for this visitor alone",
+            "title": "Status Token"
+          },
+          "status_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "when that link stops working",
+            "title": "Status Until"
           }
         },
         "required": [
@@ -10865,6 +10904,59 @@
           }
         },
         "title": "FormShape",
+        "type": "object"
+      },
+      "FormStatus": {
+        "properties": {
+          "answer": {
+            "description": "what the form's builder shows once it is done",
+            "items": {
+              "$ref": "#/components/schemas/StatusAnswer"
+            },
+            "title": "Answer",
+            "type": "array"
+          },
+          "locale": {
+            "default": "en",
+            "title": "Locale",
+            "type": "string"
+          },
+          "sent_at": {
+            "format": "date-time",
+            "title": "Sent At",
+            "type": "string"
+          },
+          "state": {
+            "description": "waiting; done; declined: a person did not accept it; stopped: it did not finish",
+            "enum": [
+              "waiting",
+              "done",
+              "declined",
+              "stopped"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "description": "the form's title",
+            "title": "Title",
+            "type": "string"
+          },
+          "until": {
+            "description": "when this link stops working",
+            "format": "date-time",
+            "title": "Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "state",
+          "sent_at",
+          "answer",
+          "until"
+        ],
+        "title": "FormStatus",
         "type": "object"
       },
       "FormSubmit": {
@@ -24833,7 +24925,8 @@
               "time",
               "timezone",
               "item",
-              "example"
+              "example",
+              "table"
             ],
             "title": "Kind",
             "type": "string"
@@ -33898,6 +33991,48 @@
         "title": "StateEdit",
         "type": "object"
       },
+      "StatusAnswer": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "text",
+              "markdown",
+              "table",
+              "json"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value"
+          }
+        },
+        "required": [
+          "label",
+          "kind"
+        ],
+        "title": "StatusAnswer",
+        "type": "object"
+      },
+      "StatusAsk": {
+        "properties": {
+          "token": {
+            "description": "what the visitor was given on sending the form",
+            "maxLength": 1024,
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "StatusAsk",
+        "type": "object"
+      },
       "StatusOut": {
         "properties": {
           "checked_at": {
@@ -39004,6 +39139,64 @@
           "detail"
         ],
         "title": "WaitingApp",
+        "type": "object"
+      },
+      "WaitingItem": {
+        "description": "One decision that waits for you: what is asked and what it is about, nothing of the run behind it.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "description": "approval, tool_approval (an AI asks to use a tool) or input (a question)",
+            "title": "Kind",
+            "type": "string"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "description": "what is asked, as the Inbox shows it",
+            "title": "Payload",
+            "type": "object"
+          },
+          "preview": {
+            "description": "a test: nothing it leads to is sent",
+            "title": "Preview",
+            "type": "boolean"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the step that asks, by its label",
+            "title": "Step"
+          },
+          "title": {
+            "description": "the workflow's name",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "step",
+          "payload",
+          "created_at",
+          "preview"
+        ],
+        "title": "WaitingItem",
         "type": "object"
       },
       "WaitsFor": {
@@ -53766,6 +53959,114 @@
         "summary": "Check Expression",
         "tags": [
           "catalog"
+        ]
+      }
+    },
+    "/v1/form-status": {
+      "post": {
+        "description": "How a sent form is going, for the visitor who sent it: waiting, done, not accepted or stopped, and once it is\ndone the output fields the form's builder chose for this page. Nothing else of the run. The token is in the body,\nso no access log keeps it. An unknown, changed or expired one, and one of a form whose status page was switched\noff or that was deleted, answer the same 404.",
+        "operationId": "read_form_status_v1_form_status_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StatusAsk"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FormStatus"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "requests allowed in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "requests left in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "seconds until the window ends",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too many requests: wait `Retry-After` seconds (a problem document)",
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "requests allowed in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "requests left in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "seconds until the window ends",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "seconds to wait",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "summary": "Read Form Status",
+        "tags": [
+          "forms"
         ]
       }
     },
@@ -83094,6 +83395,210 @@
         "summary": "Server Version",
         "tags": [
           "server"
+        ]
+      }
+    },
+    "/v1/waiting": {
+      "get": {
+        "description": "The decisions a workflow's step names you for, by your address or a group you are in, newest first. Only what\nyou may decide now: what waits for others is not listed, nor how much of it there is.",
+        "operationId": "waiting_v1_waiting_get",
+        "parameters": [
+          {
+            "description": "at most this many",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "description": "at most this many",
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WaitingItem"
+                  },
+                  "title": "Response Waiting V1 Waiting Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Waiting",
+        "tags": [
+          "inbox"
+        ]
+      }
+    },
+    "/v1/waiting/{waiting_id}/decision": {
+      "post": {
+        "description": "Decide one of your items, as the Inbox does (`POST /inbox/{id}/decision`), without the run's id or result.\nOne that is not yours, no longer waits or never existed is not found, in the same words.",
+        "operationId": "decide_mine_v1_waiting__waiting_id__decision_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "waiting_id",
+            "required": true,
+            "schema": {
+              "title": "Waiting Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Decision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Decided"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Decide Mine",
+        "tags": [
+          "inbox"
         ]
       }
     },

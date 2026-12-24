@@ -124,8 +124,9 @@ published workflow so does its caller. Fill it in to send the decision to partic
 - **Roles**: members with one of the ticked roles (reviewer, builder, admin; tick each one you mean).
 - **Groups**: members of these groups, by name, as your identity provider keeps them over SCIM
   ([Accounts](accounts.md#provisioning-from-your-directory-scim)); the name is matched ignoring case.
-- **People**: members by email address; the field suggests your organisation's members. A person still needs the
-  reviewer role or above to answer the Inbox.
+- **People**: members by email address; the field suggests your organisation's members. A person needs the
+  reviewer role or above to answer in the Inbox; one who only runs apps (the *user* role) answers under
+  [Waiting for me](apps.md#waiting-for-me).
 - **Whoever calls the published workflow may answer too**: by default a step that names roles, groups or people
   is decided only by them, in AgentCanvas. The deployment's key (`POST /v1/deployments/{id}/threads/{thread}/resume`),
   an MCP client's `answer`, an A2A reply, a share-link visitor and an event handler's `act.resume` are refused with

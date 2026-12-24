@@ -1559,6 +1559,92 @@
     "docs": null
   },
   {
+    "type": "action.read_rows",
+    "version": "1.0.0",
+    "kind": "runtime",
+    "label": "Read rows",
+    "category": "Actions",
+    "icon": "table",
+    "color": "#0F766E",
+    "description": "Reads the newest rows of a table of this project (see Tables) as a step of the flow, for example yesterday's numbers for a report. It changes nothing, so test runs read the table too.",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "next",
+        "type": "Flow",
+        "required": false,
+        "multi": false,
+        "ordered": false,
+        "description": "Where to go once the rows are read: connect the next step, or Finish."
+      }
+    ],
+    "dynamic_outputs": null,
+    "config_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "table",
+        "output"
+      ],
+      "properties": {
+        "table": {
+          "type": "string",
+          "title": "Table",
+          "format": "data_table",
+          "maxLength": 100,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9 _.-]{0,99}$",
+          "description": "A table of this project (Tables)."
+        },
+        "limit": {
+          "type": "integer",
+          "title": "How many rows",
+          "minimum": 1,
+          "maximum": 500,
+          "default": 50,
+          "description": "The newest rows, at most this many. They come oldest first."
+        },
+        "output": {
+          "type": "string",
+          "title": "Save the rows in",
+          "format": "channel",
+          "default": "table_rows",
+          "description": "Gets {ok, status, table, columns, rows, total}: rows is a list of {column: value} with added_at, when the row was added; total is how many rows the table has."
+        },
+        "on_error": {
+          "enum": [
+            "stop",
+            "continue"
+          ],
+          "title": "If it fails",
+          "default": "stop",
+          "description": "stop = the run stops with the error (a table that does not exist); continue = the error is saved in the result field ({ok: false, error}) and the flow goes on."
+        }
+      }
+    },
+    "reads": [],
+    "writes": [],
+    "channel_fields": [
+      "output"
+    ],
+    "read_fields": [],
+    "channel_map_fields": [],
+    "list_write_fields": [],
+    "list_read_fields": [],
+    "conditional_writes": {},
+    "template_fields": [],
+    "builtin_tools": [],
+    "interrupts": false,
+    "side_effects": [],
+    "hosted_forbidden": false,
+    "stability": "stable",
+    "targets": {
+      "python": "full"
+    },
+    "impl": null,
+    "provenance": "builtin",
+    "docs": null
+  },
+  {
     "type": "action.email",
     "version": "1.0.0",
     "kind": "runtime",

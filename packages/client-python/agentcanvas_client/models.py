@@ -1464,6 +1464,11 @@ class DecideTogether(TypedDict):
     message: NotRequired[str]
 
 
+class Decided(TypedDict):
+    #: your answer was taken, and the run goes on
+    decided: bool
+
+
 class DecidedItem(TypedDict):
     #: why this one was not decided; it still waits unless it says otherwise
     error: NotRequired[str | None]
@@ -2280,6 +2285,10 @@ class FormInfo(TypedDict):
 
 class FormSent(TypedDict):
     message: str
+    #: when the form has a status page: what opens it (`/f/status#<token>`), for this visitor alone
+    status_token: NotRequired[str | None]
+    #: when that link stops working
+    status_until: NotRequired[str | None]
 
 
 class FormShape(TypedDict):
@@ -2288,6 +2297,19 @@ class FormShape(TypedDict):
     fields: NotRequired['list[FormField]']
     #: the values the form starts with
     sample: NotRequired[dict[str, Any]]
+
+
+class FormStatus(TypedDict):
+    #: what the form's builder shows once it is done
+    answer: 'list[StatusAnswer]'
+    locale: NotRequired[str]
+    sent_at: str
+    #: waiting; done; declined: a person did not accept it; stopped: it did not finish
+    state: Literal["waiting", "done", "declined", "stopped"]
+    #: the form's title
+    title: str
+    #: when this link stops working
+    until: str
 
 
 class FormSubmit(TypedDict):
@@ -5081,7 +5103,7 @@ class QuestionOut(TypedDict):
     fields: NotRequired[list[str]]
     help: NotRequired[str]
     id: str
-    kind: Literal["choice", "text", "emails", "connection", "knowledge_base", "members", "time", "timezone", "item", "example"]
+    kind: Literal["choice", "text", "emails", "connection", "knowledge_base", "members", "time", "timezone", "item", "example", "table"]
     label: str
     #: text: several lines
     long: NotRequired[bool]
@@ -6865,6 +6887,17 @@ class StateEdit(TypedDict):
     values: dict[str, Any]
 
 
+class StatusAnswer(TypedDict):
+    kind: Literal["text", "markdown", "table", "json"]
+    label: str
+    value: NotRequired[Any]
+
+
+class StatusAsk(TypedDict):
+    #: what the visitor was given on sending the form
+    token: str
+
+
 class StatusOut(TypedDict):
     checked_at: str
     #: degraded: running, but a part (the sandbox for workspace code, the blob store) does not answer
@@ -7868,6 +7901,23 @@ class WaitingApp(TypedDict):
     title: str
 
 
+class WaitingItem(TypedDict):
+    r"""One decision that waits for you: what is asked and what it is about, nothing of the run behind it."""
+
+    created_at: str
+    id: str
+    #: approval, tool_approval (an AI asks to use a tool) or input (a question)
+    kind: str
+    #: what is asked, as the Inbox shows it
+    payload: dict[str, Any]
+    #: a test: nothing it leads to is sent
+    preview: bool
+    #: the step that asks, by its label
+    step: str | None
+    #: the workflow's name
+    title: str
+
+
 class WaitsFor(TypedDict):
     #: approval, tool_approval or input
     kind: str
@@ -8174,6 +8224,7 @@ __all__ = [
     "DatasetsPushIn",
     "DebugOptions",
     "DecideTogether",
+    "Decided",
     "DecidedItem",
     "DecidedTogether",
     "Decision",
@@ -8257,6 +8308,7 @@ __all__ = [
     "FormInfo",
     "FormSent",
     "FormShape",
+    "FormStatus",
     "FormSubmit",
     "FoundRun",
     "FrameworkOut",
@@ -8639,6 +8691,8 @@ __all__ = [
     "SpendingCapsOut",
     "SpendingOut",
     "StateEdit",
+    "StatusAnswer",
+    "StatusAsk",
     "StatusOut",
     "StopOut",
     "StopRunsIn",
@@ -8726,6 +8780,7 @@ __all__ = [
     "VersionRef",
     "VideoPart",
     "WaitingApp",
+    "WaitingItem",
     "WaitsFor",
     "WebhookDeliveryOut",
     "WebhookEventTypeOut",

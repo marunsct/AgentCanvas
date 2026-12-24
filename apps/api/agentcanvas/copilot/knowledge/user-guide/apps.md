@@ -2,7 +2,8 @@
 
 An **app** is a published workflow that the people of your organisation open from **Apps** and run, without being
 able to change it. It is a form they fill in (or a chat), and the result they get. Colleagues who should only use
-apps get the **user** role: they see Apps and nothing else (no workflows, runs or settings). Everyone else finds
+apps get the **user** role: they see Apps and [what waits for them by name](#waiting-for-me), and nothing else (no
+workflows, runs or settings). Everyone else finds
 Apps in the top bar too.
 
 ## Make an app
@@ -49,6 +50,19 @@ it, and the result appears under **Your runs** once it is decided. A *Wait* step
 **Your runs** beside the form lists your own last 50 runs of the app, newest first: open one to see its result
 again. Nobody else's runs are there, and nobody else sees yours from the app (builders see every run on the Runs
 page, where its source shows as *app*).
+
+## Waiting for me
+
+A workflow can ask one of these colleagues to decide something, such as a manager who approves refunds. In the
+step's [Who may decide](run-and-debug.md#who-may-decide) section, name them (their e-mail address) or a group they
+are in. **Waiting for me** in their top bar then counts and lists it: what is asked, what it is about, and the buttons
+or the question to answer. The run goes on as soon as they decide.
+
+They see only what names them and what they may decide now. A step that names only a role, or nobody, is not listed:
+that is the reviewers' to decide. The rules of the Inbox hold too (*Not the person who started the run*, and approving
+your own runs when the organisation does not allow it), and the audit log records the decision (`decide_mine`).
+[Approval notices](settings.md#approval-notifications) by e-mail reach them as they reach reviewers, and the link in one opens
+this page. The **viewer** role reads and does not decide, so naming a viewer is not enough.
 
 ## Run an app for many rows
 
@@ -126,6 +140,10 @@ The API for apps is under `/v1/apps` (it needs only the *Use apps* permission, w
 `POST /v1/apps/{app_id}/files`, `GET /v1/apps/{app_id}/runs` and `GET /v1/apps/{app_id}/runs/{run_id}` (and
 `…/files/{file_id}` for a file its result shows). Builders set an app with `GET`/`PUT /v1/deployments/{dep_id}/app`.
 An app's id is its deployment's id.
+
+What waits for the caller by name: `GET /v1/waiting` and `POST /v1/waiting/{waiting_id}/decision` (`{"value": …}` as
+for the Inbox). An item that is not the caller's is a 404. They need a sign-in: an
+API token lists nothing here, and one that may decide uses the Inbox's routes.
 
 Bulk runs: `POST /v1/apps/{app_id}/batches/preview` (multipart `file`, and `sheet` for an Excel file) shows the columns and the suggested mapping;
 `POST /v1/apps/{app_id}/batches` (multipart `file`, `mapping` as JSON `{"field": "column"}`, optional `concurrency` and `sheet`;
