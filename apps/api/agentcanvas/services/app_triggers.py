@@ -147,6 +147,15 @@ async def checked_config(
     return kept
 
 
+async def switched_off(s: AsyncSession, wf_id: str, connector: str) -> list[str]:
+    """Why an instant trigger (services/push_triggers.py) refuses its app's calls, if its app is not switched on."""
+    where = await org_of_workflow(s, wf_id)
+    row = await s.get(OrgConnector, (where[0], connector)) if where is not None else None
+    if row is not None and row.enabled:
+        return []
+    return [f"{named.title_of(connector)} is not switched on: an admin switches it on in Settings > Connectors"]
+
+
 async def warnings(s: AsyncSession, trig: Trigger) -> list[str]:
     """What stops an app trigger from working now: its connector switched off, or no working service connection."""
     cid = str(trig.config.get("connector") or "")

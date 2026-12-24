@@ -15,6 +15,8 @@
   `{"ticket": "{{ body.issue.title }}"}`; a template that is one path keeps the value's type. Without a mapping
   the body itself is the input. "Listen for a test delivery" keeps the next delivery (trimmed, encrypted, for 24
   hours) instead of running it, so its fields can be picked for the mapping.
+  With `source` it is an instant app trigger (services/push_triggers.py): only that app event starts a run, and
+  `body` is the item the polled app trigger gives.
 - **Cron**: a 5-field schedule (`*/5 9-17 * * 1-5`, day and month names and `@daily`-style shorthands too) in the
   trigger's IANA time zone (UTC by default), checked by one scheduler task per API process. Across a daylight
   saving change, a time that does not happen that day does not fire, and a set time in the hour that happens twice
@@ -65,7 +67,8 @@ from agentcanvas.ids import new_id
 from agentcanvas.ir.models import Workflow
 from agentcanvas.security import token_hash
 from agentcanvas.security.kms import Keyring
-from agentcanvas.services import webhook_auth
+from agentcanvas.services import push_triggers, webhook_auth
+from agentcanvas.services.push_triggers import PushSource
 from agentcanvas.services.run_hold import RunsHeld
 from agentcanvas.services.webhook_auth import Delivery, HmacSpec, Refused
 
@@ -179,8 +182,18 @@ class WebhookConfig(BaseModel):
             raise ValueError("a mapping has at most 200 fields of 4000 characters")
         return v
 
+    source: PushSource | None = Field(
+        default=None,
+        description="an instant app trigger: the app trigger (connector, trigger, params) whose event this webhook "
+        "takes; other deliveries are ignored, and `body` is the item that trigger gives. Goes with auth=preset "
+        "(see GET /v1/webhook-push-triggers)",
+    )
+
     def checked(self) -> WebhookConfig:
-        if self.auth != "preset" or self.preset != preset:
+        if self.source is not None:
+            push_triggers.checked(self.source)
+            preset = push_triggers.PUSHES[(self.source.connector, self.source.trigger)].preset
+            if self.auth != "preset" or self.preset != preset:
                 raise InvalidInput(f"an instant {self.source.connector} trigger takes auth=preset, preset={preset}")
         if self.auth == "preset":
             try:
@@ -730,7 +743,12 @@ class TriggerService:
             from agentcanvas.services import app_triggers
 
             found = await app_triggers.warnings(self.s, trig)
-        if trig.kind not in ("email", "form", "app"):
+        instant = trig.kind == "webhook" and bool((trig.config or {}).get("source"))
+        if instant:
+            from agentcanvas.services import app_triggers
+
+            found = await app_triggers.switched_off(self.s, trig.workflow_id, trig.config["source"]["connector"])
+        if trig.kind not in ("email", "form", "app") and not instant:
             return found
         row = await self.s.get(WorkflowRow, trig.workflow_id)
         nodes = [n for n in ((row.draft_ir if row else None) or {}).get("nodes") or [] if not n.get("disabled")]
@@ -739,7 +757,7 @@ class TriggerService:
         if not ai or "guard.injection" in types:
             return found
         who = {"email": "e-mail", "form": "a form", "app": "what reaches the app (an e-mail, a ticket, a row)"}[
-            trig.kind
+            "app" if instant else trig.kind
         ]
         return [
             *found,
