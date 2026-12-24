@@ -210,6 +210,56 @@ curl -H "Authorization: Bearer act_…" https://<your AgentCanvas>/api/v1/projec
   any that live longer.
 - Every change made with a token is in the audit log under your name, with the token's id (`personal token tok_…`);
   making and revoking tokens are recorded too.
+- **Limit what it can do** narrows a token further: **Only these permissions** (some of what its role may, by
+  [permission](#permissions-and-custom-roles)), **Only these projects** (it sees no other: they answer 404, as for someone not in them; it
+  may still read the organisation's pages, but changes nothing outside its projects) and **Only these
+  environments** (it publishes, promotes, rolls back and takes down there only). The API takes the same as
+  `scopes`, `project_ids` and `environments` on `POST /v1/me/tokens`; `GET /v1/me` with the token shows them.
+
+### Service accounts
+
+A pipeline, a build server or a workload should not use a person's token: when the person leaves, it stops. Admins
+make **service accounts** under **Settings › Organisation › Service accounts** (`/v1/org/service-accounts`), signed
+in. An account has a role, may be limited to some permissions, projects and environments like a token, and is never a
+member or a seat; nobody can sign in as it.
+
+- **Create token** on an account gives a token (`acs_…`, shown once) that acts as the account, within its role and
+  limits; a token may be limited further, never beyond its account. Changing the account (a lower role, fewer
+  permissions or projects) applies to its tokens at once; **Disable** stops them all, **Delete** removes them.
+- What the account does is in the audit log under its name, as `service account sa_… token tok_…`.
+- An admin who makes one cannot give it more than they have themselves.
+
+**Without a stored secret (workload identity).** GitHub Actions and Kubernetes give each job or pod a signed identity
+token. Under the account, **Trust GitHub Actions** (or **Trust Kubernetes**) and fill in who may use it:
+
+| Field | GitHub Actions | Kubernetes |
+|---|---|---|
+| Issuer | `https://token.actions.githubusercontent.com` | your cluster's issuer (`kubectl get --raw /.well-known/openid-configuration`), on https |
+| Audience | what the job asks for, e.g. your AgentCanvas address | the projected token's `audience` |
+| Subject (`*`: any run of characters) | `repo:my-org/my-repo:ref:refs/heads/main`, or `repo:my-org/my-repo:environment:production` | `system:serviceaccount:<namespace>:<name>` |
+
+A pattern must start with a fixed part (`*` alone would trust every repository on GitHub). Through the API a rule can
+also require other claims, e.g. `{"repository_owner_id": "123456"}`. The workload then sends its identity token to
+`POST /v1/auth/token-exchange` (no sign-in) with `{"service_account_id": "sa_…", "subject_token": "<its token>"}`
+and gets a token of the account that lasts one hour (`access_token`); it may ask for less with `scopes`,
+`project_ids` or `environments`. In GitHub Actions:
+
+```yaml
+permissions:
+  id-token: write
+steps:
+  - run: |
+      ID_TOKEN=$(curl -sH "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+        "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https://agentcanvas.example.com" | jq -r .value)
+      TOKEN=$(curl -s https://agentcanvas.example.com/api/v1/auth/token-exchange -H 'Content-Type: application/json' \
+        -d "{\"service_account_id\": \"sa_…\", \"subject_token\": \"$ID_TOKEN\"}" | jq -r .access_token)
+      curl -H "Authorization: Bearer $TOKEN" https://agentcanvas.example.com/api/v1/projects
+```
+
+The server checks the token's signature against the keys its issuer publishes (fetched over https, never from a
+private address on the hosted edition), its issuer, audience, expiry and subject. A token it does not trust gets
+`401` with the same answer whatever did not match. Each exchange is in the audit log (`token_exchange`, with the
+issuer and subject), and each account may exchange at most 60 times a minute.
 
 Deployment keys are different: they belong to a published workflow and can only run it (see
 [Publish](publish.md)).
