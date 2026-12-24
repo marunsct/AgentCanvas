@@ -313,6 +313,15 @@ class FormConfig(BaseModel):
         description="what people see once they have sent the form",
     )  # fmt: skip
 
+    status_page: bool = Field(
+        default=False, description="give the visitor a private link to a page that says how it went: waiting, done or "
+        "not accepted",
+    )  # fmt: skip
+    status_fields: list[str] = Field(
+        default_factory=list, max_length=20, description="the output fields that page shows once it is done (none: it "
+        "says only that it is)",
+    )  # fmt: skip
+
     @field_validator("labels")
     @classmethod
     def _labels(cls, v: dict[str, str]) -> dict[str, str]:

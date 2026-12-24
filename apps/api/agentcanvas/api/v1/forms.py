@@ -2,10 +2,14 @@
 link's token is the capability (it is kept as its hash, and masked in access logs). An unknown, wrong or
 switched-off link gets the same 404. Sending is limited per client network and per form (on top of the webhook and
 project limits a trigger has), and a filled-in hidden field (`website`, which people do not see) is answered as if
-sent, without a run."""
+sent, without a run.
+
+A form may give its visitor a status page (`status_page`, off unless the builder ticks it): the answer to sending it
+then carries a sealed, expiring token, and `POST /form-status` says how that one submission is going."""
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request
@@ -14,12 +18,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas import i18n
 from agentcanvas.api.deps import get_session
-from agentcanvas.api.public import client_network
+from agentcanvas.api.public import admit, client_network
 from agentcanvas.db.models import Trigger
-from agentcanvas.errors import Unavailable
+from agentcanvas.db.repositories import ScopeRepo
+from agentcanvas.errors import NotFound, Unavailable
+from agentcanvas.ids import new_id
 from agentcanvas.ir.models import Workflow
 from agentcanvas.log import get_logger
-from agentcanvas.services import forms, networks
+from agentcanvas.services import form_status, forms, networks, offboarding
 from agentcanvas.services.run_hold import RunsHeld
 from agentcanvas.services.triggers import FormConfig, TriggerService, mark_skipped, note_skipped, skipped
 
@@ -59,6 +65,15 @@ class FormSubmit(BaseModel):
 
 class FormSent(BaseModel):
     message: str
+    status_token: str | None = Field(
+        default=None,
+        description="when the form has a status page: what opens it (`/f/status#<token>`), for this visitor alone",
+    )
+    status_until: datetime | None = Field(default=None, description="when that link stops working")
+
+
+class StatusAsk(BaseModel):
+    token: str = Field(max_length=form_status.MAX_LEN, description="what the visitor was given on sending the form")
 
 
 def _wording(trig: Trigger, locale: str) -> FormConfig:
@@ -105,7 +120,7 @@ async def get_form(token: str, request: Request, session: AsyncSession = Depends
     )  # fmt: skip
 
 
-@public_router.post("/forms/{token}", response_model=FormSent, status_code=202)
+@public_router.post("/forms/{token}", response_model=FormSent, response_model_exclude_none=True, status_code=202)
 async def submit_form(
     token: str, body: FormSubmit, request: Request, session: AsyncSession = Depends(get_session)
 ) -> FormSent:
@@ -114,7 +129,7 @@ async def submit_form(
     cfg = _wording(trig, await i18n.page_locale(request, await s.project_of(trig)))
     if body.website.strip():  # a robot filled in what people never see: answered, not run
         log.info("form.honeypot", trigger=trig.id)
-        return FormSent(message=cfg.success_message)
+        return _sent(request, trig, cfg, new_id("th"))  # the same answer: its link opens nothing
     asked = forms.fields(wf, trig.config)
     names = {f["name"] for f in asked}
     payload = forms.left_empty([c for c in wf.state.channels if c.name in names], forms.submission(asked, body.values))
@@ -125,4 +140,33 @@ async def submit_form(
         await note_skipped(request.app.state.db, trig, {})
         raise Unavailable("this form is not taking answers right now: try again later", retry_after=300) from None
     await s.started(trig.id, h.run_id)
-    return FormSent(message=cfg.success_message)
+    return _sent(request, trig, cfg, h.thread_id)
+
+
+def _sent(request: Request, trig: Trigger, cfg: FormConfig, thread_id: str) -> FormSent:
+    if not cfg.status_page:
+        return FormSent(message=cfg.success_message)
+    until = datetime.now(UTC) + timedelta(days=form_status.DAYS)
+    token = form_status.issue(request.app.state.settings.secret_key, trig.id, thread_id, until)
+    return FormSent(message=cfg.success_message, status_token=token, status_until=until)
+
+
+@public_router.post("/form-status", response_model=form_status.FormStatus)
+async def read_form_status(
+    body: StatusAsk, request: Request, session: AsyncSession = Depends(get_session)
+) -> form_status.FormStatus:
+    """How a sent form is going, for the visitor who sent it: waiting, done, not accepted or stopped, and once it is
+    done the output fields the form's builder chose for this page. Nothing else of the run. The token is in the body,
+    so no access log keeps it. An unknown, changed or expired one, and one of a form whose status page was switched
+    off or that was deleted, answer the same 404."""
+    link = form_status.read(request.app.state.settings.secret_key, body.token)
+    trig = await session.get(Trigger, link.trigger_id) if link else None
+    org_id = await ScopeRepo(session).org_of("workflow", trig.workflow_id) if trig is not None else None
+    if link is None or trig is None or org_id is None:
+        raise NotFound(form_status.GONE)
+    # its own budget beside the form's: a page left open asks again, and must not keep its reader from sending
+    await admit(request, session, org_id, what="form", key=f"form-status:{trig.id}")
+    if await offboarding.closed(session, org_id):
+        raise NotFound(form_status.GONE)
+    locale = await i18n.page_locale(request, await TriggerService(session, request.app.state.keyring).project_of(trig))
+    return await form_status.status(session, request.app.state.runner, trig, link, locale)

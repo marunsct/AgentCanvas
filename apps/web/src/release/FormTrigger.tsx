@@ -16,6 +16,14 @@ export type FormDraft = {
   inputs: Record<string, string>; // a text field -> line, email or text
   required: string[]; // the fields that must be filled in
   submit_label: string; success_message: string;
+  status_page: boolean; // the visitor gets a page that says how it went
+  status_fields: string[]; // the output fields it shows once done
+};
+
+/** The fields a run of this workflow returns, as the server counts them (ir/contract.py `output_names`). */
+const outputsOf = (wf: WF | null | undefined): string[] => {
+  const chosen = (wf?.settings as { output_channels?: string[] | null } | undefined)?.output_channels;
+  return chosen?.length ? chosen : (wf?.state.channels ?? []).filter((c) => ["out", "inout"].includes(c.io ?? "inout")).map((c) => c.name);
 };
 
 /** A new form's settings: the workflow's main input fields, ticked, with no labels of their own yet. The button and the
@@ -26,7 +34,7 @@ export function draftFor(wf: WF | null, title = ""): FormDraft {
   const main = fields.filter((f) => f.primary);
   return {
     title: title || wf?.name || "Form", description: "", fields: (main.length ? main : fields).map((f) => f.name), labels: {}, help: {}, inputs: {}, required: [],
-    submit_label: "Send", success_message: "Thank you. We have received your answers.",
+    submit_label: "Send", success_message: "Thank you. We have received your answers.", status_page: false, status_fields: [],
   };
 }
 
@@ -41,6 +49,7 @@ export function configOf(d: FormDraft, all: InputField[]): Record<string, unknow
     labels: texts(d.labels), help: texts(d.help), inputs: texts(d.inputs),
     required: fields.filter((n) => d.required.includes(n)),
     submit_label: d.submit_label.trim() || "Send", success_message: d.success_message.trim() || "Thank you.",
+    status_page: d.status_page, status_fields: d.status_page ? d.status_fields : [],
   };
 }
 
@@ -58,10 +67,13 @@ export function draftOf(config: Record<string, unknown>, wf: WF | null): FormDra
     fields: Array.isArray(config.fields) ? (config.fields as string[]) : base.fields,
     labels: config.labels && typeof config.labels === "object" ? { ...(config.labels as Record<string, string>) } : {},
     submit_label: s("submit_label", base.submit_label), success_message: s("success_message", base.success_message),
+    status_page: config.status_page === true, status_fields: Array.isArray(config.status_fields) ? (config.status_fields as string[]) : [],
   };
 }
 
-function FormSettings({ draft, onChange, fields }: { draft: FormDraft; onChange: (d: FormDraft) => void; fields: InputField[] }) {
+function FormSettings({ draft, onChange, fields, outputs }: {
+  draft: FormDraft; onChange: (d: FormDraft) => void; fields: InputField[]; outputs: string[];
+}) {
   const t = useT();
   const set = (patch: Partial<FormDraft>) => onChange({ ...draft, ...patch });
   return (
@@ -107,6 +119,26 @@ function FormSettings({ draft, onChange, fields }: { draft: FormDraft; onChange:
           <input aria-label={t("formTrigger.thanksLabel")} value={draft.success_message} maxLength={500} onChange={(e) => set({ success_message: e.target.value })} />
         </label>
       </div>
+      <label className="row gap">
+        <input type="checkbox" checked={draft.status_page} onChange={(e) => set({ status_page: e.target.checked })} />
+        {t("formTrigger.status")}
+      </label>
+      {draft.status_page && (
+        <fieldset data-testid="form-status-fields">
+          <legend>{t("formTrigger.statusFields")}</legend>
+          {outputs.map((name) => {
+            const on = draft.status_fields.includes(name);
+            return (
+              <label key={name} className="row gap">
+                <input type="checkbox" checked={on}
+                  onChange={() => set({ status_fields: on ? draft.status_fields.filter((n) => n !== name) : [...draft.status_fields, name] })} />
+                <code>{name}</code>
+              </label>
+            );
+          })}
+          <p className="muted">{t("formTrigger.statusNote")}</p>
+        </fieldset>
+      )}
     </div>
   );
 }
@@ -129,7 +161,7 @@ export function NewFormTrigger({ onCreate, wf }: {
   return (
     <fieldset className="form-builder">
       <legend className="small">{t("formTrigger.legend")}</legend>
-      <FormSettings draft={draft} onChange={setDraft} fields={fields} />
+      <FormSettings draft={draft} onChange={setDraft} fields={fields} outputs={outputsOf(wf)} />
       <p className="small muted">{t("formTrigger.note")}</p>
       {none && <p className="small muted">{t("formTrigger.tickOne")}</p>}
       <div className="row gap">
@@ -180,7 +212,7 @@ export function FormRow({ t: trigger, act, onShown, wf }: {
       </div>
       {editing && (
         <div>
-          <FormSettings draft={draft} onChange={setDraft} fields={fields} />
+          <FormSettings draft={draft} onChange={setDraft} fields={fields} outputs={outputsOf(wf)} />
           <button type="button" className="small" onClick={() => void patch({ config: configOf(draft, fields) }).then(() => setEditing(false))}>{t("common.save")}</button>
         </div>
       )}

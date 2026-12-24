@@ -3,8 +3,10 @@
  * you once sent. A field people do not see catches robots. */
 import { useEffect, useMemo, useState } from "react";
 import { setPageLocale, useT } from "../i18n";
+import { formatDate } from "../i18n/format";
+import { CopyText } from "../release/CopyText";
 import { useInputDrafts, useInputForm } from "../run/InputForm";
-import { asWorkflow, fileFields, fileValue, type FormInfo, friendly, loadForm, sendForm, tokenFromPath } from "./form";
+import { asWorkflow, fileFields, fileValue, type FormInfo, type FormSent, friendly, loadForm, sendForm, statusPath, tokenFromPath } from "./form";
 
 export function FormPage() {
   const t = useT();
@@ -31,7 +33,7 @@ function FormView({ token, info }: { token: string; info: FormInfo }) {
   const [website, setWebsite] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<string | null>(null);
+  const [done, setDone] = useState<FormSent | null>(null);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (form.input === null || form.problem) { setError(form.problem ?? t("form.fixFields")); return; }
@@ -57,7 +59,8 @@ function FormView({ token, info }: { token: string; info: FormInfo }) {
     return (
       <main className="form-page">
         <h1>{info.title}</h1>
-        <p className="form-done" role="status" data-testid="form-done">{done}</p>
+        <p className="form-done" role="status" data-testid="form-done">{done.message}</p>
+        {done.status_token && <StatusLink token={done.status_token} until={done.status_until} />}
       </main>
     );
   }
@@ -83,5 +86,19 @@ function FormView({ token, info }: { token: string; info: FormInfo }) {
         <button type="submit" className="primary" disabled={sending}>{sending ? t("form.sending") : info.submit_label}</button>
       </form>
     </main>
+  );
+}
+
+/** Where the visitor can come back to: the page is theirs alone, and this is the only time its link is shown. */
+function StatusLink({ token, until }: { token: string; until?: string | null }) {
+  const t = useT();
+  return (
+    <section className="form-status-link" aria-label={t("form.status.title")} data-testid="form-status-link">
+      <p>{until ? t("form.status.keep", { date: formatDate(until, { dateStyle: "long" }) }) : t("form.status.keepIt")}</p>
+      <div className="row gap wrap">
+        <a className="button primary" href={statusPath(token)}>{t("form.status.open")}</a>
+        <CopyText text={`${location.origin}${statusPath(token)}`} label={t("form.status.link")} />
+      </div>
+    </section>
   );
 }

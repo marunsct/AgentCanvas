@@ -101,7 +101,7 @@
       "fields": ["name", "email", "request", "amount"],
       "labels": {"name": "Your name", "email": "Your e-mail address", "request": "What do you need, and why?", "amount": "What does it cost? (optional)"},
       "required": ["name", "email", "request"], "inputs": {"name": "line", "email": "email", "amount": "line"}, "help": {"email": "The decision is sent to this address."}, "submit_label": "Ask for approval",
-      "success_message": "Thank you. You will get an e-mail once your request is decided."
+      "success_message": "Thank you. You will get an e-mail once your request is decided.", "status_page": true
     }}
   ],
   "alerts": {"to": "alert_to", "events": ["failure"]},

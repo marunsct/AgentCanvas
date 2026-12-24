@@ -772,6 +772,15 @@ Under **Publish › Triggers & schedules**:
   (the operator's `AGENTCANVAS_RATE_LIMIT_PER_FORM_CLIENT`); a form whose workflow's new runs are on hold says it
   is not taking answers. Do not ask for passwords or card numbers on a form.
 
+  Tick **Give the visitor a page that says how it went** and whoever sends the form gets a private link
+  (`/f/status#…`) that works for 30 days. The page says *still in progress*, *done*, *not accepted* (a person rejected
+  it at an **Ask for approval** step) or *not finished*, and once it is done shows the output fields you tick under
+  *Also show there*. Nothing is ticked to begin with: some outputs, such as a summary for the approver, are not for the
+  visitor. The page never shows a reason, a step or a person, and a request that was not accepted shows no output.
+  Nobody else gets the link, and it is shown once. Switching the page off, or deleting the form, closes the links
+  given before. In the API: the answer to `POST /v1/forms/{token}` carries `status_token`, and `POST /v1/form-status`
+  (`{"token": …}`) reads it.
+
 - **When something happens in an app** starts a run for each new item in an app the organisation connected: a new
   e-mail in Gmail or Outlook, a new row in a Google Sheet, a new file in a Drive folder, a new issue in GitHub or
   Jira, a new contact or deal in HubSpot, a new record in Salesforce, a new incident in ServiceNow, a new ticket in

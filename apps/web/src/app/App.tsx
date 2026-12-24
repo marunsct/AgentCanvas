@@ -27,6 +27,7 @@ const SettingsPage = lazy(() => import("../settings/SettingsPage").then((m) => (
 const OAuthCallback = lazy(() => import("../settings/OAuthCallback").then((m) => ({ default: m.OAuthCallback })));
 const SharePage = lazy(() => import("../share/SharePage").then((m) => ({ default: m.SharePage })));
 const FormPage = lazy(() => import("../forms/FormPage").then((m) => ({ default: m.FormPage })));
+const FormStatusPage = lazy(() => import("../forms/FormStatusPage").then((m) => ({ default: m.FormStatusPage })));
 const RunSummaryPage = lazy(() => import("../summary/RunSummaryPage").then((m) => ({ default: m.RunSummaryPage })));
 const ApprovalLinkPage = lazy(() => import("../inbox/ApprovalLinkPage").then((m) => ({ default: m.ApprovalLinkPage })));
 const PlaygroundPage = lazy(() => import("../playground/PlaygroundPage").then((m) => ({ default: m.PlaygroundPage })));
@@ -126,6 +127,15 @@ export function App() {
       <>
         <GlobalErrors />
         <Suspense fallback={<p className="share-loading" role="status">Loading…</p>}><SharePage /></Suspense>
+      </>
+    );
+  }
+  // what became of a sent form (/f/status#<token>): the visitor's own page, public like the form
+  if (/^\/f\/status\/?$/.test(location.pathname)) {
+    return (
+      <>
+        <GlobalErrors />
+        <Suspense fallback={<p className="share-loading" role="status">Loading…</p>}><FormStatusPage /></Suspense>
       </>
     );
   }

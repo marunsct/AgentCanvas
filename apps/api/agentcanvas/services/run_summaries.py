@@ -99,7 +99,7 @@ def link_out(row: RunSummaryLink, public: bool = True) -> SummaryLinkOut:
     )  # fmt: skip
 
 
-async def _workflow_of(s: AsyncSession, run: Run, thread: Thread) -> Workflow:
+async def workflow_of(s: AsyncSession, run: Run, thread: Thread) -> Workflow:
     """The workflow version the run ran on (the draft, for a draft run whose version is gone)."""
     ir = None
     if run.workflow_version_id:
@@ -119,7 +119,7 @@ async def create(s: AsyncSession, run_id: str, body: SummaryLinkIn, user_id: str
     if run is None:
         raise NotFound(f"run '{run_id}' not found")
     thread = await s.get(Thread, run.thread_id)
-    wf = await _workflow_of(s, run, thread)  # type: ignore[arg-type]
+    wf = await workflow_of(s, run, thread)  # type: ignore[arg-type]
     known = {c.name for c in wf.state.channels}
     if bad := sorted(set(body.hidden) - known):
         raise InvalidInput(f"not a field of this workflow: {', '.join(bad)}")
@@ -203,7 +203,7 @@ class RunSummaryOut(BaseModel):
     locale: str = Field(default="en", description="the page's language (HELP-12)")
 
 
-def _outcome(task: InterruptTask) -> str:
+def outcome(task: InterruptTask) -> str:
     if task.status == "pending":
         return "waiting"
     if task.status != "decided":
@@ -243,6 +243,16 @@ async def _state_output(s: AsyncSession, runner: Any, wf: Workflow, run: Run) ->
     return {n: values[n] for n in output_names(wf) if n in values}
 
 
+async def output_of(s: AsyncSession, runner: Any, wf: Workflow, run: Run) -> Any:
+    """What a run returned, wherever it was kept."""
+    output = await s.scalar(select(Run.output).where(Run.id == run.id))
+    if output is None and isinstance(run.recording, dict):
+        output = run.recording.get("output")
+    if output is None and run.status == "success":  # a draft run's resume keeps neither: its saved state does
+        output = await _state_output(s, runner, wf, run)
+    return output
+
+
 async def summary(
     s: AsyncSession, runner: Any, link: RunSummaryLink, *, inside: bool, locale: str = "en"
 ) -> RunSummaryOut:
@@ -252,7 +262,7 @@ async def summary(
     thread = await s.get(Thread, run.thread_id) if run else None
     if run is None or thread is None:
         raise NotFound("this link does not open any more")
-    wf = await _workflow_of(s, run, thread)
+    wf = await workflow_of(s, run, thread)
     hidden = set(link.hidden or []) | set(wf.settings.trace_redact)
     shown_run = run
     if run.status == "interrupted":  # it paused: what continued it (an approval decided, a restart) is its outcome
@@ -260,11 +270,7 @@ async def summary(
             select(Run).where(Run.thread_id == run.thread_id, Run.id > run.id).order_by(Run.id.desc()).limit(1)
         )
         shown_run = later or run
-    output = await s.scalar(select(Run.output).where(Run.id == shown_run.id))
-    if output is None and isinstance(shown_run.recording, dict):
-        output = shown_run.recording.get("output")
-    if output is None and shown_run.status == "success":  # a draft run's resume keeps neither: its saved state does
-        output = await _state_output(s, runner, wf, shown_run)
+    output = await output_of(s, runner, wf, shown_run)
     first = await s.scalar(
         select(Run.recording).where(Run.thread_id == run.thread_id, Run.id <= run.id, Run.recording.is_not(None))
         .order_by(Run.id.desc()).limit(1)
@@ -321,7 +327,7 @@ async def summary(
             SummaryApproval(
                 step=(node.label or node.name) if node else i18n.t("summary.approval", locale),
                 kind=t.kind,
-                outcome=_outcome(t),
+                outcome=outcome(t),
                 decided_at=t.decided_at,
                 decided_by=deciders.get(t.decided_by or "") if inside else None,
             )
