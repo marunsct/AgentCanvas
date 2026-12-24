@@ -6,7 +6,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { apiFetch } from "../api/client";
 import type { ActionConnectionOut, ActionConnectionTest } from "../api/generated";
-import { PROJECT_ID } from "../api/queries";
+import { PROJECT_ID, useEnvironments } from "../api/queries";
 import { useCan } from "../api/session";
 import { ACTION_CONNECTIONS, useActionConnections } from "../inspector/ActionFields";
 import { confirmDialog, toast } from "../ui/dialog";
@@ -21,11 +21,13 @@ export interface Draft {
   scheme: string; header: string; hosts: string; test_url: string;
   channel: string; url: string; privateNetwork: boolean;
   secret: string;
+  environment: string; // "": every environment's (DEV-2)
 }
 
 export const EMPTY: Draft = {
   name: "", kind: "smtp", host: "", port: "587", security: "starttls", username: "", from: "",
   scheme: "bearer", header: "X-API-Key", hosts: "", test_url: "", channel: "", url: "", privateNetwork: false, secret: "",
+  environment: "",
 };
 
 const KIND_LABEL: Record<Kind, string> = {
@@ -44,7 +46,7 @@ const HOW: Partial<Record<Kind, string>> = {
 const SCHEMES: Record<string, string> = { bearer: "Bearer token", api_key: "API key in a header", basic: "User name and password" };
 
 /** The draft as the API takes it: only the settings of its kind (and of its sign-in scheme), the secret if typed. */
-export function toBody(d: Draft): { name: string; kind: Kind; config: Record<string, unknown>; secret?: Record<string, string> } {
+export function toBody(d: Draft): { name: string; kind: Kind; config: Record<string, unknown>; secret?: Record<string, string>; environment?: string } {
   const config: Record<string, unknown> = {};
   const put = (k: string, v: unknown) => { if (v !== "" && v !== undefined && !(Array.isArray(v) && !v.length)) config[k] = v; };
   let secret: Record<string, string> | undefined;
@@ -66,7 +68,7 @@ export function toBody(d: Draft): { name: string; kind: Kind; config: Record<str
     put("test_url", d.test_url.trim());
     if (d.secret) secret = { [d.scheme === "basic" ? "password" : "token"]: d.secret };
   }
-  return { name: d.name.trim(), kind: d.kind, config, ...(secret ? { secret } : {}) };
+  return { name: d.name.trim(), kind: d.kind, config, ...(secret ? { secret } : {}), ...(d.environment ? { environment: d.environment } : {}) };
 }
 
 /** A kept connection as a draft to change (its secret is never sent back, so it is left empty: empty keeps it). */
@@ -77,6 +79,7 @@ export function toDraft(c: ActionConnectionOut): Draft {
     security: s("security") || EMPTY.security, username: s("username"), from: s("from"), scheme: s("scheme") || EMPTY.scheme,
     header: s("header") || EMPTY.header, hosts: Array.isArray(c.config.hosts) ? (c.config.hosts as string[]).join(", ") : "",
     test_url: s("test_url"), channel: s("channel"), privateNetwork: c.config.allow_private_network === true,
+    environment: c.environment ?? "",
   };
 }
 
@@ -120,17 +123,20 @@ export function ActionConnections() {
       <p className="muted small">
         Where the steps that act send from: a mail server (Send email), how to sign in to a web service (HTTP request),
         and Slack, Teams or a webhook (Post message, Add row). Keys, passwords and webhook addresses are stored
-        encrypted and never shown again. Test runs never use them: they only say what they would send.
+        encrypted and never shown again. Test runs never use them: they only say what they would send. A connection
+        can be for one environment only: a deployment there uses it instead of the one for every environment with the
+        same name, so prod can post to the real channel and dev to a test one.
       </p>
       <QueryStatus q={list} what="the project's connections" />
       {list.data && list.data.length === 0 && <p className="empty-state">No connections yet. A Send email step without one uses the server's mail server, if it has one.</p>}
       {list.data && list.data.length > 0 && (
         <table className="table">
-          <thead><tr><th>Name</th><th>Kind</th><th>Status</th><th aria-label="actions" /></tr></thead>
+          <thead><tr><th>Name</th><th>Environment</th><th>Kind</th><th>Status</th><th aria-label="actions" /></tr></thead>
           <tbody>
             {list.data.map((c) => (
               <tr key={c.id}>
                 <td>{c.name}</td>
+                <td className={c.environment ? "" : "muted"}>{c.environment ?? "Every environment"}</td>
                 <td>{c.kind_label}{where(c) ? <span className="muted small"> · {where(c)}</span> : null}</td>
                 <td className={c.needs || c.status === "failed" ? "error-text" : c.status === "ok" ? "" : "muted"}
                   title={c.status_detail ?? undefined}>{c.needs ?? STATUS[c.status] ?? c.status}{c.status === "failed" && c.status_detail ? `: ${c.status_detail}` : ""}</td>
@@ -165,6 +171,7 @@ export function ActionConnections() {
 function ConnectionForm({ draft, setDraft, editing, pending, onSave, onCancel }: {
   draft: Draft; setDraft: (d: Draft) => void; editing: ActionConnectionOut | null; pending: boolean; onSave: () => void; onCancel: () => void;
 }) {
+  const envs = useEnvironments();
   const set = (part: Partial<Draft>) => setDraft({ ...draft, ...part });
   const text = (k: keyof Draft, label: string, placeholder = "", type = "text") => (
     <label className="stack">
@@ -193,6 +200,13 @@ function ConnectionForm({ draft, setDraft, editing, pending, onSave, onCancel }:
           <span>Kind</span>
           <select aria-label="Kind" value={draft.kind} disabled={Boolean(editing)} onChange={(e) => set({ kind: e.target.value as Kind })}>
             {(Object.keys(KIND_LABEL) as Kind[]).map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
+          </select>
+        </label>
+        <label className="stack">
+          <span>Environment</span>
+          <select aria-label="Environment" value={draft.environment} disabled={Boolean(editing)} onChange={(e) => set({ environment: e.target.value })}>
+            <option value="">Every environment</option>
+            {envs.map((e) => <option key={e} value={e}>Only {e}</option>)}
           </select>
         </label>
       </div>

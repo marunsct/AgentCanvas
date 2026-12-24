@@ -27,4 +27,20 @@ describe("Settings › Secrets", () => {
     fireEvent.click(await screen.findByLabelText("delete secret OLD_KEY"));
     await waitFor(() => expect(keys()).toContain("chat-models"));
   });
+
+  it("sets an environment's own value, shown beside the value for every environment", async () => {
+    const { apiFetch } = await import("../api/client");
+    const fetch = vi.mocked(apiFetch);
+    fetch.mockImplementation(async (path: string, init?: { method?: string }) =>
+      init?.method ? {} : path === "/org/settings" ? { offered_environments: ["dev", "prod"] }
+        : [{ name: "API_TOKEN", environment: null }, { name: "API_TOKEN", environment: "prod" }]);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={qc}><SecretsSettings /></QueryClientProvider>);
+    expect(await screen.findByLabelText("delete secret API_TOKEN in prod")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("set secret API_TOKEN in dev"));
+    expect((screen.getByLabelText("secret environment") as HTMLSelectElement).value).toBe("dev");
+    fireEvent.change(screen.getByLabelText("secret value"), { target: { value: "tok-dev-1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save secret" }));
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith("/projects/prj_default/secrets/API_TOKEN?environment=dev", { method: "PUT", json: { value: "tok-dev-1" } }));
+  });
 });

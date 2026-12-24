@@ -192,7 +192,13 @@ export function useSetup() {
 
 /** Names of the current project's secrets (values never leave the server). */
 export function useSecretNames() {
-  return useQuery({ queryKey: ["secrets"], queryFn: () => apiFetch<{ name: string }[]>(`/projects/${PROJECT_ID}/secrets`) });
+  return useQuery({ queryKey: ["secrets"], queryFn: () => apiFetch<{ name: string; environment?: string | null }[]>(`/projects/${PROJECT_ID}/secrets`) });
+}
+
+/** The environments a project's values can differ in (DEV-2): the organisation's list, or the usual three. */
+export function useEnvironments(): string[] {
+  const q = useQuery({ queryKey: ["org-settings"], queryFn: () => apiFetch<{ offered_environments?: string[] }>("/org/settings") });
+  return q.data?.offered_environments ?? ["dev", "staging", "prod"];
 }
 
 export function useTemplates() {
