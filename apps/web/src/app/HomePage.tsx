@@ -17,6 +17,7 @@ import { ModelGate, useModelReady } from "./ModelGate";
 import { TemplateGallery } from "./TemplateGallery";
 import { TemplatePreview } from "./TemplatePreview";
 import { WorkflowList } from "./WorkflowList";
+import { NextSteps } from "../guide/NextSteps";
 import type { InvitationOut as Invitation, KitOut, ModelHealth, SettingsOut as CopilotSettingsOut } from "../api/generated";
 import { toast } from "../ui/dialog";
 import { useModelHealth } from "../api/queries"; // the setup banner's model status
@@ -96,6 +97,12 @@ export function HomePage() {
             <Link to="/playground" className="button" data-testid="try-playground">Try a model in the playground</Link>
           </div>
         </section>
+      )}
+      {fresh && (
+        <details className="guided next-work" data-testid="home-next-steps">
+          <summary><b>After the first run: make it do real work</b></summary>
+          <NextSteps />
+        </details>
       )}
       {tourGate && <ModelGate what="The guided build" testId="tour-model-gate" health={health} onCancel={() => setTourGate(false)}
         onAnyway={() => { setTourGate(false); tour.mutate(); }} />}

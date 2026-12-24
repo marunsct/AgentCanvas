@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { useSetup } from "../api/queries";
 import { useEditor } from "../editor/store";
+import { useUi } from "../editor/ui";
+import { NextSteps } from "../guide/NextSteps";
 import { useRun } from "../run/runStore";
 import { currentStep, starterCommands, STEPS, type TutorRun } from "./steps";
 
@@ -95,7 +97,9 @@ export function Tutor() {
     return (
       <aside className="tutor" aria-label="guided build" data-testid="tutor">
         <h4>🎉 You built a human-in-the-loop agent workflow</h4>
-        <p className="small">Runs, data fields, paths and a person in the loop — the whole model. Next: try a template, save a run as a test case, or publish it with Publish in the top bar.</p>
+        <p className="small">Runs, data fields, paths and a person in the loop — the whole model. Next, make it do real work:</p>
+        <NextSteps compact onPublish={(tab) => useUi.getState().setPublish(tab)} />
+        <p className="small muted">Or try a template, save a run as a test case, or publish it with Publish in the top bar.</p>
         <div className="row gap"><Link to="/" className="small">Templates</Link><span className="spacer" /><button type="button" className="small" onClick={close}>Close</button></div>
       </aside>
     );

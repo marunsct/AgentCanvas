@@ -3,6 +3,7 @@ import { useEffect, useRef } from "react";
 import { useCopilot } from "../copilot/copilot";
 import { useEditor } from "../editor/store";
 import { useUi } from "../editor/ui";
+import { NextSteps } from "../guide/NextSteps";
 import { startTour, tourFor } from "../tutor/Tutor";
 
 const SEEN = "agentcanvas.helpSeen";
@@ -86,6 +87,9 @@ export function HelpDrawer() {
         <li>Click the coloured square marked <i>model</i> on the Ask AI block and choose <b>AI model</b>. Then click the Ask AI block's right-hand dot and choose <b>Finish</b>.</li>
         <li>Open the <b>Run</b> tab, type <code>{'{"question": "What is an AI agent?"}'}</code> and press <b>▶ Run</b>.</li>
       </ol>
+
+      <h4>Make it do real work</h4>
+      <NextSteps compact onPublish={(tab) => { close(); useUi.getState().setPublish(tab); }} />
 
       <h4>Getting unstuck</h4>
       <ul>

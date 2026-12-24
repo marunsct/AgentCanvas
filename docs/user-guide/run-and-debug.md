@@ -4,6 +4,10 @@
 
 Open the **Run** tab (or click **▶ Test** in the toolbar).
 
+Its top line lists the models the run will use and whether each answers now (**Answering**, **No key** with where to
+add it, **Not reachable**): a block that follows the project's model shows the project's model. A missing key or a
+stopped local server shows here, before the run, rather than as its error.
+
 - **Form** mode: a field for each input of the workflow (its state fields with *io* `in` or `inout`), typed by the
   field's type (text, number, yes/no, a list with one item per line, JSON for an object) and with the field's
   description under it. Fields the steps also write are under **More fields** and sent only once filled in. A
