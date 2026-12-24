@@ -505,7 +505,8 @@ async def test_graph_builds():
 @pytest.mark.parametrize("case", CASES, ids=[c["name"] for c in CASES] or None)
 async def test_saved_case(case):
     graph = await build(case["mocks"])
-    config = {{"configurable": {{"thread_id": "test"}}}}
+    # steps that send something only say what they would send
+    config = {{"configurable": {{"thread_id": "test", "agentcanvas_preview_actions": True}}}}
     status = "success"
     try:
         out = await graph.ainvoke(case["input"], config, context=case.get("context") or {{}})

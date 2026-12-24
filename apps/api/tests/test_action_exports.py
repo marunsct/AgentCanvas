@@ -229,6 +229,25 @@ def test_an_exported_flow_reaches_no_internal_address(framework, tmp_path, webho
     assert "private" in last["message"] or "internal" in last["message"] or "public" in last["message"], last
 
 
+def test_the_langgraph_project_replays_saved_cases_without_sending(tmp_path, webhook):
+    """Its tests used to run the saved cases for real: a case that reaches a Send step would have sent."""
+    url, got = webhook
+    connection = {"kind": "webhook", "config": {"allow_private_network": True}, "secret": {"url": url}}
+    wf = _wf("langchain", SENDS[1])
+    wf.nodes = [n for n in wf.nodes if n.id != "n_review"]
+    wf.edges = [e for e in wf.edges if e.source.node != "n_review"]
+    next(e for e in wf.edges if e.target.node == "n_review").target.node = "n_post"
+    case = {"name": "acts", "input": {"who": "Ada", "to": ""}, "mocks": {}, "expect": {"status": "success"}}
+    folder = _unpack(wf, tmp_path, [case])
+    assert "Support channel" not in (folder / ".env.example").read_text().split("\n", 1)[0]
+    env = {**os.environ, "AGENTCANVAS_CONNECTION_SUPPORT_CHANNEL": json.dumps(connection), "PYTHONPATH": "src"}
+    done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "no:xdist",
+                           "tests/test_smoke.py", "-k", "saved_case"], cwd=folder, env=env, capture_output=True,
+                          text=True, timeout=240, check=False)  # fmt: skip
+    assert done.returncode == 0 and "1 passed" in done.stdout, done.stdout + done.stderr
+    assert not got
+
+
 def test_the_doctor_needs_no_connection_for_a_demo(tmp_path):
     folder = _unpack(_wf("openai_agents", *SENDS), tmp_path)
     doctor = [sys.executable, "src/acts/checks.py", "--no-tools"]
