@@ -136,17 +136,19 @@ Delete Queue
 Oldest first, so reviewers work through the queue in order.
 
 - **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
-- **Clients:** Python `list_items`, TypeScript `listItems`
+- **Clients:** Python `list_items` (every page: `iter_list_items`), TypeScript `listItems`
+- **Pages:** `limit` and `cursor`; the next page's cursor is in `X-Next-Cursor` and `Link` headers
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `aq_id` | path | string | yes |  |
 | `status` | query | one of `"pending"`, `"done"`, `"all"` |  |  |
-| `limit` | query | integer |  |  |
+| `limit` | query | integer |  | at most this many |
+| `cursor` | query | string or null |  | where the page starts: the previous page's next cursor (opaque) |
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | array of [`ItemOut`](schemas.md#itemout) |
+| `200` | Successful Response Headers: `Link`, `X-Next-Cursor`. | array of [`ItemOut`](schemas.md#itemout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `POST /v1/annotation-queues/{aq_id}/items` { #add_items }
@@ -176,15 +178,18 @@ Add runs of the queue's workflow by hand (runs already in the queue are skipped)
 List Queues
 
 - **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
-- **Clients:** Python `list_queues`, TypeScript `listQueues`
+- **Clients:** Python `list_queues` (every page: `iter_list_queues`), TypeScript `listQueues`
+- **Pages:** `limit` and `cursor`; the next page's cursor is in `X-Next-Cursor` and `Link` headers
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `wf_id` | path | string | yes |  |
+| `limit` | query | integer or null |  | at most this many (default: all of them) |
+| `cursor` | query | string or null |  | where the page starts: the previous page's next cursor (opaque) |
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | array of [`QueueOut`](schemas.md#queueout) |
+| `200` | Successful Response Headers: `Link`, `X-Next-Cursor`. | array of [`QueueOut`](schemas.md#queueout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `POST /v1/workflows/{wf_id}/annotation-queues` { #create_queue }

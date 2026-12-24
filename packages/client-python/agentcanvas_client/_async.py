@@ -1668,10 +1668,11 @@ class AsyncOperations(AsyncBase):
     async def get_manifest(self, project_id: str, *, format: Literal["zip", "json"] | None = None, timeout: float | None = None) -> dict[str, Any] | bytes:
         r"""Get Manifest (`GET /v1/projects/{project_id}/manifest`).
 
-        The project as files: agentcanvas.yaml (variables, secret names, deployment pins, the organisation library
-        version it pins), and per workflow its
-        draft, layout, tests, triggers, gates, datasets, evaluators and online evaluators; the organisation's policies
-        for those who manage them. Never a secret's value, a trigger's secret, token or address.
+        The project as files: agentcanvas.yaml (variables, secret names, connections, deployment pins, the organisation
+        library version it pins), per workflow its draft, layout, tests, triggers, gates, datasets, evaluators and online
+        evaluators, its prompts, knowledge bases (settings and sources, not documents) and workspace code; the
+        organisation's policies for those who manage them. Never a secret's value, a connection's or a trigger's secret,
+        token or address.
 
         The server may take up to 5 minutes to answer; the client waits as long.
         """
@@ -1956,13 +1957,17 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("POST", "/v1/projects/import", json=body, keyed=True, idempotency_key=idempotency_key, hold=900, timeout=timeout)
 
-    async def inbox(self, *, status: Literal["pending", "decided", "expired", "withdrawn"] | None = None, workflow_id: str | None = None, limit: int | None = None, timeout: float | None = None) -> list[m.InterruptOut]:
+    async def inbox(self, *, status: Literal["pending", "decided", "expired", "withdrawn"] | None = None, workflow_id: str | None = None, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> list[m.InterruptOut]:
         r"""Inbox (`GET /v1/inbox`).
 
         What waits for a person (or was decided, expired, or withdrawn because the conversation moved past it), of
         the projects the caller sees, with whether they may decide each: by their role in its project.
         """
-        return await self._request("GET", "/v1/inbox", query={"status": status, "workflow_id": workflow_id, "limit": limit}, timeout=timeout)
+        return await self._request("GET", "/v1/inbox", query={"status": status, "workflow_id": workflow_id, "limit": limit, "cursor": cursor}, timeout=timeout)
+
+    def iter_inbox(self, *, status: Literal["pending", "decided", "expired", "withdrawn"] | None = None, workflow_id: str | None = None, limit: int | None = None, timeout: float | None = None) -> AsyncIterator[m.InterruptOut]:
+        r"""Every item of `inbox`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/inbox", query={"status": status, "workflow_id": workflow_id, "limit": limit}, timeout=timeout, envelope=False)
 
     async def index_runs(self, project_id: str, *, timeout: float | None = None) -> dict[str, int]:
         r"""Index Runs (`POST /v1/projects/{project_id}/runs/search/index`).
@@ -2001,9 +2006,13 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("GET", "/v1/ir-schema", timeout=timeout)
 
-    async def items(self, *, namespace: str, q: str | None = None, limit: int | None = None, timeout: float | None = None) -> list[m.MemoryItem]:
+    async def items(self, *, namespace: str, q: str | None = None, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> list[m.MemoryItem]:
         r"""Items (`GET /v1/memory/items`)."""
-        return await self._request("GET", "/v1/memory/items", query={"namespace": namespace, "q": q, "limit": limit}, timeout=timeout)
+        return await self._request("GET", "/v1/memory/items", query={"namespace": namespace, "q": q, "limit": limit, "cursor": cursor}, timeout=timeout)
+
+    def iter_items(self, *, namespace: str, q: str | None = None, limit: int | None = None, timeout: float | None = None) -> AsyncIterator[m.MemoryItem]:
+        r"""Every item of `items`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/memory/items", query={"namespace": namespace, "q": q, "limit": limit}, timeout=timeout, envelope=False)
 
     async def leave(self, wf_id: str, session_id: str, *, timeout: float | None = None) -> None:
         r"""Leave (`DELETE /v1/workflows/{wf_id}/presence/{session_id}`).
@@ -2012,12 +2021,16 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("DELETE", "/v1/workflows/{wf_id}/presence/{session_id}", path={"wf_id": wf_id, "session_id": session_id}, timeout=timeout)
 
-    async def list_action_connections(self, project_id: str, *, timeout: float | None = None) -> list[m.ActionConnectionOut]:
+    async def list_action_connections(self, project_id: str, *, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> list[m.ActionConnectionOut]:
         r"""List Action Connections (`GET /v1/projects/{project_id}/action-connections`).
 
         The project's action connections, by name (secrets are never returned: only which are set).
         """
-        return await self._request("GET", "/v1/projects/{project_id}/action-connections", path={"project_id": project_id}, timeout=timeout)
+        return await self._request("GET", "/v1/projects/{project_id}/action-connections", path={"project_id": project_id}, query={"limit": limit, "cursor": cursor}, timeout=timeout)
+
+    def iter_list_action_connections(self, project_id: str, *, limit: int | None = None, timeout: float | None = None) -> AsyncIterator[m.ActionConnectionOut]:
+        r"""Every item of `list_action_connections`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/projects/{project_id}/action-connections", path={"project_id": project_id}, query={"limit": limit}, timeout=timeout, envelope=False)
 
     async def list_agent_frameworks(self, *, timeout: float | None = None) -> list[m.AgentFrameworkOut]:
         r"""List Agent Frameworks (`GET /v1/agent-frameworks`).
@@ -2027,16 +2040,24 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("GET", "/v1/agent-frameworks", timeout=timeout)
 
-    async def list_alerts(self, wf_id: str, *, state: Literal["open", "all"] | None = None, timeout: float | None = None) -> list[m.AlertOut]:
+    async def list_alerts(self, wf_id: str, *, state: Literal["open", "all"] | None = None, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> list[m.AlertOut]:
         r"""List Alerts (`GET /v1/workflows/{wf_id}/alerts`)."""
-        return await self._request("GET", "/v1/workflows/{wf_id}/alerts", path={"wf_id": wf_id}, query={"state": state}, timeout=timeout)
+        return await self._request("GET", "/v1/workflows/{wf_id}/alerts", path={"wf_id": wf_id}, query={"state": state, "limit": limit, "cursor": cursor}, timeout=timeout)
 
-    async def list_app_runs(self, app_id: str, *, timeout: float | None = None) -> list[m.AppRunOut]:
+    def iter_list_alerts(self, wf_id: str, *, state: Literal["open", "all"] | None = None, limit: int | None = None, timeout: float | None = None) -> AsyncIterator[m.AlertOut]:
+        r"""Every item of `list_alerts`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/workflows/{wf_id}/alerts", path={"wf_id": wf_id}, query={"state": state, "limit": limit}, timeout=timeout, envelope=False)
+
+    async def list_app_runs(self, app_id: str, *, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> list[m.AppRunOut]:
         r"""List App Runs (`GET /v1/apps/{app_id}/runs`).
 
-        Your own runs of this app, newest first (the last 50): nobody else's.
+        Your own runs of this app, newest first: nobody else's.
         """
-        return await self._request("GET", "/v1/apps/{app_id}/runs", path={"app_id": app_id}, timeout=timeout)
+        return await self._request("GET", "/v1/apps/{app_id}/runs", path={"app_id": app_id}, query={"limit": limit, "cursor": cursor}, timeout=timeout)
+
+    def iter_list_app_runs(self, app_id: str, *, limit: int | None = None, timeout: float | None = None) -> AsyncIterator[m.AppRunOut]:
+        r"""Every item of `list_app_runs`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/apps/{app_id}/runs", path={"app_id": app_id}, query={"limit": limit}, timeout=timeout, envelope=False)
 
     async def list_app_summary_links(self, app_id: str, app_run_id: str, *, timeout: float | None = None) -> list[m.SummaryLinkOut]:
         r"""List App Summary Links (`GET /v1/apps/{app_id}/runs/{app_run_id}/summary-links`).
@@ -2045,12 +2066,16 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("GET", "/v1/apps/{app_id}/runs/{app_run_id}/summary-links", path={"app_id": app_id, "app_run_id": app_run_id}, timeout=timeout)
 
-    async def list_apps(self, *, timeout: float | None = None) -> list[m.AppCard]:
+    async def list_apps(self, *, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> list[m.AppCard]:
         r"""List Apps (`GET /v1/apps`).
 
         The apps shared with you: those of your organisation for everyone, and those of the projects you see.
         """
-        return await self._request("GET", "/v1/apps", timeout=timeout)
+        return await self._request("GET", "/v1/apps", query={"limit": limit, "cursor": cursor}, timeout=timeout)
+
+    def iter_list_apps(self, *, limit: int | None = None, timeout: float | None = None) -> AsyncIterator[m.AppCard]:
+        r"""Every item of `list_apps`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/apps", query={"limit": limit}, timeout=timeout, envelope=False)
 
     async def list_batch_rows(self, app_id: str, app_batch_id: str, *, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> m.BatchRowPage:
         r"""List Batch Rows (`GET /v1/apps/{app_id}/batches/{app_batch_id}/rows`).
@@ -2082,12 +2107,16 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("GET", "/v1/workflows/{wf_id}/bridges", path={"wf_id": wf_id}, query={"version": version}, timeout=timeout)
 
-    async def list_chunks(self, kb_id: str, doc_id: str, *, timeout: float | None = None) -> list[m.ChunkOut]:
+    async def list_chunks(self, kb_id: str, doc_id: str, *, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> list[m.ChunkOut]:
         r"""List Chunks (`GET /v1/knowledge/{kb_id}/documents/{doc_id}/chunks`).
 
-        How the document was split (the first 200 chunks).
+        How the document was split (200 chunks at a time).
         """
-        return await self._request("GET", "/v1/knowledge/{kb_id}/documents/{doc_id}/chunks", path={"kb_id": kb_id, "doc_id": doc_id}, timeout=timeout)
+        return await self._request("GET", "/v1/knowledge/{kb_id}/documents/{doc_id}/chunks", path={"kb_id": kb_id, "doc_id": doc_id}, query={"limit": limit, "cursor": cursor}, timeout=timeout)
+
+    def iter_list_chunks(self, kb_id: str, doc_id: str, *, limit: int | None = None, timeout: float | None = None) -> AsyncIterator[m.ChunkOut]:
+        r"""Every item of `list_chunks`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/knowledge/{kb_id}/documents/{doc_id}/chunks", path={"kb_id": kb_id, "doc_id": doc_id}, query={"limit": limit}, timeout=timeout, envelope=False)
 
     async def list_clients(self, *, timeout: float | None = None) -> m.ClientsOut:
         r"""List Clients (`GET /v1/connections/clients`).
@@ -2096,12 +2125,16 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("GET", "/v1/connections/clients", timeout=timeout)
 
-    async def list_connections(self, *, timeout: float | None = None) -> list[m.ConnectionOut]:
+    async def list_connections(self, *, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> list[m.ConnectionOut]:
         r"""List Connections (`GET /v1/connections`).
 
         Your connections and the organisation's service connections (admins also see everyone's).
         """
-        return await self._request("GET", "/v1/connections", timeout=timeout)
+        return await self._request("GET", "/v1/connections", query={"limit": limit, "cursor": cursor}, timeout=timeout)
+
+    def iter_list_connections(self, *, limit: int | None = None, timeout: float | None = None) -> AsyncIterator[m.ConnectionOut]:
+        r"""Every item of `list_connections`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/connections", query={"limit": limit}, timeout=timeout, envelope=False)
 
     async def list_connectors(self, *, timeout: float | None = None) -> m.ConnectorCatalogueOut:
         r"""List Connectors (`GET /v1/connectors`).
@@ -2110,12 +2143,16 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("GET", "/v1/connectors", timeout=timeout)
 
-    async def list_copilot_threads(self, wf_id: str, *, timeout: float | None = None) -> list[m.CopilotThreadOut]:
+    async def list_copilot_threads(self, wf_id: str, *, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> list[m.CopilotThreadOut]:
         r"""List Threads (`GET /v1/workflows/{wf_id}/copilot/threads`).
 
         The person's Copilot conversations about this workflow, newest first.
         """
-        return await self._request("GET", "/v1/workflows/{wf_id}/copilot/threads", path={"wf_id": wf_id}, timeout=timeout)
+        return await self._request("GET", "/v1/workflows/{wf_id}/copilot/threads", path={"wf_id": wf_id}, query={"limit": limit, "cursor": cursor}, timeout=timeout)
+
+    def iter_list_copilot_threads(self, wf_id: str, *, limit: int | None = None, timeout: float | None = None) -> AsyncIterator[m.CopilotThreadOut]:
+        r"""Every item of `list_copilot_threads`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/workflows/{wf_id}/copilot/threads", path={"wf_id": wf_id}, query={"limit": limit}, timeout=timeout, envelope=False)
 
     async def list_dataset_versions(self, ds_id: str, *, limit: int | None = None, cursor: str | None = None, before: int | None = None, timeout: float | None = None) -> list[m.DatasetVersionOut]:
         r"""List Dataset Versions (`GET /v1/datasets/{ds_id}/versions`).
@@ -2151,32 +2188,48 @@ class AsyncOperations(AsyncBase):
         r"""Every item of `list_deliveries`, a page (`limit` items) at a time."""
         return self._paginate("GET", "/v1/org/webhooks/{hook_id}/deliveries", path={"hook_id": hook_id}, query={"status": status, "limit": limit}, timeout=timeout, envelope=False)
 
-    async def list_deployment_keys(self, dep_id: str, *, timeout: float | None = None) -> list[m.DeploymentKeyOut]:
+    async def list_deployment_keys(self, dep_id: str, *, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> list[m.DeploymentKeyOut]:
         r"""List Deployment Keys (`GET /v1/deployments/{dep_id}/keys`).
 
         The deployment's API keys, newest first, with revoked and expired ones (builders).
         """
-        return await self._request("GET", "/v1/deployments/{dep_id}/keys", path={"dep_id": dep_id}, timeout=timeout)
+        return await self._request("GET", "/v1/deployments/{dep_id}/keys", path={"dep_id": dep_id}, query={"limit": limit, "cursor": cursor}, timeout=timeout)
+
+    def iter_list_deployment_keys(self, dep_id: str, *, limit: int | None = None, timeout: float | None = None) -> AsyncIterator[m.DeploymentKeyOut]:
+        r"""Every item of `list_deployment_keys`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/deployments/{dep_id}/keys", path={"dep_id": dep_id}, query={"limit": limit}, timeout=timeout, envelope=False)
 
     async def list_deployments(self, wf_id: str, *, timeout: float | None = None) -> list[m.DeploymentOut]:
         r"""List Deployments (`GET /v1/workflows/{wf_id}/deployments`)."""
         return await self._request("GET", "/v1/workflows/{wf_id}/deployments", path={"wf_id": wf_id}, timeout=timeout)
 
-    async def list_digests(self, project_id: str, *, limit: int | None = None, timeout: float | None = None) -> list[m.RunDigestOut]:
+    async def list_digests(self, project_id: str, *, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> list[m.RunDigestOut]:
         r"""List Digests (`GET /v1/projects/{project_id}/run-digests`).
 
         The project's weekly run digests, newest first. One is made each Monday for the week before, when the
         project had runs in it.
         """
-        return await self._request("GET", "/v1/projects/{project_id}/run-digests", path={"project_id": project_id}, query={"limit": limit}, timeout=timeout)
+        return await self._request("GET", "/v1/projects/{project_id}/run-digests", path={"project_id": project_id}, query={"limit": limit, "cursor": cursor}, timeout=timeout)
 
-    async def list_documents(self, kb_id: str, *, timeout: float | None = None) -> list[m.DocumentOut]:
+    def iter_list_digests(self, project_id: str, *, limit: int | None = None, timeout: float | None = None) -> AsyncIterator[m.RunDigestOut]:
+        r"""Every item of `list_digests`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/projects/{project_id}/run-digests", path={"project_id": project_id}, query={"limit": limit}, timeout=timeout, envelope=False)
+
+    async def list_documents(self, kb_id: str, *, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> list[m.DocumentOut]:
         r"""List Documents (`GET /v1/knowledge/{kb_id}/documents`)."""
-        return await self._request("GET", "/v1/knowledge/{kb_id}/documents", path={"kb_id": kb_id}, timeout=timeout)
+        return await self._request("GET", "/v1/knowledge/{kb_id}/documents", path={"kb_id": kb_id}, query={"limit": limit, "cursor": cursor}, timeout=timeout)
 
-    async def list_evaluators(self, wf_id: str, *, timeout: float | None = None) -> list[m.EvaluatorOut]:
+    def iter_list_documents(self, kb_id: str, *, limit: int | None = None, timeout: float | None = None) -> AsyncIterator[m.DocumentOut]:
+        r"""Every item of `list_documents`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/knowledge/{kb_id}/documents", path={"kb_id": kb_id}, query={"limit": limit}, timeout=timeout, envelope=False)
+
+    async def list_evaluators(self, wf_id: str, *, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> list[m.EvaluatorOut]:
         r"""List Evaluators (`GET /v1/workflows/{wf_id}/evaluators`)."""
-        return await self._request("GET", "/v1/workflows/{wf_id}/evaluators", path={"wf_id": wf_id}, timeout=timeout)
+        return await self._request("GET", "/v1/workflows/{wf_id}/evaluators", path={"wf_id": wf_id}, query={"limit": limit, "cursor": cursor}, timeout=timeout)
+
+    def iter_list_evaluators(self, wf_id: str, *, limit: int | None = None, timeout: float | None = None) -> AsyncIterator[m.EvaluatorOut]:
+        r"""Every item of `list_evaluators`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/workflows/{wf_id}/evaluators", path={"wf_id": wf_id}, query={"limit": limit}, timeout=timeout, envelope=False)
 
     async def list_experiments(self, wf_id: str, *, limit: int | None = None, cursor: str | None = None, before: str | None = None, timeout: float | None = None) -> list[m.ExperimentOut]:
         r"""List Experiments (`GET /v1/workflows/{wf_id}/experiments`).
@@ -2190,9 +2243,13 @@ class AsyncOperations(AsyncBase):
         r"""Every item of `list_experiments`, a page (`limit` items) at a time."""
         return self._paginate("GET", "/v1/workflows/{wf_id}/experiments", path={"wf_id": wf_id}, query={"limit": limit}, timeout=timeout, envelope=False)
 
-    async def list_files(self, project_id: str, *, timeout: float | None = None) -> list[m.WorkspaceFileOut]:
+    async def list_files(self, project_id: str, *, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> list[m.WorkspaceFileOut]:
         r"""List Files (`GET /v1/projects/{project_id}/files`)."""
-        return await self._request("GET", "/v1/projects/{project_id}/files", path={"project_id": project_id}, timeout=timeout)
+        return await self._request("GET", "/v1/projects/{project_id}/files", path={"project_id": project_id}, query={"limit": limit, "cursor": cursor}, timeout=timeout)
+
+    def iter_list_files(self, project_id: str, *, limit: int | None = None, timeout: float | None = None) -> AsyncIterator[m.WorkspaceFileOut]:
+        r"""Every item of `list_files`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/projects/{project_id}/files", path={"project_id": project_id}, query={"limit": limit}, timeout=timeout, envelope=False)
 
     async def list_gallery(self, *, timeout: float | None = None) -> m.GalleryOut:
         r"""List Gallery (`GET /v1/gallery`).
@@ -2210,12 +2267,16 @@ class AsyncOperations(AsyncBase):
         r"""List Groups (`GET /scim/v2/Groups`)."""
         return await self._request("GET", "/scim/v2/Groups", query={"filter": filter, "startIndex": startindex, "count": count, "excludedAttributes": excludedattributes}, timeout=timeout)
 
-    async def list_guard_connections(self, *, timeout: float | None = None) -> list[m.GuardConnectionOut]:
+    async def list_guard_connections(self, *, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> list[m.GuardConnectionOut]:
         r"""List Guard Connections (`GET /v1/org/guard-connections`).
 
         The organisation's guard connections, by name (keys are never returned: only which are set).
         """
-        return await self._request("GET", "/v1/org/guard-connections", timeout=timeout)
+        return await self._request("GET", "/v1/org/guard-connections", query={"limit": limit, "cursor": cursor}, timeout=timeout)
+
+    def iter_list_guard_connections(self, *, limit: int | None = None, timeout: float | None = None) -> AsyncIterator[m.GuardConnectionOut]:
+        r"""Every item of `list_guard_connections`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/org/guard-connections", query={"limit": limit}, timeout=timeout, envelope=False)
 
     async def list_guide(self, *, timeout: float | None = None) -> list[m.GuidePageRef]:
         r"""List Guide (`GET /v1/guide`).
@@ -2235,23 +2296,35 @@ class AsyncOperations(AsyncBase):
         r"""Every item of `list_incidents`, a page (`limit` items) at a time."""
         return self._paginate("GET", "/v1/org/incidents", query={"status": status, "deployment_id": deployment_id, "limit": limit}, timeout=timeout, envelope=True)
 
-    async def list_items(self, aq_id: str, *, status: Literal["pending", "done", "all"] | None = None, limit: int | None = None, timeout: float | None = None) -> list[m.ItemOut]:
+    async def list_items(self, aq_id: str, *, status: Literal["pending", "done", "all"] | None = None, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> list[m.ItemOut]:
         r"""List Items (`GET /v1/annotation-queues/{aq_id}/items`).
 
         Oldest first, so reviewers work through the queue in order.
         """
-        return await self._request("GET", "/v1/annotation-queues/{aq_id}/items", path={"aq_id": aq_id}, query={"status": status, "limit": limit}, timeout=timeout)
+        return await self._request("GET", "/v1/annotation-queues/{aq_id}/items", path={"aq_id": aq_id}, query={"status": status, "limit": limit, "cursor": cursor}, timeout=timeout)
 
-    async def list_knowledge_bases(self, project_id: str, *, timeout: float | None = None) -> list[m.KnowledgeBaseOut]:
+    def iter_list_items(self, aq_id: str, *, status: Literal["pending", "done", "all"] | None = None, limit: int | None = None, timeout: float | None = None) -> AsyncIterator[m.ItemOut]:
+        r"""Every item of `list_items`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/annotation-queues/{aq_id}/items", path={"aq_id": aq_id}, query={"status": status, "limit": limit}, timeout=timeout, envelope=False)
+
+    async def list_knowledge_bases(self, project_id: str, *, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> list[m.KnowledgeBaseOut]:
         r"""List Knowledge Bases (`GET /v1/projects/{project_id}/knowledge`)."""
-        return await self._request("GET", "/v1/projects/{project_id}/knowledge", path={"project_id": project_id}, timeout=timeout)
+        return await self._request("GET", "/v1/projects/{project_id}/knowledge", path={"project_id": project_id}, query={"limit": limit, "cursor": cursor}, timeout=timeout)
 
-    async def list_knowledge_sources(self, kb_id: str, *, timeout: float | None = None) -> list[m.SourceOut]:
+    def iter_list_knowledge_bases(self, project_id: str, *, limit: int | None = None, timeout: float | None = None) -> AsyncIterator[m.KnowledgeBaseOut]:
+        r"""Every item of `list_knowledge_bases`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/projects/{project_id}/knowledge", path={"project_id": project_id}, query={"limit": limit}, timeout=timeout, envelope=False)
+
+    async def list_knowledge_sources(self, kb_id: str, *, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> list[m.SourceOut]:
         r"""List Knowledge Sources (`GET /v1/knowledge/{kb_id}/sources`).
 
         The folders and buckets the knowledge base keeps in step with.
         """
-        return await self._request("GET", "/v1/knowledge/{kb_id}/sources", path={"kb_id": kb_id}, timeout=timeout)
+        return await self._request("GET", "/v1/knowledge/{kb_id}/sources", path={"kb_id": kb_id}, query={"limit": limit, "cursor": cursor}, timeout=timeout)
+
+    def iter_list_knowledge_sources(self, kb_id: str, *, limit: int | None = None, timeout: float | None = None) -> AsyncIterator[m.SourceOut]:
+        r"""Every item of `list_knowledge_sources`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/knowledge/{kb_id}/sources", path={"kb_id": kb_id}, query={"limit": limit}, timeout=timeout, envelope=False)
 
     async def list_legal_holds(self, *, released: bool | None = None, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> m.LegalHoldPage:
         r"""List Legal Holds (`GET /v1/org/legal-holds`).
@@ -2286,23 +2359,35 @@ class AsyncOperations(AsyncBase):
         r"""Every item of `list_members`, a page (`limit` items) at a time."""
         return self._paginate("GET", "/v1/org/members", query={"limit": limit}, timeout=timeout, envelope=False)
 
-    async def list_online(self, dep_id: str, *, timeout: float | None = None) -> list[m.OnlineOut]:
+    async def list_online(self, dep_id: str, *, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> list[m.OnlineOut]:
         r"""List Online (`GET /v1/deployments/{dep_id}/online-evaluators`)."""
-        return await self._request("GET", "/v1/deployments/{dep_id}/online-evaluators", path={"dep_id": dep_id}, timeout=timeout)
+        return await self._request("GET", "/v1/deployments/{dep_id}/online-evaluators", path={"dep_id": dep_id}, query={"limit": limit, "cursor": cursor}, timeout=timeout)
 
-    async def list_org_exports(self, *, timeout: float | None = None) -> list[m.ExportOut]:
+    def iter_list_online(self, dep_id: str, *, limit: int | None = None, timeout: float | None = None) -> AsyncIterator[m.OnlineOut]:
+        r"""Every item of `list_online`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/deployments/{dep_id}/online-evaluators", path={"dep_id": dep_id}, query={"limit": limit}, timeout=timeout, envelope=False)
+
+    async def list_org_exports(self, *, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> list[m.ExportOut]:
         r"""List Org Exports (`GET /v1/org/export`).
 
-        The organisation's exports, newest first (the last 20).
+        The organisation's exports, newest first.
         """
-        return await self._request("GET", "/v1/org/export", timeout=timeout)
+        return await self._request("GET", "/v1/org/export", query={"limit": limit, "cursor": cursor}, timeout=timeout)
 
-    async def list_org_guards(self, *, timeout: float | None = None) -> list[m.OrgGuardOut]:
+    def iter_list_org_exports(self, *, limit: int | None = None, timeout: float | None = None) -> AsyncIterator[m.ExportOut]:
+        r"""Every item of `list_org_exports`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/org/export", query={"limit": limit}, timeout=timeout, envelope=False)
+
+    async def list_org_guards(self, *, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> list[m.OrgGuardOut]:
         r"""List Org Guards (`GET /v1/org/guards`).
 
         The organisation's guards: checked on every run they cover, whatever the workflow says.
         """
-        return await self._request("GET", "/v1/org/guards", timeout=timeout)
+        return await self._request("GET", "/v1/org/guards", query={"limit": limit, "cursor": cursor}, timeout=timeout)
+
+    def iter_list_org_guards(self, *, limit: int | None = None, timeout: float | None = None) -> AsyncIterator[m.OrgGuardOut]:
+        r"""Every item of `list_org_guards`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/org/guards", query={"limit": limit}, timeout=timeout, envelope=False)
 
     async def list_org_models(self, *, timeout: float | None = None) -> m.OrgModelsOut:
         r"""List Org Models (`GET /v1/org/models`).
@@ -2319,12 +2404,16 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("GET", "/v1/org/permissions", timeout=timeout)
 
-    async def list_policies(self, *, timeout: float | None = None) -> list[m.PolicyOut]:
+    async def list_policies(self, *, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> list[m.PolicyOut]:
         r"""List Policies (`GET /v1/org/policies`).
 
         The organisation's workflow policies, checked by the validator and when publishing.
         """
-        return await self._request("GET", "/v1/org/policies", timeout=timeout)
+        return await self._request("GET", "/v1/org/policies", query={"limit": limit, "cursor": cursor}, timeout=timeout)
+
+    def iter_list_policies(self, *, limit: int | None = None, timeout: float | None = None) -> AsyncIterator[m.PolicyOut]:
+        r"""Every item of `list_policies`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/org/policies", query={"limit": limit}, timeout=timeout, envelope=False)
 
     async def list_project_batches(self, project_id: str, *, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> m.BatchPage:
         r"""List Project Batches (`GET /v1/projects/{project_id}/batches`).
@@ -2337,13 +2426,17 @@ class AsyncOperations(AsyncBase):
         r"""Every item of `list_project_batches`, a page (`limit` items) at a time."""
         return self._paginate("GET", "/v1/projects/{project_id}/batches", path={"project_id": project_id}, query={"limit": limit}, timeout=timeout, envelope=True)
 
-    async def list_project_members(self, project_id: str, *, timeout: float | None = None) -> list[m.ProjectMemberOut]:
+    async def list_project_members(self, project_id: str, *, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> list[m.ProjectMemberOut]:
         r"""List Project Members (`GET /v1/projects/{project_id}/members`).
 
         The people and SCIM groups bound to the project, with their role there. Organisation admins are admins of every
         project without being listed.
         """
-        return await self._request("GET", "/v1/projects/{project_id}/members", path={"project_id": project_id}, timeout=timeout)
+        return await self._request("GET", "/v1/projects/{project_id}/members", path={"project_id": project_id}, query={"limit": limit, "cursor": cursor}, timeout=timeout)
+
+    def iter_list_project_members(self, project_id: str, *, limit: int | None = None, timeout: float | None = None) -> AsyncIterator[m.ProjectMemberOut]:
+        r"""Every item of `list_project_members`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/projects/{project_id}/members", path={"project_id": project_id}, query={"limit": limit}, timeout=timeout, envelope=False)
 
     async def list_projects(self, *, workspace_id: str | None = None, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> list[m.ProjectOut]:
         r"""List Projects (`GET /v1/projects`).
@@ -2379,9 +2472,13 @@ class AsyncOperations(AsyncBase):
         r"""Every item of `list_prompts`, a page (`limit` items) at a time."""
         return self._paginate("GET", "/v1/projects/{project_id}/prompts", path={"project_id": project_id}, query={"limit": limit}, timeout=timeout, envelope=True)
 
-    async def list_queues(self, wf_id: str, *, timeout: float | None = None) -> list[m.QueueOut]:
+    async def list_queues(self, wf_id: str, *, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> list[m.QueueOut]:
         r"""List Queues (`GET /v1/workflows/{wf_id}/annotation-queues`)."""
-        return await self._request("GET", "/v1/workflows/{wf_id}/annotation-queues", path={"wf_id": wf_id}, timeout=timeout)
+        return await self._request("GET", "/v1/workflows/{wf_id}/annotation-queues", path={"wf_id": wf_id}, query={"limit": limit, "cursor": cursor}, timeout=timeout)
+
+    def iter_list_queues(self, wf_id: str, *, limit: int | None = None, timeout: float | None = None) -> AsyncIterator[m.QueueOut]:
+        r"""Every item of `list_queues`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/workflows/{wf_id}/annotation-queues", path={"wf_id": wf_id}, query={"limit": limit}, timeout=timeout, envelope=False)
 
     async def list_recipes(self, *, timeout: float | None = None) -> list[m.RecipeOut]:
         r"""List Recipes (`GET /v1/recipes`).
@@ -2390,9 +2487,13 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("GET", "/v1/recipes", timeout=timeout)
 
-    async def list_red_team_schedules(self, wf_id: str, *, timeout: float | None = None) -> list[m.ScheduleOut]:
+    async def list_red_team_schedules(self, wf_id: str, *, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> list[m.ScheduleOut]:
         r"""List Red Team Schedules (`GET /v1/workflows/{wf_id}/red-team/schedules`)."""
-        return await self._request("GET", "/v1/workflows/{wf_id}/red-team/schedules", path={"wf_id": wf_id}, timeout=timeout)
+        return await self._request("GET", "/v1/workflows/{wf_id}/red-team/schedules", path={"wf_id": wf_id}, query={"limit": limit, "cursor": cursor}, timeout=timeout)
+
+    def iter_list_red_team_schedules(self, wf_id: str, *, limit: int | None = None, timeout: float | None = None) -> AsyncIterator[m.ScheduleOut]:
+        r"""Every item of `list_red_team_schedules`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/workflows/{wf_id}/red-team/schedules", path={"wf_id": wf_id}, query={"limit": limit}, timeout=timeout, envelope=False)
 
     async def list_release_requests(self, *, status: Literal["pending", "approved", "rejected", "withdrawn", "expired"] | None = None, workflow_id: str | None = None, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> list[m.ReleaseRequestOut]:
         r"""List Release Requests (`GET /v1/release-requests`).
@@ -2444,23 +2545,35 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("GET", "/v1/org/environment-rules", timeout=timeout)
 
-    async def list_secrets(self, project_id: str, *, timeout: float | None = None) -> list[m.SecretOut]:
+    async def list_secrets(self, project_id: str, *, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> list[m.SecretOut]:
         r"""List Secrets (`GET /v1/projects/{project_id}/secrets`)."""
-        return await self._request("GET", "/v1/projects/{project_id}/secrets", path={"project_id": project_id}, timeout=timeout)
+        return await self._request("GET", "/v1/projects/{project_id}/secrets", path={"project_id": project_id}, query={"limit": limit, "cursor": cursor}, timeout=timeout)
 
-    async def list_service_account_tokens(self, sa_id: str, *, timeout: float | None = None) -> list[m.ServiceAccountTokenOut]:
+    def iter_list_secrets(self, project_id: str, *, limit: int | None = None, timeout: float | None = None) -> AsyncIterator[m.SecretOut]:
+        r"""Every item of `list_secrets`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/projects/{project_id}/secrets", path={"project_id": project_id}, query={"limit": limit}, timeout=timeout, envelope=False)
+
+    async def list_service_account_tokens(self, sa_id: str, *, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> list[m.ServiceAccountTokenOut]:
         r"""List Service Account Tokens (`GET /v1/org/service-accounts/{sa_id}/tokens`).
 
         The account's tokens, newest first: revoked, expired and exchanged ones too.
         """
-        return await self._request("GET", "/v1/org/service-accounts/{sa_id}/tokens", path={"sa_id": sa_id}, timeout=timeout)
+        return await self._request("GET", "/v1/org/service-accounts/{sa_id}/tokens", path={"sa_id": sa_id}, query={"limit": limit, "cursor": cursor}, timeout=timeout)
 
-    async def list_service_accounts(self, *, timeout: float | None = None) -> list[m.ServiceAccountOut]:
+    def iter_list_service_account_tokens(self, sa_id: str, *, limit: int | None = None, timeout: float | None = None) -> AsyncIterator[m.ServiceAccountTokenOut]:
+        r"""Every item of `list_service_account_tokens`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/org/service-accounts/{sa_id}/tokens", path={"sa_id": sa_id}, query={"limit": limit}, timeout=timeout, envelope=False)
+
+    async def list_service_accounts(self, *, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> list[m.ServiceAccountOut]:
         r"""List Service Accounts (`GET /v1/org/service-accounts`).
 
         The organisation's service accounts, by name (admins).
         """
-        return await self._request("GET", "/v1/org/service-accounts", timeout=timeout)
+        return await self._request("GET", "/v1/org/service-accounts", query={"limit": limit, "cursor": cursor}, timeout=timeout)
+
+    def iter_list_service_accounts(self, *, limit: int | None = None, timeout: float | None = None) -> AsyncIterator[m.ServiceAccountOut]:
+        r"""Every item of `list_service_accounts`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/org/service-accounts", query={"limit": limit}, timeout=timeout, envelope=False)
 
     async def list_summary_links(self, run_id: str, *, timeout: float | None = None) -> list[m.SummaryLinkOut]:
         r"""List Summary Links (`GET /v1/runs/{run_id}/summary-links`).
@@ -2476,12 +2589,16 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("GET", "/v1/projects/{project_id}/tables/{table_id}/rows", path={"project_id": project_id, "table_id": table_id}, query={"limit": limit, "offset": offset}, timeout=timeout)
 
-    async def list_tables(self, project_id: str, *, timeout: float | None = None) -> list[m.TableOut]:
+    async def list_tables(self, project_id: str, *, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> list[m.TableOut]:
         r"""List Tables (`GET /v1/projects/{project_id}/tables`).
 
         The project's tables, by name, with how many rows each has.
         """
-        return await self._request("GET", "/v1/projects/{project_id}/tables", path={"project_id": project_id}, timeout=timeout)
+        return await self._request("GET", "/v1/projects/{project_id}/tables", path={"project_id": project_id}, query={"limit": limit, "cursor": cursor}, timeout=timeout)
+
+    def iter_list_tables(self, project_id: str, *, limit: int | None = None, timeout: float | None = None) -> AsyncIterator[m.TableOut]:
+        r"""Every item of `list_tables`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/projects/{project_id}/tables", path={"project_id": project_id}, query={"limit": limit}, timeout=timeout, envelope=False)
 
     async def list_test_cases(self, wf_id: str, *, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> list[m.TestCaseOut]:
         r"""List Test Cases (`GET /v1/workflows/{wf_id}/test-cases`).
@@ -2506,9 +2623,13 @@ class AsyncOperations(AsyncBase):
         r"""Every item of `list_threads`, a page (`limit` items) at a time."""
         return self._paginate("GET", "/v1/threads", query={"workflow_id": workflow_id, "project_id": project_id, "status": status, "since": since, "until": until, "limit": limit}, timeout=timeout, envelope=True)
 
-    async def list_triggers(self, wf_id: str, *, timeout: float | None = None) -> list[m.TriggerOut]:
+    async def list_triggers(self, wf_id: str, *, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> list[m.TriggerOut]:
         r"""List Triggers (`GET /v1/workflows/{wf_id}/triggers`)."""
-        return await self._request("GET", "/v1/workflows/{wf_id}/triggers", path={"wf_id": wf_id}, timeout=timeout)
+        return await self._request("GET", "/v1/workflows/{wf_id}/triggers", path={"wf_id": wf_id}, query={"limit": limit, "cursor": cursor}, timeout=timeout)
+
+    def iter_list_triggers(self, wf_id: str, *, limit: int | None = None, timeout: float | None = None) -> AsyncIterator[m.TriggerOut]:
+        r"""Every item of `list_triggers`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/workflows/{wf_id}/triggers", path={"wf_id": wf_id}, query={"limit": limit}, timeout=timeout, envelope=False)
 
     async def list_unanswered(self, kb_id: str, *, days: int | None = None, limit: int | None = None, timeout: float | None = None) -> list[m.Unanswered]:
         r"""List Unanswered (`GET /v1/knowledge/{kb_id}/unanswered`).
@@ -2522,12 +2643,16 @@ class AsyncOperations(AsyncBase):
         r"""List Users (`GET /scim/v2/Users`)."""
         return await self._request("GET", "/scim/v2/Users", query={"filter": filter, "startIndex": startindex, "count": count}, timeout=timeout)
 
-    async def list_variables(self, project_id: str, *, timeout: float | None = None) -> list[m.VariableOut]:
+    async def list_variables(self, project_id: str, *, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> list[m.VariableOut]:
         r"""List Variables (`GET /v1/projects/{project_id}/variables`).
 
         The project's variables: each value for every environment and each environment's own, by name.
         """
-        return await self._request("GET", "/v1/projects/{project_id}/variables", path={"project_id": project_id}, timeout=timeout)
+        return await self._request("GET", "/v1/projects/{project_id}/variables", path={"project_id": project_id}, query={"limit": limit, "cursor": cursor}, timeout=timeout)
+
+    def iter_list_variables(self, project_id: str, *, limit: int | None = None, timeout: float | None = None) -> AsyncIterator[m.VariableOut]:
+        r"""Every item of `list_variables`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/projects/{project_id}/variables", path={"project_id": project_id}, query={"limit": limit}, timeout=timeout, envelope=False)
 
     async def list_versions(self, wf_id: str, *, limit: int | None = None, cursor: str | None = None, before: str | None = None, timeout: float | None = None) -> list[m.VersionOut]:
         r"""List Versions (`GET /v1/workflows/{wf_id}/versions`).
@@ -2659,13 +2784,17 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("GET", "/v1/me/invitations", timeout=timeout)
 
-    async def my_sessions(self, *, timeout: float | None = None) -> list[m.SessionOut]:
+    async def my_sessions(self, *, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> list[m.SessionOut]:
         r"""My Sessions (`GET /v1/me/sessions`).
 
         Your web sessions (cookie sessions): where and when you signed in and last used each, newest first, with
         those that ended in the last 30 days. Empty when the web app keeps its tokens itself (token sessions).
         """
-        return await self._request("GET", "/v1/me/sessions", timeout=timeout)
+        return await self._request("GET", "/v1/me/sessions", query={"limit": limit, "cursor": cursor}, timeout=timeout)
+
+    def iter_my_sessions(self, *, limit: int | None = None, timeout: float | None = None) -> AsyncIterator[m.SessionOut]:
+        r"""Every item of `my_sessions`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/me/sessions", query={"limit": limit}, timeout=timeout, envelope=False)
 
     async def my_tokens(self, *, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> list[m.TokenOut]:
         r"""My Tokens (`GET /v1/me/tokens`).
@@ -2679,9 +2808,13 @@ class AsyncOperations(AsyncBase):
         r"""Every item of `my_tokens`, a page (`limit` items) at a time."""
         return self._paginate("GET", "/v1/me/tokens", query={"limit": limit}, timeout=timeout, envelope=False)
 
-    async def namespaces(self, *, prefix: str | None = None, timeout: float | None = None) -> list[m.NamespaceOut]:
+    async def namespaces(self, *, prefix: str | None = None, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> list[m.NamespaceOut]:
         r"""Namespaces (`GET /v1/memory/namespaces`)."""
-        return await self._request("GET", "/v1/memory/namespaces", query={"prefix": prefix}, timeout=timeout)
+        return await self._request("GET", "/v1/memory/namespaces", query={"prefix": prefix, "limit": limit, "cursor": cursor}, timeout=timeout)
+
+    def iter_namespaces(self, *, prefix: str | None = None, limit: int | None = None, timeout: float | None = None) -> AsyncIterator[m.NamespaceOut]:
+        r"""Every item of `namespaces`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/memory/namespaces", query={"prefix": prefix, "limit": limit}, timeout=timeout, envelope=False)
 
     async def new_chat(self, wf_id: str, *, timeout: float | None = None) -> None:
         r"""New Chat (`DELETE /v1/workflows/{wf_id}/copilot`).
@@ -2916,13 +3049,17 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("POST", "/v1/mcp-registry/probe", json=body, timeout=timeout)
 
-    async def project_live(self, project_id: str, *, timeout: float | None = None) -> list[m.WorkflowLiveOut]:
+    async def project_live(self, project_id: str, *, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> list[m.WorkflowLiveOut]:
         r"""Project Live (`GET /v1/projects/{project_id}/live`).
 
         Every workflow of the project, newest change first, with its deployments (version, addresses, share link),
         triggers (next and last run of a schedule, a webhook's address) and last run. Reads no workflow definitions.
         """
-        return await self._request("GET", "/v1/projects/{project_id}/live", path={"project_id": project_id}, timeout=timeout)
+        return await self._request("GET", "/v1/projects/{project_id}/live", path={"project_id": project_id}, query={"limit": limit, "cursor": cursor}, timeout=timeout)
+
+    def iter_project_live(self, project_id: str, *, limit: int | None = None, timeout: float | None = None) -> AsyncIterator[m.WorkflowLiveOut]:
+        r"""Every item of `project_live`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/projects/{project_id}/live", path={"project_id": project_id}, query={"limit": limit}, timeout=timeout, envelope=False)
 
     async def project_model_health(self, project_id: str, *, model: str | None = None, timeout: float | None = None) -> m.ModelHealth:
         r"""Project Model Health (`GET /v1/projects/{project_id}/model-health`).
@@ -3536,13 +3673,17 @@ class AsyncOperations(AsyncBase):
         """
         return await self._stream("GET", "/v1/runs/{run_id}/events", path={"run_id": run_id}, query={"after": after}, timeout=timeout)
 
-    async def run_holds(self, *, timeout: float | None = None) -> list[m.RunHoldOut]:
+    async def run_holds(self, *, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> list[m.RunHoldOut]:
         r"""Run Holds (`GET /v1/org/runs/holds`).
 
         The holds on new runs in force now: while one is on, the runs it covers are refused when they start (409
         `runs-held`), and schedules and webhooks skip.
         """
-        return await self._request("GET", "/v1/org/runs/holds", timeout=timeout)
+        return await self._request("GET", "/v1/org/runs/holds", query={"limit": limit, "cursor": cursor}, timeout=timeout)
+
+    def iter_run_holds(self, *, limit: int | None = None, timeout: float | None = None) -> AsyncIterator[m.RunHoldOut]:
+        r"""Every item of `run_holds`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/org/runs/holds", query={"limit": limit}, timeout=timeout, envelope=False)
 
     async def run_test_cases(self, wf_id: str, body: m.TestRunIn, *, timeout: float | None = None) -> m.TestRunOut:
         r"""Run Test Cases (`POST /v1/workflows/{wf_id}/test-cases/run`).
@@ -4058,20 +4199,35 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("GET", "/v1/threads/{thread_id}/checkpoints/{checkpoint_id}", path={"thread_id": thread_id, "checkpoint_id": checkpoint_id}, timeout=timeout)
 
-    async def thread_history(self, thread_id: str, *, limit: int | None = None, include_values: bool | None = None, timeout: float | None = None) -> list[dict[str, Any]]:
-        r"""Thread History (`GET /v1/threads/{thread_id}/history`)."""
-        return await self._request("GET", "/v1/threads/{thread_id}/history", path={"thread_id": thread_id}, query={"limit": limit, "include_values": include_values}, timeout=timeout)
+    async def thread_history(self, thread_id: str, *, include_values: bool | None = None, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> list[dict[str, Any]]:
+        r"""Thread History (`GET /v1/threads/{thread_id}/history`).
 
-    async def thread_runs(self, thread_id: str, *, timeout: float | None = None) -> list[m.RunOut]:
+        The states the conversation went through, newest first. The cursor is a checkpoint's id.
+        """
+        return await self._request("GET", "/v1/threads/{thread_id}/history", path={"thread_id": thread_id}, query={"include_values": include_values, "limit": limit, "cursor": cursor}, timeout=timeout)
+
+    def iter_thread_history(self, thread_id: str, *, include_values: bool | None = None, limit: int | None = None, timeout: float | None = None) -> AsyncIterator[dict[str, Any]]:
+        r"""Every item of `thread_history`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/threads/{thread_id}/history", path={"thread_id": thread_id}, query={"include_values": include_values, "limit": limit}, timeout=timeout, envelope=False)
+
+    async def thread_runs(self, thread_id: str, *, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> list[m.RunOut]:
         r"""Thread Runs (`GET /v1/threads/{thread_id}/runs`)."""
-        return await self._request("GET", "/v1/threads/{thread_id}/runs", path={"thread_id": thread_id}, timeout=timeout)
+        return await self._request("GET", "/v1/threads/{thread_id}/runs", path={"thread_id": thread_id}, query={"limit": limit, "cursor": cursor}, timeout=timeout)
 
-    async def thread_scores(self, thread_id: str, *, timeout: float | None = None) -> list[m.ScoreOut]:
+    def iter_thread_runs(self, thread_id: str, *, limit: int | None = None, timeout: float | None = None) -> AsyncIterator[m.RunOut]:
+        r"""Every item of `thread_runs`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/threads/{thread_id}/runs", path={"thread_id": thread_id}, query={"limit": limit}, timeout=timeout, envelope=False)
+
+    async def thread_scores(self, thread_id: str, *, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> list[m.ScoreOut]:
         r"""Thread Scores (`GET /v1/threads/{thread_id}/scores`).
 
         Every score given to the thread's runs (online evaluators, feedback, reviewers), oldest first.
         """
-        return await self._request("GET", "/v1/threads/{thread_id}/scores", path={"thread_id": thread_id}, timeout=timeout)
+        return await self._request("GET", "/v1/threads/{thread_id}/scores", path={"thread_id": thread_id}, query={"limit": limit, "cursor": cursor}, timeout=timeout)
+
+    def iter_thread_scores(self, thread_id: str, *, limit: int | None = None, timeout: float | None = None) -> AsyncIterator[m.ScoreOut]:
+        r"""Every item of `thread_scores`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/threads/{thread_id}/scores", path={"thread_id": thread_id}, query={"limit": limit}, timeout=timeout, envelope=False)
 
     async def thread_trajectory(self, thread_id: str, *, timeout: float | None = None) -> m.ThreadTrajectory:
         r"""Thread Trajectory (`GET /v1/threads/{thread_id}/trajectory`).

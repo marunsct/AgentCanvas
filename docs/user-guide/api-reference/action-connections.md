@@ -17,15 +17,18 @@ The 5 endpoints of this area, as the server of this release describes them. What
 The project's action connections, by name (secrets are never returned: only which are set).
 
 - **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
-- **Clients:** Python `list_action_connections`, TypeScript `listActionConnections`
+- **Clients:** Python `list_action_connections` (every page: `iter_list_action_connections`), TypeScript `listActionConnections`
+- **Pages:** `limit` and `cursor`; the next page's cursor is in `X-Next-Cursor` and `Link` headers
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `project_id` | path | string | yes |  |
+| `limit` | query | integer or null |  | at most this many (default: all of them) |
+| `cursor` | query | string or null |  | where the page starts: the previous page's next cursor (opaque) |
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | array of [`ActionConnectionOut`](schemas.md#actionconnectionout) |
+| `200` | Successful Response Headers: `Link`, `X-Next-Cursor`. | array of [`ActionConnectionOut`](schemas.md#actionconnectionout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `POST /v1/projects/{project_id}/action-connections` { #create_action_connection }

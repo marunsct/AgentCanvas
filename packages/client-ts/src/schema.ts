@@ -3265,7 +3265,7 @@ export interface ManifestImportOut {
 export interface ManifestItemOut {
   action: "create" | "update" | "delete" | "none";
   diff?: ManifestDiffOut[];
-  /** variable, secret, prompt, library, workflow, evaluator, dataset, test_case, trigger, gate, online_evaluator, deployment or policy */
+  /** variable, secret, connection, prompt, library, knowledge_base, knowledge_source, workflow, code, evaluator, dataset, test_case, trigger, gate, online_evaluator, deployment or policy */
   kind: string;
   /** its name: a workflow's folder, then the item's own (support-bot/exact-answer) */
   name: string;

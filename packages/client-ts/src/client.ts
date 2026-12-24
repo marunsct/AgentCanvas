@@ -2065,10 +2065,11 @@ export class AgentCanvasClient extends BaseClient {
   /**
    * Get Manifest (`GET /v1/projects/{project_id}/manifest`).
    *
-   * The project as files: agentcanvas.yaml (variables, secret names, deployment pins, the organisation library
-   * version it pins), and per workflow its
-   * draft, layout, tests, triggers, gates, datasets, evaluators and online evaluators; the organisation's policies
-   * for those who manage them. Never a secret's value, a trigger's secret, token or address.
+   * The project as files: agentcanvas.yaml (variables, secret names, connections, deployment pins, the organisation
+   * library version it pins), per workflow its draft, layout, tests, triggers, gates, datasets, evaluators and online
+   * evaluators, its prompts, knowledge bases (settings and sources, not documents) and workspace code; the
+   * organisation's policies for those who manage them. Never a secret's value, a connection's or a trigger's secret,
+   * token or address.
    *
    * The server may take up to 5 minutes to answer; the client waits as long.
    */
@@ -2435,8 +2436,13 @@ export class AgentCanvasClient extends BaseClient {
    * What waits for a person (or was decided, expired, or withdrawn because the conversation moved past it), of
    * the projects the caller sees, with whether they may decide each: by their role in its project.
    */
-  inbox(options: CallOptions & { query?: { status?: "pending" | "decided" | "expired" | "withdrawn"; workflow_id?: string | null; limit?: number } } = {}): Promise<S.InterruptOut[]> {
+  inbox(options: CallOptions & { query?: { status?: "pending" | "decided" | "expired" | "withdrawn"; workflow_id?: string | null; limit?: number; cursor?: string | null } } = {}): Promise<S.InterruptOut[]> {
     return this.request("GET", "/v1/inbox", { ...options });
+  }
+
+  /** Every item of `inbox`, a page (`limit` items) at a time. */
+  iterInbox(options: CallOptions & { query?: { status?: "pending" | "decided" | "expired" | "withdrawn"; workflow_id?: string | null; limit?: number } } = {}): AsyncGenerator<S.InterruptOut> {
+    return this.paginate("GET", "/v1/inbox", { ...options }, false);
   }
 
   /**
@@ -2486,8 +2492,13 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /** Items (`GET /v1/memory/items`). */
-  items(options: CallOptions & { query: { namespace: string; q?: string | null; limit?: number } }): Promise<S.MemoryItem[]> {
+  items(options: CallOptions & { query: { namespace: string; q?: string | null; limit?: number; cursor?: string | null } }): Promise<S.MemoryItem[]> {
     return this.request("GET", "/v1/memory/items", { ...options });
+  }
+
+  /** Every item of `items`, a page (`limit` items) at a time. */
+  iterItems(options: CallOptions & { query: { namespace: string; q?: string | null; limit?: number } }): AsyncGenerator<S.MemoryItem> {
+    return this.paginate("GET", "/v1/memory/items", { ...options }, false);
   }
 
   /**
@@ -2504,8 +2515,13 @@ export class AgentCanvasClient extends BaseClient {
    *
    * The project's action connections, by name (secrets are never returned: only which are set).
    */
-  listActionConnections(projectId: string, options: CallOptions = {}): Promise<S.ActionConnectionOut[]> {
+  listActionConnections(projectId: string, options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.ActionConnectionOut[]> {
     return this.request("GET", "/v1/projects/{project_id}/action-connections", { ...options, path: { project_id: projectId } });
+  }
+
+  /** Every item of `listActionConnections`, a page (`limit` items) at a time. */
+  iterListActionConnections(projectId: string, options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.ActionConnectionOut> {
+    return this.paginate("GET", "/v1/projects/{project_id}/action-connections", { ...options, path: { project_id: projectId } }, false);
   }
 
   /**
@@ -2519,17 +2535,27 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /** List Alerts (`GET /v1/workflows/{wf_id}/alerts`). */
-  listAlerts(wfId: string, options: CallOptions & { query?: { state?: "open" | "all" } } = {}): Promise<S.AlertOut[]> {
+  listAlerts(wfId: string, options: CallOptions & { query?: { state?: "open" | "all"; limit?: number; cursor?: string | null } } = {}): Promise<S.AlertOut[]> {
     return this.request("GET", "/v1/workflows/{wf_id}/alerts", { ...options, path: { wf_id: wfId } });
+  }
+
+  /** Every item of `listAlerts`, a page (`limit` items) at a time. */
+  iterListAlerts(wfId: string, options: CallOptions & { query?: { state?: "open" | "all"; limit?: number } } = {}): AsyncGenerator<S.AlertOut> {
+    return this.paginate("GET", "/v1/workflows/{wf_id}/alerts", { ...options, path: { wf_id: wfId } }, false);
   }
 
   /**
    * List App Runs (`GET /v1/apps/{app_id}/runs`).
    *
-   * Your own runs of this app, newest first (the last 50): nobody else's.
+   * Your own runs of this app, newest first: nobody else's.
    */
-  listAppRuns(appId: string, options: CallOptions = {}): Promise<S.AppRunOut[]> {
+  listAppRuns(appId: string, options: CallOptions & { query?: { limit?: number; cursor?: string | null } } = {}): Promise<S.AppRunOut[]> {
     return this.request("GET", "/v1/apps/{app_id}/runs", { ...options, path: { app_id: appId } });
+  }
+
+  /** Every item of `listAppRuns`, a page (`limit` items) at a time. */
+  iterListAppRuns(appId: string, options: CallOptions & { query?: { limit?: number } } = {}): AsyncGenerator<S.AppRunOut> {
+    return this.paginate("GET", "/v1/apps/{app_id}/runs", { ...options, path: { app_id: appId } }, false);
   }
 
   /**
@@ -2546,8 +2572,13 @@ export class AgentCanvasClient extends BaseClient {
    *
    * The apps shared with you: those of your organisation for everyone, and those of the projects you see.
    */
-  listApps(options: CallOptions = {}): Promise<S.AppCard[]> {
+  listApps(options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.AppCard[]> {
     return this.request("GET", "/v1/apps", { ...options });
+  }
+
+  /** Every item of `listApps`, a page (`limit` items) at a time. */
+  iterListApps(options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.AppCard> {
+    return this.paginate("GET", "/v1/apps", { ...options }, false);
   }
 
   /**
@@ -2591,10 +2622,15 @@ export class AgentCanvasClient extends BaseClient {
   /**
    * List Chunks (`GET /v1/knowledge/{kb_id}/documents/{doc_id}/chunks`).
    *
-   * How the document was split (the first 200 chunks).
+   * How the document was split (200 chunks at a time).
    */
-  listChunks(kbId: string, docId: string, options: CallOptions = {}): Promise<S.ChunkOut[]> {
+  listChunks(kbId: string, docId: string, options: CallOptions & { query?: { limit?: number; cursor?: string | null } } = {}): Promise<S.ChunkOut[]> {
     return this.request("GET", "/v1/knowledge/{kb_id}/documents/{doc_id}/chunks", { ...options, path: { kb_id: kbId, doc_id: docId } });
+  }
+
+  /** Every item of `listChunks`, a page (`limit` items) at a time. */
+  iterListChunks(kbId: string, docId: string, options: CallOptions & { query?: { limit?: number } } = {}): AsyncGenerator<S.ChunkOut> {
+    return this.paginate("GET", "/v1/knowledge/{kb_id}/documents/{doc_id}/chunks", { ...options, path: { kb_id: kbId, doc_id: docId } }, false);
   }
 
   /**
@@ -2611,8 +2647,13 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Your connections and the organisation's service connections (admins also see everyone's).
    */
-  listConnections(options: CallOptions = {}): Promise<S.ConnectionOut[]> {
+  listConnections(options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.ConnectionOut[]> {
     return this.request("GET", "/v1/connections", { ...options });
+  }
+
+  /** Every item of `listConnections`, a page (`limit` items) at a time. */
+  iterListConnections(options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.ConnectionOut> {
+    return this.paginate("GET", "/v1/connections", { ...options }, false);
   }
 
   /**
@@ -2629,8 +2670,13 @@ export class AgentCanvasClient extends BaseClient {
    *
    * The person's Copilot conversations about this workflow, newest first.
    */
-  listCopilotThreads(wfId: string, options: CallOptions = {}): Promise<S.CopilotThreadOut[]> {
+  listCopilotThreads(wfId: string, options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.CopilotThreadOut[]> {
     return this.request("GET", "/v1/workflows/{wf_id}/copilot/threads", { ...options, path: { wf_id: wfId } });
+  }
+
+  /** Every item of `listCopilotThreads`, a page (`limit` items) at a time. */
+  iterListCopilotThreads(wfId: string, options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.CopilotThreadOut> {
+    return this.paginate("GET", "/v1/workflows/{wf_id}/copilot/threads", { ...options, path: { wf_id: wfId } }, false);
   }
 
   /**
@@ -2681,8 +2727,13 @@ export class AgentCanvasClient extends BaseClient {
    *
    * The deployment's API keys, newest first, with revoked and expired ones (builders).
    */
-  listDeploymentKeys(depId: string, options: CallOptions = {}): Promise<S.DeploymentKeyOut[]> {
+  listDeploymentKeys(depId: string, options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.DeploymentKeyOut[]> {
     return this.request("GET", "/v1/deployments/{dep_id}/keys", { ...options, path: { dep_id: depId } });
+  }
+
+  /** Every item of `listDeploymentKeys`, a page (`limit` items) at a time. */
+  iterListDeploymentKeys(depId: string, options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.DeploymentKeyOut> {
+    return this.paginate("GET", "/v1/deployments/{dep_id}/keys", { ...options, path: { dep_id: depId } }, false);
   }
 
   /** List Deployments (`GET /v1/workflows/{wf_id}/deployments`). */
@@ -2696,18 +2747,33 @@ export class AgentCanvasClient extends BaseClient {
    * The project's weekly run digests, newest first. One is made each Monday for the week before, when the
    * project had runs in it.
    */
-  listDigests(projectId: string, options: CallOptions & { query?: { limit?: number } } = {}): Promise<S.RunDigestOut[]> {
+  listDigests(projectId: string, options: CallOptions & { query?: { limit?: number; cursor?: string | null } } = {}): Promise<S.RunDigestOut[]> {
     return this.request("GET", "/v1/projects/{project_id}/run-digests", { ...options, path: { project_id: projectId } });
   }
 
+  /** Every item of `listDigests`, a page (`limit` items) at a time. */
+  iterListDigests(projectId: string, options: CallOptions & { query?: { limit?: number } } = {}): AsyncGenerator<S.RunDigestOut> {
+    return this.paginate("GET", "/v1/projects/{project_id}/run-digests", { ...options, path: { project_id: projectId } }, false);
+  }
+
   /** List Documents (`GET /v1/knowledge/{kb_id}/documents`). */
-  listDocuments(kbId: string, options: CallOptions = {}): Promise<S.DocumentOut[]> {
+  listDocuments(kbId: string, options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.DocumentOut[]> {
     return this.request("GET", "/v1/knowledge/{kb_id}/documents", { ...options, path: { kb_id: kbId } });
   }
 
+  /** Every item of `listDocuments`, a page (`limit` items) at a time. */
+  iterListDocuments(kbId: string, options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.DocumentOut> {
+    return this.paginate("GET", "/v1/knowledge/{kb_id}/documents", { ...options, path: { kb_id: kbId } }, false);
+  }
+
   /** List Evaluators (`GET /v1/workflows/{wf_id}/evaluators`). */
-  listEvaluators(wfId: string, options: CallOptions = {}): Promise<S.EvaluatorOut[]> {
+  listEvaluators(wfId: string, options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.EvaluatorOut[]> {
     return this.request("GET", "/v1/workflows/{wf_id}/evaluators", { ...options, path: { wf_id: wfId } });
+  }
+
+  /** Every item of `listEvaluators`, a page (`limit` items) at a time. */
+  iterListEvaluators(wfId: string, options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.EvaluatorOut> {
+    return this.paginate("GET", "/v1/workflows/{wf_id}/evaluators", { ...options, path: { wf_id: wfId } }, false);
   }
 
   /**
@@ -2726,8 +2792,13 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /** List Files (`GET /v1/projects/{project_id}/files`). */
-  listFiles(projectId: string, options: CallOptions = {}): Promise<S.WorkspaceFileOut[]> {
+  listFiles(projectId: string, options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.WorkspaceFileOut[]> {
     return this.request("GET", "/v1/projects/{project_id}/files", { ...options, path: { project_id: projectId } });
+  }
+
+  /** Every item of `listFiles`, a page (`limit` items) at a time. */
+  iterListFiles(projectId: string, options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.WorkspaceFileOut> {
+    return this.paginate("GET", "/v1/projects/{project_id}/files", { ...options, path: { project_id: projectId } }, false);
   }
 
   /**
@@ -2755,8 +2826,13 @@ export class AgentCanvasClient extends BaseClient {
    *
    * The organisation's guard connections, by name (keys are never returned: only which are set).
    */
-  listGuardConnections(options: CallOptions = {}): Promise<S.GuardConnectionOut[]> {
+  listGuardConnections(options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.GuardConnectionOut[]> {
     return this.request("GET", "/v1/org/guard-connections", { ...options });
+  }
+
+  /** Every item of `listGuardConnections`, a page (`limit` items) at a time. */
+  iterListGuardConnections(options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.GuardConnectionOut> {
+    return this.paginate("GET", "/v1/org/guard-connections", { ...options }, false);
   }
 
   /**
@@ -2787,13 +2863,23 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Oldest first, so reviewers work through the queue in order.
    */
-  listItems(aqId: string, options: CallOptions & { query?: { status?: "pending" | "done" | "all"; limit?: number } } = {}): Promise<S.ItemOut[]> {
+  listItems(aqId: string, options: CallOptions & { query?: { status?: "pending" | "done" | "all"; limit?: number; cursor?: string | null } } = {}): Promise<S.ItemOut[]> {
     return this.request("GET", "/v1/annotation-queues/{aq_id}/items", { ...options, path: { aq_id: aqId } });
   }
 
+  /** Every item of `listItems`, a page (`limit` items) at a time. */
+  iterListItems(aqId: string, options: CallOptions & { query?: { status?: "pending" | "done" | "all"; limit?: number } } = {}): AsyncGenerator<S.ItemOut> {
+    return this.paginate("GET", "/v1/annotation-queues/{aq_id}/items", { ...options, path: { aq_id: aqId } }, false);
+  }
+
   /** List Knowledge Bases (`GET /v1/projects/{project_id}/knowledge`). */
-  listKnowledgeBases(projectId: string, options: CallOptions = {}): Promise<S.KnowledgeBaseOut[]> {
+  listKnowledgeBases(projectId: string, options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.KnowledgeBaseOut[]> {
     return this.request("GET", "/v1/projects/{project_id}/knowledge", { ...options, path: { project_id: projectId } });
+  }
+
+  /** Every item of `listKnowledgeBases`, a page (`limit` items) at a time. */
+  iterListKnowledgeBases(projectId: string, options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.KnowledgeBaseOut> {
+    return this.paginate("GET", "/v1/projects/{project_id}/knowledge", { ...options, path: { project_id: projectId } }, false);
   }
 
   /**
@@ -2801,8 +2887,13 @@ export class AgentCanvasClient extends BaseClient {
    *
    * The folders and buckets the knowledge base keeps in step with.
    */
-  listKnowledgeSources(kbId: string, options: CallOptions = {}): Promise<S.SourceOut[]> {
+  listKnowledgeSources(kbId: string, options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.SourceOut[]> {
     return this.request("GET", "/v1/knowledge/{kb_id}/sources", { ...options, path: { kb_id: kbId } });
+  }
+
+  /** Every item of `listKnowledgeSources`, a page (`limit` items) at a time. */
+  iterListKnowledgeSources(kbId: string, options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.SourceOut> {
+    return this.paginate("GET", "/v1/knowledge/{kb_id}/sources", { ...options, path: { kb_id: kbId } }, false);
   }
 
   /**
@@ -2848,17 +2939,27 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /** List Online (`GET /v1/deployments/{dep_id}/online-evaluators`). */
-  listOnline(depId: string, options: CallOptions = {}): Promise<S.OnlineOut[]> {
+  listOnline(depId: string, options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.OnlineOut[]> {
     return this.request("GET", "/v1/deployments/{dep_id}/online-evaluators", { ...options, path: { dep_id: depId } });
+  }
+
+  /** Every item of `listOnline`, a page (`limit` items) at a time. */
+  iterListOnline(depId: string, options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.OnlineOut> {
+    return this.paginate("GET", "/v1/deployments/{dep_id}/online-evaluators", { ...options, path: { dep_id: depId } }, false);
   }
 
   /**
    * List Org Exports (`GET /v1/org/export`).
    *
-   * The organisation's exports, newest first (the last 20).
+   * The organisation's exports, newest first.
    */
-  listOrgExports(options: CallOptions = {}): Promise<S.ExportOut[]> {
+  listOrgExports(options: CallOptions & { query?: { limit?: number; cursor?: string | null } } = {}): Promise<S.ExportOut[]> {
     return this.request("GET", "/v1/org/export", { ...options });
+  }
+
+  /** Every item of `listOrgExports`, a page (`limit` items) at a time. */
+  iterListOrgExports(options: CallOptions & { query?: { limit?: number } } = {}): AsyncGenerator<S.ExportOut> {
+    return this.paginate("GET", "/v1/org/export", { ...options }, false);
   }
 
   /**
@@ -2866,8 +2967,13 @@ export class AgentCanvasClient extends BaseClient {
    *
    * The organisation's guards: checked on every run they cover, whatever the workflow says.
    */
-  listOrgGuards(options: CallOptions = {}): Promise<S.OrgGuardOut[]> {
+  listOrgGuards(options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.OrgGuardOut[]> {
     return this.request("GET", "/v1/org/guards", { ...options });
+  }
+
+  /** Every item of `listOrgGuards`, a page (`limit` items) at a time. */
+  iterListOrgGuards(options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.OrgGuardOut> {
+    return this.paginate("GET", "/v1/org/guards", { ...options }, false);
   }
 
   /**
@@ -2894,8 +3000,13 @@ export class AgentCanvasClient extends BaseClient {
    *
    * The organisation's workflow policies, checked by the validator and when publishing.
    */
-  listPolicies(options: CallOptions = {}): Promise<S.PolicyOut[]> {
+  listPolicies(options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.PolicyOut[]> {
     return this.request("GET", "/v1/org/policies", { ...options });
+  }
+
+  /** Every item of `listPolicies`, a page (`limit` items) at a time. */
+  iterListPolicies(options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.PolicyOut> {
+    return this.paginate("GET", "/v1/org/policies", { ...options }, false);
   }
 
   /**
@@ -2918,8 +3029,13 @@ export class AgentCanvasClient extends BaseClient {
    * The people and SCIM groups bound to the project, with their role there. Organisation admins are admins of every
    * project without being listed.
    */
-  listProjectMembers(projectId: string, options: CallOptions = {}): Promise<S.ProjectMemberOut[]> {
+  listProjectMembers(projectId: string, options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.ProjectMemberOut[]> {
     return this.request("GET", "/v1/projects/{project_id}/members", { ...options, path: { project_id: projectId } });
+  }
+
+  /** Every item of `listProjectMembers`, a page (`limit` items) at a time. */
+  iterListProjectMembers(projectId: string, options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.ProjectMemberOut> {
+    return this.paginate("GET", "/v1/projects/{project_id}/members", { ...options, path: { project_id: projectId } }, false);
   }
 
   /**
@@ -2966,8 +3082,13 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /** List Queues (`GET /v1/workflows/{wf_id}/annotation-queues`). */
-  listQueues(wfId: string, options: CallOptions = {}): Promise<S.QueueOut[]> {
+  listQueues(wfId: string, options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.QueueOut[]> {
     return this.request("GET", "/v1/workflows/{wf_id}/annotation-queues", { ...options, path: { wf_id: wfId } });
+  }
+
+  /** Every item of `listQueues`, a page (`limit` items) at a time. */
+  iterListQueues(wfId: string, options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.QueueOut> {
+    return this.paginate("GET", "/v1/workflows/{wf_id}/annotation-queues", { ...options, path: { wf_id: wfId } }, false);
   }
 
   /**
@@ -2980,8 +3101,13 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /** List Red Team Schedules (`GET /v1/workflows/{wf_id}/red-team/schedules`). */
-  listRedTeamSchedules(wfId: string, options: CallOptions = {}): Promise<S.ScheduleOut[]> {
+  listRedTeamSchedules(wfId: string, options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.ScheduleOut[]> {
     return this.request("GET", "/v1/workflows/{wf_id}/red-team/schedules", { ...options, path: { wf_id: wfId } });
+  }
+
+  /** Every item of `listRedTeamSchedules`, a page (`limit` items) at a time. */
+  iterListRedTeamSchedules(wfId: string, options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.ScheduleOut> {
+    return this.paginate("GET", "/v1/workflows/{wf_id}/red-team/schedules", { ...options, path: { wf_id: wfId } }, false);
   }
 
   /**
@@ -3048,8 +3174,13 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /** List Secrets (`GET /v1/projects/{project_id}/secrets`). */
-  listSecrets(projectId: string, options: CallOptions = {}): Promise<S.SecretOut[]> {
+  listSecrets(projectId: string, options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.SecretOut[]> {
     return this.request("GET", "/v1/projects/{project_id}/secrets", { ...options, path: { project_id: projectId } });
+  }
+
+  /** Every item of `listSecrets`, a page (`limit` items) at a time. */
+  iterListSecrets(projectId: string, options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.SecretOut> {
+    return this.paginate("GET", "/v1/projects/{project_id}/secrets", { ...options, path: { project_id: projectId } }, false);
   }
 
   /**
@@ -3057,8 +3188,13 @@ export class AgentCanvasClient extends BaseClient {
    *
    * The account's tokens, newest first: revoked, expired and exchanged ones too.
    */
-  listServiceAccountTokens(saId: string, options: CallOptions = {}): Promise<S.ServiceAccountTokenOut[]> {
+  listServiceAccountTokens(saId: string, options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.ServiceAccountTokenOut[]> {
     return this.request("GET", "/v1/org/service-accounts/{sa_id}/tokens", { ...options, path: { sa_id: saId } });
+  }
+
+  /** Every item of `listServiceAccountTokens`, a page (`limit` items) at a time. */
+  iterListServiceAccountTokens(saId: string, options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.ServiceAccountTokenOut> {
+    return this.paginate("GET", "/v1/org/service-accounts/{sa_id}/tokens", { ...options, path: { sa_id: saId } }, false);
   }
 
   /**
@@ -3066,8 +3202,13 @@ export class AgentCanvasClient extends BaseClient {
    *
    * The organisation's service accounts, by name (admins).
    */
-  listServiceAccounts(options: CallOptions = {}): Promise<S.ServiceAccountOut[]> {
+  listServiceAccounts(options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.ServiceAccountOut[]> {
     return this.request("GET", "/v1/org/service-accounts", { ...options });
+  }
+
+  /** Every item of `listServiceAccounts`, a page (`limit` items) at a time. */
+  iterListServiceAccounts(options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.ServiceAccountOut> {
+    return this.paginate("GET", "/v1/org/service-accounts", { ...options }, false);
   }
 
   /**
@@ -3093,8 +3234,13 @@ export class AgentCanvasClient extends BaseClient {
    *
    * The project's tables, by name, with how many rows each has.
    */
-  listTables(projectId: string, options: CallOptions = {}): Promise<S.TableOut[]> {
+  listTables(projectId: string, options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.TableOut[]> {
     return this.request("GET", "/v1/projects/{project_id}/tables", { ...options, path: { project_id: projectId } });
+  }
+
+  /** Every item of `listTables`, a page (`limit` items) at a time. */
+  iterListTables(projectId: string, options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.TableOut> {
+    return this.paginate("GET", "/v1/projects/{project_id}/tables", { ...options, path: { project_id: projectId } }, false);
   }
 
   /**
@@ -3127,8 +3273,13 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /** List Triggers (`GET /v1/workflows/{wf_id}/triggers`). */
-  listTriggers(wfId: string, options: CallOptions = {}): Promise<S.TriggerOut[]> {
+  listTriggers(wfId: string, options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.TriggerOut[]> {
     return this.request("GET", "/v1/workflows/{wf_id}/triggers", { ...options, path: { wf_id: wfId } });
+  }
+
+  /** Every item of `listTriggers`, a page (`limit` items) at a time. */
+  iterListTriggers(wfId: string, options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.TriggerOut> {
+    return this.paginate("GET", "/v1/workflows/{wf_id}/triggers", { ...options, path: { wf_id: wfId } }, false);
   }
 
   /**
@@ -3151,8 +3302,13 @@ export class AgentCanvasClient extends BaseClient {
    *
    * The project's variables: each value for every environment and each environment's own, by name.
    */
-  listVariables(projectId: string, options: CallOptions = {}): Promise<S.VariableOut[]> {
+  listVariables(projectId: string, options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.VariableOut[]> {
     return this.request("GET", "/v1/projects/{project_id}/variables", { ...options, path: { project_id: projectId } });
+  }
+
+  /** Every item of `listVariables`, a page (`limit` items) at a time. */
+  iterListVariables(projectId: string, options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.VariableOut> {
+    return this.paginate("GET", "/v1/projects/{project_id}/variables", { ...options, path: { project_id: projectId } }, false);
   }
 
   /**
@@ -3325,8 +3481,13 @@ export class AgentCanvasClient extends BaseClient {
    * Your web sessions (cookie sessions): where and when you signed in and last used each, newest first, with
    * those that ended in the last 30 days. Empty when the web app keeps its tokens itself (token sessions).
    */
-  mySessions(options: CallOptions = {}): Promise<S.SessionOut[]> {
+  mySessions(options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.SessionOut[]> {
     return this.request("GET", "/v1/me/sessions", { ...options });
+  }
+
+  /** Every item of `mySessions`, a page (`limit` items) at a time. */
+  iterMySessions(options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.SessionOut> {
+    return this.paginate("GET", "/v1/me/sessions", { ...options }, false);
   }
 
   /**
@@ -3345,8 +3506,13 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /** Namespaces (`GET /v1/memory/namespaces`). */
-  namespaces(options: CallOptions & { query?: { prefix?: string } } = {}): Promise<S.NamespaceOut[]> {
+  namespaces(options: CallOptions & { query?: { prefix?: string; limit?: number; cursor?: string | null } } = {}): Promise<S.NamespaceOut[]> {
     return this.request("GET", "/v1/memory/namespaces", { ...options });
+  }
+
+  /** Every item of `namespaces`, a page (`limit` items) at a time. */
+  iterNamespaces(options: CallOptions & { query?: { prefix?: string; limit?: number } } = {}): AsyncGenerator<S.NamespaceOut> {
+    return this.paginate("GET", "/v1/memory/namespaces", { ...options }, false);
   }
 
   /**
@@ -3646,8 +3812,13 @@ export class AgentCanvasClient extends BaseClient {
    * Every workflow of the project, newest change first, with its deployments (version, addresses, share link),
    * triggers (next and last run of a schedule, a webhook's address) and last run. Reads no workflow definitions.
    */
-  projectLive(projectId: string, options: CallOptions = {}): Promise<S.WorkflowLiveOut[]> {
+  projectLive(projectId: string, options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.WorkflowLiveOut[]> {
     return this.request("GET", "/v1/projects/{project_id}/live", { ...options, path: { project_id: projectId } });
+  }
+
+  /** Every item of `projectLive`, a page (`limit` items) at a time. */
+  iterProjectLive(projectId: string, options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.WorkflowLiveOut> {
+    return this.paginate("GET", "/v1/projects/{project_id}/live", { ...options, path: { project_id: projectId } }, false);
   }
 
   /**
@@ -4417,8 +4588,13 @@ export class AgentCanvasClient extends BaseClient {
    * The holds on new runs in force now: while one is on, the runs it covers are refused when they start (409
    * `runs-held`), and schedules and webhooks skip.
    */
-  runHolds(options: CallOptions = {}): Promise<S.RunHoldOut[]> {
+  runHolds(options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.RunHoldOut[]> {
     return this.request("GET", "/v1/org/runs/holds", { ...options });
+  }
+
+  /** Every item of `runHolds`, a page (`limit` items) at a time. */
+  iterRunHolds(options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.RunHoldOut> {
+    return this.paginate("GET", "/v1/org/runs/holds", { ...options }, false);
   }
 
   /**
@@ -5060,14 +5236,28 @@ export class AgentCanvasClient extends BaseClient {
     return this.request("GET", "/v1/threads/{thread_id}/checkpoints/{checkpoint_id}", { ...options, path: { thread_id: threadId, checkpoint_id: checkpointId } });
   }
 
-  /** Thread History (`GET /v1/threads/{thread_id}/history`). */
-  threadHistory(threadId: string, options: CallOptions & { query?: { limit?: number; include_values?: boolean } } = {}): Promise<{ [key: string]: unknown }[]> {
+  /**
+   * Thread History (`GET /v1/threads/{thread_id}/history`).
+   *
+   * The states the conversation went through, newest first. The cursor is a checkpoint's id.
+   */
+  threadHistory(threadId: string, options: CallOptions & { query?: { include_values?: boolean; limit?: number; cursor?: string | null } } = {}): Promise<{ [key: string]: unknown }[]> {
     return this.request("GET", "/v1/threads/{thread_id}/history", { ...options, path: { thread_id: threadId } });
   }
 
+  /** Every item of `threadHistory`, a page (`limit` items) at a time. */
+  iterThreadHistory(threadId: string, options: CallOptions & { query?: { include_values?: boolean; limit?: number } } = {}): AsyncGenerator<{ [key: string]: unknown }> {
+    return this.paginate("GET", "/v1/threads/{thread_id}/history", { ...options, path: { thread_id: threadId } }, false);
+  }
+
   /** Thread Runs (`GET /v1/threads/{thread_id}/runs`). */
-  threadRuns(threadId: string, options: CallOptions = {}): Promise<S.RunOut[]> {
+  threadRuns(threadId: string, options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.RunOut[]> {
     return this.request("GET", "/v1/threads/{thread_id}/runs", { ...options, path: { thread_id: threadId } });
+  }
+
+  /** Every item of `threadRuns`, a page (`limit` items) at a time. */
+  iterThreadRuns(threadId: string, options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.RunOut> {
+    return this.paginate("GET", "/v1/threads/{thread_id}/runs", { ...options, path: { thread_id: threadId } }, false);
   }
 
   /**
@@ -5075,8 +5265,13 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Every score given to the thread's runs (online evaluators, feedback, reviewers), oldest first.
    */
-  threadScores(threadId: string, options: CallOptions = {}): Promise<S.ScoreOut[]> {
+  threadScores(threadId: string, options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.ScoreOut[]> {
     return this.request("GET", "/v1/threads/{thread_id}/scores", { ...options, path: { thread_id: threadId } });
+  }
+
+  /** Every item of `threadScores`, a page (`limit` items) at a time. */
+  iterThreadScores(threadId: string, options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.ScoreOut> {
+    return this.paginate("GET", "/v1/threads/{thread_id}/scores", { ...options, path: { thread_id: threadId } }, false);
   }
 
   /**

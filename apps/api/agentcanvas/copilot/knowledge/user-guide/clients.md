@@ -9,24 +9,46 @@ server-sent events. The [command line](cli.md) is built on the Python client.
 | Client | Where | Needs |
 |---|---|---|
 | Python, `agentcanvas_client` | `packages/client-python` | Python 3.11 or later and httpx |
-| TypeScript, `@agentcanvas/client` | `packages/client-ts` | `fetch`, `crypto.randomUUID` and web streams: Node.js 22.18 or later, Deno, Bun or a browser. No dependencies |
+| TypeScript, `@agentcanvas/client` | `packages/client-ts` | `fetch`, `crypto.randomUUID` and web streams: Node.js 22 or later, Deno, Bun or a browser. No dependencies |
 
 Every endpoint, with its client method, is in the [API reference](api-reference/index.md). The
 [cookbook](cookbook.md) has whole tasks: calling a workflow from your app, streaming, webhooks, CI.
 
 ## Install
 
-The clients are not on PyPI or npm yet. Use the copy in the release your server runs, so the client and the
-server match (**Settings › You › About** shows the server's release):
+The clients are not on PyPI or npm. Install them from the commit your server was built from, so the client and the
+server match: **Settings › You › About** shows it. If it shows none, take the commit you deployed.
+
+### From a commit
+
+This works today. `<commit>` is the commit's full id.
+
+Python:
 
 ```bash
-git clone --depth 1 --branch v<release> https://github.com/marunsct/AgentCanvas.git agentcanvas
-pip install ./agentcanvas/packages/client-python            # Python
-npm install ./agentcanvas/packages/client-ts                # TypeScript: or copy the folder into your project
+pip install "agentcanvas-client @ git+https://github.com/marunsct/AgentCanvas.git@<commit>#subdirectory=packages/client-python"
 ```
 
-The TypeScript client is TypeScript source that Node.js 22.18 or later runs as it is; bundlers and `tsc` take it too
-(`allowImportingTsExtensions`).
+TypeScript: build the package once, then install the file it makes in your project (keep the file with the project,
+or in your own registry):
+
+```bash
+git clone https://github.com/marunsct/AgentCanvas.git agentcanvas
+git -C agentcanvas checkout <commit>
+cd agentcanvas/packages/client-ts && npm install && npm pack      # writes agentcanvas-client-<version>.tgz
+cd /path/to/your-project && npm install /path/to/agentcanvas-client-<version>.tgz
+```
+
+The file holds JavaScript modules and their type declarations, so plain Node.js, bundlers and `tsc` all take it.
+
+### From a release
+
+These need something that does not exist until the project's owner makes it:
+
+- **A release tag** (`v1.2.3`): once your server's release has one, write it in place of `<commit>` above.
+- **PyPI and npm**: once the packages are published there, `pip install agentcanvas-client==<version>` and
+  `npm install @agentcanvas/client@<version>`. Until then nothing under these names comes
+  from this project: do not install them.
 
 ## Which token
 
@@ -57,7 +79,7 @@ with Client("https://agentcanvas.example.com/api", token="act_…") as api:
 
 - A method is named after its endpoint on the server (`get_workflow`, `publish`, `api_run_wait`); the
   [API reference](api-reference/index.md) names it under each endpoint. Path parameters come first, in the order
-  the endpoint lists them, then the body; query and header parameters are keywords (`limit=`, `if_match=`).
+  of the address, then the body; query and header parameters are keywords (`limit=`, `if_match=`).
 - Bodies are plain dicts, typed as TypedDicts in `agentcanvas_client.models` (`models.WorkflowOut`): your editor
   completes them, and fields a later server adds arrive in the dict too.
 - `org_id="org_…"` acts in another of your organisations.
@@ -109,12 +131,31 @@ In a browser, never put a deployment key or an API token in the page's code: cal
 | | Python | TypeScript |
 |---|---|---|
 | **Retries.** A `429` after its `Retry-After` and a `409` `idempotency-key-in-use`, always. A `502`, `503`, `504` or a lost connection only when a retry is safe: a GET, PUT or DELETE, or a request with an `Idempotency-Key` (Python also sends again any request whose connection never reached the server) | `retry=Retry(attempts=3, backoff=0.5, max_backoff=8, max_wait=60)`; `Retry(attempts=0)`: never | `retry: { attempts, backoffMs, maxBackoffMs, maxWaitMs }` |
+| **Timeouts.** An answer is waited for longer where the server works before it answers: a run waited for (`runs/wait`), test cases, a publish, a manifest applied ([below](#long-calls)) | 30 seconds otherwise: `Client(timeout=60)`; `timeout=` on any call | no limit unless you set one: `timeoutMs` for the client or on any call |
 | **Idempotency keys.** Every request that starts or releases something sends one, the same on each retry, so the server does it once ([Retries](api.md#retries)) | yours with `idempotency_key="…"`, or a new UUID | `idempotencyKey`, or a new UUID |
 | **Rate limits.** The last answer's `RateLimit-*` headers | `api.rate_limit` | `api.rateLimit` |
 | **Errors.** An error answer raises with its [problem document](api.md#errors) | `ApiError`: `status`, `code`, `title`, `detail`, `errors`, `retry_after`, `problem` | `ApiError`: `status`, `code`, `type`, `title`, `detail`, `errors`, `retryAfter`, `problem` |
 | **Pages.** Each list that pages has a method that reads every page ([Pages](api.md#pages)) | `iter_list_…` | `iterList…`, an async generator |
 | **Events.** Streaming endpoints answer an event stream; each event has `event`, `data`, `id` and `json()` | `with api.api_run_stream(…) as stream: for event in stream` | `for await (const event of await api.apiRunStream(…))` |
 | **Anything else.** Any route, with the same credentials, retries and errors | `api.request("GET", "/v1/…", query={…})`, `api.stream(…)` | `api.request("GET", "/v1/…", { query })`, `api.stream(…)` |
+
+### Long calls
+
+Some calls answer only once the work is done: `api_run_wait` within 5 minutes, `run_test_cases` and `publish` after
+every test case has run. The clients know which calls these are and wait as long as the server may take (each
+method's documentation says how long). `timeout=` (`timeoutMs` in TypeScript) on a call replaces that, for each try:
+
+```python
+result = api.api_run_wait("dep_…", {"input": {"question": "…"}}, timeout=60)
+```
+
+When the answer to a request with an `Idempotency-Key` is lost (the timeout passed, or the connection dropped), the
+client sends it again and waits for the first request's answer: the work is done once, and you get its result. It
+waits up to 11 minutes, or as long as the call may take; `Retry(max_in_use=…)` (`maxInUseMs`) changes that, and
+`Retry(attempts=0)` (`attempts: 0`) never sends anything again.
+
+Node.js closes a request whose answer has not started after 5 minutes. A publish still gives you its result, as
+above. For test cases that take longer, start an experiment instead, or pass a `fetch` with a longer limit.
 
 A stream also says which run it is: `stream.run_id` and `stream.thread_id` in Python, `stream.runId` and
 `stream.threadId` in TypeScript (from the `x-run-id` and `x-thread-id` headers).
@@ -132,19 +173,28 @@ from agentcanvas_client import Client
 api = Client.from_workload_identity(
     "https://agentcanvas.example.com/api",
     service_account_id="sa_…",
-    subject_token=os.environ["ID_TOKEN"],   # the job's identity token
+    subject_token=os.environ["ID_TOKEN"],   # the job's identity token, or a function that answers a current one
     scopes=["deployment.publish"],          # optional: narrower than the account's own
 )
 ```
 
 ```ts
+import { AgentCanvasClient, workloadToken } from "@agentcanvas/client";
+
 const baseUrl = "https://agentcanvas.example.com/api";
-const exchanged = await new AgentCanvasClient({ baseUrl }).tokenExchange({
-  service_account_id: "sa_…",
-  subject_token: process.env.ID_TOKEN!,
-});
-const api = new AgentCanvasClient({ baseUrl, token: exchanged.access_token });
+const token = workloadToken({ service_account_id: "sa_…", subject_token: process.env.ID_TOKEN! }, { baseUrl });
+const api = new AgentCanvasClient({ baseUrl, token });
 ```
+
+Both clients trade again before the hour ends. Identity tokens end too (GitHub's after a few minutes), so a process
+that works for longer than an hour gives `subject_token` as a function that answers a current one, for example by
+reading the file Kubernetes keeps fresh:
+
+```python
+subject_token=lambda: open("/var/run/secrets/agentcanvas/token").read().strip()
+```
+
+Any other token that is renewed works the same way: `token` may be a function, asked before each request.
 
 The [command line](cli.md#in-ci-without-a-stored-secret) and the [GitHub Action](ci.md#github-actions) do this by
 themselves.

@@ -16,17 +16,19 @@ The 4 endpoints of this area, as the server of this release describes them. What
 Items
 
 - **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
-- **Clients:** Python `items`, TypeScript `items`
+- **Clients:** Python `items` (every page: `iter_items`), TypeScript `items`
+- **Pages:** `limit` and `cursor`; the next page's cursor is in `X-Next-Cursor` and `Link` headers
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `namespace` | query | string | yes |  |
 | `q` | query | string or null |  |  |
-| `limit` | query | integer |  |  |
+| `limit` | query | integer |  | at most this many |
+| `cursor` | query | string or null |  | where the page starts: the previous page's next cursor (opaque) |
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | array of [`MemoryItem`](schemas.md#memoryitem) |
+| `200` | Successful Response Headers: `Link`, `X-Next-Cursor`. | array of [`MemoryItem`](schemas.md#memoryitem) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `DELETE /v1/memory/items` { #delete_item }
@@ -51,15 +53,18 @@ Delete one memory. Refused (409 `legal-hold`) while a legal hold keeps its names
 Namespaces
 
 - **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
-- **Clients:** Python `namespaces`, TypeScript `namespaces`
+- **Clients:** Python `namespaces` (every page: `iter_namespaces`), TypeScript `namespaces`
+- **Pages:** `limit` and `cursor`; the next page's cursor is in `X-Next-Cursor` and `Link` headers
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `prefix` | query | string |  |  |
+| `limit` | query | integer |  | at most this many |
+| `cursor` | query | string or null |  | where the page starts: the previous page's next cursor (opaque) |
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | array of [`NamespaceOut`](schemas.md#namespaceout) |
+| `200` | Successful Response Headers: `Link`, `X-Next-Cursor`. | array of [`NamespaceOut`](schemas.md#namespaceout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `DELETE /v1/memory/namespaces` { #erase }

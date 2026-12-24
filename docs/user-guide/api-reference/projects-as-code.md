@@ -40,10 +40,11 @@ deleted again and the error says what.
 
 ## `GET /v1/projects/{project_id}/manifest` { #get_manifest }
 
-The project as files: agentcanvas.yaml (variables, secret names, deployment pins, the organisation library
-version it pins), and per workflow its
-draft, layout, tests, triggers, gates, datasets, evaluators and online evaluators; the organisation's policies
-for those who manage them. Never a secret's value, a trigger's secret, token or address.
+The project as files: agentcanvas.yaml (variables, secret names, connections, deployment pins, the organisation
+library version it pins), per workflow its draft, layout, tests, triggers, gates, datasets, evaluators and online
+evaluators, its prompts, knowledge bases (settings and sources, not documents) and workspace code; the
+organisation's policies for those who manage them. Never a secret's value, a connection's or a trigger's secret,
+token or address.
 
 - **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
 - **Clients:** Python `get_manifest`, TypeScript `getManifest`

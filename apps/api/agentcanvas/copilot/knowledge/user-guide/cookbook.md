@@ -82,7 +82,7 @@ with api.api_run_stream("dep_…", {"input": {"question": "Summarise ticket 1042
             print(ev["delta"], end="", flush=True)
         elif ev["type"] in ("RUN_FINISHED", "RUN_ERROR"):
             break
-result = api.api_run_get(stream.run_id, "dep_…")   # the run's result, as runs/wait gives it
+result = api.api_run_get("dep_…", stream.run_id)   # the run's result, as runs/wait gives it
 ```
 
 ```ts
@@ -91,7 +91,7 @@ for await (const event of stream) {
   const ev = event.json<{ type: string; delta?: string }>();
   if (ev.type === "TEXT_MESSAGE_CONTENT") process.stdout.write(ev.delta ?? "");
 }
-const result = await api.apiRunGet(stream.runId!, "dep_…");
+const result = await api.apiRunGet("dep_…", stream.runId!);
 ```
 
 When a safety block or an [organisation guard](accounts.md#organisation-guards) checks the answer, the stream
@@ -108,7 +108,7 @@ A run that may take more than 5 minutes, or wait in the run queue, is started wi
 import time
 
 started = api.api_run_start("dep_…", {"input": {"report": "Q4"}})
-while (result := api.api_run_get(started["run_id"], "dep_…"))["status"] == "running":
+while (result := api.api_run_get("dep_…", started["run_id"]))["status"] == "running":
     time.sleep(5)
 print(result["status"], result.get("output"))
 ```
@@ -253,10 +253,10 @@ its ids. Every event type, the retries and the delivery log are in [Event webhoo
 ## Keep a project in Git
 
 Keep the project's workflows, tests, triggers, datasets, evaluators, gates and variables as files, review changes
-as pull requests, and apply exactly the plan you reviewed ([Projects as code](projects-as-code.md)):
+as pull requests, and apply exactly the plan you reviewed ([Projects as code](projects-as-code.md)). With the
+[command line installed](cli.md#install):
 
 ```bash
-pip install ./agentcanvas/packages/client-python ./agentcanvas/packages/cli
 agentcanvas login --url https://agentcanvas.example.com/api --project Support
 agentcanvas pull project/                     # the project as files; commit them
 # … change project/workflows/support-bot/workflow.ir.json, or edit in the app and pull again …
@@ -291,9 +291,9 @@ env:
   AGENTCANVAS_SERVICE_ACCOUNT: sa_…     # a service account that trusts this repository
 steps:
   - uses: actions/checkout@v4
-  - uses: marunsct/AgentCanvas/.github/actions/agentcanvas@v1.2.3     # the release your server runs
+  - uses: marunsct/AgentCanvas/.github/actions/agentcanvas@<commit>     # the commit your server runs
     with: { command: push project/, comment: true }
-  - uses: marunsct/AgentCanvas/.github/actions/agentcanvas@v1.2.3
+  - uses: marunsct/AgentCanvas/.github/actions/agentcanvas@<commit>
     with: { command: test, install: false, comment: true }
 ```
 
@@ -341,7 +341,11 @@ with Client("https://agentcanvas.example.com/api", token=os.environ["PROD_TOKEN"
         print("to do:", item["kind"], item["name"], item.get("skipped") or item.get("note"))
 ```
 
-Secrets' values and tokens never travel: the import lists the secrets to set, and the versions to publish. Publish
+From a terminal, `agentcanvas pull support/` on one server and `agentcanvas import support/ --name Support` on the
+other do the same ([Command line](cli.md)).
+
+Secrets' values, tokens and knowledge bases' documents never travel: the import lists the secrets to set (a new
+connection's `note` in `applied` says which one it needs), and the versions to publish. Publish
 the workflows in the new project, then apply the same files again (`agentcanvas push --apply`) to add the triggers
 and online evaluators that wait for a deployment ([A new project from a manifest](projects-as-code.md#a-new-project-from-a-manifest)).
 

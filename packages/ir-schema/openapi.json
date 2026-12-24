@@ -15814,7 +15814,7 @@
             "type": "array"
           },
           "kind": {
-            "description": "variable, secret, prompt, library, workflow, evaluator, dataset, test_case, trigger, gate, online_evaluator, deployment or policy",
+            "description": "variable, secret, connection, prompt, library, knowledge_base, knowledge_source, workflow, code, evaluator, dataset, test_case, trigger, gate, online_evaluator, deployment or policy",
             "title": "Kind",
             "type": "string"
           },
@@ -39472,15 +39472,36 @@
             }
           },
           {
+            "description": "at most this many",
             "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
               "default": 100,
+              "description": "at most this many",
               "maximum": 500,
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
             }
           },
           {
@@ -39515,7 +39536,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -39745,6 +39780,45 @@
         "operationId": "list_apps_v1_apps_get",
         "parameters": [
           {
+            "description": "at most this many (default: all of them)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 500,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "at most this many (default: all of them)",
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
             "description": "organisation to act in (default: last used)",
             "in": "header",
             "name": "X-Org-Id",
@@ -39776,7 +39850,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -40650,7 +40738,7 @@
     },
     "/v1/apps/{app_id}/runs": {
       "get": {
-        "description": "Your own runs of this app, newest first (the last 50): nobody else's.",
+        "description": "Your own runs of this app, newest first: nobody else's.",
         "operationId": "list_app_runs_v1_apps__app_id__runs_get",
         "parameters": [
           {
@@ -40660,6 +40748,39 @@
             "schema": {
               "title": "App Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "at most this many",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "at most this many",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
             }
           },
           {
@@ -40694,7 +40815,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -42346,6 +42481,45 @@
         "operationId": "list_connections_v1_connections_get",
         "parameters": [
           {
+            "description": "at most this many (default: all of them)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 500,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "at most this many (default: all of them)",
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
             "description": "organisation to act in (default: last used)",
             "in": "header",
             "name": "X-Org-Id",
@@ -42377,7 +42551,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -46452,6 +46640,45 @@
             }
           },
           {
+            "description": "at most this many (default: all of them)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 500,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "at most this many (default: all of them)",
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
             "description": "organisation to act in (default: last used)",
             "in": "header",
             "name": "X-Org-Id",
@@ -46483,7 +46710,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -47236,6 +47477,45 @@
             }
           },
           {
+            "description": "at most this many (default: all of them)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 500,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "at most this many (default: all of them)",
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
             "description": "organisation to act in (default: last used)",
             "in": "header",
             "name": "X-Org-Id",
@@ -47267,7 +47547,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -52094,15 +52388,36 @@
             }
           },
           {
+            "description": "at most this many",
             "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
               "default": 100,
+              "description": "at most this many",
               "maximum": 500,
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
             }
           },
           {
@@ -52137,7 +52452,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -52574,6 +52903,45 @@
             }
           },
           {
+            "description": "at most this many (default: all of them)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 500,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "at most this many (default: all of them)",
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
             "description": "organisation to act in (default: last used)",
             "in": "header",
             "name": "X-Org-Id",
@@ -52605,7 +52973,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -53156,7 +53538,7 @@
     },
     "/v1/knowledge/{kb_id}/documents/{doc_id}/chunks": {
       "get": {
-        "description": "How the document was split (the first 200 chunks).",
+        "description": "How the document was split (200 chunks at a time).",
         "operationId": "list_chunks_v1_knowledge__kb_id__documents__doc_id__chunks_get",
         "parameters": [
           {
@@ -53175,6 +53557,39 @@
             "schema": {
               "title": "Doc Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "at most this many",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "description": "at most this many",
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
             }
           },
           {
@@ -53209,7 +53624,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -53580,6 +54009,45 @@
             }
           },
           {
+            "description": "at most this many (default: all of them)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 500,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "at most this many (default: all of them)",
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
             "description": "organisation to act in (default: last used)",
             "in": "header",
             "name": "X-Org-Id",
@@ -53611,7 +54079,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -55064,6 +55546,45 @@
         "operationId": "my_sessions_v1_me_sessions_get",
         "parameters": [
           {
+            "description": "at most this many (default: all of them)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 500,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "at most this many (default: all of them)",
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
             "description": "organisation to act in (default: last used)",
             "in": "header",
             "name": "X-Org-Id",
@@ -55095,7 +55616,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -55572,15 +56107,36 @@
             }
           },
           {
+            "description": "at most this many",
             "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
               "default": 50,
+              "description": "at most this many",
               "maximum": 500,
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
             }
           },
           {
@@ -55615,7 +56171,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -55740,6 +56310,39 @@
             }
           },
           {
+            "description": "at most this many",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "description": "at most this many",
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
             "description": "organisation to act in (default: last used)",
             "in": "header",
             "name": "X-Org-Id",
@@ -55771,7 +56374,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -58529,9 +59146,42 @@
     },
     "/v1/org/export": {
       "get": {
-        "description": "The organisation's exports, newest first (the last 20).",
+        "description": "The organisation's exports, newest first.",
         "operationId": "list_org_exports_v1_org_export_get",
         "parameters": [
+          {
+            "description": "at most this many",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "description": "at most this many",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
           {
             "description": "organisation to act in (default: last used)",
             "in": "header",
@@ -58564,7 +59214,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -58984,6 +59648,45 @@
         "operationId": "list_guard_connections_v1_org_guard_connections_get",
         "parameters": [
           {
+            "description": "at most this many (default: all of them)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 500,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "at most this many (default: all of them)",
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
             "description": "organisation to act in (default: last used)",
             "in": "header",
             "name": "X-Org-Id",
@@ -59015,7 +59718,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -59359,6 +60076,45 @@
         "operationId": "list_org_guards_v1_org_guards_get",
         "parameters": [
           {
+            "description": "at most this many (default: all of them)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 500,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "at most this many (default: all of them)",
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
             "description": "organisation to act in (default: last used)",
             "in": "header",
             "name": "X-Org-Id",
@@ -59390,7 +60146,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -62190,6 +62960,45 @@
         "operationId": "list_policies_v1_org_policies_get",
         "parameters": [
           {
+            "description": "at most this many (default: all of them)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 500,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "at most this many (default: all of them)",
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
             "description": "organisation to act in (default: last used)",
             "in": "header",
             "name": "X-Org-Id",
@@ -62221,7 +63030,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -63060,6 +63883,45 @@
         "operationId": "run_holds_v1_org_runs_holds_get",
         "parameters": [
           {
+            "description": "at most this many (default: all of them)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 500,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "at most this many (default: all of them)",
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
             "description": "organisation to act in (default: last used)",
             "in": "header",
             "name": "X-Org-Id",
@@ -63091,7 +63953,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -63551,6 +64427,45 @@
         "operationId": "list_service_accounts_v1_org_service_accounts_get",
         "parameters": [
           {
+            "description": "at most this many (default: all of them)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 500,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "at most this many (default: all of them)",
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
             "description": "organisation to act in (default: last used)",
             "in": "header",
             "name": "X-Org-Id",
@@ -63582,7 +64497,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -63932,6 +64861,45 @@
             }
           },
           {
+            "description": "at most this many (default: all of them)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 500,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "at most this many (default: all of them)",
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
             "description": "organisation to act in (default: last used)",
             "in": "header",
             "name": "X-Org-Id",
@@ -63963,7 +64931,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -65867,6 +66849,45 @@
             }
           },
           {
+            "description": "at most this many (default: all of them)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 500,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "at most this many (default: all of them)",
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
             "description": "organisation to act in (default: last used)",
             "in": "header",
             "name": "X-Org-Id",
@@ -65898,7 +66919,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -67097,6 +68132,45 @@
             }
           },
           {
+            "description": "at most this many (default: all of them)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 500,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "at most this many (default: all of them)",
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
             "description": "organisation to act in (default: last used)",
             "in": "header",
             "name": "X-Org-Id",
@@ -67128,7 +68202,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -67532,6 +68620,45 @@
             }
           },
           {
+            "description": "at most this many (default: all of them)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 500,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "at most this many (default: all of them)",
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
             "description": "organisation to act in (default: last used)",
             "in": "header",
             "name": "X-Org-Id",
@@ -67563,7 +68690,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -68102,6 +69243,45 @@
             }
           },
           {
+            "description": "at most this many (default: all of them)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 500,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "at most this many (default: all of them)",
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
             "description": "organisation to act in (default: last used)",
             "in": "header",
             "name": "X-Org-Id",
@@ -68133,7 +69313,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -68169,7 +69363,7 @@
     },
     "/v1/projects/{project_id}/manifest": {
       "get": {
-        "description": "The project as files: agentcanvas.yaml (variables, secret names, deployment pins, the organisation library\nversion it pins), and per workflow its\ndraft, layout, tests, triggers, gates, datasets, evaluators and online evaluators; the organisation's policies\nfor those who manage them. Never a secret's value, a trigger's secret, token or address.",
+        "description": "The project as files: agentcanvas.yaml (variables, secret names, connections, deployment pins, the organisation\nlibrary version it pins), per workflow its draft, layout, tests, triggers, gates, datasets, evaluators and online\nevaluators, its prompts, knowledge bases (settings and sources, not documents) and workspace code; the\norganisation's policies for those who manage them. Never a secret's value, a connection's or a trigger's secret,\ntoken or address.",
         "operationId": "get_manifest_v1_projects__project_id__manifest_get",
         "parameters": [
           {
@@ -68492,6 +69686,45 @@
             }
           },
           {
+            "description": "at most this many (default: all of them)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 500,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "at most this many (default: all of them)",
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
             "description": "organisation to act in (default: last used)",
             "in": "header",
             "name": "X-Org-Id",
@@ -68523,7 +69756,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -70791,15 +72038,36 @@
             }
           },
           {
+            "description": "at most this many",
             "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
               "default": 8,
+              "description": "at most this many",
               "maximum": 52,
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
             }
           },
           {
@@ -70834,7 +72102,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -71664,6 +72946,45 @@
             }
           },
           {
+            "description": "at most this many (default: all of them)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 500,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "at most this many (default: all of them)",
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
             "description": "organisation to act in (default: last used)",
             "in": "header",
             "name": "X-Org-Id",
@@ -71695,7 +73016,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -72517,6 +73852,45 @@
             }
           },
           {
+            "description": "at most this many (default: all of them)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 500,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "at most this many (default: all of them)",
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
             "description": "organisation to act in (default: last used)",
             "in": "header",
             "name": "X-Org-Id",
@@ -72548,7 +73922,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -73772,6 +75160,45 @@
             }
           },
           {
+            "description": "at most this many (default: all of them)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 500,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "at most this many (default: all of them)",
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
             "description": "organisation to act in (default: last used)",
             "in": "header",
             "name": "X-Org-Id",
@@ -73803,7 +75230,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -77261,6 +78702,7 @@
     },
     "/v1/threads/{thread_id}/history": {
       "get": {
+        "description": "The states the conversation went through, newest first. The cursor is a checkpoint's id.",
         "operationId": "thread_history_v1_threads__thread_id__history_get",
         "parameters": [
           {
@@ -77274,10 +78716,22 @@
           },
           {
             "in": "query",
+            "name": "include_values",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Values",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "at most this many",
+            "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
               "default": 100,
+              "description": "at most this many",
               "maximum": 1000,
               "minimum": 1,
               "title": "Limit",
@@ -77285,13 +78739,22 @@
             }
           },
           {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
             "in": "query",
-            "name": "include_values",
+            "name": "cursor",
             "required": false,
             "schema": {
-              "default": false,
-              "title": "Include Values",
-              "type": "boolean"
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
             }
           },
           {
@@ -77327,7 +78790,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -77458,6 +78935,45 @@
             }
           },
           {
+            "description": "at most this many (default: all of them)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 500,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "at most this many (default: all of them)",
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
             "description": "organisation to act in (default: last used)",
             "in": "header",
             "name": "X-Org-Id",
@@ -77489,7 +79005,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -77538,6 +79068,45 @@
             }
           },
           {
+            "description": "at most this many (default: all of them)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 500,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "at most this many (default: all of them)",
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
             "description": "organisation to act in (default: last used)",
             "in": "header",
             "name": "X-Org-Id",
@@ -77569,7 +79138,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -79019,6 +80602,39 @@
             }
           },
           {
+            "description": "at most this many",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "description": "at most this many",
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
             "description": "organisation to act in (default: last used)",
             "in": "header",
             "name": "X-Org-Id",
@@ -79050,7 +80666,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -79098,6 +80728,45 @@
             }
           },
           {
+            "description": "at most this many (default: all of them)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 500,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "at most this many (default: all of them)",
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
             "description": "organisation to act in (default: last used)",
             "in": "header",
             "name": "X-Org-Id",
@@ -79129,7 +80798,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -80556,6 +82239,45 @@
             }
           },
           {
+            "description": "at most this many (default: all of them)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 500,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "at most this many (default: all of them)",
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
             "description": "organisation to act in (default: last used)",
             "in": "header",
             "name": "X-Org-Id",
@@ -80587,7 +82309,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -81263,6 +82999,45 @@
             }
           },
           {
+            "description": "at most this many (default: all of them)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 500,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "at most this many (default: all of them)",
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
             "description": "organisation to act in (default: last used)",
             "in": "header",
             "name": "X-Org-Id",
@@ -81294,7 +83069,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -84325,6 +86114,45 @@
             }
           },
           {
+            "description": "at most this many (default: all of them)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 500,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "at most this many (default: all of them)",
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
             "description": "organisation to act in (default: last used)",
             "in": "header",
             "name": "X-Org-Id",
@@ -84356,7 +86184,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -85367,6 +87209,45 @@
             }
           },
           {
+            "description": "at most this many (default: all of them)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 500,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "at most this many (default: all of them)",
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
             "description": "organisation to act in (default: last used)",
             "in": "header",
             "name": "X-Org-Id",
@@ -85398,7 +87279,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
