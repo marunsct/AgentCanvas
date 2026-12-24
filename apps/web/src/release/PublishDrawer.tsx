@@ -9,6 +9,7 @@ import { useEditor } from "../editor/store";
 import { TabList, TabPanel, tabId } from "../editor/Tabs";
 import { type PublishTab, useUi } from "../editor/ui";
 import { AgentSpecExport } from "./AgentSpec";
+import { PackExport } from "./PackExport";
 import { AppSection } from "./AppSection";
 import { ChannelsSection } from "./ChannelsSection";
 import { ExportSection } from "./ExportSection";
@@ -121,6 +122,7 @@ function ExportTab({ wfId, name }: { wfId: string; name: string }) {
     <>
       <ExportSection wfId={wfId} versions={versions.data ?? []} />
       <AgentSpecExport wfId={wfId} name={name} />
+      <PackExport wfId={wfId} name={name} />
     </>
   );
 }

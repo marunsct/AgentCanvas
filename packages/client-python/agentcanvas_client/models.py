@@ -2132,6 +2132,45 @@ class FunctionCall(TypedDict):
     name: str
 
 
+class GalleryAddIn(TypedDict):
+    #: a pack file, base64 (without workflow_id)
+    archive: NotRequired[str | None]
+    #: with workflow_id: what the pack says about itself
+    meta: NotRequired['PackMeta']
+
+
+class GalleryEntry(TypedDict):
+    r"""One pack in the gallery: the organisation's own (source organisation) or the public index's."""
+
+    author: NotRequired[str]
+    category: NotRequired[str | None]
+    #: the code it brings (the organisation's own packs)
+    code: NotRequired[list[str]]
+    created_at: NotRequired[str | None]
+    description: NotRequired[str]
+    homepage: NotRequired[str | None]
+    #: gal_... for the organisation's own, public:<id> for the public index's
+    id: str
+    licence: NotRequired[str]
+    name: str
+    needs: NotRequired['TemplateNeeds']
+    #: a public entry's pack address (the server fetches it)
+    pack_url: NotRequired[str | None]
+    sha256: str
+    size: NotRequired[int]
+    source: Literal["organisation", "public"]
+    tags: NotRequired[list[str]]
+    version: str
+
+
+class GalleryOut(TypedDict):
+    items: 'list[GalleryEntry]'
+    #: the public gallery's host, when the server names one
+    public: NotRequired[str | None]
+    #: why the public gallery could not be read just now
+    public_error: NotRequired[str | None]
+
+
 class GapOut(TypedDict):
     blocks: bool
     text: str
@@ -3908,6 +3947,95 @@ class OwnValues(TypedDict):
     tools: NotRequired[bool | None]
     vision: NotRequired[bool | None]
     zero_retention: NotRequired[bool | None]
+
+
+class PackFileOut(TypedDict):
+    #: Python code: review it before importing
+    code: bool
+    #: the code itself, to review (cut at 100,000 characters)
+    content: NotRequired[str | None]
+    #: the project has a file there already: it is kept, the pack's is not imported
+    exists: bool
+    #: where it goes in the workspace ({{workflow_key}}: the new workflow's folder)
+    path: str
+    size: int
+
+
+class PackImportIn(TypedDict):
+    #: the pack's code was reviewed (`code` in the preview): needed when it brings any
+    accept_code: NotRequired[bool]
+    #: a pack file (.acpack), base64
+    archive: NotRequired[str | None]
+    #: a gallery entry: gal_… (the organisation's) or public:… (the public index's)
+    gallery_id: NotRequired[str | None]
+    #: default: the pack's name
+    name: NotRequired[str | None]
+    #: the preview's sha256: refused (409) when the pack is another
+    sha256: NotRequired[str | None]
+
+
+class PackImported(TypedDict):
+    created_at: str
+    diagnostics: 'list[Diagnostic]'
+    id: str
+    ir: dict[str, Any]
+    ir_hash: str
+    #: created from a template: the files, dataset, evaluators, tests and schedule it added
+    kit: NotRequired['KitOut | None']
+    layout: dict[str, Any]
+    name: str
+    project_id: str
+    #: what to set up or check before running it
+    report: NotRequired[list[str]]
+    updated_at: str
+    version: int
+
+
+class PackMeta(TypedDict):
+    r"""What the person exporting a pack says about it."""
+
+    author: NotRequired[str]
+    category: NotRequired[str | None]
+    #: default: the workflow's description
+    description: NotRequired[str | None]
+    #: an SPDX identifier (MIT, Apache-2.0) or a few words
+    licence: NotRequired[str]
+    #: default: the workflow's name
+    name: NotRequired[str | None]
+    tags: NotRequired[list[str]]
+    #: the pack's version, e.g. 1.0.0
+    version: NotRequired[str]
+
+
+class PackPreview(TypedDict):
+    author: str
+    category: NotRequired[str | None]
+    #: the code it brings: importing needs accept_code
+    code: NotRequired[list[str]]
+    description: str
+    files: NotRequired['list[PackFileOut]']
+    has_screenshot: NotRequired[bool]
+    #: what it adds beside the workflow
+    kit: NotRequired[list[str]]
+    #: what its author's export could not carry
+    left_out: NotRequired[list[str]]
+    licence: str
+    name: str
+    needs: 'TemplateNeeds'
+    readme: NotRequired[str]
+    #: send it with the import, so the pack imported is the one reviewed
+    sha256: str
+    size: int
+    steps: NotRequired['list[TemplateStep]']
+    tags: NotRequired[list[str]]
+    version: str
+
+
+class PackSource(TypedDict):
+    #: a pack file (.acpack), base64
+    archive: NotRequired[str | None]
+    #: a gallery entry: gal_… (the organisation's) or public:… (the public index's)
+    gallery_id: NotRequired[str | None]
 
 
 class Peer(TypedDict):
@@ -7173,6 +7301,9 @@ __all__ = [
     "FromRunsIn",
     "FromTestCasesIn",
     "FunctionCall",
+    "GalleryAddIn",
+    "GalleryEntry",
+    "GalleryOut",
     "GapOut",
     "GateEvidence",
     "GateIn",
@@ -7318,6 +7449,12 @@ __all__ = [
     "OrgSettingsOut",
     "OrgSummary",
     "OwnValues",
+    "PackFileOut",
+    "PackImportIn",
+    "PackImported",
+    "PackMeta",
+    "PackPreview",
+    "PackSource",
     "Peer",
     "PermissionOut",
     "PinnedTool",

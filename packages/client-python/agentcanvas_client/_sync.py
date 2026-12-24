@@ -72,6 +72,14 @@ class SyncOperations(SyncBase):
         r"""Add Examples (`POST /v1/datasets/{ds_id}/examples`)."""
         return self._request("POST", "/v1/datasets/{ds_id}/examples", path={"ds_id": ds_id}, json=body)
 
+    def add_gallery_item(self, body: m.GalleryAddIn, *, workflow_id: str | None = None) -> m.GalleryEntry:
+        r"""Add Gallery Item (`POST /v1/org/gallery`).
+
+        Add a pack to the organisation's gallery, made from one of its workflows or uploaded; everyone in the
+        organisation may then import it. A name and version are added once (remove the old one to replace it).
+        """
+        return self._request("POST", "/v1/org/gallery", query={"workflow_id": workflow_id}, json=body)
+
     def add_items(self, aq_id: str, body: m.ItemsIn) -> list[m.ItemOut]:
         r"""Add Items (`POST /v1/annotation-queues/{aq_id}/items`).
 
@@ -874,6 +882,13 @@ class SyncOperations(SyncBase):
         r"""Delete File (`DELETE /v1/projects/{project_id}/files/{path}`)."""
         return self._request("DELETE", "/v1/projects/{project_id}/files/{path}", path={"path": path, "project_id": project_id})
 
+    def delete_gallery_item(self, gallery_item_id: str) -> None:
+        r"""Delete Gallery Item (`DELETE /v1/org/gallery/{gallery_item_id}`).
+
+        Remove a pack from the organisation's gallery (workflows made from it stay).
+        """
+        return self._request("DELETE", "/v1/org/gallery/{gallery_item_id}", path={"gallery_item_id": gallery_item_id})
+
     def delete_gate(self, wf_id: str, environment: str) -> None:
         r"""Delete Gate (`DELETE /v1/workflows/{wf_id}/gates/{environment}`)."""
         return self._request("DELETE", "/v1/workflows/{wf_id}/gates/{environment}", path={"wf_id": wf_id, "environment": environment})
@@ -1097,6 +1112,13 @@ class SyncOperations(SyncBase):
         """
         return self._request("GET", "/v1/projects/{project_id}/uploads/{file_id}", path={"project_id": project_id, "file_id": file_id})
 
+    def download_gallery_pack(self, gallery_item_id: str) -> bytes:
+        r"""Download Gallery Pack (`GET /v1/gallery/{gallery_item_id}/pack`).
+
+        One of the organisation's gallery packs, as the file it was added as.
+        """
+        return self._request("GET", "/v1/gallery/{gallery_item_id}/pack", path={"gallery_item_id": gallery_item_id})
+
     def download_org_export(self, token: str) -> bytes:
         r"""Download Org Export (`GET /v1/exports/{token}`).
 
@@ -1262,6 +1284,14 @@ class SyncOperations(SyncBase):
         someone already removed who belongs nowhere else.
         """
         return self._request("GET", "/v1/org/members/{user_id}/export", path={"user_id": user_id})
+
+    def export_pack(self, wf_id: str, *, name: str | None = None, version: str | None = None, author: str | None = None, licence: str | None = None, description: str | None = None, category: str | None = None, tags: list[str] | None = None) -> bytes:
+        r"""Export Pack (`GET /v1/workflows/{wf_id}/pack`).
+
+        The workflow as a pack: its draft, the workspace code and data files it uses, its dataset, evaluators, saved
+        tests and schedules, what it needs and a README. Secret values never go in a pack.
+        """
+        return self._request("GET", "/v1/workflows/{wf_id}/pack", path={"wf_id": wf_id}, query={"name": name, "version": version, "author": author, "licence": licence, "description": description, "category": category, "tags": tags})
 
     def export_plan(self, wf_id: str, *, target: Literal["local", "server", "kubernetes", "cloudrun", "aws", "azure"] | None = None, version: str | None = None, framework: str | None = None) -> m.ExportPlanOut:
         r"""Export Plan (`GET /v1/workflows/{wf_id}/export/plan`).
@@ -1742,6 +1772,15 @@ class SyncOperations(SyncBase):
         """
         return self._request("POST", "/v1/projects/{project_id}/workflows/import", path={"project_id": project_id}, json=body)
 
+    def import_pack(self, project_id: str, body: m.PackImportIn) -> m.PackImported:
+        r"""Import Pack (`POST /v1/projects/{project_id}/packs/import`).
+
+        A new workflow from a pack, with what it brings: its workspace files (a file the project has already is kept),
+        dataset, evaluators, saved tests and schedules (switched off). Nothing runs. A pack with code needs
+        `accept_code` (and the permission to change the project's code).
+        """
+        return self._request("POST", "/v1/projects/{project_id}/packs/import", path={"project_id": project_id}, json=body)
+
     def import_project(self, body: m.ManifestImportIn, *, idempotency_key: str | None = None) -> m.ManifestImportOut:
         r"""Import Project (`POST /v1/projects/import`).
 
@@ -1778,6 +1817,14 @@ class SyncOperations(SyncBase):
     def inspect_mcp(self, body: m.McpInspectRequest, *, project_id: str) -> list[m.McpToolInfo]:
         r"""Inspect Mcp (`POST /v1/mcp/inspect`)."""
         return self._request("POST", "/v1/mcp/inspect", query={"project_id": project_id}, json=body)
+
+    def inspect_pack(self, project_id: str, body: m.PackSource) -> m.PackPreview:
+        r"""Inspect Pack (`POST /v1/projects/{project_id}/packs/inspect`).
+
+        What a pack holds and needs, its code to review, and which of its files the project already has (those are
+        kept); changes nothing.
+        """
+        return self._request("POST", "/v1/projects/{project_id}/packs/inspect", path={"project_id": project_id}, json=body)
 
     def ir_schema(self) -> dict[str, Any]:
         r"""Ir Schema (`GET /v1/ir-schema`).
@@ -1978,6 +2025,14 @@ class SyncOperations(SyncBase):
     def list_files(self, project_id: str) -> list[m.WorkspaceFileOut]:
         r"""List Files (`GET /v1/projects/{project_id}/files`)."""
         return self._request("GET", "/v1/projects/{project_id}/files", path={"project_id": project_id})
+
+    def list_gallery(self) -> m.GalleryOut:
+        r"""List Gallery (`GET /v1/gallery`).
+
+        The organisation's own packs, then the public gallery's (when the server names one): a public gallery that
+        cannot be read just now leaves the organisation's list as it is and says why.
+        """
+        return self._request("GET", "/v1/gallery")
 
     def list_gates(self, wf_id: str) -> list[m.GateOut]:
         r"""List Gates (`GET /v1/workflows/{wf_id}/gates`)."""

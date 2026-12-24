@@ -14,6 +14,8 @@ import { QueryStatus } from "../ui/QueryStatus";
 import { PageHeader } from "../ui/PageHeader";
 import { kitNote } from "./gallery";
 import { ModelGate, useModelReady } from "./ModelGate";
+import { TabList, TabPanel } from "../editor/Tabs";
+import { PackGallery } from "./PackGallery";
 import { TemplateGallery } from "./TemplateGallery";
 import { TemplatePreview } from "./TemplatePreview";
 import { WorkflowList } from "./WorkflowList";
@@ -53,6 +55,7 @@ export function HomePage() {
   const [name, setName] = useState("");
   const [imported, setImported] = useState<ImportOut | null>(null);
   const [preview, setPreview] = useState<TemplateInfo | null>(null);
+  const [picker, setPicker] = useState<"templates" | "gallery">("templates");
   const [tourGate, setTourGate] = useState(false);
   const onImported = (out: ImportOut) => {
     void qc.invalidateQueries({ queryKey: ["workflows"] });
@@ -119,9 +122,17 @@ export function HomePage() {
         <input placeholder="Workflow name" value={name} onChange={(e) => setName(e.target.value)} aria-label="workflow name" />
         <button type="submit" className={fresh ? "" : "primary"} disabled={create.isPending}>Create empty</button>
       </form>
-      <h3>…or start from a template</h3>
-      <QueryStatus q={templates} what="templates" />
-      {templates.data && <TemplateGallery templates={templates.data} busy={create.isPending} onPick={setPreview} />}
+      <h3>…or start from a template or a pack</h3>
+      <TabList prefix="start" label="Start from" value={picker} onChange={setPicker} tabs={[
+        { id: "templates", label: "Templates", testId: "picker-templates" },
+        { id: "gallery", label: "Gallery", testId: "picker-gallery" },
+      ]} />
+      <TabPanel prefix="start" id={picker}>
+        {picker === "templates" ? <>
+          <QueryStatus q={templates} what="templates" />
+          {templates.data && <TemplateGallery templates={templates.data} busy={create.isPending} onPick={setPreview} />}
+        </> : <PackGallery projectId={PROJECT_ID} />}
+      </TabPanel>
       {create.error && <p className="error-text">{(create.error as Error).message}</p>}
       <h3>…or bring one from OpenAI Agent Builder, Flowise, Langflow, n8n or another agent framework</h3>
       <FileImport projectId={PROJECT_ID} onDone={onImported} />

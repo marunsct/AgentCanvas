@@ -68,6 +68,33 @@ fields. Templates that pause for a person (an approval or a tool call) show the 
     Templates are starting points. Replace sample text in prompts (the FAQ in **Customer FAQ bot**, the handbook in
     **Onboarding buddy**) with your own, swap models in the Inspector, and add steps from the palette.
 
+## Packs and the gallery
+
+A **pack** is one workflow with everything it brings, in a single `.acpack` file you can share: the workflow, the
+workspace code and data files it uses (custom blocks, tools, scripts, the event handlers that start it), its
+evaluation dataset, evaluators, saved tests and schedules, what it needs (models, connectors, connections, secrets by
+name) and a README. Secret values never go in a pack: a value typed into a key, token or password field is emptied
+and the pack says so. A pack carries one dataset and the evaluators that need no model; webhook, e-mail and form
+triggers and model-graded evaluators are listed as left out, to add again after importing.
+
+- **Share one.** In the editor, open **Publish** and choose **Share as a pack…**. Give it a version, an author and a
+  licence (for example `MIT`), then **Download the pack**. Admins can also **Add to the organisation's gallery**.
+- **Use one.** On **Home**, under **…or start from a template or a pack**, open the **Gallery** tab. It lists your
+  organisation's packs and, when the server names one, a public gallery. **Import a pack file…** opens a pack you
+  were sent.
+- **Review it first.** Every pack opens in a review: what it is, who made it, its licence, what it needs and adds,
+  what it could not carry, and every line of code it brings. A file your project already has is kept; the pack's
+  copy is not imported. A pack with code imports only after you tick **I have read this code**, and only for people
+  who may change the project's code.
+- **Nothing runs.** Importing makes the workflow and what comes with it. Schedules are switched off, and blocks that
+  follow your project's model use it; a block that names its own model keeps it.
+
+Admins remove a pack from the organisation's gallery with **Remove** on its card; workflows made from it stay. The
+server checks every pack before it shows it: its size, its files and that each one is exactly the file its list
+names. A pack from the public gallery must match the fingerprint the gallery lists, or it is refused. The public
+gallery is set by the server operator (`AGENTCANVAS_GALLERY_INDEX_URL`, [Server settings](server-settings.md));
+the file format is in the developer documentation (`docs/developer/gallery-format.md`).
+
 ## Getting started
 
 | Template | What it does | Level |

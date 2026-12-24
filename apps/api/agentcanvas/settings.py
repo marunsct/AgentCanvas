@@ -194,6 +194,10 @@ class Settings(BaseSettings):
     # approved connectors allow it), approved = only those the approved connectors allow, off = nobody. An
     # organisation may narrow it for itself, never widen it
     mcp_registry: Literal["off", "approved", "open"] = "open"
+    # a public gallery of packs (a static agentcanvas.gallery index file, docs/developer/gallery-format.md) shown
+    # beside the organisation's own gallery in Workflows > New workflow > Gallery; empty: the organisation's own only.
+    # The server fetches the index and its packs (each checked against the index's SHA-256), never the browser
+    gallery_index_url: str = ""
     workspaces_dir: str = "./workspaces"  # one git repository per project
     # where workspaces live between servers (agentcanvas/workspace/remote.py): volume = the folder above, which every
     # replica must share (a ReadWriteMany volume, as before); object = every change is also kept as a git bundle in

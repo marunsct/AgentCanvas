@@ -2518,6 +2518,26 @@ class OrgConnector(Base):
     )
 
 
+class GalleryItem(Base):
+    """A pack in the organisation's own gallery (COMP-10, `services/packs.py`): an admin added it, everyone in the
+    organisation may import it. The pack file is kept whole, its bytes here or in the blob store (`blob_key`,
+    OPS-5a); `meta` is its pack.json without the file list (what it needs, the code it brings)."""
+
+    __tablename__ = "gallery_item"
+    __table_args__ = (UniqueConstraint("org_id", "name", "version", name="gallery_item_version"),)
+    id: Mapped[str] = mapped_column(String, primary_key=True)  # gal_<ulid>
+    org_id: Mapped[str] = mapped_column(ForeignKey("organization.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(Text)
+    version: Mapped[str] = mapped_column(Text)
+    meta: Mapped[dict[str, Any]] = mapped_column(Json, server_default=text("'{}'"), default=dict)
+    size: Mapped[int] = mapped_column(BigInteger)
+    sha256: Mapped[str] = mapped_column(Text)
+    data: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)  # NULL: in the blob store (`blob_key`)
+    blob_key: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = _now()
+
+
 class OrgExport(Base):
     """An export of an organisation's data (E-7, GDPR Art. 20 and 28(3)(g)): built by a background job on any
     replica (`lease_until`), kept as parts of a zip in `org_export_part` until `expires_at`, downloaded once through a

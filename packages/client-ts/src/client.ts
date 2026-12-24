@@ -77,6 +77,16 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /**
+   * Add Gallery Item (`POST /v1/org/gallery`).
+   *
+   * Add a pack to the organisation's gallery, made from one of its workflows or uploaded; everyone in the
+   * organisation may then import it. A name and version are added once (remove the old one to replace it).
+   */
+  addGalleryItem(body: S.GalleryAddIn, options: CallOptions & { query?: { workflow_id?: string | null } } = {}): Promise<S.GalleryEntry> {
+    return this.request("POST", "/v1/org/gallery", { ...options, body, bodyKind: "json" });
+  }
+
+  /**
    * Add Items (`POST /v1/annotation-queues/{aq_id}/items`).
    *
    * Add runs of the queue's workflow by hand (runs already in the queue are skipped).
@@ -1077,6 +1087,15 @@ export class AgentCanvasClient extends BaseClient {
     return this.request("DELETE", "/v1/projects/{project_id}/files/{path}", { ...options, path: { path: path, project_id: projectId } });
   }
 
+  /**
+   * Delete Gallery Item (`DELETE /v1/org/gallery/{gallery_item_id}`).
+   *
+   * Remove a pack from the organisation's gallery (workflows made from it stay).
+   */
+  deleteGalleryItem(galleryItemId: string, options: CallOptions = {}): Promise<null> {
+    return this.request("DELETE", "/v1/org/gallery/{gallery_item_id}", { ...options, path: { gallery_item_id: galleryItemId } });
+  }
+
   /** Delete Gate (`DELETE /v1/workflows/{wf_id}/gates/{environment}`). */
   deleteGate(wfId: string, environment: string, options: CallOptions = {}): Promise<null> {
     return this.request("DELETE", "/v1/workflows/{wf_id}/gates/{environment}", { ...options, path: { wf_id: wfId, environment: environment } });
@@ -1359,6 +1378,15 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /**
+   * Download Gallery Pack (`GET /v1/gallery/{gallery_item_id}/pack`).
+   *
+   * One of the organisation's gallery packs, as the file it was added as.
+   */
+  downloadGalleryPack(galleryItemId: string, options: CallOptions = {}): Promise<Blob> {
+    return this.request("GET", "/v1/gallery/{gallery_item_id}/pack", { ...options, path: { gallery_item_id: galleryItemId } });
+  }
+
+  /**
    * Download Org Export (`GET /v1/exports/{token}`).
    *
    * Download an organisation export through its link, once.
@@ -1564,6 +1592,16 @@ export class AgentCanvasClient extends BaseClient {
    */
   exportMember(userId: string, options: CallOptions = {}): Promise<unknown> {
     return this.request("GET", "/v1/org/members/{user_id}/export", { ...options, path: { user_id: userId } });
+  }
+
+  /**
+   * Export Pack (`GET /v1/workflows/{wf_id}/pack`).
+   *
+   * The workflow as a pack: its draft, the workspace code and data files it uses, its dataset, evaluators, saved
+   * tests and schedules, what it needs and a README. Secret values never go in a pack.
+   */
+  exportPack(wfId: string, options: CallOptions & { query?: { name?: string | null; version?: string; author?: string; licence?: string; description?: string | null; category?: string | null; tags?: string[] } } = {}): Promise<Blob> {
+    return this.request("GET", "/v1/workflows/{wf_id}/pack", { ...options, path: { wf_id: wfId } });
   }
 
   /**
@@ -2174,6 +2212,17 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /**
+   * Import Pack (`POST /v1/projects/{project_id}/packs/import`).
+   *
+   * A new workflow from a pack, with what it brings: its workspace files (a file the project has already is kept),
+   * dataset, evaluators, saved tests and schedules (switched off). Nothing runs. A pack with code needs
+   * `accept_code` (and the permission to change the project's code).
+   */
+  importPack(projectId: string, body: S.PackImportIn, options: CallOptions = {}): Promise<S.PackImported> {
+    return this.request("POST", "/v1/projects/{project_id}/packs/import", { ...options, path: { project_id: projectId }, body, bodyKind: "json" });
+  }
+
+  /**
    * Import Project (`POST /v1/projects/import`).
    *
    * A new project made from a manifest (409 when its name is taken). Everything apply would create is created;
@@ -2217,6 +2266,16 @@ export class AgentCanvasClient extends BaseClient {
   /** Inspect Mcp (`POST /v1/mcp/inspect`). */
   inspectMcp(body: S.McpInspectRequest, options: CallOptions & { query: { project_id: string } }): Promise<S.McpToolInfo[]> {
     return this.request("POST", "/v1/mcp/inspect", { ...options, body, bodyKind: "json" });
+  }
+
+  /**
+   * Inspect Pack (`POST /v1/projects/{project_id}/packs/inspect`).
+   *
+   * What a pack holds and needs, its code to review, and which of its files the project already has (those are
+   * kept); changes nothing.
+   */
+  inspectPack(projectId: string, body: S.PackSource, options: CallOptions = {}): Promise<S.PackPreview> {
+    return this.request("POST", "/v1/projects/{project_id}/packs/inspect", { ...options, path: { project_id: projectId }, body, bodyKind: "json" });
   }
 
   /**
@@ -2471,6 +2530,16 @@ export class AgentCanvasClient extends BaseClient {
   /** List Files (`GET /v1/projects/{project_id}/files`). */
   listFiles(projectId: string, options: CallOptions = {}): Promise<S.WorkspaceFileOut[]> {
     return this.request("GET", "/v1/projects/{project_id}/files", { ...options, path: { project_id: projectId } });
+  }
+
+  /**
+   * List Gallery (`GET /v1/gallery`).
+   *
+   * The organisation's own packs, then the public gallery's (when the server names one): a public gallery that
+   * cannot be read just now leaves the organisation's list as it is and says why.
+   */
+  listGallery(options: CallOptions = {}): Promise<S.GalleryOut> {
+    return this.request("GET", "/v1/gallery", { ...options });
   }
 
   /** List Gates (`GET /v1/workflows/{wf_id}/gates`). */

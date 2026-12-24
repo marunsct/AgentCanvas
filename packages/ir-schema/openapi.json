@@ -10109,6 +10109,191 @@
         "title": "FunctionCall",
         "type": "object"
       },
+      "GalleryAddIn": {
+        "properties": {
+          "archive": {
+            "anyOf": [
+              {
+                "maxLength": 6990514,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a pack file, base64 (without workflow_id)",
+            "title": "Archive"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PackMeta",
+            "description": "with workflow_id: what the pack says about itself"
+          }
+        },
+        "title": "GalleryAddIn",
+        "type": "object"
+      },
+      "GalleryEntry": {
+        "description": "One pack in the gallery: the organisation's own (source organisation) or the public index's.",
+        "properties": {
+          "author": {
+            "default": "",
+            "title": "Author",
+            "type": "string"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "code": {
+            "description": "the code it brings (the organisation's own packs)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Code",
+            "type": "array"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "homepage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Homepage"
+          },
+          "id": {
+            "description": "gal_... for the organisation's own, public:<id> for the public index's",
+            "title": "Id",
+            "type": "string"
+          },
+          "licence": {
+            "default": "",
+            "title": "Licence",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "needs": {
+            "$ref": "#/components/schemas/TemplateNeeds"
+          },
+          "pack_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a public entry's pack address (the server fetches it)",
+            "title": "Pack Url"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "size": {
+            "default": 0,
+            "title": "Size",
+            "type": "integer"
+          },
+          "source": {
+            "enum": [
+              "organisation",
+              "public"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "source",
+          "name",
+          "version",
+          "sha256"
+        ],
+        "title": "GalleryEntry",
+        "type": "object"
+      },
+      "GalleryOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/GalleryEntry"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "public": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the public gallery's host, when the server names one",
+            "title": "Public"
+          },
+          "public_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why the public gallery could not be read just now",
+            "title": "Public Error"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "GalleryOut",
+        "type": "object"
+      },
       "GapOut": {
         "properties": {
           "blocks": {
@@ -19398,6 +19583,418 @@
           }
         },
         "title": "OwnValues",
+        "type": "object"
+      },
+      "PackFileOut": {
+        "properties": {
+          "code": {
+            "description": "Python code: review it before importing",
+            "title": "Code",
+            "type": "boolean"
+          },
+          "content": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the code itself, to review (cut at 100,000 characters)",
+            "title": "Content"
+          },
+          "exists": {
+            "description": "the project has a file there already: it is kept, the pack's is not imported",
+            "title": "Exists",
+            "type": "boolean"
+          },
+          "path": {
+            "description": "where it goes in the workspace ({{workflow_key}}: the new workflow's folder)",
+            "title": "Path",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path",
+          "size",
+          "code",
+          "exists"
+        ],
+        "title": "PackFileOut",
+        "type": "object"
+      },
+      "PackImportIn": {
+        "properties": {
+          "accept_code": {
+            "default": false,
+            "description": "the pack's code was reviewed (`code` in the preview): needed when it brings any",
+            "title": "Accept Code",
+            "type": "boolean"
+          },
+          "archive": {
+            "anyOf": [
+              {
+                "maxLength": 6990514,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a pack file (.acpack), base64",
+            "title": "Archive"
+          },
+          "gallery_id": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a gallery entry: gal_\u2026 (the organisation's) or public:\u2026 (the public index's)",
+            "title": "Gallery Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "default: the pack's name",
+            "title": "Name"
+          },
+          "sha256": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the preview's sha256: refused (409) when the pack is another",
+            "title": "Sha256"
+          }
+        },
+        "title": "PackImportIn",
+        "type": "object"
+      },
+      "PackImported": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "diagnostics": {
+            "items": {
+              "$ref": "#/components/schemas/Diagnostic"
+            },
+            "title": "Diagnostics",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "ir": {
+            "additionalProperties": true,
+            "title": "Ir",
+            "type": "object"
+          },
+          "ir_hash": {
+            "title": "Ir Hash",
+            "type": "string"
+          },
+          "kit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KitOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "created from a template: the files, dataset, evaluators, tests and schedule it added"
+          },
+          "layout": {
+            "additionalProperties": true,
+            "title": "Layout",
+            "type": "object"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "report": {
+            "description": "what to set up or check before running it",
+            "items": {
+              "type": "string"
+            },
+            "title": "Report",
+            "type": "array"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "name",
+          "version",
+          "ir_hash",
+          "ir",
+          "layout",
+          "diagnostics",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "PackImported",
+        "type": "object"
+      },
+      "PackMeta": {
+        "description": "What the person exporting a pack says about it.",
+        "properties": {
+          "author": {
+            "default": "",
+            "maxLength": 120,
+            "title": "Author",
+            "type": "string"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "maxLength": 60,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "default: the workflow's description",
+            "title": "Description"
+          },
+          "licence": {
+            "default": "",
+            "description": "an SPDX identifier (MIT, Apache-2.0) or a few words",
+            "maxLength": 100,
+            "title": "Licence",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "default: the workflow's name",
+            "title": "Name"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 12,
+            "title": "Tags",
+            "type": "array"
+          },
+          "version": {
+            "default": "1.0.0",
+            "description": "the pack's version, e.g. 1.0.0",
+            "pattern": "^[0-9A-Za-z][0-9A-Za-z.+-]{0,39}$",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "title": "PackMeta",
+        "type": "object"
+      },
+      "PackPreview": {
+        "properties": {
+          "author": {
+            "title": "Author",
+            "type": "string"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "code": {
+            "description": "the code it brings: importing needs accept_code",
+            "items": {
+              "type": "string"
+            },
+            "title": "Code",
+            "type": "array"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/PackFileOut"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "has_screenshot": {
+            "default": false,
+            "title": "Has Screenshot",
+            "type": "boolean"
+          },
+          "kit": {
+            "description": "what it adds beside the workflow",
+            "items": {
+              "type": "string"
+            },
+            "title": "Kit",
+            "type": "array"
+          },
+          "left_out": {
+            "description": "what its author's export could not carry",
+            "items": {
+              "type": "string"
+            },
+            "title": "Left Out",
+            "type": "array"
+          },
+          "licence": {
+            "title": "Licence",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "needs": {
+            "$ref": "#/components/schemas/TemplateNeeds"
+          },
+          "readme": {
+            "default": "",
+            "title": "Readme",
+            "type": "string"
+          },
+          "sha256": {
+            "description": "send it with the import, so the pack imported is the one reviewed",
+            "title": "Sha256",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/TemplateStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "version",
+          "author",
+          "licence",
+          "description",
+          "sha256",
+          "size",
+          "needs"
+        ],
+        "title": "PackPreview",
+        "type": "object"
+      },
+      "PackSource": {
+        "properties": {
+          "archive": {
+            "anyOf": [
+              {
+                "maxLength": 6990514,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a pack file (.acpack), base64",
+            "title": "Archive"
+          },
+          "gallery_id": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a gallery entry: gal_\u2026 (the organisation's) or public:\u2026 (the public index's)",
+            "title": "Gallery Id"
+          }
+        },
+        "title": "PackSource",
         "type": "object"
       },
       "Peer": {
@@ -48149,6 +48746,145 @@
         ]
       }
     },
+    "/v1/gallery": {
+      "get": {
+        "description": "The organisation's own packs, then the public gallery's (when the server names one): a public gallery that\ncannot be read just now leaves the organisation's list as it is and says why.",
+        "operationId": "list_gallery_v1_gallery_get",
+        "parameters": [
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GalleryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Gallery",
+        "tags": [
+          "packs"
+        ]
+      }
+    },
+    "/v1/gallery/{gallery_item_id}/pack": {
+      "get": {
+        "description": "One of the organisation's gallery packs, as the file it was added as.",
+        "operationId": "download_gallery_pack_v1_gallery__gallery_item_id__pack_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "gallery_item_id",
+            "required": true,
+            "schema": {
+              "title": "Gallery Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/zip": {}
+            },
+            "description": "the pack file (.acpack)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Download Gallery Pack",
+        "tags": [
+          "packs"
+        ]
+      }
+    },
     "/v1/git/hosts": {
       "get": {
         "description": "The Git hosts a workflow can be connected to, and whether this organisation can use the server's GitHub App.",
@@ -55259,6 +55995,170 @@
         "summary": "Create Org Export Link",
         "tags": [
           "organisation"
+        ]
+      }
+    },
+    "/v1/org/gallery": {
+      "post": {
+        "description": "Add a pack to the organisation's gallery, made from one of its workflows or uploaded; everyone in the\norganisation may then import it. A name and version are added once (remove the old one to replace it).",
+        "operationId": "add_gallery_item_v1_org_gallery_post",
+        "parameters": [
+          {
+            "description": "make the pack from this workflow (else send `archive`)",
+            "in": "query",
+            "name": "workflow_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "make the pack from this workflow (else send `archive`)",
+              "title": "Workflow Id"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GalleryAddIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GalleryEntry"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Add Gallery Item",
+        "tags": [
+          "packs"
+        ]
+      }
+    },
+    "/v1/org/gallery/{gallery_item_id}": {
+      "delete": {
+        "description": "Remove a pack from the organisation's gallery (workflows made from it stay).",
+        "operationId": "delete_gallery_item_v1_org_gallery__gallery_item_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "gallery_item_id",
+            "required": true,
+            "schema": {
+              "title": "Gallery Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Gallery Item",
+        "tags": [
+          "packs"
         ]
       }
     },
@@ -64642,6 +65542,178 @@
         "summary": "Test Model Block",
         "tags": [
           "catalog"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/packs/import": {
+      "post": {
+        "description": "A new workflow from a pack, with what it brings: its workspace files (a file the project has already is kept),\ndataset, evaluators, saved tests and schedules (switched off). Nothing runs. A pack with code needs\n`accept_code` (and the permission to change the project's code).",
+        "operationId": "import_pack_v1_projects__project_id__packs_import_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PackImportIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PackImported"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Import Pack",
+        "tags": [
+          "packs"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/packs/inspect": {
+      "post": {
+        "description": "What a pack holds and needs, its code to review, and which of its files the project already has (those are\nkept); changes nothing.",
+        "operationId": "inspect_pack_v1_projects__project_id__packs_inspect_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PackSource"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PackPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Inspect Pack",
+        "tags": [
+          "packs"
         ]
       }
     },
@@ -77468,6 +78540,182 @@
         "summary": "Test Notify Rule",
         "tags": [
           "workflows"
+        ]
+      }
+    },
+    "/v1/workflows/{wf_id}/pack": {
+      "get": {
+        "description": "The workflow as a pack: its draft, the workspace code and data files it uses, its dataset, evaluators, saved\ntests and schedules, what it needs and a README. Secret values never go in a pack.",
+        "operationId": "export_pack_v1_workflows__wf_id__pack_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "wf_id",
+            "required": true,
+            "schema": {
+              "title": "Wf Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "default: the workflow's name",
+            "in": "query",
+            "name": "name",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 120,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "default: the workflow's name",
+              "title": "Name"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "default": "1.0.0",
+              "pattern": "^[0-9A-Za-z][0-9A-Za-z.+-]{0,39}$",
+              "title": "Version",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "author",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 120,
+              "title": "Author",
+              "type": "string"
+            }
+          },
+          {
+            "description": "an SPDX identifier (MIT, Apache-2.0) or a few words",
+            "in": "query",
+            "name": "licence",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "an SPDX identifier (MIT, Apache-2.0) or a few words",
+              "maxLength": 100,
+              "title": "Licence",
+              "type": "string"
+            }
+          },
+          {
+            "description": "default: the workflow's description",
+            "in": "query",
+            "name": "description",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 2000,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "default: the workflow's description",
+              "title": "Description"
+            }
+          },
+          {
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 60,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Category"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tags",
+            "required": false,
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 12,
+              "title": "Tags",
+              "type": "array"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/zip": {}
+            },
+            "description": "the pack file (.acpack)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Export Pack",
+        "tags": [
+          "packs"
         ]
       }
     },

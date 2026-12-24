@@ -474,9 +474,11 @@ class WorkflowService:
         created_by: str | None,
         wf_id: str | None = None,
         doc: dict[str, Any] | None = None,
+        keep_models: bool = False,
     ) -> WorkflowView:
         """An empty workflow, or one from a template; `doc`: a template's document already changed (an outcome
-        wizard's, services/recipes.py), made like a template's."""
+        wizard's, services/recipes.py), made like a template's. A template's chat models become the project's
+        default model; with `keep_models` (a pack's, services/packs.py) only those that follow the project's do."""
         project = await self.projects.require(project_id)
         wf_id = wf_id or new_id("wf")
         if template or doc is not None:
@@ -489,7 +491,7 @@ class WorkflowService:
                 made["metadata"] = {**(made.get("metadata") or {}), SAMPLE_INPUT: sample}
             default = (project.settings or {}).get("default_model")
             if default:
-                made = with_default_model(made, default)
+                made = with_default_model(made, default, only_following=keep_models)
             wf = Workflow.model_validate({**made, "id": wf_id, "name": name or made["name"]})
         else:
             wf = Workflow(id=wf_id, name=name)

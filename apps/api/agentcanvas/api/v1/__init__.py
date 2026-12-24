@@ -54,6 +54,7 @@ from agentcanvas.api.v1 import (
     org_guards,
     org_models,
     org_webhooks,
+    packs,
     playground,
     presence,
     projects,
@@ -152,6 +153,7 @@ signed_in.include_router(system_record.router)
 signed_in.include_router(triggers.router)
 signed_in.include_router(run_notify.router)
 signed_in.include_router(recipes.router)  # outcome wizards and the Go-live checklist (HELP-8)
+signed_in.include_router(packs.router)  # packs and the gallery (COMP-10)
 signed_in.include_router(server.router)
 signed_in.include_router(guide.router)
 signed_in.include_router(operator.router)  # the service's operators only (OPS-7a)
