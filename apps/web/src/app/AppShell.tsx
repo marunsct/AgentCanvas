@@ -1,6 +1,6 @@
 /** The frame around every page except the editor (which has its own bar and borrows `PersonMenu`): one top bar with
  * the project, the product's pages, Settings and the person's menu, so moving between pages never goes through Home. */
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Activity, AppWindow, BookOpen, Brain, Building2, ChevronDown, Ellipsis, FlaskConical, FolderCode, Globe, Inbox, LayoutGrid, LifeBuoy, LogOut, type LucideIcon, Plus, Radio, Settings, Sparkles, Table2, User, Wand2 } from "lucide-react";
 import { Suspense } from "react";
 import { NavLink, Outlet, useLocation } from "react-router";
@@ -187,6 +187,7 @@ function ProjectSwitcher() {
 /** Who is signed in: their role, the organisation (and switching it in Matura mode), the theme, signing out. */
 export function PersonMenu() {
   const t = useT();
+  const qc = useQueryClient();
   const locale = useI18n((s) => s.locale);
   const me = useMe((s) => s.me);
   const orgs = Object.keys(me.memberships);
@@ -216,7 +217,11 @@ export function PersonMenu() {
           <ThemeSwitcher />
           <p className="menu-heading">{t("shell.language")}</p>
           <select aria-label={t("shell.languageLabel")} data-testid="language-switcher" value={locale === "pseudo" ? "en" : locale}
-            onChange={(e) => { void setLocale(e.target.value); savePreference({ locale: e.target.value as Locale }); }}>
+            onChange={(e) => {
+              void setLocale(e.target.value);
+              // then what the server wrote for the person (a wizard's questions, who decides an item) comes again, in it
+              void savePreference({ locale: e.target.value as Locale }).then(() => qc.invalidateQueries());
+            }}>
             {LOCALES.map((l) => <option key={l.id} value={l.id} lang={l.id}>{l.label}</option>)}
           </select>
           <hr />

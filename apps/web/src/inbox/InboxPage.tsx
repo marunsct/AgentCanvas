@@ -4,7 +4,7 @@ import { Link, useSearchParams } from "react-router";
 import { apiFetch } from "../api/client";
 import { type InboxItem, PROJECT_ID, useInbox, useWithdrawn } from "../api/queries";
 import { can } from "../api/session";
-import { useT } from "../i18n";
+import { rich, useT } from "../i18n";
 import { ReleaseRequestCard, usePendingReleases } from "../release/ApprovalSection";
 import { DecisionCard } from "./DecisionCard";
 import { ChooseItem, TogetherBar, useTogether } from "./Together";
@@ -19,8 +19,7 @@ import { EmptyState } from "../ui/EmptyState";
 import { Inbox } from "lucide-react";
 
 const WEEK_MS = 7 * 24 * 3600 * 1000;
-const WITHDRAWN_WHY = "The conversation moved on past these questions (its state was edited, it went back to an "
-  + "earlier point, or a new message started it over), so they can no longer be answered.";
+const Ago = ({ at }: { at: string }) => <span title={exact(at)}>{ago(at)}</span>;
 
 export function InboxPage() {
   const t = useT();
@@ -33,7 +32,7 @@ export function InboxPage() {
   const since = Date.now() - WEEK_MS;
   const withdrawn = (withdrawnQ.data ?? []).filter((i) => Date.parse(i.decided_at ?? i.created_at) >= since);
   const [only, setOnly] = useState("");
-  const names = [...new Map((inbox.data ?? []).filter((i) => i.workflow_id).map((i) => [i.workflow_id!, i.workflow_name ?? "Workflow"])).entries()];
+  const names = [...new Map((inbox.data ?? []).filter((i) => i.workflow_id).map((i) => [i.workflow_id!, i.workflow_name ?? t("inbox.workflow")])).entries()];
   const shown = (inbox.data ?? []).filter((i) => !only || i.workflow_id === only);
   // a notification's link names the item: it is shown first in view, or said to be gone
   const linked = params.get("item");
@@ -68,7 +67,7 @@ export function InboxPage() {
     try {
       await apiFetch(`/inbox/${id}/decision`, { method: "POST", json: { value } });
       drop(id);
-      toast("Decided: the run continues");
+      toast(t("inbox.decided"));
       setTimeout(() => void qc.invalidateQueries({ queryKey: ["inbox"] }), 300);
     } catch (e) {
       setErrors((all) => ({ ...all, [id]: (e as Error).message }));
@@ -81,7 +80,7 @@ export function InboxPage() {
     try {
       await apiFetch(`/runs/${item.run_id}/cancel`, { method: "POST" });
       drop(item.id);
-      toast("Stopped: the run's wait was cancelled");
+      toast(t("inbox.stopped"));
     } catch (e) {
       setErrors((all) => ({ ...all, [item.id]: (e as Error).message }));
     } finally {
@@ -90,34 +89,34 @@ export function InboxPage() {
   };
   return (
     <div className="page">
-      <PageHeader title="Inbox" description="Runs waiting for a person, in every project: an approval, an edit or an answer. Deciding resumes the run. Runs at a Wait step show here too; they continue on their own." />
-      <QueryStatus q={inbox} what="the inbox" />
+      <PageHeader title={t("inbox.title")} description={t("inbox.intro")} />
+      <QueryStatus q={inbox} what={t("inbox.what")} />
       <NoticeOffer />
-      {gone && <p className="callout small" data-testid="inbox-gone">That item is no longer waiting: someone decided it, or it expired.</p>}
+      {gone && <p className="callout small" data-testid="inbox-gone">{t("inbox.gone")}</p>}
       {linkedWithdrawn && (
-        <p className="callout small" data-testid="inbox-gone">That item was withdrawn: its conversation moved on past the question, so it can no longer be answered (below).</p>
+        <p className="callout small" data-testid="inbox-gone">{t("inbox.goneWithdrawn")}</p>
       )}
       {(releases.data ?? []).length > 0 && (
         <section aria-labelledby="inbox-releases-title" data-testid="inbox-releases">
-          <h2 id="inbox-releases-title">Releases waiting for approval</h2>
-          <p className="small muted">A version waits to go live in an environment whose rule asks for approvals. Check the evidence, then approve or reject it.</p>
+          <h2 id="inbox-releases-title">{t("inbox.releases.title")}</h2>
+          <p className="small muted">{t("inbox.releases.how")}</p>
           <div className="inbox-list">
             {(releases.data ?? []).map((r) => <ReleaseRequestCard key={r.id} req={r} showWorkflow highlighted={r.id === linkedRelease} />)}
           </div>
         </section>
       )}
       {linkedRelease && releases.data && !releases.data.some((r) => r.id === linkedRelease) && (
-        <p className="callout small" data-testid="inbox-release-gone">That release is no longer waiting: someone decided it, or it expired.</p>
+        <p className="callout small" data-testid="inbox-release-gone">{t("inbox.releases.gone")}</p>
       )}
       {inbox.data?.length === 0 && !(releases.data ?? []).length && (
-        <EmptyState icon={Inbox} title="Nothing is waiting for you" testId="inbox-empty">
-          When a run pauses for an approval or an answer, it shows here for anyone with the reviewer role.
+        <EmptyState icon={Inbox} title={t("inbox.empty.title")} testId="inbox-empty">
+          {t("inbox.empty.text")}
         </EmptyState>
       )}
       {names.length > 1 && (
         <div className="row gap list-tools">
-          <select aria-label="filter by workflow" value={only} onChange={(e) => setOnly(e.target.value)}>
-            <option value="">Every workflow ({inbox.data!.length})</option>
+          <select aria-label={t("inbox.filter")} value={only} onChange={(e) => setOnly(e.target.value)}>
+            <option value="">{t("inbox.filterAll", { n: inbox.data!.length })}</option>
             {names.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
           </select>
         </div>
@@ -135,15 +134,15 @@ export function InboxPage() {
             data-testid="inbox-item" aria-current={item.id === linked ? "true" : undefined}>
             <header className="row gap">
               <ChooseItem item={item} together={together} />
-              {item.workflow_id ? <Link to={`/workflows/${item.workflow_id}`}>{item.workflow_name}</Link> : <span>A deleted workflow</span>}
+              {item.workflow_id ? <Link to={`/workflows/${item.workflow_id}`}>{item.workflow_name}</Link> : <span>{t("inbox.deletedWorkflow")}</span>}
               {item.batch_row != null && <span className="badge" data-testid="inbox-row">{t("inbox.together.row", { n: item.batch_row, file: item.batch_name ?? "" })}</span>}
               {item.project_id && item.project_id !== PROJECT_ID && (
-                <span className="badge" data-testid="inbox-project" title="The Inbox shows every project; opening it switches to this one">
+                <span className="badge" data-testid="inbox-project" title={t("inbox.otherProject")}>
                   {item.project_name}</span>
               )}
               <small className="muted">
-                at <b>{item.node_label ?? "a step"}</b> · <span title={exact(item.created_at)}>{ago(item.created_at)}</span>
-                {item.workflow_id && <> · <Link to={`/workflows/${item.workflow_id}?thread=${item.thread_id}`}>see the run</Link></>}
+                {rich("inbox.at", { step: <b>{item.node_label ?? t("inbox.aStep")}</b>, when: <Ago at={item.created_at} /> })}
+                {item.workflow_id && <> · <Link to={`/workflows/${item.workflow_id}?thread=${item.thread_id}`}>{t("inbox.seeRun")}</Link></>}
               </small>
             </header>
             <WhoDecides item={item} />
@@ -152,25 +151,25 @@ export function InboxPage() {
                 && (item.may_decide === false || (item.may_decide == null && !can("reviewer"))))}
               onDecide={(value) => void decide(item.id, value)}
               onStop={item.kind === "timer" && can("builder") ? () => void stop(item) : undefined} />
-            {errors[item.id] && <p className="error-text" role="alert">Could not decide: {errors[item.id]}</p>}
+            {errors[item.id] && <p className="error-text" role="alert">{t("inbox.decideFailed", { why: errors[item.id] })}</p>}
           </article>
         ))}
       </div>
       {withdrawn.length > 0 && (
         <section className="inbox-withdrawn" aria-labelledby="inbox-withdrawn-title" data-testid="inbox-withdrawn">
-          <h2 id="inbox-withdrawn-title">Withdrawn</h2>
-          <p className="small muted">{WITHDRAWN_WHY} Shown for a week.</p>
+          <h2 id="inbox-withdrawn-title">{t("inbox.withdrawn.title")}</h2>
+          <p className="small muted">{t("inbox.withdrawn.why")}</p>
           <div className="inbox-list">
             {withdrawn.map((item) => (
               <article key={item.id} id={`inbox-${item.id}`} className={item.id === linked ? "inbox-item withdrawn linked" : "inbox-item withdrawn"}
                 data-testid="inbox-withdrawn-item" aria-current={item.id === linked ? "true" : undefined}>
                 <header className="row gap">
-                  {item.workflow_id ? <Link to={`/workflows/${item.workflow_id}`}>{item.workflow_name}</Link> : <span>A deleted workflow</span>}
-                  <span className="badge">Withdrawn</span>
+                  {item.workflow_id ? <Link to={`/workflows/${item.workflow_id}`}>{item.workflow_name}</Link> : <span>{t("inbox.deletedWorkflow")}</span>}
+                  <span className="badge">{t("inbox.withdrawn.title")}</span>
                   <small className="muted">
-                    at <b>{item.node_label ?? "a step"}</b> · asked <span title={exact(item.created_at)}>{ago(item.created_at)}</span>
-                    {item.decided_at && <> · withdrawn <span title={exact(item.decided_at)}>{ago(item.decided_at)}</span></>}
-                    {item.workflow_id && <> · <Link to={`/workflows/${item.workflow_id}?thread=${item.thread_id}`}>see the conversation</Link></>}
+                    {rich("inbox.asked", { step: <b>{item.node_label ?? t("inbox.aStep")}</b>, when: <Ago at={item.created_at} /> })}
+                    {item.decided_at && <> · {rich("inbox.withdrawnWhen", { when: <Ago at={item.decided_at} /> })}</>}
+                    {item.workflow_id && <> · <Link to={`/workflows/${item.workflow_id}?thread=${item.thread_id}`}>{t("inbox.seeConversation")}</Link></>}
                   </small>
                 </header>
               </article>

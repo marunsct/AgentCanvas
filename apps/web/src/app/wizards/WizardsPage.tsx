@@ -9,9 +9,10 @@ import { API_BASE, apiFetch } from "../../api/client";
 import type { ActionConnectionOut, KnowledgeBaseOut, RecipeApplied, RecipeOut, RecipeQuestion, TestRunOut } from "../../api/generated";
 import { PROJECT_ID } from "../../api/queries";
 import { useCan, useMe } from "../../api/session";
+import { rich, useT } from "../../i18n";
 import { ACTION_CONNECTIONS, useActionConnections } from "../../inspector/ActionFields";
 import { CopyText } from "../../release/CopyText";
-import { ConnectionForm, type Draft, EMPTY, type Kind, kindDefaults, toBody as connectionBody } from "../../settings/ActionConnections";
+import { ConnectionForm, type Draft, EMPTY, type Kind, kindDefaults, kindLabel, toBody as connectionBody } from "../../settings/ActionConnections";
 import { PageHeader } from "../../ui/PageHeader";
 import { QueryStatus } from "../../ui/QueryStatus";
 import { SampleOutcome } from "./SampleOutcome";
@@ -22,25 +23,27 @@ export function useRecipes() {
 }
 
 export function WizardsPage() {
+  const t = useT();
   const { key } = useParams();
   const canBuild = useCan("builder");
   const recipes = useRecipes();
   const recipe = recipes.data?.find((r) => r.key === key);
   return (
     <div className="page wizards">
-      <PageHeader title={recipe ? recipe.title : "Set up a job"}
-        crumbs={recipe ? [{ label: "Set up a job", to: "/wizards" }] : undefined}
-        description={recipe ? recipe.outcome : "Pick what you want done, answer a few questions, and it is set up for you: what starts it, who hears when it fails, and a test. You go live from a checklist."} />
-      {!canBuild && <p className="muted" data-testid="wizard-read-only">Your role can look, but setting up a job needs a builder.</p>}
-      <QueryStatus q={recipes} what="the wizards" />
+      <PageHeader title={recipe ? recipe.title : t("nav.wizards")}
+        crumbs={recipe ? [{ label: t("nav.wizards"), to: "/wizards" }] : undefined}
+        description={recipe ? recipe.outcome : t("wizard.intro")} />
+      {!canBuild && <p className="muted" data-testid="wizard-read-only">{t("wizard.readOnly")}</p>}
+      <QueryStatus q={recipes} what={t("wizard.what")} />
       {recipes.data && !key && <WizardCards recipes={recipes.data} />}
-      {recipes.data && key && !recipe && <p className="error-text">There is no wizard “{key}”. <Link to="/wizards">See them all</Link></p>}
+      {recipes.data && key && !recipe && <p className="error-text">{rich("wizard.unknown", { key, link: <Link to="/wizards">{t("wizard.seeAll")}</Link> })}</p>}
       {recipe && canBuild && <Wizard recipe={recipe} />}
     </div>
   );
 }
 
 export function WizardCards({ recipes }: { recipes: RecipeOut[] }) {
+  const t = useT();
   return (
     <ul className="cards" data-testid="wizard-cards">
       {recipes.map((r) => (
@@ -48,7 +51,7 @@ export function WizardCards({ recipes }: { recipes: RecipeOut[] }) {
           <Link to={`/wizards/${r.key}`} className="card" data-testid={`wizard-${r.key}`}>
             <b>{r.title}</b>
             <span className="muted">{r.outcome}</span>
-            <small>{r.questions.length} questions</small>
+            <small>{t("wizard.questions", { n: r.questions.length })}</small>
           </Link>
         </li>
       ))}
@@ -61,6 +64,7 @@ function newKey(): string {
 }
 
 export function Wizard({ recipe }: { recipe: RecipeOut }) {
+  const t = useT();
   const email = useMe((s) => s.me.email);
   const qc = useQueryClient();
   const [answers, setAnswers] = useState<Answers>(() => initial(recipe.questions, email));
@@ -84,24 +88,27 @@ export function Wizard({ recipe }: { recipe: RecipeOut }) {
           </li>
         ))}
       </ol>
-      <section className="muted small" aria-label="what it makes">
-        <b>It makes:</b> {recipe.makes.join("; ")}.
+      <section className="muted small" aria-label={t("wizard.makesLabel")}>
+        {rich("wizard.makes", { label: <b>{t("wizard.makesIt")}</b>, list: recipe.makes.join("; ") })}
       </section>
       <div className="row gap">
         <button type="submit" className="primary" disabled={Boolean(lacking) || apply.isPending} data-testid="wizard-create">
-          {apply.isPending ? "Setting it up…" : "Set it up"}</button>
-        {lacking && <span className="muted small" data-testid="wizard-missing">Answer “{lacking.label}” first.</span>}
-        <Link to="/wizards" className="small">Pick another job</Link>
+          {apply.isPending ? t("wizard.creating") : t("wizard.create")}</button>
+        {lacking && <span className="muted small" data-testid="wizard-missing">{t("wizard.answerFirst", { question: lacking.label })}</span>}
+        <Link to="/wizards" className="small">{t("wizard.pickAnother")}</Link>
       </div>
-      {apply.error && <p className="error-text" role="alert">Could not set it up: {(apply.error as Error).message}</p>}
+      {apply.error && <p className="error-text" role="alert">{t("wizard.failed", { why: (apply.error as Error).message })}</p>}
     </form>
   );
 }
 
+const MAIL_EXAMPLE = "name@example.com, another@example.com";
+
 function Question({ q, value, onChange }: { q: RecipeQuestion; value: string; onChange: (v: string) => void }) {
+  const t = useT();
   const id = `wizard-${q.id}`;
   const help = q.help ? <p className="muted small" id={`${id}-help`}>{q.help}</p> : null;
-  const optional = q.required === false ? <span className="muted small"> (optional)</span> : null;
+  const optional = q.required === false ? <span className="muted small">{t("wizard.optional")}</span> : null;
   if (q.kind === "choice") {
     return (
       <fieldset className="stack">
@@ -128,7 +135,7 @@ function Question({ q, value, onChange }: { q: RecipeQuestion; value: string; on
     const many = q.kind === "emails" || q.kind === "members";
     control = (
       <input id={id} type="text" maxLength={many ? 4000 : q.max_length ?? 200} value={value} onChange={(e) => onChange(e.target.value)}
-        placeholder={many ? "name@example.com, another@example.com" : q.placeholder || undefined} autoComplete={many ? "email" : "off"} />
+        placeholder={many ? MAIL_EXAMPLE : q.placeholder || undefined} autoComplete={many ? "email" : "off"} />
     );
   }
   return <div className="stack">{label}{control}{help}</div>;
@@ -140,6 +147,7 @@ function TimeZone({ id, value, onChange }: { id: string; value: string; onChange
   const all = zones.includes(value) || !value ? zones : [value, ...zones];
   return (
     <select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
+      {/* i18n-ignore: a time zone's name */}
       {!zones.includes("UTC") && <option value="UTC">UTC</option>}
       {all.map((z) => <option key={z} value={z}>{z.replace(/_/g, " ")}</option>)}
     </select>
@@ -149,6 +157,7 @@ function TimeZone({ id, value, onChange }: { id: string; value: string; onChange
 function ConnectionQuestion({ q, value, onChange, label, help, id }: {
   q: RecipeQuestion; value: string; onChange: (v: string) => void; label: React.ReactNode; help: React.ReactNode; id: string;
 }) {
+  const t = useT();
   const qc = useQueryClient();
   const kinds = (q.connection_kinds ?? []) as Kind[];
   const list = useActionConnections();
@@ -163,17 +172,17 @@ function ConnectionQuestion({ q, value, onChange, label, help, id }: {
       {label}
       <div className="row gap">
         <select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
-          <option value="">{q.required === false ? "None" : fits.length ? "Choose one…" : "None yet: add one"}</option>
-          {fits.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.kind_label}){c.status === "failed" ? " — last test failed" : ""}</option>)}
+          <option value="">{q.required === false ? t("wizard.none") : fits.length ? t("wizard.choose") : t("wizard.noneYetAdd")}</option>
+          {fits.map((c) => <option key={c.id} value={c.id}>{c.status === "failed" ? t("wizard.optionFailed", { name: c.name, kind: kindLabel(c) }) : t("wizard.option", { name: c.name, kind: kindLabel(c) })}</option>)}
         </select>
-        {!draft && <button type="button" className="small" onClick={() => setDraft({ ...EMPTY, ...kindDefaults(kinds[0] ?? "smtp") })}>+ Add a new one</button>}
+        {!draft && <button type="button" className="small" onClick={() => setDraft({ ...EMPTY, ...kindDefaults(kinds[0] ?? "smtp") })}>{t("wizard.addNew")}</button>}
       </div>
       {help}
       {draft && (
         <div className="notes" data-testid={`new-connection-${q.id}`}>
           <ConnectionForm draft={draft} setDraft={setDraft} editing={null} pending={add.isPending} kinds={kinds}
             onSave={() => add.mutate(draft)} onCancel={() => setDraft(null)} />
-          {add.error && <p className="error-text small" role="alert">Could not add it: {(add.error as Error).message}</p>}
+          {add.error && <p className="error-text small" role="alert">{t("wizard.addFailed", { why: (add.error as Error).message })}</p>}
         </div>
       )}
     </div>
@@ -183,6 +192,7 @@ function ConnectionQuestion({ q, value, onChange, label, help, id }: {
 function KnowledgeQuestion({ value, onChange, label, help, id }: {
   value: string; onChange: (v: string) => void; label: React.ReactNode; help: React.ReactNode; id: string;
 }) {
+  const t = useT();
   const kbs = useQuery({
     queryKey: ["knowledge", PROJECT_ID],
     queryFn: () => apiFetch<KnowledgeBaseOut[]>(`/projects/${PROJECT_ID}/knowledge`),
@@ -191,11 +201,11 @@ function KnowledgeQuestion({ value, onChange, label, help, id }: {
     <div className="stack">
       {label}
       <select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
-        <option value="">{kbs.data?.length ? "Choose one…" : "None yet"}</option>
+        <option value="">{kbs.data?.length ? t("wizard.choose") : t("wizard.noneYet")}</option>
         {(kbs.data ?? []).map((kb) => <option key={kb.id} value={kb.name}>{kb.name}</option>)}
       </select>
       {kbs.data && kbs.data.length === 0 && (
-        <p className="small warn-text" data-testid="no-knowledge">No documents yet: add them on the <Link to="/knowledge">Knowledge page</Link>, then come back.</p>
+        <p className="small warn-text" data-testid="no-knowledge">{rich("wizard.noDocuments", { link: <Link to="/knowledge">{t("wizard.knowledgePage")}</Link> })}</p>
       )}
       {help}
     </div>
@@ -204,46 +214,47 @@ function KnowledgeQuestion({ value, onChange, label, help, id }: {
 
 /** What was made, what to keep (a form's link, a secret address shown once), the sample tried, and the way on. */
 function Done({ recipe, out }: { recipe: RecipeOut; out: RecipeApplied }) {
+  const t = useT();
   const navigate = useNavigate();
   const sample = useMutation({
     mutationFn: () => apiFetch<TestRunOut>(`/workflows/${out.workflow_id}/test-cases/run`, { method: "POST", json: { ids: [out.test_id], outcome: true } }),
   });
   const result = sample.data?.results[0];
-  const t = out.trigger;
+  const trigger = out.trigger;
   return (
     <section className="stack gap" data-testid="wizard-done">
       <div className="settings-card">
-        <h2>“{out.name}” is set up</h2>
+        <h2>{t("wizard.done.title", { name: out.name })}</h2>
         <ul>{out.made.map((m) => <li key={m}>{m[0].toUpperCase() + m.slice(1)}</li>)}</ul>
-        {!!out.skipped?.length && <ul className="warn-text small" data-testid="wizard-skipped">{out.skipped.map((s) => <li key={s}>Not set up: {s}</li>)}</ul>}
-        {t?.form_url && (
-          <p className="small" data-testid="wizard-form-link">Its form, for when you go live: <code>{fullUrl(t.form_url, location.origin, API_BASE)}</code>{" "}
-            <CopyText text={fullUrl(t.form_url, location.origin, API_BASE)} label="Copy the link" /></p>
+        {!!out.skipped?.length && <ul className="warn-text small" data-testid="wizard-skipped">{out.skipped.map((s) => <li key={s}>{t("wizard.done.skipped", { what: s })}</li>)}</ul>}
+        {trigger?.form_url && (
+          <p className="small" data-testid="wizard-form-link">{t("wizard.done.form")}{" "}
+            <CopyText text={fullUrl(trigger.form_url, location.origin, API_BASE)} label={t("wizard.done.copyLink")} /></p>
         )}
-        {t?.secret_url && (
-          <p className="small key-box" data-testid="wizard-secret-url">The secret address your website or form tool posts to (shown once: copy it now):{" "}
-            <code>{fullUrl(t.secret_url, location.origin, API_BASE)}</code> <CopyText text={fullUrl(t.secret_url, location.origin, API_BASE)} label="Copy the address" /></p>
+        {trigger?.secret_url && (
+          <p className="small key-box" data-testid="wizard-secret-url">{t("wizard.done.secret")}{" "}
+            <CopyText text={fullUrl(trigger.secret_url, location.origin, API_BASE)} label={t("wizard.done.copyAddress")} /></p>
         )}
-        {t?.url && <p className="small">The mail service posts each e-mail to <code>{fullUrl(t.url, location.origin, API_BASE)}</code>; its signing key goes in Publish › Triggers.</p>}
+        {trigger?.url && <p className="small">{rich("wizard.done.mail", { url: <code>{fullUrl(trigger.url, location.origin, API_BASE)}</code> })}</p>}
         {recipe.notes.map((n) => <p key={n} className="muted small">{n}</p>)}
       </div>
       {out.test_id && (
         <div className="settings-card">
-          <h3>Try it with a sample</h3>
-          <p className="muted small">It runs once with a sample, using your AI model. Nothing is sent: a test run only shows what it would send.</p>
+          <h3>{t("wizard.sample.title")}</h3>
+          <p className="muted small">{t("wizard.sample.how")}</p>
           <button type="button" disabled={sample.isPending} onClick={() => sample.mutate()} data-testid="wizard-sample">
-            {sample.isPending ? "Running…" : result ? "Try again" : "Try the sample"}</button>
+            {sample.isPending ? t("wizard.sample.running") : result ? t("wizard.sample.again") : t("wizard.sample.try")}</button>
           {result?.outcome && result.passed && <SampleOutcome outcome={result.outcome} />}
           {result && (result.passed
-            ? <p className="ok-text" role="status" data-testid="wizard-sample-ok">It worked{result.status === "interrupted" ? ": it waits for a person, as it should" : ""}.</p>
-            : <p className="error-text" role="alert" data-testid="wizard-sample-failed">It did not work yet: {(result.failures ?? []).join("; ")}</p>)}
-          {sample.error && <p className="error-text" role="alert">Could not run it: {(sample.error as Error).message}</p>}
+            ? <p className="ok-text" role="status" data-testid="wizard-sample-ok">{result.status === "interrupted" ? t("wizard.sample.okWaits") : t("wizard.sample.ok")}</p>
+            : <p className="error-text" role="alert" data-testid="wizard-sample-failed">{t("wizard.sample.notYet", { why: (result.failures ?? []).join("; ") })}</p>)}
+          {sample.error && <p className="error-text" role="alert">{t("wizard.sample.failed", { why: (sample.error as Error).message })}</p>}
         </div>
       )}
       <div className="row gap">
         <button type="button" className="primary" data-testid="wizard-go-live" onClick={() => navigate(`/workflows/${out.workflow_id}?publish=api`)}>
-          Go live: open the checklist</button>
-        <Link to={`/workflows/${out.workflow_id}`}>Open the workflow</Link>
+          {t("wizard.goLive")}</button>
+        <Link to={`/workflows/${out.workflow_id}`}>{t("wizard.openWorkflow")}</Link>
       </div>
     </section>
   );

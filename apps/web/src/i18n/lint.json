@@ -3,14 +3,16 @@
   "migrated": [
     "app/AppShell.tsx",
     "app/HomePage.tsx",
-    "app/wizards/SampleOutcome.tsx",
+    "app/wizards/",
     "apps/",
+    "inbox/",
+    "release/ApprovalSection.tsx",
+    "release/CopyText.tsx",
+    "run/InputForm.tsx",
+    "settings/ActionConnections.tsx",
+    "ui/QueryStatus.tsx",
+    "ui/dialog.tsx",
     "forms/",
-    "inbox/ApprovalLinkPage.tsx",
-    "inbox/DecisionCard.tsx",
-    "inbox/Together.tsx",
-    "inbox/ValueEditor.tsx",
-    "inbox/ValueView.tsx",
     "settings/NotificationSettings.tsx",
     "settings/WhichPage.tsx",
     "settings/YourNotices.tsx",
@@ -23,5 +25,5 @@
     "alt", "anyway", "aria-description", "aria-label", "aria-valuetext", "body", "confirm", "description", "label",
     "placeholder", "submitLabel", "text", "title", "what"
   ],
-  "complete": ["approve.", "app.", "apps.", "bulk.", "common.", "form.", "inbox.", "notify.", "result.", "share.", "summary.", "time.", "voice.", "wizard.", "settings."]
+  "complete": ["approve.", "app.", "apps.", "bulk.", "common.", "form.", "inbox.", "notify.", "result.", "share.", "summary.", "time.", "voice.", "wizard.", "settings.", "connection.", "input.", "release.request.", "status."]
 }

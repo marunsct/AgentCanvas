@@ -1,6 +1,7 @@
 /** The Run tab's input form: one field per input channel of the workflow, typed by the channel's JSON Schema, first
  * filled with the workflow's sample input (a template's) and kept in step with later changes to its state. Each
  * field is edited as text (or a checkbox) and turned into the run's input when Run is pressed. */
+import { t } from "../i18n";
 import { isFileSchema } from "../ir/files";
 import type { Channel, WF } from "../ir/model";
 
@@ -111,8 +112,8 @@ export function fromDraft(f: InputField, draft: Draft): { value?: unknown; error
     case "number": case "integer": {
       if (!text.trim()) return {};
       const n = Number(text);
-      if (!Number.isFinite(n)) return { error: "a number" };
-      return f.kind === "integer" && !Number.isInteger(n) ? { error: "a whole number" } : { value: n };
+      if (!Number.isFinite(n)) return { error: t("input.error.number") };
+      return f.kind === "integer" && !Number.isInteger(n) ? { error: t("input.error.integer") } : { value: n };
     }
     case "lines": return { value: text.split("\n").map((l) => l.trim()).filter(Boolean) };
     case "message": return text.trim() ? { value: [{ role: "user", content: text.trim() }] } : {};
@@ -121,9 +122,9 @@ export function fromDraft(f: InputField, draft: Draft): { value?: unknown; error
       try {
         const v: unknown = JSON.parse(text);
         const ok = f.kind === "list" ? Array.isArray(v) : v !== null && typeof v === "object" && !Array.isArray(v);
-        return ok ? { value: v } : { error: f.kind === "list" ? "a JSON list: [ … ]" : "a JSON object: { … }" };
+        return ok ? { value: v } : { error: f.kind === "list" ? t("input.error.list", { shape: "[ … ]" }) : t("input.error.object", { shape: "{ … }" }) };
       } catch {
-        return { error: "valid JSON" };
+        return { error: t("input.error.json") };
       }
     }
   }

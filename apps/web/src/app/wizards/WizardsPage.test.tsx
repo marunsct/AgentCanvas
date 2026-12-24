@@ -37,7 +37,7 @@ const OUTCOME = {
 apiFetch.mockImplementation(async (path: string, init?: { method?: string }) => {
   if (path === "/recipes") return [SUPPORT, FORM];
   if (path.endsWith("/action-connections") && !init?.method) {
-    return [{ id: "acn_imap", name: "Support mailbox", kind: "imap", kind_label: "Mailbox (IMAP)", status: "ok" },
+    return [{ id: "acn_imap", name: "Support mailbox", kind: "imap", kind_label: "Mailbox (IMAP, for e-mail triggers)", status: "ok" },
             { id: "acn_smtp", name: "Outgoing", kind: "smtp", kind_label: "Mail server", status: "ok" }];
   }
   if (path.endsWith("/apply")) return APPLIED;
@@ -77,7 +77,7 @@ describe("outcome wizards (HELP-8)", () => {
     expect((screen.getByRole("button", { name: "Set it up" }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByTestId("wizard-missing").textContent).toContain("Which mailbox?");
     const picker = await screen.findByLabelText("Which mailbox?");
-    expect([...(picker as HTMLSelectElement).options].map((o) => o.textContent)).toEqual(["Choose one…", "Support mailbox (Mailbox (IMAP))"]); // only mailboxes
+    expect([...(picker as HTMLSelectElement).options].map((o) => o.textContent)).toEqual(["Choose one…", "Support mailbox (Mailbox (IMAP, for e-mail triggers))"]); // only mailboxes
     fireEvent.change(picker, { target: { value: "acn_imap" } });
     fireEvent.click(screen.getByLabelText("Mailgun"));
     expect(screen.queryByLabelText("Which mailbox?")).toBeNull(); // Mailgun posts the mail: no mailbox to read

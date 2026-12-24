@@ -5,9 +5,10 @@ import type { Preferences } from "./generated";
 
 let applying = false; // applying the saved ones must not save them back
 
-export function savePreference(patch: Preferences): void {
+/** Resolves once it is saved (or could not be). */
+export async function savePreference(patch: Preferences): Promise<void> {
   if (applying) return;
-  void apiFetch("/me/preferences", { method: "PUT", json: patch }).catch(() => undefined);
+  await apiFetch("/me/preferences", { method: "PUT", json: patch }).catch(() => undefined);
 }
 
 export async function applyPreferences(p: Preferences | undefined): Promise<void> {

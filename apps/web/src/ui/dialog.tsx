@@ -3,6 +3,7 @@
  * `if (await confirmDialog({ title: "Delete X?", confirm: "Delete", danger: true })) remove.mutate()`. */
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
+import { t } from "../i18n";
 
 interface Ask {
   title: string;
@@ -97,8 +98,8 @@ function DialogView({ d }: { d: Open }) {
           </label>
         )}
         <div className="dialog-actions">
-          <button type="button" className="cancel" onClick={cancel}>{d.cancel ?? "Cancel"}</button>
-          <button type="submit" className={`confirm ${d.danger ? "danger-solid" : "primary"}`} disabled={blocked}>{d.confirm ?? "OK"}</button>
+          <button type="button" className="cancel" onClick={cancel}>{d.cancel ?? t("common.cancel")}</button>
+          <button type="submit" className={`confirm ${d.danger ? "danger-solid" : "primary"}`} disabled={blocked}>{d.confirm ?? t("common.ok")}</button>
         </div>
       </form>
     </div>

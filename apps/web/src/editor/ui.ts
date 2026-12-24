@@ -52,7 +52,7 @@ export const useUi = create<UiState>((set) => ({
   help: false,
   setHelp: (help) => set({ help }),
   simple: loadSimple(),
-  setSimple: (simple) => { saveSimple(simple); set({ simple }); savePreference({ simple_mode: simple }); },
+  setSimple: (simple) => { saveSimple(simple); set({ simple }); void savePreference({ simple_mode: simple }); },
   publish: null,
   setPublish: (publish) => set({ publish }),
   side: null,
