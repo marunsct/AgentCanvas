@@ -369,5 +369,7 @@ Under the policies, **Approved models and connectors** keeps two lists. An empty
 Anything not on a list shows in the editor (`E098` for a model, `E099` for a connector), stops publishing, and at run
 start is refused (**Refuse the run**) or noted in the run's `ac.policy` event (**Let it run and note it**, shown as
 `W098`, `W099` in the editor). A business connector that is off the list is refused when it is called, whatever the
-setting. `GET` and `PUT /v1/org/run-policy` read and change the lists (admins change them). Policies check what a workflow is, not what it spends: to limit spending for every run, draft and debug runs
+setting. **Browse the MCP registry** says of each server whether the list allows it, and with the organisation's
+*MCP registry* limit set to *approved connectors only* it lists no other
+([Browse the MCP registry](agents-and-connectors.md#browse-the-mcp-registry)). `GET` and `PUT /v1/org/run-policy` read and change the lists (admins change them). Policies check what a workflow is, not what it spends: to limit spending for every run, draft and debug runs
 included, set [spending caps](settings.md#spending-caps) for the organisation or a project.

@@ -13323,6 +13323,23 @@
             "description": "the longest an API token may live, in days; none may never expire",
             "title": "Max Token Days"
           },
+          "mcp_registry": {
+            "anyOf": [
+              {
+                "enum": [
+                  "off",
+                  "approved",
+                  "open"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "who may browse the MCP registry: open = every remote server, approved = only those the approved connectors allow, off = nobody",
+            "title": "Mcp Registry"
+          },
           "memory_retention_days": {
             "anyOf": [
               {
@@ -13440,6 +13457,9 @@
                   "type": "boolean"
                 },
                 {
+                  "type": "string"
+                },
+                {
                   "items": {
                     "type": "string"
                   },
@@ -13466,6 +13486,9 @@
                 },
                 {
                   "type": "boolean"
+                },
+                {
+                  "type": "string"
                 },
                 {
                   "items": {
@@ -14320,6 +14343,87 @@
           "configurable"
         ],
         "title": "PresetOut",
+        "type": "object"
+      },
+      "ProbeIn": {
+        "properties": {
+          "url": {
+            "description": "the remote MCP server's streamable HTTP address",
+            "maxLength": 2048,
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "ProbeIn",
+        "type": "object"
+      },
+      "ProbeOut": {
+        "properties": {
+          "auth": {
+            "description": "none: it answers without credentials; oauth: each person signs in (Connect); header: it wants a key in a header",
+            "enum": [
+              "none",
+              "oauth",
+              "header"
+            ],
+            "title": "Auth",
+            "type": "string"
+          },
+          "client": {
+            "anyOf": [
+              {
+                "enum": [
+                  "automatic",
+                  "admin"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "oauth: automatic = AgentCanvas registers itself; admin = an admin enters an OAuth app's client id and secret in Settings > Connections first",
+            "title": "Client"
+          },
+          "headers": {
+            "description": "the headers to fill when auth is header",
+            "items": {
+              "type": "string"
+            },
+            "title": "Headers",
+            "type": "array"
+          },
+          "issuer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the sign-in server, when auth is oauth",
+            "title": "Issuer"
+          },
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          },
+          "ready": {
+            "default": true,
+            "description": "oauth with an admin's client: false until an admin enters one for this server",
+            "title": "Ready",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "auth"
+        ],
+        "title": "ProbeOut",
         "type": "object"
       },
       "Problem": {
@@ -15870,6 +15974,211 @@
         "title": "RefactorOut",
         "type": "object"
       },
+      "RegistryHeader": {
+        "properties": {
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "required": {
+            "default": false,
+            "title": "Required",
+            "type": "boolean"
+          },
+          "secret": {
+            "default": false,
+            "description": "its value is a credential: store it as a project secret",
+            "title": "Secret",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "RegistryHeader",
+        "type": "object"
+      },
+      "RegistryPage": {
+        "properties": {
+          "mode": {
+            "description": "who may browse here: open, approved (only what is approved) or off",
+            "enum": [
+              "off",
+              "approved",
+              "open"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "policy": {
+            "default": "block",
+            "description": "what a server the approved connectors do not allow gets at run start",
+            "enum": [
+              "warn",
+              "block"
+            ],
+            "title": "Policy",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why nothing is listed, when the browser is off",
+            "title": "Reason"
+          },
+          "servers": {
+            "items": {
+              "$ref": "#/components/schemas/RegistryServer"
+            },
+            "title": "Servers",
+            "type": "array"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the registry's host",
+            "title": "Source"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "title": "RegistryPage",
+        "type": "object"
+      },
+      "RegistryServer": {
+        "properties": {
+          "approved": {
+            "default": true,
+            "description": "the organisation's approved connectors allow it (E099 otherwise)",
+            "title": "Approved",
+            "type": "boolean"
+          },
+          "deprecated": {
+            "default": false,
+            "title": "Deprecated",
+            "type": "boolean"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "gallery_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the curated gallery's entry for the same host, when there is one",
+            "title": "Gallery Id"
+          },
+          "headers": {
+            "description": "headers the server says it needs",
+            "items": {
+              "$ref": "#/components/schemas/RegistryHeader"
+            },
+            "title": "Headers",
+            "type": "array"
+          },
+          "host": {
+            "title": "Host",
+            "type": "string"
+          },
+          "name": {
+            "description": "the registry name, e.g. com.example/crm (its namespace is the publisher)",
+            "title": "Name",
+            "type": "string"
+          },
+          "own_domain": {
+            "description": "the address is on the publisher's own domain (com.example -> *.example.com), not elsewhere",
+            "title": "Own Domain",
+            "type": "boolean"
+          },
+          "publisher": {
+            "description": "the namespace the registry checked the publisher owns, e.g. com.example",
+            "title": "Publisher",
+            "type": "string"
+          },
+          "repository": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repository"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "description": "the streamable HTTP address the App connector block connects to",
+            "title": "Url",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          },
+          "website": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Website"
+          }
+        },
+        "required": [
+          "name",
+          "title",
+          "description",
+          "version",
+          "publisher",
+          "own_domain",
+          "url",
+          "host"
+        ],
+        "title": "RegistryServer",
+        "type": "object"
+      },
       "ReleaseOut": {
         "properties": {
           "commit": {
@@ -15883,6 +16192,40 @@
             ],
             "description": "the git commit the server's image was built from, when it was given",
             "title": "Commit"
+          },
+          "edition": {
+            "anyOf": [
+              {
+                "enum": [
+                  "dev",
+                  "hosted"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "self-hosted (dev) or the hosted, multi-tenant service (AGENTCANVAS_EDITION)",
+            "title": "Edition"
+          },
+          "licence": {
+            "default": "BUSL-1.1",
+            "description": "the licence AgentCanvas itself is under (SPDX id)",
+            "title": "Licence",
+            "type": "string"
+          },
+          "licence_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "where to get a commercial licence, support or evaluation help",
+            "title": "Licence Url"
           },
           "version": {
             "description": "the release, e.g. 0.33.0",
@@ -19266,6 +19609,12 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "voice": {
+            "default": false,
+            "description": "offer a microphone button and reading answers aloud (the browser's own speech services)",
+            "title": "Voice",
+            "type": "boolean"
           }
         },
         "required": [
@@ -19372,6 +19721,12 @@
               }
             ],
             "title": "Updated At"
+          },
+          "voice": {
+            "default": false,
+            "description": "the chat page offers speaking a message and hearing the answers",
+            "title": "Voice",
+            "type": "boolean"
           }
         },
         "required": [
@@ -19583,6 +19938,18 @@
               }
             ],
             "title": "Title"
+          },
+          "voice": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the chat page offers a microphone button and reading answers aloud, where the browser can",
+            "title": "Voice"
           }
         },
         "title": "ShareSettingsIn",
@@ -34324,6 +34691,176 @@
           }
         ],
         "summary": "Mcp Connectors",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/v1/mcp-registry": {
+      "get": {
+        "description": "Remote MCP servers from the MCP registry that an App connector block can use, ten minutes old at most. Each\nsays who published it, where it points and whether the organisation's approved connectors allow it; with the\norganisation's registry set to `approved`, only those are listed. Nothing is added by listing it.",
+        "operationId": "browse_registry_v1_mcp_registry_get",
+        "parameters": [
+          {
+            "description": "words in the server's name or description",
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "words in the server's name or description",
+              "maxLength": 100,
+              "title": "Search",
+              "type": "string"
+            }
+          },
+          {
+            "description": "the page after the one that gave this `next_cursor`",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "the page after the one that gave this `next_cursor`",
+              "maxLength": 500,
+              "title": "Cursor",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Browse Registry",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/v1/mcp-registry/probe": {
+      "post": {
+        "description": "How a remote MCP server signs in, asked of the server itself: none, each person signs in (OAuth: whether\nAgentCanvas registers itself or an admin enters a client first), or a key in a header. Sends no credentials.",
+        "operationId": "probe_server_v1_mcp_registry_probe_post",
+        "parameters": [
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProbeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProbeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Probe Server",
         "tags": [
           "catalog"
         ]
@@ -49810,7 +50347,7 @@
     },
     "/v1/version": {
       "get": {
-        "description": "The release and commit this server runs (Settings > About), for any signed-in user: what support asks for.",
+        "description": "The release and commit this server runs (Settings > About), for any signed-in user: what support asks for,\nwith the edition and where to get a licence.",
         "operationId": "server_version_v1_version_get",
         "parameters": [
           {
