@@ -251,7 +251,9 @@ def default_dir(workspaces_dir: str | Path) -> Path:
 
 class CodeCache:
     def __init__(self, root: Path, max_mb: int = 512):
-        self.root, self.max_bytes = root, max_mb * 1024 * 1024
+        # its own name is not followed (`_folder` refuses a link there), what leads to it is: modules are kept by path
+        self.root = root.absolute().parent.resolve() / root.name
+        self.max_bytes = max_mb * 1024 * 1024
         self._held: dict[tuple[str, str], _Held] = {}
         self._checked: dict[tuple[str, str], str] = {}  # what a folder looked like when this process checked it
         self._mutex = threading.Lock()  # the dicts above

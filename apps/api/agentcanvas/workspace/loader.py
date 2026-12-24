@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from agentcanvas.security.imports import WORKSPACE_IMPORT_PREFIXES, is_allowed_import_path
+from agentcanvas.workspace.store import _REVISIONS
 
 _lock = threading.RLock()  # re-entrant: executing a module imports its workspace neighbours
 ROOTS = tuple(p.rstrip(".") for p in WORKSPACE_IMPORT_PREFIXES)
@@ -126,12 +127,25 @@ def load_module(root: Path, module: str) -> types.ModuleType:
         mod.__dict__["__builtins__"] = _importer(root)
         sys.modules[name] = mod
         try:
-            spec.loader.exec_module(mod)
+            # compiled from the file itself: a kept `__pycache__` file is used when size and second match, which a
+            # quick edit of the same length does too, and none is written beside the workspace's files
+            exec(compile(path.read_bytes(), str(path), "exec", dont_inherit=True), mod.__dict__)
         except BaseException:
             sys.modules.pop(name, None)
             raise
         _loaded[path] = (mtime, mod)
         return mod
+
+
+def forget(root: Path) -> None:
+    """Drop the modules loaded from the workspace at `root` (a version's files that were cleaned up)."""
+    with _lock:
+        name = "_acws_" + hashlib.sha1(str(root).encode()).hexdigest()[:10]
+        for mod in [m for m in sys.modules if m == name or m.startswith(f"{name}.")]:
+            sys.modules.pop(mod, None)
+        for path in [p for p in _loaded if p.is_relative_to(root)]:
+            del _loaded[path]
+    _REVISIONS.pop(root, None)
 
 
 def load_attr(import_path: str, workspace: Path | None = None) -> Any:

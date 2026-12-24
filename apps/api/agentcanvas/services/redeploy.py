@@ -51,6 +51,7 @@ from agentcanvas.runtime.runner import STOPPED_BY_ADMIN, TEST_NOT_CONTINUED
 from agentcanvas.runtime.types import ResumeSpec
 from agentcanvas.services.run_hold import RunsHeld
 from agentcanvas.services.triggers import mark_skipped, note_skipped, skipped
+from agentcanvas.workspace.versions import CodeMissing, uses_code
 
 log = get_logger(__name__)
 
@@ -60,7 +61,9 @@ NO_STATE = "its server stopped, and this framework keeps no saved state to conti
 NO_INPUT = "its server stopped while it waited for a run slot, and its input was not kept; send it again"
 HANDOVER_ATTEMPTS = 5  # a hand-over that fails for a passing reason is tried on this many ticks, then the run ends
 # failures that trying again cannot fix: the workflow, deployment or thread is gone or broken, or a rule refuses it
-LASTING = (NotFound, WorkflowHasErrors, InvalidInput, Forbidden, Unauthorized, PreconditionRequired)
+LASTING = (
+    NotFound, WorkflowHasErrors, InvalidInput, Forbidden, Unauthorized, PreconditionRequired, CodeMissing,
+)  # fmt: skip
 # (session, thread_id, version_id of the handed-over run) -> (workflow, Runner.start kwargs)
 Target = Callable[[AsyncSession, str, str | None], Awaitable[tuple[Workflow, dict[str, Any]]]]
 
@@ -84,7 +87,8 @@ def resume_compatible(old: Workflow, new: Workflow) -> list[str]:
 
 async def thread_version(session: AsyncSession, thread_id: str, current: WorkflowVersion) -> WorkflowVersion:
     """The version a deployment's conversation continues on: the deployment's `current` one, unless the
-    conversation started on another version that `current` cannot resume (then that one)."""
+    conversation started on another version that `current` cannot resume (then that one), or it is paused on a version
+    pinned to other workspace code than `current` loads: a paused run is resumed with the code it began with."""
     pinned_id = await session.scalar(
         select(Run.workflow_version_id)
         .where(Run.thread_id == thread_id, Run.workflow_version_id.is_not(None))
@@ -101,6 +105,12 @@ async def thread_version(session: AsyncSession, thread_id: str, current: Workflo
     if await rollout.stays_on(session, thread_id, pinned_id, current.id):  # a canary's conversation (AIQ-03)
         return pinned
     reasons = resume_compatible(Workflow.model_validate(pinned.ir), Workflow.model_validate(current.ir))
+    if not reasons and pinned.code_pinned and (pinned.workspace_commit, True) != (
+        current.workspace_commit, current.code_pinned,
+    ):  # fmt: skip
+        status = await session.scalar(select(Thread.status).where(Thread.id == thread_id))
+        if status == "interrupted" and (uses_code(pinned.ir) or uses_code(current.ir)):
+            reasons = ["it is paused, and the workspace code has changed since"]
     if not reasons:
         return current
     log.info("redeploy.thread_pinned", thread_id=thread_id, version=pinned.semver, reasons=reasons)

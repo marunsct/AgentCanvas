@@ -6,23 +6,33 @@ the IR — can resolve `scripts.`/`tools.`/`nodes.` imports from the right works
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import re
 import time
+from collections import OrderedDict
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from agentcanvas.errors import Unavailable
 from agentcanvas.registry import Registry, default_registry
+from agentcanvas.services import version_code
 from agentcanvas.settings import Settings
-from agentcanvas.workspace import Workspace
+from agentcanvas.workspace import Workspace, loader, versions
 from agentcanvas.workspace.catalog import Catalog, scan
 
 PROJECT_OF: dict[str, str] = {}  # workflow id -> project id (filled by WorkflowService)
 CURRENT: ProjectRegistry | None = None  # the running app's registry (set at startup; one app per process)
 DEFAULT_PROJECT = "prj_default"
+KEPT_VERSIONS = 64  # versions whose resolvers this process keeps; those no run holds go first, oldest first
 PACKAGES_TTL_S = 10.0  # how long the organisation's approved Python packages are kept before they are read again
 _SAFE = re.compile(r"^[A-Za-z0-9_-]+$")
+
+
+def _project_in(key: str) -> str:
+    """The project of a resolver's key, `project[@environment][#commit]`."""
+    return key.partition("#")[0].partition("@")[0]
 
 
 def _replace(target: dict[str, str], values: dict[str, str]) -> None:
@@ -54,6 +64,12 @@ class ProjectRegistry:
         self.guards: Any = None  # services.org_guards.OrgGuards (AIQ-02), set at startup
         self.db: Any = None  # the server's Database, set at startup (workspace changes lock through it)
         self._packages: dict[str, tuple[float, list[str]]] = {}  # project id -> (read at, approved Python packages)
+        # the workspace files of saved versions, which their runs load (services/version_code.py)
+        root = settings.version_code_dir or versions.default_dir(settings.workspaces_dir)
+        self.versions = versions.CodeCache(Path(root), settings.version_code_max_mb)
+        self.versions.on_evict.append(self._version_gone)
+        self._versions_used: OrderedDict[tuple[str, str], versions.Code] = OrderedDict()  # newest last
+        self._closing: set[asyncio.Task[Any]] = set()
 
     def workspace(self, project_id: str) -> Workspace:
         if not _SAFE.match(project_id):
@@ -104,12 +120,16 @@ class ProjectRegistry:
                 self._fill(pid, env, view)
 
     # ----------------------------------------------------------------------------------- resolvers ----
-    def resources(self, project_id: str, environment: str | None = None) -> Any:
+    def resources(self, project_id: str, environment: str | None = None, code: versions.Code | None = None) -> Any:
         """The project's resolver; with `environment`, the one its deployment and trigger runs there use: that
-        environment's secrets, variables and connections (DEV-2)."""
+        environment's secrets, variables and connections (DEV-2). With `code`, it loads a version's workspace files
+        instead of the live ones; everything else (secrets, connections, approved packages) is the project's now."""
         key = f"{project_id}@{environment}" if environment else project_id
+        if code is not None:
+            key = f"{key}#{code.commit}"
+            self._used(code)
         if key not in self._resources:
-            ws = self.workspace(project_id)
+            ws = self.workspace(project_id) if code is None else Workspace(code.root)
             secrets = self.secrets_for(project_id, environment)
             from agentcanvas.sandbox import script_runner
 
@@ -120,7 +140,7 @@ class ProjectRegistry:
                 workspace=ws.root,
                 secrets=secrets,
                 script_runner=runner,
-                registry=lambda: self.registry(project_id),
+                registry=lambda: self.registry(project_id, code),
                 resources_class=self.resources_class,
             )
             res.variables = self.variables_for(project_id, environment)
@@ -178,13 +198,42 @@ class ProjectRegistry:
             if runner is not None and hasattr(runner, "aclose"):
                 await runner.aclose()
 
+    # ------------------------------------------------------------------------------ versions' files ----
+    def _used(self, code: versions.Code) -> None:
+        """Keep the resolvers of the versions used last: past KEPT_VERSIONS, of those no run holds."""
+        key = (code.project_id, code.commit)
+        self._versions_used[key] = code
+        self._versions_used.move_to_end(key)
+        if len(self._versions_used) > KEPT_VERSIONS:
+            for old in [k for k, c in self._versions_used.items() if k != key and not self.versions.holds(c)]:
+                if len(self._versions_used) <= KEPT_VERSIONS:
+                    break
+                self._version_gone(old[0], old[1], self._versions_used[old].root)
+
+    def _version_gone(self, project_id: str, commit: str, root: Path) -> None:
+        """Drop what this process keeps of a version's files: resolvers (their sandboxes closed), its catalogue and
+        its modules. Called from any thread, for a version no run of this process holds."""
+        loader.forget(root)
+        self._versions_used.pop((project_id, commit), None)
+        self._catalogs.pop(f"{project_id}#{commit}", None)
+        mine = [k for k in list(self._resources) if k.endswith(f"#{commit}") and _project_in(k) == project_id]
+        for key in mine:
+            runner = getattr(self._resources.pop(key, None), "script_runner", None)
+            if runner is None or not hasattr(runner, "aclose"):
+                continue
+            with contextlib.suppress(RuntimeError):  # no loop in a worker thread: its sandbox stops when idle
+                task = asyncio.get_running_loop().create_task(runner.aclose())
+                self._closing.add(task)
+                task.add_done_callback(self._closing.discard)
+
     async def forget(self, project_id: str) -> None:
-        """A deleted project: close its sandbox and drop what is cached for it."""
-        for key in [k for k in self._resources if k == project_id or k.startswith(f"{project_id}@")]:
+        """A deleted project: close its sandbox and drop what is cached for it, its versions' files included."""
+        for key in [k for k in self._resources if _project_in(k) == project_id]:
             res = self._resources.pop(key, None)
             runner = getattr(res, "script_runner", None)
             if runner is not None and hasattr(runner, "aclose"):
                 await runner.aclose()
+        await asyncio.to_thread(self.versions.forget, project_id)
         self._catalogs.pop(project_id, None)
         self.secrets.pop(project_id, None)
         self.environment_secrets.pop(project_id, None)
@@ -202,14 +251,24 @@ class ProjectRegistry:
     def catalog(self, project_id: str) -> Catalog:
         return self._scan(project_id)[1]
 
-    def registry(self, project_id: str) -> Registry:
-        """Built-in node types plus the project's workspace custom nodes (M5-T7)."""
-        return self._scan(project_id)[2]
+    def registry(self, project_id: str, code: versions.Code | None = None) -> Registry:
+        """Built-in node types plus the project's workspace custom nodes (M5-T7), or those of a version's files."""
+        return self._scan(project_id, code)[2]
 
-    def _scan(self, project_id: str) -> tuple[str, Catalog, Registry]:
-        ws = self.workspace(project_id)
+    def run_registry(self, project_id: str) -> Registry:
+        """The registry of the run that starts or goes on now: its version's, or the project's."""
+        return self.registry(project_id, version_code.current(project_id))
+
+    def run_revision(self, project_id: str) -> str:
+        """The revision of the workspace code the run that starts now loads."""
+        code = version_code.current(project_id)
+        return (Workspace(code.root) if code is not None else self.workspace(project_id)).revision()
+
+    def _scan(self, project_id: str, code: versions.Code | None = None) -> tuple[str, Catalog, Registry]:
+        ws = self.workspace(project_id) if code is None else Workspace(code.root)
+        key = project_id if code is None else f"{project_id}#{code.commit}"
         rev = ws.revision()
-        cached = self._catalogs.get(project_id)
+        cached = self._catalogs.get(key)
         if cached is None or cached[0] != rev:
             # importing user code (to read a Pydantic config model) only when scripts run in-process anyway
             cat = scan(ws.root, import_code=self.settings.script_execution == "inprocess")
@@ -219,7 +278,7 @@ class ProjectRegistry:
                 {"path": "nodes/", "message": f"'{m.type}' is a built-in type"} for m in cat.nodes if m.type in builtin
             ]
             cached = (rev, cat, default_registry().with_manifests(custom))
-            self._catalogs[project_id] = cached
+            self._catalogs[key] = cached
         return cached
 
     def project_of(self, workflow_id: str) -> str:
@@ -235,4 +294,7 @@ class ProjectRegistry:
         return DEFAULT_PROJECT
 
     def for_workflow(self, wf: Any, environment: str | None = None) -> Any:
-        return self.resources(self.project_of(wf.id) if wf is not None else DEFAULT_PROJECT, environment)
+        """The resolver of a workflow's run, or of reading its conversations: with the workspace files of the version
+        that runs (`version_code.CURRENT`), or the live ones."""
+        project_id = self.project_of(wf.id) if wf is not None else DEFAULT_PROJECT
+        return self.resources(project_id, environment, version_code.current(project_id))

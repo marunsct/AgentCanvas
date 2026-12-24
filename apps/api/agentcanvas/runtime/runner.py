@@ -53,11 +53,12 @@ from agentcanvas.runtime.tracing import trace_ref
 from agentcanvas.runtime.trajectory import compact
 from agentcanvas.runtime.types import CLIENT_TOOL, REPLAYABLE, ResumeSpec, RunMode, RunSpec
 from agentcanvas.security import run_content
-from agentcanvas.services import dispatch, offboarding, outbound
+from agentcanvas.services import dispatch, offboarding, outbound, version_code
 from agentcanvas.services.approvers import answered, escalate_at, node_approvers, still_waits, withdraw
 from agentcanvas.services.files import DEFAULT_MAX_BYTES, FileService
 from agentcanvas.services.secrets import sizing_masker, to_hide
 from agentcanvas.services.spend_caps import SpendCaps, SpendCapStop, periods
+from agentcanvas.workspace.versions import Lease
 
 log = get_logger(__name__)
 ResourcesFactory = Callable[[str, Workflow | None], Any]
@@ -527,6 +528,8 @@ class Runner:
         self._drift_seen: OrderedDict[tuple[str, str, str], dict[str, Any]] = OrderedDict()
         # G-5: files sent inline in a run's input (AGENTCANVAS_MAX_UPLOAD_MB, AGENTCANVAS_MAX_PROJECT_FILES_MB)
         self.max_file_bytes, self.max_project_file_bytes = DEFAULT_MAX_BYTES, 0
+        # which workspace files a version's runs load (services/version_code.py); None: the resolver's own
+        self.code: version_code.VersionCode | None = None
         self.admission: Admission | None = None  # the run queue, with a concurrent-run limit (runtime/admission.py)
         # project id -> the longest a run whose budget sets no time limit may take, in seconds (0: no limit): the
         # server's AGENTCANVAS_MAX_RUN_SECONDS or its organisation's lower one. None: no backstop (a bare Runner)
@@ -660,6 +663,7 @@ class Runner:
         )
 
     @run_content.keeps_org
+    @version_code.scoped
     async def start(
         self,
         wf: Workflow,
@@ -697,6 +701,7 @@ class Runner:
         trigger_id: str | None = None,
         environment: str | None = None,
         readmit: bool = False,
+        code_commit: str | None = None,
     ) -> RunHandle:
         """Start a run. `context=None` reuses the context of the last run on `context_from` (default: this thread).
         A deployment's run takes only files given to that deployment (`visitor_hash`: a share link's visitor, whose
@@ -712,7 +717,9 @@ class Runner:
         whose secrets, variables and connections a draft run uses (DEV-2); a deployment's run always uses its
         deployment's environment, whatever is given. `trigger_id`: the trigger that starts it (kept on its row, so a
         hand-over knows it); `readmit`: a hand-over of a trigger's run that never began (it waited in the run
-        queue): holds and policies are checked again, as for the trigger's new runs."""
+        queue): holds and policies are checked again, as for the trigger's new runs. `code_commit`: the workspace
+        commit whose files it loads, for a run of what is about to become a version (a publish's tests and gate); a
+        run with a `version_id` loads its version's."""
         if self.draining:
             raise Unavailable("this server is restarting; retry the request", retry_after=5)
         # the caller (a route, a trigger, a job) read what to run with a session of its own: its connection goes back
@@ -728,6 +735,7 @@ class Runner:
         self.active_by_thread[thread_id] = run_id  # reserved before any await: a concurrent start is refused
         routed, routing = wf, []  # the workflow as this run executes it, and why each routed block got its model
         opening: list[dict[str, Any]] = []  # a dispatched run's first events (`_opening`)
+        code: Lease | None = None  # its version's workspace files, held until it ends
         try:
             # the run resolves secrets and workspace code from the workflow's own project: read it here, at every
             # start, instead of trusting a map filled only when some service happened to load the workflow (after
@@ -743,6 +751,8 @@ class Runner:
                 from agentcanvas.services.projects import PROJECT_OF
 
                 PROJECT_OF[wf.id] = project_id
+            # before the hooks: the security gate checks the code the run will load
+            code = await self._take_code(wf, project_id, version_id, deployment_id, code_commit)
             if self.caps is not None and not handed_over:  # a run handed over stops at its first check instead
                 await self.caps.refuse(project_id)  # an organisation or project at a spending cap starts nothing
             for prepare in self.prepare_hooks:
@@ -886,6 +896,7 @@ class Runner:
                         "requested_by": requested_by, "fresh": fresh, "caller_run_id": caller_run_id,
                         "trigger_id": trigger_id, "client_tools": client_tools or [],
                         "client_context": client_context or [], "environment": environment or None,
+                        "code_commit": code_commit,
                     })}  # fmt: skip
                     opening = self._opening(run_id, thread_id, routed, mode, routing, notes)
                     if self.stream is not None:  # its stream begins here: its worker and any server go on from it
@@ -894,14 +905,17 @@ class Runner:
                 await s.commit()
         except IntegrityError as exc:
             self.active_by_thread.pop(thread_id, None)
+            _let_go(code)
             if _thread_taken(exc):  # another replica created this new thread a moment earlier (R-6)
                 raise Conflict(f"thread '{thread_id}' already has an active run") from exc
             raise  # anything else is not a busy thread: never report it as one (RT-20)
         except BaseException:
             self.active_by_thread.pop(thread_id, None)
+            _let_go(code)
             raise
 
         if self.dispatch:
+            _let_go(code)  # its worker takes them itself (`adopt`)
             for hook in self.dispatched_hooks:  # its finish hooks run on the worker: what its start found is kept here
                 try:
                     await hook(check)
@@ -925,8 +939,22 @@ class Runner:
             priority=priority_of(priority, origin), fresh=fresh, caller_run_id=caller_run_id, trigger_id=trigger_id,
             decided=decided, requested_by=requested_by, environment=environment,
             models=check.changes.get("models"),
-            own_connectors=own_connectors,
+            own_connectors=own_connectors, code=code,
         )  # fmt: skip
+
+    async def _take_code(
+        self, wf: Workflow, project_id: str | None, version_id: str | None, deployment_id: str | None,
+        commit: str | None,
+    ) -> Lease | None:  # fmt: skip
+        """The workspace files a run of this version loads, for what follows here and for the run; None: the live
+        ones (a draft, a version from before code was pinned, a server without a workspace)."""
+        if self.code is None or project_id is None:
+            return None
+        held = await self.code.lease(
+            wf, project_id, version_id=version_id, commit=commit, deployment_id=deployment_id
+        )  # fmt: skip
+        version_code.CURRENT.set(held.code if held is not None else None)
+        return held
 
     def _launch(
         self,
@@ -970,6 +998,7 @@ class Runner:
         models: Any = None,
         own_connectors: own.Own | None = None,
         opened: list[dict[str, Any]] | None = None,
+        code: Lease | None = None,
     ) -> RunHandle:
         """Begin a run whose start was checked and saved (`start`, or `adopt` for a run an API server dispatched):
         its handle, and the task that runs it here. `wf`: the workflow as the run executes it (models routed).
@@ -1038,6 +1067,8 @@ class Runner:
             except Exception:
                 log.exception("run.start_hook_failed", run_id=run_id)
         handle.task = asyncio.create_task(self._pump(handle, spec), name=f"run:{run_id}")
+        if code is not None:  # however it ends, also when it is cancelled before it began
+            handle.task.add_done_callback(lambda _: code.release())
         self._evict()
         return handle
 
@@ -1051,6 +1082,7 @@ class Runner:
         return max(self.max_runs - here, 0)
 
     @run_content.keeps_org
+    @version_code.scoped
     async def adopt(self, run_id: str) -> RunHandle:
         """Run here a run an API server dispatched (AGENTCANVAS_ROLE=api) and this server claimed
         (services/dispatch.py), under the id its caller holds. Its start was checked and saved there (the
@@ -1091,6 +1123,7 @@ class Runner:
             if isinstance(resume, dict)
             else None
         )  # fmt: skip
+        code: Lease | None = None
         try:
             async with self.db.sessionmaker() as s:
                 project_id = await s.scalar(select(WorkflowRow.project_id).where(WorkflowRow.id == wf.id))
@@ -1098,6 +1131,9 @@ class Runner:
                 from agentcanvas.services.projects import PROJECT_OF
 
                 PROJECT_OF[wf.id] = project_id
+            code = await self._take_code(
+                wf, project_id, row.workflow_version_id, thread.deployment_id, d.get("code_commit")
+            )
             for prepare in self.prepare_hooks:
                 await prepare(wf)
             async with self.db.sessionmaker() as s:
@@ -1119,6 +1155,7 @@ class Runner:
                 await s.commit()
         except BaseException:
             self.active_by_thread.pop(thread_id, None)
+            _let_go(code)
             raise
         origin = row.origin or "user"
         deployment_id = thread.deployment_id
@@ -1137,6 +1174,7 @@ class Runner:
             trigger_id=d.get("trigger_id") or row.trigger_id, decided=list(kept.get("decided") or []),
             requested_by=d.get("requested_by"), environment=d.get("environment"),
             models=check.changes.get("models"), own_connectors=own_connectors, opened=opened,
+            code=code,
         )  # fmt: skip
 
     @staticmethod
@@ -2183,6 +2221,11 @@ class Runner:
                 await s.execute(update(Thread).where(*waiting).values(status="idle"))
             await s.commit()
         return gone
+
+
+def _let_go(code: Lease | None) -> None:
+    if code is not None:
+        code.release()
 
 
 def _pending(h: RunHandle, spec: RunSpec) -> dict[str, Any]:
