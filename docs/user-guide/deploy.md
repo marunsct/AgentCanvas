@@ -199,7 +199,7 @@ Every setting, with its default, is listed in [Server settings](server-settings.
 | `AGENTCANVAS_ENV` | `prod` (default in compose prod and Helm), `staging` or `dev` |
 | `AGENTCANVAS_EDITION` (Helm: `config.edition`) | `dev` (the default): one company's own server. Builders may let a step reach its private network (**Allow private network** on a web API tool or a remote agent, app connectors at internal addresses), from the API's own network; never a link-local or cloud metadata address. `hosted`: a server shared by organisations that do not trust each other. Every outbound connection (models, tools, remote agents, app connectors, knowledge, trace export) goes to public addresses only, whatever a step allows: the editor flags steps that run code in the server process (E041) or allow private networks (E043). Set `hosted` for any server whose organisations must be kept from your internal network. |
 | `LANGGRAPH_AES_KEY` | 16, 24 or 32 characters (32 for AES-256: `openssl rand -hex 16`): encrypts conversation checkpoints at rest |
-| `AGENTCANVAS_KMS_KEY` | Master key for project secrets: `file:<path>`, `aws:<key ARN>` or `gcp:<key name>`. The API needs `kms:Encrypt` and `kms:Decrypt` on an AWS key (credentials from the environment: an instance or pod role), or the Cloud KMS CryptoKey Encrypter/Decrypter role on a Google key (Application Default Credentials, such as Workload Identity) |
+| `AGENTCANVAS_KMS_KEY` | Master key for project secrets: `file:<path>`, `aws:<key ARN>`, `gcp:<key name>`, `azure:https://<vault>.vault.azure.net/keys/<name>` or `vault:<transit mount>/<key>`. The API needs `kms:Encrypt` and `kms:Decrypt` on an AWS key (credentials from the environment: an instance or pod role), the Cloud KMS CryptoKey Encrypter/Decrypter role on a Google key (Application Default Credentials, such as Workload Identity), the Key Vault Crypto User role (wrap key, unwrap key) on an Azure key (see **Azure Key Vault and Vault Transit** below), or `update` on `<mount>/encrypt/<key>` and `<mount>/decrypt/<key>` in Vault |
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_API_KEY`, `MISTRAL_API_KEY`, `GROQ_API_KEY`, `DEEPSEEK_API_KEY`, `XAI_API_KEY`, `AZURE_OPENAI_API_KEY` | Model provider keys for the whole server; a project secret of the same name takes precedence ([Models and API keys](models.md)) |
 | `AGENTCANVAS_LOCAL_MODELS_HOST` | Host that local model servers (Ollama, LM Studio, vLLM, llama.cpp) are reached on when their address isn't set, e.g. `host.docker.internal` or a GPU machine's name |
 | `AGENTCANVAS_MODEL_PRICES` | Prices for models whose list price the catalog does not carry (it prices the Claude and OpenAI models), so costs, cost budgets and alerts count them: JSON, USD per million tokens, e.g. `{"openai:gpt-5.5": [5, 30]}`, or `[in, out, cache read, cache write]` to price prompt caching too (without them, cached input is charged as ordinary input). A model not in the catalog or a malformed value stops the server from starting |
@@ -630,12 +630,29 @@ version runs), set `POSTGRES_IMAGE` to the new major version's image, start Post
 in the new image (the `pgvector/pgvector` images have it). With managed Postgres, use the provider's major-version
 upgrade, after a snapshot.
 
+## Azure Key Vault and Vault Transit
+
+Neither needs an extra package. Their credentials come from the environment, with the names the vendors' own tools
+use:
+
+| Key | Credentials |
+|---|---|
+| `azure:https://<vault>.vault.azure.net/keys/<name>` (or a Managed HSM, `…managedhsm.azure.net`) | a client secret (`AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`); AKS workload identity (`AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_FEDERATED_TOKEN_FILE`, which the workload identity webhook sets); or, with none of these, the VM's or pod's managed identity (`AZURE_CLIENT_ID` picks a user-assigned one). The key is an RSA key; data keys are wrapped with RSA-OAEP-256. A version at the end of the address pins one; without it the newest wraps and the version that wrapped each data key unwraps it |
+| `vault:<mount>/<key>`, e.g. `vault:transit/agentcanvas` | `VAULT_ADDR` (and `VAULT_NAMESPACE`, `VAULT_CACERT` when you use them), then `VAULT_TOKEN`, or Kubernetes auth: `VAULT_K8S_ROLE` (and `VAULT_K8S_AUTH_PATH`, default `kubernetes`; the service account token from `VAULT_K8S_TOKEN_FILE`, default the pod's own). A token refused early (revoked) is replaced by logging in again once |
+
+The same credentials reach the keys organisation admins name as their own (`AGENTCANVAS_KMS_ORG_KEYS`, BYOK):
+an Azure key must be on a Key Vault or Managed HSM address, and a Vault key is always on this server's
+`VAULT_ADDR`, so a key reference cannot send the server's credentials anywhere else. Unwrapped data keys are kept in
+memory for `AGENTCANVAS_KMS_CACHE_S` seconds (300): a revoked key stops working within that time.
+
 ## Rotating the secrets master key
 
 Set the new key in `AGENTCANVAS_KMS_KEY`, keep the old one in `AGENTCANVAS_KMS_PREVIOUS_KEYS` (a JSON list, e.g.
 `["file:/run/secrets/old-master.key"]`), then run `python -m agentcanvas.security.kms rewrap` in an API container.
 When every organisation's key is re-wrapped (the command prints how many it changed; run it again and it prints 0),
-remove the old key.
+remove the old key. Organisations that use their own key keep it; their admins re-wrap with **Wrap again**. The
+same command moves share links kept in clear before this release onto their hashed and encrypted form (each link
+also moves on its own when a builder next opens its settings).
 
 ## Rotating `AGENTCANVAS_SECRET_KEY`
 
