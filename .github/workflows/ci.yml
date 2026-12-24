@@ -37,6 +37,8 @@ jobs:
       - run: uv run ruff check ../../packages/client-python --config pyproject.toml && uv run pyright -p ../../packages/client-python
       # the command line on that client (packages/cli; tests/test_cli.py runs it against the API)
       - run: uv run ruff check ../../packages/cli --config pyproject.toml && uv run ruff format --check ../../packages/cli && uv run pyright -p ../../packages/cli
+      # the GitHub Action's script (.github/actions/agentcanvas; tests/test_ci_action.py runs it with the CLI)
+      - run: uv run ruff check ../../.github/actions/agentcanvas --config pyproject.toml && uv run ruff format --check --config pyproject.toml ../../.github/actions/agentcanvas
 
   api:
     runs-on: ubuntu-latest

@@ -132,6 +132,7 @@ lint:       ## ruff, pyright, import contracts, tsc, oxlint (the API clients in 
 	cd apps/api && uv run ruff check . && uv run ruff format --check . && uv run pyright && uv run lint-imports
 	cd apps/api && uv run ruff check ../../packages/client-python --config pyproject.toml && uv run pyright -p ../../packages/client-python
 	cd apps/api && uv run ruff check ../../packages/cli --config pyproject.toml && uv run ruff format --check ../../packages/cli && uv run pyright -p ../../packages/cli
+	cd apps/api && uv run ruff check ../../.github/actions/agentcanvas --config pyproject.toml && uv run ruff format --check --config pyproject.toml ../../.github/actions/agentcanvas
 	cd apps/web && pnpm typecheck && pnpm lint && pnpm exec tsc -p ../../packages/client-ts
 
 fmt:        ## format Python
