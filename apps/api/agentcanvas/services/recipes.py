@@ -215,7 +215,7 @@ def recipe(key: str) -> Recipe:
 
     found = _load().get(key)
     if found is None:
-        raise NotFound(f"wizard '{key}' not found")
+        raise NotFound(i18n.said("recipe.notFound", name=key))
     return found
 
 
@@ -472,7 +472,7 @@ def check_answers(r: Recipe, given: dict[str, Any], project: Project, locale: st
     A question left empty takes its default; a required one still empty is refused."""
     unknown = set(given) - {q.id for q in r.questions}
     if unknown:
-        raise InvalidInput(f"no such question: {sorted(unknown)[0]}")
+        raise InvalidInput(i18n.t("recipe.wrong.question", locale, name=sorted(unknown)[0]))
     answers: dict[str, Any] = {}
     plain: dict[str, Any] = {}  # the answers as given, for the next questions' `when`
     for q in r.questions:

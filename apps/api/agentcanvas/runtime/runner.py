@@ -56,7 +56,7 @@ from agentcanvas.runtime.trajectory import compact
 from agentcanvas.runtime.types import CLIENT_TOOL, REPLAYABLE, ResumeSpec, RunMode, RunSpec
 from agentcanvas.security import run_content
 from agentcanvas.services import dispatch, offboarding, outbound, version_code
-from agentcanvas.services.approvers import answered, escalate_at, node_approvers, still_waits, withdraw
+from agentcanvas.services.approvers import answered, escalate_at, node_approvers, over, still_waits, withdraw
 from agentcanvas.services.files import DEFAULT_MAX_BYTES, FileService
 from agentcanvas.services.secrets import sizing_masker, to_hide
 from agentcanvas.services.spend_caps import SpendCaps, SpendCapStop, periods
@@ -1438,7 +1438,7 @@ class Runner:
                 .values(status="decided", decision=decision(value), decided_by=decided_by, decided_at=now)
             )
             if res.rowcount == 0:  # type: ignore[attr-defined]
-                raise Conflict(f"inbox item '{task.id}' was already decided")  # a concurrent decision won
+                raise Conflict(over(task.id, "decided"))  # a concurrent decision won
             ids.append(task.id)
         if resume.by_id or not ids:
             return ids, resume

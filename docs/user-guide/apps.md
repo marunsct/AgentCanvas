@@ -141,9 +141,9 @@ The API for apps is under `/v1/apps` (it needs only the *Use apps* permission, w
 `…/files/{file_id}` for a file its result shows). Builders set an app with `GET`/`PUT /v1/deployments/{dep_id}/app`.
 An app's id is its deployment's id.
 
-What waits for the caller by name: `GET /v1/waiting` and `POST /v1/waiting/{interrupt_id}/decision` (`{"value": …}` as
-for the Inbox). An item that is not the caller's is a 404. An API token needs *Decide inbox items* for these: one made
-for running apps lists nothing.
+What waits for the caller by name: `GET /v1/waiting` and `POST /v1/waiting/{waiting_id}/decision` (`{"value": …}` as
+for the Inbox). An item that is not the caller's is a 404. They need a sign-in: an
+API token lists nothing here, and one that may decide uses the Inbox's routes.
 
 Bulk runs: `POST /v1/apps/{app_id}/batches/preview` (multipart `file`, and `sheet` for an Excel file) shows the columns and the suggested mapping;
 `POST /v1/apps/{app_id}/batches` (multipart `file`, `mapping` as JSON `{"field": "column"}`, optional `concurrency` and `sheet`;

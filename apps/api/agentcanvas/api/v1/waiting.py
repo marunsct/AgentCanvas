@@ -7,7 +7,8 @@ get exactly those items here, and nothing around them: no run, conversation, wor
 Which items are theirs is decided by `_mine`, for the list and for a decision alike: the step names them (as a person
 or through a group; roles are never enough below reviewer), they see its project, and every rule of the Inbox holds
 (`approvers.refusal`, approving your own runs). An item that is not theirs is not found, whatever it is. An API token
-that does not hold `inbox.decide` gets nothing here: a token for running apps must not become one that approves.
+gets nothing here, whoever made it: one for running apps must not become one that approves, and one that may decide has
+the Inbox's routes.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas import i18n
 from agentcanvas.api import paging
 from agentcanvas.api.audit import note, payload_hash
 from agentcanvas.api.deps import CurrentUser, current_user, get_session, get_settings_dep, project_access
@@ -50,8 +52,11 @@ class WaitingItem(BaseModel):
 
 async def _mine(
     request: Request, session: AsyncSession, settings: Settings, user: CurrentUser, item: str | None = None
-) -> list[str]:
-    """The ids of what waits for this person by name, newest first (or `item` alone, when it is theirs)."""
+) -> dict[str, str]:
+    """What waits for this person by name, newest first (or `item` alone, when it is theirs): its id, and their role in
+    its project."""
+    if user.token_id:
+        return {}
     access: Access = await project_access(request, session, user)
     q = (
         select(InterruptTask.id, InterruptTask.approvers, InterruptTask.assignee_role, InterruptTask.requested_by,
@@ -65,19 +70,19 @@ async def _mine(
     )  # fmt: skip
     rows = (await session.execute(q.where(InterruptTask.id == item) if item else q)).all()
     if not rows:
-        return []
+        return {}
     me = await approvers.member(session, _decider(user))
     own_ok = (await org_settings.of_org(session, settings, user.org_id)).approve_own_runs
-    out = []
+    out = {}
     for x in rows:
         policy, started = approvers.Approvers.of(x.approvers), x.requested_by or x.created_by
         role, perms = access.role_in(x.project_id), access.permissions_in(x.project_id) or frozenset()
-        if role is None or not policy.named or (user.token_id and "inbox.decide" not in perms):
+        if role is None or not policy.named:
             continue
         if not approvers.entitled(policy, role, perms) or (not own_ok and started == user.id):
             continue
         if approvers.refusal(policy, x.assignee_role, replace(me, role=role), started) is None:
-            out.append(x.id)
+            out[x.id] = role
     return out
 
 
@@ -91,7 +96,7 @@ async def waiting(
 ) -> list[WaitingItem]:
     """The decisions a workflow's step names you for, by your address or a group you are in, newest first. Only what
     you may decide now: what waits for others is not listed, nor how much of it there is."""
-    ids = pages.window(await _mine(request, session, settings, user), lambda i: i)
+    ids = pages.window(list(await _mine(request, session, settings, user)), lambda i: i)
     q = (
         select(InterruptTask, WorkflowRow.name, WorkflowRow.draft_ir, Thread.preview)
         .join(Thread, Thread.id == InterruptTask.thread_id)
@@ -114,9 +119,9 @@ class Decided(BaseModel):
     decided: bool = Field(description="your answer was taken, and the run goes on")
 
 
-@router.post("/waiting/{interrupt_id}/decision", response_model=Decided)
+@router.post("/waiting/{waiting_id}/decision", response_model=Decided)
 async def decide_mine(
-    interrupt_id: str,
+    waiting_id: str,
     body: Decision,
     request: Request,
     session: AsyncSession = Depends(get_session),
@@ -125,10 +130,13 @@ async def decide_mine(
     user: CurrentUser = Depends(current_user),
 ) -> Decided:
     """Decide one of your items, as the Inbox does (`POST /inbox/{id}/decision`), without the run's id or result.
-    One that is not yours, or no longer waits, is not found."""
-    task = await session.get(InterruptTask, interrupt_id)
-    if task is None or not await _mine(request, session, settings, user, interrupt_id):
-        raise NotFound("this is not waiting for you (any more): someone may have answered it already")
-    note(request, kind=task.kind, payload_sha256=payload_hash(body.value))
-    await _decide(session, settings, r, user, task, body.value)
+    One that is not yours, no longer waits or never existed is not found, in the same words."""
+    # `waiting_id`, not `interrupt_id`: `org_scope` answers an unknown id in words of its own, which would tell it apart
+    role = (await _mine(request, session, settings, user, waiting_id)).get(waiting_id)
+    task = await session.get(InterruptTask, waiting_id) if role else None
+    if task is None or role is None:
+        raise NotFound(i18n.said("decide.notYours"))
+    user.role = role  # in the item's project, as `org_scope` sets it for the Inbox
+    note(request, target=f"interrupt_id={task.id}", kind=task.kind, payload_sha256=payload_hash(body.value))
+    await _decide(session, settings, r, user, task, body.value, i18n.reader(request))
     return Decided(decided=True)

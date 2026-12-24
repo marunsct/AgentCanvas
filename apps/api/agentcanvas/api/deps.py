@@ -14,6 +14,7 @@ from fastapi import Depends, Header, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas import i18n
 from agentcanvas.db import rls
 from agentcanvas.db.repositories import DEV_ORG, DEV_USER, ScopeRepo, UserRepo
 from agentcanvas.db.session import Database
@@ -666,11 +667,11 @@ async def role_policy(
         return
     role = user.role if in_project else user.org_role
     name = user.custom_role if user.custom_role and role == user.org_role else role  # a project's own role: its base
-    where = " in this project" if in_project else ""
+    where = "project" if in_project else "org"
     level = permissions.level(needed)
     if RANK.get(role, -1) >= RANK[level]:  # the role's rank would do: a custom role or the organisation took it away
-        raise Forbidden(f"your role '{name}'{where} cannot do this: it needs the permission '{needed}'")
-    raise Forbidden(f"your role '{name}'{where} cannot do this; it needs '{level}' or above ('{needed}')")
+        raise Forbidden(i18n.said(f"role.permission.{where}", name=name, needed=needed))
+    raise Forbidden(i18n.said(f"role.level.{where}", name=name, level=level, needed=needed))
 
 
 # what a token confined to some projects (SEC-5) may do where a request names none of them: read (the project list

@@ -10,15 +10,19 @@ from datetime import UTC, datetime
 
 import pytest
 from test_approval_links import smtp  # noqa: F401 - fixture
-from test_approvers import _member, _waiting
+from test_approvers import APPROVE, _member, _waiting
 from test_form_trigger import _form
 from test_notifier import Wire, _configure
 from test_publish import make_greeter
+from test_roles import act_as
 from test_runs_v1 import triage_api  # noqa: F401 - fixture
 from test_share import publish, share_on
 from test_versions import edit_node
 
 from agentcanvas import i18n
+from agentcanvas.api.deps import current_user
+from agentcanvas.db.models import InterruptTask
+from agentcanvas.services import run_hold
 from agentcanvas.services.approvers import Approvers
 from agentcanvas.services.notifier import Links, Notice
 from agentcanvas.services.run_notify import Message, started_by
@@ -231,3 +235,58 @@ async def test_a_refusal_speaks_the_language_of_the_page_that_asked(api_client):
     german = await refused(**{"x-agentcanvas-locale": "de"})
     assert german["detail"] == "die Auslöser sind bereits eingeschaltet"
     assert german["type"] == "https://agentcanvas.dev/errors/invalid"  # what a client goes by stays
+
+
+async def test_a_refusal_a_business_page_shows_speaks_its_readers_language(app, api_client):
+    """P6: a refused decision, role or wizard answer stood in English inside a German sentence. The web app says which
+    language it shows; a script, which says nothing, keeps getting English."""
+    german = {i18n.READER: "de"}
+    wf = await make_greeter(api_client)
+
+    async def both(method: str, path: str, **kw) -> tuple[str, str]:
+        asked = [await api_client.request(method, path, headers=h, **kw) for h in ({}, german)]
+        assert asked[0].status_code == asked[1].status_code >= 400, asked[0].text
+        return asked[0].json()["detail"], asked[1].json()["detail"]
+
+    en, de = await both("POST", f"/v1/workflows/{wf}/go-live/model/fix")
+    assert en == "the check 'model' has no one-click fix" and "nicht mit einem Klick" in de
+    en, de = await both("POST", "/v1/projects/prj_default/recipes/support_inbox/apply", json={"answers": {"x": 1}})
+    assert "no such question" in en.lower()
+    act_as(app, "viewer")
+    try:
+        en, de = await both("POST", f"/v1/workflows/{wf}/publish", json={})
+        assert en.startswith("your role 'viewer'") and de.startswith("Ihre Rolle „viewer“")
+        en, de = await both("POST", "/v1/waiting/int_nothing/decision", json={"value": True})
+        assert en.startswith("this is not waiting for you") and de.startswith("das wartet nicht")
+    finally:
+        app.dependency_overrides.pop(current_user, None)
+
+
+async def test_a_refused_decision_speaks_the_readers_language(app, triage_api):  # noqa: F811
+    german = {i18n.READER: "de"}
+    await edit_node(triage_api, triage_api.wf_id, "n_ag", approvers={"people": ["lee@example.com"]})
+    item = await _waiting(triage_api, triage_api.wf_id, "th_de")
+    path = f"/v1/inbox/{item['id']}/decision"
+    r = await triage_api.post(path, json=APPROVE, headers=german)
+    assert r.status_code == 403 and r.json()["detail"] == "über diesen Schritt entscheiden nur: lee@example.com"
+    r = await triage_api.post(
+        f"/v1/workflows/{triage_api.wf_id}/inbox/decisions", headers=german,
+        json={"interrupt_ids": [item["id"], "int_gone"], "decision": "approve"},
+    )  # fmt: skip
+    assert [x["error"] for x in r.json()["results"]] == [
+        "über diesen Schritt entscheiden nur: lee@example.com", "dieser Punkt wurde in diesem Workflow nicht gefunden",
+    ]  # fmt: skip
+    async with app.state.db.sessionmaker() as s:
+        (await s.get(InterruptTask, item["id"])).status = "expired"
+        await s.commit()
+    assert (await triage_api.post(path, json=APPROVE)).json()[
+        "detail"
+    ] == f"inbox item '{item['id']}' is already expired"
+    assert "ist abgelaufen" in (await triage_api.post(path, json=APPROVE, headers=german)).json()["detail"]
+
+
+def test_a_hold_is_told_in_the_readers_language():
+    held = run_hold.message(run_hold.Hold("h", "workflow", "wf_1", "checking a bill", None))
+    assert held == ("New runs of this workflow are held until an admin releases them (Settings > Organisation > "
+                    "Stop all runs): checking a bill")  # fmt: skip
+    assert i18n.tell(held, "de").startswith("Neue Läufe dieses Workflows sind angehalten, bis eine Person")

@@ -187,6 +187,8 @@ CHILD_PARAMS = {
     "conv_id": "a Copilot conversation looked up within {wf_id} and the caller's own conversations",
     "doc_id": "a knowledge document looked up within {kb_id}",
     "source_id": "a knowledge source looked up within {kb_id} (COMP-6)",
+    "waiting_id": "/waiting: waiting._mine finds it among the items of the caller's own organisation and projects that "
+    "name them (LAST-H)",
     "schedule_id": "a red-team schedule looked up within {wf_id} (AIQ-05)",
     "file_id": "an uploaded file looked up within {project_id}, or a file the result of {app_run_id} shows (HELP-6)",
     "binding_id": "a deployment's Slack app or Teams bot: public routes, Slack's signature with that app's signing "

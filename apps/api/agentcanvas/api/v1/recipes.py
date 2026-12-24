@@ -138,7 +138,7 @@ async def apply_recipe(
     try:
         doc = recipes.build(r, answers, template)
     except ValueError as exc:  # the recipe no longer fits its template: a bug of this server, said plainly
-        raise InvalidInput(f"the wizard could not be applied: {exc}") from exc
+        raise InvalidInput(i18n.said("recipe.failed", why=str(exc))) from exc
     view, added = await create_with_kit(request, svc, project_id, body.name or r.name, None, user.id, doc=doc)
     wf_id = view.row.id
     made = [i18n.t("recipe.makes.workflow", locale, name=view.row.name)]
@@ -266,7 +266,7 @@ async def fix_go_live(
     e-mails the people who may decide (an admin of the organisation: everyone, for every workflow; anyone else:
     themselves). Answers the new list."""
     if check_id not in go_live.ACTIONS:
-        raise NotFound(f"the check '{check_id}' has no one-click fix")
+        raise NotFound(i18n.said("golive.refused.noFix", check=check_id))
     view = await _workflows(request, session, settings).get(wf_id)
     if check_id == "trigger":
         changed = await go_live.turn_on_triggers(session, wf_id)
@@ -274,7 +274,7 @@ async def fix_go_live(
     elif check_id == "alerts":
         email = await _email(session, user)
         if not email:
-            raise InvalidInput("your account has no e-mail address: set up an alert in Publish > Results & alerts")
+            raise InvalidInput(i18n.said("golive.refused.noAddress"))
         project = await session.get(Project, view.row.project_id)
         assert project is not None
         creator = user.id if await session.get(AppUser, user.id) else None
@@ -288,7 +288,7 @@ async def fix_go_live(
         await _tell_approvers(request, session, settings, user)
     else:
         if "eval.manage" not in (user.permissions or frozenset()):
-            raise Forbidden("saving a test needs the permission 'eval.manage'")
+            raise Forbidden(i18n.said("golive.refused.saveTest"))
         from agentcanvas.api.v1.versions import FromRunIn, test_case_from_run
 
         run_id = await go_live.good_run(session, wf_id)
@@ -301,7 +301,7 @@ async def _tell_approvers(request: Request, session: AsyncSession, settings: Set
     """Approval notices by e-mail: the organisation's for someone who may change its settings, else the caller's own.
     Nobody else's choice changes, and the audit log says which it was."""
     if not notifier.smtp_ready(settings):
-        raise Conflict("this server has no mail server: ask its operator to set AGENTCANVAS_SMTP_HOST and _FROM")
+        raise Conflict(i18n.said("golive.refused.noMail"))
     if (await _caller(request, session, settings, user)).may_set_org:
         row = await session.get(OrgNotifier, user.org_id, with_for_update=True, populate_existing=True)
         if row is None:
@@ -313,7 +313,7 @@ async def _tell_approvers(request: Request, session: AsyncSession, settings: Set
     else:
         me = await session.get(AppUser, user.id)
         if me is None or not me.email:
-            raise InvalidInput("your account has no e-mail address: ask an admin to turn on approval notifications")
+            raise InvalidInput(i18n.said("golive.refused.askAdmin"))
         me.preferences = {**(me.preferences or {}), "approval_email": True}
         note(request, check=approver_notices.CHECK, own_email=True)
     await session.commit()

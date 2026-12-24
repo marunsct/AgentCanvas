@@ -25,6 +25,7 @@ from typing import Any, Literal
 from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas import i18n
 from agentcanvas.db.models import RunHold
 from agentcanvas.errors import Conflict, NotFound
 from agentcanvas.ids import new_id
@@ -59,15 +60,11 @@ def _active(now: datetime) -> Any:
     return (RunHold.released_at.is_(None), or_(RunHold.until.is_(None), RunHold.until > now))
 
 
-def _what(h: Hold) -> str:
-    if h.scope == "org":
-        return "New runs in this organisation are held"
-    return f"New runs of this {h.scope} are held"
-
-
 def message(h: Hold) -> str:
-    until = f" until {h.until.isoformat(timespec='minutes')}" if h.until else " until an admin releases them"
-    return f"{_what(h)}{until} (Settings > Organisation > Stop all runs): {h.reason}"
+    what = i18n.said(f"held.{h.scope if h.scope in ('org', 'workflow') else 'deployment'}")
+    if h.until:
+        return i18n.said("held.until", what=what, until=h.until.isoformat(timespec="minutes"), reason=h.reason)
+    return i18n.said("held.release", what=what, reason=h.reason)
 
 
 class RunHolds:

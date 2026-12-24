@@ -171,10 +171,14 @@ def caller_refusal(policy: Approvers) -> str | None:
 
 
 async def check(
-    session: AsyncSession, tasks: Iterable[InterruptTask], who: Decider, started_by: str | None = None
+    session: AsyncSession,
+    tasks: Iterable[InterruptTask],
+    who: Decider,
+    started_by: str | None = None,
+    locale: str = "en",
 ) -> None:
-    """Refuse (403) unless `who` may decide every one of `tasks`. `started_by`: who started the conversation, for
-    items that do not record who asked."""
+    """Refuse (403, in `locale`) unless `who` may decide every one of `tasks`. `started_by`: who started the
+    conversation, for items that do not record who asked."""
     tasks = list(tasks)
     m: Member | None = None
     for task in tasks:
@@ -184,16 +188,22 @@ async def check(
         else:
             if m is None:
                 m = await member(session, who)
-            why = refusal(policy, task.assignee_role, m, task.requested_by or started_by)
+            why = refusal(policy, task.assignee_role, m, task.requested_by or started_by, locale)
         if why:
             raise Forbidden(why)
 
 
-EXPIRED = "this approval expired: nobody answered it in time, and its run was cancelled"
-WITHDRAWN = (
-    "this question was withdrawn: the conversation moved on past it (its state was edited, it went back to an "
-    "earlier point, or a new message started it over), so it can no longer be answered"
-)
+# refusals that know their key: the web app's reader gets them in their language (i18n.tell)
+EXPIRED = i18n.said("decide.expired")
+WITHDRAWN = i18n.said("decide.withdrawn")
+
+
+def over(interrupt_id: str, status: str) -> i18n.Said:
+    """What someone hears who answers an item that is not waiting any more."""
+    if status == "withdrawn":
+        return WITHDRAWN
+    key = status if status in ("expired", "cancelled") else "decided"
+    return i18n.said(f"decide.over.{key}", id=interrupt_id)
 
 
 async def answered(session: AsyncSession, thread_id: str, interrupt_id: str | None) -> InterruptTask | None:
@@ -210,7 +220,7 @@ async def answered(session: AsyncSession, thread_id: str, interrupt_id: str | No
         if row.status == "withdrawn":
             raise Conflict(WITHDRAWN)
         if row.status != "pending":
-            raise Conflict(f"inbox item '{interrupt_id}' was already decided")
+            raise Conflict(over(interrupt_id, "decided"))
         return row
     waiting = list((await session.scalars(q.where(InterruptTask.status == "pending"))).all())
     if len(waiting) > 1:

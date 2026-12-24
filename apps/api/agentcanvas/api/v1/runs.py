@@ -1156,7 +1156,7 @@ async def _not_your_own(
     if not tasks or (await org_settings.of_org(session, settings, user.org_id)).approve_own_runs:
         return
     if any((x.requested_by or t.created_by) == user.id for x in tasks):
-        raise Forbidden("your organisation does not let you approve or answer a run you started: ask another reviewer")
+        raise Forbidden(i18n.said("decide.ownRun"))
 
 
 def _decider(user: CurrentUser) -> approvers.Decider:
@@ -1164,19 +1164,23 @@ def _decider(user: CurrentUser) -> approvers.Decider:
 
 
 async def _decide(
-    session: AsyncSession, settings: Settings, r: Runner, user: CurrentUser, task: InterruptTask, value: Any
+    session: AsyncSession,
+    settings: Settings,
+    r: Runner,
+    user: CurrentUser,
+    task: InterruptTask,
+    value: Any,
+    locale: str = "en",
 ) -> RunHandle:
-    """Answer one waiting item as `user` and go on with its run, or refuse: it no longer waits, it is their own run
-    and four eyes are asked for, or its step names others."""
-    if task.status == "withdrawn":
-        raise Conflict(approvers.WITHDRAWN)
+    """Answer one waiting item as `user` and go on with its run, or refuse (in `locale`): it no longer waits, it is
+    their own run and four eyes are asked for, or its step names others."""
     if task.status != "pending":
-        raise Conflict(f"inbox item '{task.id}' is already {task.status}")
+        raise Conflict(approvers.over(task.id, task.status))
     if task.kind == "timer":
-        raise Conflict(f"this item is a Wait step: {i18n.t('deciders.onItsOwn')} (Stop cancels it)")
+        raise Conflict(i18n.said("decide.timer", why=i18n.said("deciders.onItsOwn")))
     t = await _thread(session, task.thread_id)
     await _not_your_own(session, settings, user, t, [task])
-    await approvers.check(session, [task], _decider(user), t.created_by)
+    await approvers.check(session, [task], _decider(user), t.created_by, locale)
     wf, target_kw = await _thread_target(session, settings, t)
     return await r.start(
         wf,
@@ -1203,7 +1207,8 @@ async def decide(
     if task is None:
         raise NotFound(f"inbox item '{interrupt_id}' not found")
     note(request, kind=task.kind, payload_sha256=payload_hash(body.value))
-    return _respond(r, await _decide(session, settings, r, user, task, body.value), stream)
+    h = await _decide(session, settings, r, user, task, body.value, i18n.reader(request))
+    return _respond(r, h, stream)
 
 
 MAX_TOGETHER = 50  # items decided in one request
@@ -1249,30 +1254,30 @@ async def decide_together(
     q = select(InterruptTask).join(Thread, Thread.id == InterruptTask.thread_id)
     found = {x.id: x for x in await session.scalars(q.where(InterruptTask.id.in_(ids), Thread.workflow_id == wf_id))}
     if any(x.kind not in ("approval", "tool_approval") for x in found.values()):
-        raise InvalidInput("only approvals can be decided together: a question needs its own answer")
+        raise InvalidInput(i18n.said("decide.together.question"))
     if len({(x.kind, x.canvas_node_id) for x in found.values()}) > 1:
-        raise InvalidInput("these items wait at different steps: decide those of one step together")
+        raise InvalidInput(i18n.said("decide.together.steps"))
     # read now: a refusal below rolls the session back
     asked = {i: (x.kind, approval_links.decision(x.kind, x.payload, body.decision, body.message or None))
              for i, x in found.items()}  # fmt: skip
-    results = []
+    results, locale = [], i18n.reader(request)
     for i in ids:
         if i not in asked:
-            results.append(DecidedItem(id=i, ok=False, error="this item was not found in this workflow"))
+            results.append(DecidedItem(id=i, ok=False, error=i18n.t("decide.together.gone", locale)))
             continue
         kind, value = asked[i]
         await session.rollback()  # a fresh look: someone may have decided it while the others were decided
         try:
             task = await session.get(InterruptTask, i, populate_existing=True)
             if task is None:
-                raise NotFound("this item no longer exists")
-            h = await _decide(session, settings, r, user, task, value)
+                raise NotFound(i18n.said("decide.together.gone"))
+            h = await _decide(session, settings, r, user, task, value, locale)
         except DomainError as e:
-            results.append(DecidedItem(id=i, ok=False, error=e.detail))
+            results.append(DecidedItem(id=i, ok=False, error=i18n.tell(e.detail, locale)))
             continue
         except Exception:
             log.exception("inbox.decide_failed", interrupt_id=i)
-            results.append(DecidedItem(id=i, ok=False, error="the server could not go on with this run; try it again"))
+            results.append(DecidedItem(id=i, ok=False, error=i18n.t("decide.together.failed", locale)))
             continue
         await record_one(request, "decide", f"interrupt_id={i}", params={"interrupt_id": i}, kind=kind,
                          payload_sha256=payload_hash(value), together=len(ids))  # fmt: skip

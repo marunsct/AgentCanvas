@@ -63,7 +63,11 @@ async def test_a_person_who_only_runs_apps_decides_what_names_them(app, triage_a
     assert await _list(triage_api) == [] and (await _decide(triage_api, mine)).status_code == 404  # once
     async with app.state.db.sessionmaker() as s:
         [entry] = (await s.scalars(select(AuditLog).where(AuditLog.action == "decide_mine"))).all()
-    assert entry.actor_id == "usr_lee" and item["id"] in str(entry.target) and "Invoice" not in str(entry.detail)
+    assert (
+        entry.actor_id == "usr_lee"
+        and entry.target == f"interrupt_id={item['id']}"
+        and "Invoice" not in str(entry.detail)
+    )
 
 
 async def test_they_see_nothing_of_the_run_behind_it_nor_of_the_workspace(app, triage_api, acting):  # noqa: F811
@@ -94,7 +98,8 @@ async def test_what_is_not_theirs_is_not_found(app, triage_api, acting):  # noqa
         acting(who, role, **more)
         assert await _list(triage_api) == [], who
         r = await _decide(triage_api, item)
-        assert r.status_code == 404 and (await _decide(triage_api, missing)).status_code == 404, r.text
+        gone = await _decide(triage_api, missing)
+        assert r.status_code == gone.status_code == 404 and r.json()["detail"] == gone.json()["detail"], r.text
         assert "Support triage" not in r.text and "lee" not in r.text.lower()
         assert (await _status(app, item["id"]))[0] == "pending"
 
@@ -148,8 +153,9 @@ async def test_the_inboxs_own_rules_hold(app, triage_api, acting):  # noqa: F811
     # a viewer named on the step is refused as in the Inbox; so is a token made for running apps, whoever owns it
     acting("usr_lee", "viewer")
     await closed()
-    acting("usr_lee", "user", token_id="pat_1")
-    await closed()
+    for role in ("user", "reviewer", "admin"):  # a narrowed token must not be judged by what its owner may do
+        acting("usr_lee", role, token_id="pat_1")
+        await closed()
     # a project that is private and not theirs
     acting("usr_lee")
     async with app.state.db.sessionmaker() as s:
