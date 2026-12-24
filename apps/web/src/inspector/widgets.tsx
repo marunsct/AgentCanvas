@@ -18,6 +18,7 @@ import { ConnectorActionWidget, ConnectorWidget } from "./ConnectorFields";
 import { estimateTokens } from "./schema";
 import { describeDuration, describeTime } from "./wait";
 import { ActionConnectionWidget, DataTableWidget } from "./ActionFields";
+import { GuardConnectionWidget } from "./GuardConnectionWidget";
 
 function useChannels(): string[] {
   return useEditor(useShallow((s) => s.wf?.state.channels.map((c) => c.name) ?? NONE));
@@ -282,5 +283,5 @@ export const WIDGETS = {
   import_path: MonoWidget, regex: MonoWidget, url_template: MonoWidget, knowledge_base: KnowledgeBaseWidget,
   member_email: MemberEmailWidget, wait_duration: WaitDurationWidget, wait_time: WaitTimeWidget,
   connector: ConnectorWidget, connector_action: ConnectorActionWidget, action_connection: ActionConnectionWidget,
-  data_table: DataTableWidget,
+  data_table: DataTableWidget, guard_connection: GuardConnectionWidget,
 };

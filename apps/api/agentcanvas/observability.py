@@ -35,6 +35,11 @@ if TYPE_CHECKING:
 log = get_logger(__name__)
 
 RUNS_STARTED = Counter("agentcanvas_runs_started_total", "Runs started", ["origin"])
+GUARD_CHECKS = Counter(
+    "agentcanvas_guard_checks_total",
+    "Guard decisions: organisation guards by stage, and safety blocks (stage block), by provider and outcome",
+    ["stage", "provider", "outcome"],
+)
 RUNS_FINISHED = Counter("agentcanvas_runs_finished_total", "Runs finished", ["origin", "status"])
 RUN_DURATION = Histogram(
     "agentcanvas_run_duration_seconds",

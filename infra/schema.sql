@@ -766,6 +766,52 @@ CREATE TABLE public.git_link (
 ALTER TABLE ONLY public.git_link FORCE ROW LEVEL SECURITY;
 
 --
+-- Name: guard_connection; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.guard_connection (
+    id character varying NOT NULL,
+    org_id character varying NOT NULL,
+    name text NOT NULL,
+    provider text NOT NULL,
+    config jsonb NOT NULL,
+    secret_enc bytea,
+    status text DEFAULT 'untested'::text NOT NULL,
+    status_detail text,
+    created_by character varying,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT guard_connection_provider CHECK ((provider = ANY (ARRAY['presidio'::text, 'bedrock'::text, 'azure'::text, 'webhook'::text])))
+);
+
+ALTER TABLE ONLY public.guard_connection FORCE ROW LEVEL SECURITY;
+
+--
+-- Name: guard_event; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.guard_event (
+    id character varying NOT NULL,
+    org_id character varying NOT NULL,
+    project_id text,
+    workflow_id text,
+    deployment_id text,
+    run_id text,
+    guard_id text,
+    guard text NOT NULL,
+    source text NOT NULL,
+    stage text NOT NULL,
+    provider text NOT NULL,
+    outcome text NOT NULL,
+    categories jsonb DEFAULT '[]'::jsonb NOT NULL,
+    latency_ms integer,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT guard_event_outcome CHECK ((outcome = ANY (ARRAY['pass'::text, 'flagged'::text, 'redacted'::text, 'blocked'::text, 'error'::text])))
+);
+
+ALTER TABLE ONLY public.guard_event FORCE ROW LEVEL SECURITY;
+
+--
 -- Name: interrupt_task; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1180,6 +1226,34 @@ CREATE TABLE public.org_export_part (
 );
 
 ALTER TABLE ONLY public.org_export_part FORCE ROW LEVEL SECURITY;
+
+--
+-- Name: org_guard; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.org_guard (
+    id character varying NOT NULL,
+    org_id character varying NOT NULL,
+    name text NOT NULL,
+    description text DEFAULT ''::text NOT NULL,
+    stage text NOT NULL,
+    provider text NOT NULL,
+    connection_id character varying,
+    settings jsonb DEFAULT '{}'::jsonb NOT NULL,
+    action text NOT NULL,
+    environments jsonb DEFAULT '[]'::jsonb NOT NULL,
+    projects jsonb DEFAULT '[]'::jsonb NOT NULL,
+    fail_open boolean DEFAULT false NOT NULL,
+    enabled boolean DEFAULT true NOT NULL,
+    created_by character varying,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT org_guard_action CHECK ((action = ANY (ARRAY['block'::text, 'redact'::text, 'flag'::text]))),
+    CONSTRAINT org_guard_provider CHECK ((provider = ANY (ARRAY['pii'::text, 'injection'::text, 'moderation'::text, 'presidio'::text, 'bedrock'::text, 'azure'::text, 'webhook'::text]))),
+    CONSTRAINT org_guard_stage CHECK ((stage = ANY (ARRAY['input'::text, 'output'::text, 'tool_result'::text, 'retrieval'::text])))
+);
+
+ALTER TABLE ONLY public.org_guard FORCE ROW LEVEL SECURITY;
 
 --
 -- Name: org_notifier; Type: TABLE; Schema: public; Owner: -
@@ -2182,6 +2256,27 @@ ALTER TABLE ONLY public.git_link
     ADD CONSTRAINT git_link_pkey PRIMARY KEY (workflow_id);
 
 --
+-- Name: guard_connection guard_connection_org_id_name_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.guard_connection
+    ADD CONSTRAINT guard_connection_org_id_name_key UNIQUE (org_id, name);
+
+--
+-- Name: guard_connection guard_connection_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.guard_connection
+    ADD CONSTRAINT guard_connection_pkey PRIMARY KEY (id);
+
+--
+-- Name: guard_event guard_event_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.guard_event
+    ADD CONSTRAINT guard_event_pkey PRIMARY KEY (id);
+
+--
 -- Name: interrupt_task interrupt_task_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2383,6 +2478,20 @@ ALTER TABLE ONLY public.org_export_part
 
 ALTER TABLE ONLY public.org_export
     ADD CONSTRAINT org_export_pkey PRIMARY KEY (id);
+
+--
+-- Name: org_guard org_guard_org_id_name_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.org_guard
+    ADD CONSTRAINT org_guard_org_id_name_key UNIQUE (org_id, name);
+
+--
+-- Name: org_guard org_guard_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.org_guard
+    ADD CONSTRAINT org_guard_pkey PRIMARY KEY (id);
 
 --
 -- Name: org_notifier org_notifier_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -2896,6 +3005,12 @@ CREATE INDEX event_subscription_project_idx ON public.event_subscription USING b
 --
 
 CREATE INDEX experiment_status_idx ON public.experiment USING btree (status, heartbeat_at);
+
+--
+-- Name: guard_event_org_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX guard_event_org_idx ON public.guard_event USING btree (org_id, created_at);
 
 --
 -- Name: interrupt_due_idx; Type: INDEX; Schema: public; Owner: -
@@ -3748,6 +3863,27 @@ ALTER TABLE ONLY public.git_link
     ADD CONSTRAINT git_link_workflow_id_fkey FOREIGN KEY (workflow_id) REFERENCES public.workflow(id) ON DELETE CASCADE;
 
 --
+-- Name: guard_connection guard_connection_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.guard_connection
+    ADD CONSTRAINT guard_connection_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.app_user(id) ON DELETE SET NULL;
+
+--
+-- Name: guard_connection guard_connection_org_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.guard_connection
+    ADD CONSTRAINT guard_connection_org_id_fkey FOREIGN KEY (org_id) REFERENCES public.organization(id) ON DELETE CASCADE;
+
+--
+-- Name: guard_event guard_event_org_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.guard_event
+    ADD CONSTRAINT guard_event_org_id_fkey FOREIGN KEY (org_id) REFERENCES public.organization(id) ON DELETE CASCADE;
+
+--
 -- Name: interrupt_task interrupt_task_decided_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3935,6 +4071,27 @@ ALTER TABLE ONLY public.org_export
 
 ALTER TABLE ONLY public.org_export_part
     ADD CONSTRAINT org_export_part_export_id_fkey FOREIGN KEY (export_id) REFERENCES public.org_export(id) ON DELETE CASCADE;
+
+--
+-- Name: org_guard org_guard_connection_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.org_guard
+    ADD CONSTRAINT org_guard_connection_id_fkey FOREIGN KEY (connection_id) REFERENCES public.guard_connection(id) ON DELETE RESTRICT;
+
+--
+-- Name: org_guard org_guard_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.org_guard
+    ADD CONSTRAINT org_guard_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.app_user(id) ON DELETE SET NULL;
+
+--
+-- Name: org_guard org_guard_org_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.org_guard
+    ADD CONSTRAINT org_guard_org_id_fkey FOREIGN KEY (org_id) REFERENCES public.organization(id) ON DELETE CASCADE;
 
 --
 -- Name: org_notifier org_notifier_org_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -4588,6 +4745,18 @@ CREATE POLICY agentcanvas_tenant ON public.git_link USING (((current_setting('ag
   WHERE ((p.id)::text = (git_link.workflow_id)::text)))));
 
 --
+-- Name: guard_connection agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY agentcanvas_tenant ON public.guard_connection USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR ((org_id)::text = current_setting('matura.tenant_id'::text, true))));
+
+--
+-- Name: guard_event agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY agentcanvas_tenant ON public.guard_event USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR ((org_id)::text = current_setting('matura.tenant_id'::text, true))));
+
+--
 -- Name: interrupt_task agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -4678,6 +4847,12 @@ CREATE POLICY agentcanvas_tenant ON public.org_export USING (((current_setting('
 CREATE POLICY agentcanvas_tenant ON public.org_export_part USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR (EXISTS ( SELECT 1
    FROM public.org_export p
   WHERE ((p.id)::text = (org_export_part.export_id)::text)))));
+
+--
+-- Name: org_guard agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY agentcanvas_tenant ON public.org_guard USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR ((org_id)::text = current_setting('matura.tenant_id'::text, true))));
 
 --
 -- Name: org_notifier agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
@@ -5074,6 +5249,18 @@ ALTER TABLE public.experiment_result ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.git_link ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: guard_connection; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.guard_connection ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: guard_event; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.guard_event ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: interrupt_task; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -5150,6 +5337,12 @@ ALTER TABLE public.org_export ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.org_export_part ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: org_guard; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.org_guard ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: org_notifier; Type: ROW SECURITY; Schema: public; Owner: -

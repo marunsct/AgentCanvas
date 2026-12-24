@@ -92,10 +92,10 @@ def wait_settings(cfg: dict[str, Any]) -> dict[str, Any]:
     return {"mode": "for", **{k: cfg[k] for k in WAIT_SETTINGS if cfg.get(k) not in (None, "")}}
 
 
-GUARDS = {"guard.pii", "guard.injection", "guard.moderation", "guard.schema"}
+GUARDS = {"guard.pii", "guard.injection", "guard.moderation", "guard.schema", "guard.external"}
 
 
-def guard_node(n: Any, cfg: dict[str, Any], models: list[Any]) -> Any:
+def guard_node(n: Any, cfg: dict[str, Any], models: list[Any], resources: Any = None) -> Any:
     """A safety block (S23). Optional settings use the manifest defaults, like the generated code."""
     model = models[0] if models else None
     common = {
@@ -104,6 +104,11 @@ def guard_node(n: Any, cfg: dict[str, Any], models: list[Any]) -> Any:
         "flag_output": cfg.get("flag_output"),
         "report_output": cfg.get("report_output"),
     }
+    if n.type == "guard.external":  # AIQ-02a: an outside service, through a guard connection
+        return ac.external_guard_node(
+            **common, connection=cfg["connection"], stage=cfg.get("stage", "input"), on_fail=cfg.get("on_fail", "stop"),
+            fail_open=cfg.get("fail_open", False), output=cfg.get("output"), resources=resources,
+        )  # fmt: skip
     if n.type == "guard.pii":
         return ac.pii_guard_node(
             **common,
@@ -209,6 +214,10 @@ def build_from_plan(plan: Plan, resources: ac.Resources, checkpointer=None, stor
     # the caller's application's tools and context (AG-UI): every agent is offered them, after its own middleware
     client = getattr(resources, "client_tools", None) or getattr(resources, "client_context", None)
     extra = [ac.client_tools_middleware(resources.client_tools, resources.client_context)] if client else []
+    # the server's organisation guards see what tools give an agent (AIQ-02b); a no-op for runs they do not cover
+    org_guards = getattr(resources, "guards", None)
+    if org_guards is not None and hasattr(org_guards, "tool_result"):
+        extra.append(ac.tool_guard_middleware(org_guards.tool_result))
 
     for p in plan.nodes:
         n, cfg = p.node, p.node.config
@@ -321,7 +330,7 @@ def build_from_plan(plan: Plan, resources: ac.Resources, checkpointer=None, stor
                 resources=resources,
             )
         elif n.type in GUARDS:
-            fn = guard_node(n, cfg, wired("model"))
+            fn = guard_node(n, cfg, wired("model"), resources)
         elif n.type == "core.script":
             fn = ac.script_node(import_path=cfg["import_path"], resources=resources)
         elif n.type == "agent.framework":

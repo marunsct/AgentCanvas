@@ -104,8 +104,12 @@ class Translator:
         answer: Callable[[dict[str, Any] | None], str],
         ask: Callable[[dict[str, Any]], Interrupt],
         warnings: list[str] | None = None,
+        guarded: bool = False,
     ):
         self.thread_id, self.run_id, self.ac_run_id = thread_id, run_id, agentcanvas_run_id
+        # a safety check covers the answer (runtime/streaming.py): state written along the way is not sent either,
+        # only the checked output at the end
+        self.guarded = guarded
         self.shown, self.fields, self.reducers = shown, fields, reducers
         self.snapshot = snapshot  # None: a resumed run starts from the state the caller already has
         self.state: dict[str, Any] = dict(snapshot or {})
@@ -146,7 +150,8 @@ class Translator:
                 out += self._write(node, ev["delta"])
                 self.streamed.add(node)
         elif kind == "STATE_DELTA":
-            out += self._delta(ev.get("delta"))
+            if not self.guarded:
+                out += self._delta(ev.get("delta"))
         elif kind == "CUSTOM":
             out += self._custom(ev, node)
         elif kind == "RUN_FINISHED":

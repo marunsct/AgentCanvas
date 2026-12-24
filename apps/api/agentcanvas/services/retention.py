@@ -42,6 +42,7 @@ from agentcanvas.db.models import (
     AuditLog,
     EventDedup,
     EventLog,
+    GuardEvent,
     InterruptTask,
     Organization,
     Project,
@@ -181,7 +182,9 @@ class RetentionJob:
             if files:
                 log.info("retention.files_deleted", org_id=org_id, files=files, days=days)
         DELETED.inc(len(deleted))
-        await self.expire_events(now, [(org_id, self.default_days if own is None else own) for org_id, own in orgs])
+        kept = [(org_id, self.default_days if own is None else own) for org_id, own in orgs]
+        await self.expire_events(now, kept)
+        await self.expire_guard_events(now, kept)
         await self.expire_audit(now)
         await self.expire_memory(now, [org_id for org_id, _ in orgs])
         await self.expire_trigger_samples(now)
@@ -361,6 +364,27 @@ class RetentionJob:
             if window := min((d for d in (days, dedup_days) if d > 0), default=0):
                 await self._delete_old(EventDedup, projects, now - timedelta(days=window), until)
         EVENTS_DELETED.inc(n)
+        return n
+
+    async def expire_guard_events(self, now: datetime, orgs: list[tuple[str, int]]) -> int:
+        """Each organisation's guard decisions older than its conversation retention (AIQ-02: they hold no text,
+        but say which runs were checked). Returns the rows deleted."""
+        until, n = time.monotonic() + BUDGET_S, 0
+        for org_id, days in orgs:
+            if days <= 0:
+                continue
+            cutoff = now - timedelta(days=days)
+            while time.monotonic() < until:
+                batch = select(GuardEvent.id).where(GuardEvent.org_id == org_id, GuardEvent.created_at < cutoff)
+                async with self.db.sessionmaker() as s:
+                    res = await s.execute(delete(GuardEvent).where(GuardEvent.id.in_(batch.limit(BATCH))))
+                    await s.commit()
+                rows = res.rowcount or 0  # type: ignore[attr-defined]
+                n += rows
+                if rows < BATCH:
+                    break
+        if n:
+            log.info("retention.guard_events_deleted", rows=n)
         return n
 
     async def _delete_old(self, table: Any, projects: Any, cutoff: datetime, until: float) -> int:

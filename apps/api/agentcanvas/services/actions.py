@@ -461,6 +461,23 @@ class ServerActions(ActionGateway):
         async with self.service.db.sessionmaker() as s:
             return bool(await s.scalar(select(Run.stop_requested).where(Run.id == run_id)))
 
+    async def screen(self, prepared: acts.Prepared, ctx: acts.ActionContext) -> acts.Prepared:
+        """The organisation's output guards check the step's written text before it is sent (AIQ-02b): one that
+        blocks refuses the step, one that redacts hides what it found in what is sent and in the preview."""
+        from dataclasses import replace
+
+        from agentcanvas.services import org_guards
+
+        params, changed, got = await org_guards.screen_action(prepared.params, prepared.texts)
+        if got.blocked is not None:
+            raise acts.ActionRefused(
+                f"'{ctx.name}' was not sent: it broke your organisation's safety rule '{got.blocked.name}' ({got.why})"
+            )
+        if not changed:
+            return prepared
+        return replace(prepared, params=params, shown=org_guards.replaced(prepared.shown, changed),
+                       summary=org_guards.replaced(prepared.summary, changed))  # fmt: skip
+
     async def add_row(self, table: str, row: dict[str, str], ctx: acts.ActionContext) -> dict[str, Any]:
         """Add a row to one of the project's tables (services/tables.py), made with its first row."""
         from agentcanvas.services import tables

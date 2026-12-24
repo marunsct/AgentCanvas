@@ -65,6 +65,14 @@ RUNTIME_FILES = [
     "expr.py",
     "filecontent.py",
     "guardrails.py",
+    "guards/__init__.py",  # the External safety check's providers (AIQ-02a)
+    "guards/azure.py",
+    "guards/base.py",
+    "guards/bedrock.py",
+    "guards/builtin.py",
+    "guards/http.py",
+    "guards/presidio.py",
+    "guards/webhook.py",
     "knowledge_search.py",
     "registry/models.json",  # which models take sampling settings (`sampling.py`)
     "safe_regex.py",

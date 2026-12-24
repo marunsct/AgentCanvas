@@ -43,7 +43,7 @@ from agentcanvas.errors import Conflict, Forbidden, InvalidInput, NotFound, Unau
 from agentcanvas.ids import new_id
 from agentcanvas.ir.commands import UpdateResource
 from agentcanvas.ir.models import Workflow
-from agentcanvas.runtime import nesting
+from agentcanvas.runtime import nesting, streaming
 from agentcanvas.runtime.runner import RunHandle
 from agentcanvas.runtime.types import ResumeSpec
 from agentcanvas.services import (
@@ -828,10 +828,15 @@ async def api_run_stream(
     authorization: str | None = Header(None),
     session: AsyncSession = Depends(get_session),
 ) -> Response:
-    """Run the published version, streaming canonical events (SSE); RUN_FINISHED carries `generated_by`."""
+    """Run the published version, streaming canonical events (SSE); RUN_FINISHED carries `generated_by`. When a
+    safety block or an organisation output guard checks the answer, only the steps and the checked outcome stream
+    (no text, state or tool calls written before the check)."""
     h = await _start(request, session, dep_id, body, authorization)
+    # a safety check covers the answer: what is written before it is checked does not leave (AIQ-02b)
+    guarded = h.workflow is not None and streaming.guarded(h.workflow, h)
+    events = streaming.public_events(request.app.state.runner.subscribe(h.run_id), guarded=guarded)
     return StreamingResponse(
-        _sse(marked(request.app.state.runner.subscribe(h.run_id))),
+        _sse(marked(events)),
         media_type="text/event-stream",
         headers={**SSE_HEADERS, "x-run-id": h.run_id, "x-thread-id": h.thread_id, **AI_HEADER},
     )

@@ -1089,6 +1089,9 @@ def _rules_changed(request: Request, org_id: str) -> None:
     gate = getattr(request.app.state, "policy_gate", None)
     if gate is not None:
         gate.forget(org_id)
+    guards = getattr(request.app.state, "org_guards", None)  # the organisation's guards: the same run-start check
+    if guards is not None:
+        guards.forget(org_id)
 
 
 class RunPolicyIn(BaseModel):

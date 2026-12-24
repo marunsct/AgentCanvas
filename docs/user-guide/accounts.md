@@ -371,3 +371,40 @@ start is refused (**Refuse the run**) or noted in the run's `ac.policy` event (*
 `W098`, `W099` in the editor). A business connector that is off the list is refused when it is called, whatever the
 setting. `GET` and `PUT /v1/org/run-policy` read and change the lists (admins change them). Policies check what a workflow is, not what it spends: to limit spending for every run, draft and debug runs
 included, set [spending caps](settings.md#spending-caps) for the organisation or a project.
+
+## Organisation guards
+
+**Settings › Safety** puts safety checks on every run they cover, whatever the workflow says: a builder cannot leave
+them out. Each guard checks one thing at one stage:
+
+| Stage | What it checks | When it blocks |
+|---|---|---|
+| **What people send in** (`input`) | What a run starts with (the newest message of a conversation), before the run is saved | The run does not start: `422` `policy-refused`, naming the guard in `policies` (code `E140` in `errors`), like a policy. Refused runs send the `run.refused` [event](events.md). |
+| **What the AI sends out** (`output`) | The run's answer before it leaves (the newest AI message of a conversation), and what a step is about to send: an e-mail, a message, a row, a web request | The run ends with an error (`guard_blocked`) that names the guard; a share link's visitor sees a polite message. A step is not sent and its run stops, naming the guard. |
+| **What tools give an agent** (`tool_result`) | Each tool's or app connector's answer, before the agent reads it | The agent is told the answer was withheld, and carries on. |
+| **What knowledge searches find** (`retrieval`) | Each passage a knowledge search finds | The passage is left out. |
+
+**Checks with** the built-in checks (personal data, prompt injection, harmful content: the same as the safety
+blocks), or an outside service through a **guard connection**: Microsoft Presidio, Amazon Bedrock Guardrails, Azure
+AI Content Safety, or your own service (it receives `{"text", "stage"}` by `POST` and answers `{"flagged",
+"categories", "reasons", "text"}`). **When it finds something** it stops it (*block*), hides what it found and lets
+the rest through (*redact*: personal data, Presidio, Bedrock and your own service), or notes it and lets it through
+(*flag*). A guard applies to the environments ticked (*Draft runs* for the editor's runs; none ticked: everywhere)
+and the projects ticked (none: all). When an outside service does not answer in time, the guard stops the text
+(safer) unless **Let the text through when the service cannot answer** is on. **Try** checks a sample text without
+keeping it.
+
+While a guard on answers covers a run, the deployment's API stream, share links and AG-UI show the run's steps and
+then the checked answer, never text written before the check (as with a safety block in the workflow). Runs on
+MCP and A2A answer with the checked result. Tool and model checks inside an agent need the LangGraph framework; on
+other frameworks the guards check what a run starts with and what it answers.
+
+**What the guards decided** lists each decision of the last week (guard, stage, outcome, what kind of problem it found,
+how long it took), never the text it checked, and counts them; the server also counts them as
+`agentcanvas_guard_checks_total{stage, provider, outcome}`. Decisions are kept as long as conversations.
+Everyone in the organisation sees the guards and their decisions; admins add, change, try and delete them, and every
+change is in the audit log. A connection's keys are stored encrypted with the organisation's data key and never
+shown again; to point a connection at another address, enter its key again. A connection a guard uses cannot be
+deleted. The API is `/v1/org/guards` (`GET`, `POST`, `PUT /{id}`, `DELETE /{id}`, `POST /{id}/try`,
+`GET /events`, `GET /options`) and `/v1/org/guard-connections` (`GET`, `POST`, `PATCH /{id}`, `DELETE /{id}`,
+`POST /{id}/test`).
