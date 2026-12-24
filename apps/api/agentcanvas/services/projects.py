@@ -36,6 +36,7 @@ class ProjectRegistry:
         self.answer_cache: Callable[[str], Any] | None = None
         self.files: Any = None  # services.files.FileStore (G-5), set at startup
         self.actions: Any = None  # services.actions.ActionService (HELP-1a), set at startup
+        self.guards: Any = None  # services.org_guards.OrgGuards (AIQ-02), set at startup
         self.db: Any = None  # the server's Database, set at startup (workspace changes lock through it)
 
     def workspace(self, project_id: str) -> Workspace:
@@ -59,14 +60,18 @@ class ProjectRegistry:
             )
             if self.settings.sandbox_mcp and runner is not None:  # local app connectors start in its sandbox
                 self._resources[project_id].mcp_sandbox = runner
-            if self.knowledge is not None:
-                self._resources[project_id].knowledge = self.knowledge.for_project(project_id)
+            if self.knowledge is not None:  # passages pass the organisation's retrieval guards (AIQ-02b)
+                from agentcanvas.services.org_guards import guarded_search
+
+                self._resources[project_id].knowledge = guarded_search(self.knowledge.for_project(project_id))
             if self.answer_cache is not None:
                 self._resources[project_id].answers = self.answer_cache(project_id)
             if self.files is not None:
                 self._resources[project_id].files = self.files.for_project(project_id)
             if self.actions is not None:
                 self._resources[project_id].actions = self.actions.for_project(project_id)
+            if self.guards is not None:  # External safety check blocks' connections, the tool-result guards
+                self._resources[project_id].guards = self.guards.for_project(project_id)
         return self._resources[project_id]
 
     async def aclose(self) -> None:

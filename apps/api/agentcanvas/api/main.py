@@ -65,6 +65,7 @@ from agentcanvas.services.matura import MaturaFeed
 from agentcanvas.services.notifier import NotifierJob
 from agentcanvas.services.offboarding import OffboardingJob
 from agentcanvas.services.online import OnlineScorer
+from agentcanvas.services.org_guards import OrgGuards
 from agentcanvas.services.org_settings import OrgSettingsCache
 from agentcanvas.services.outbound import EventWebhookJob
 from agentcanvas.services.policy_gate import PolicyGate
@@ -310,6 +311,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 ttl=0 if settings.env == "test" else 5.0,
             )
             runner.start_checks.append(app.state.policy_gate)
+            # AIQ-02b: the organisation's guards, in the same run-start check (environments as the policy gate reads
+            # them): input before the run is saved, output before its last event, tools and knowledge on the way
+            app.state.org_guards = OrgGuards(
+                db, app.state.keyring, environment=app.state.policy_gate.environment,
+                public_only=settings.edition == "hosted", ttl=0 if settings.env == "test" else 5.0,
+            )  # fmt: skip
+            runner.start_checks.append(app.state.org_guards)
+            runner.finish_hooks.append(app.state.org_guards.on_run_finished)
+            app.state.projects.guards = app.state.org_guards
             app.state.events = EventService(db, runner, app.state.projects)
             runner.after_hooks.append(app.state.events.on_run_finished)
             runner.start_hooks.append(observability.run_started)

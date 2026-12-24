@@ -23,3 +23,7 @@ class RunIdentity:
 
 
 CURRENT: ContextVar[RunIdentity | None] = ContextVar("agentcanvas_run_identity", default=None)
+
+# the organisation guards that apply to the running run (services/org_guards.py `RunGuards`), set by the runner like
+# CURRENT: an agent's tool results, a knowledge search's passages and what a step that acts sends are checked there
+GUARDS: ContextVar[object | None] = ContextVar("agentcanvas_run_guards", default=None)

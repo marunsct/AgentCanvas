@@ -1876,6 +1876,26 @@ def files_middleware(names: Sequence[str], read_file: filecontent.FileReader | N
     return Files()
 
 
+def tool_guard_middleware(check: Callable[[Any], Awaitable[tuple[Any, str | None]]]) -> AgentMiddleware:
+    """What a tool or app connector gives an agent passes `check` first (the server's organisation guards for tool
+    results, AIQ-02b): it answers (content, None) with what it found hidden, or (content, guard name) to withhold the
+    answer, and the agent is told the answer was withheld instead."""
+    from langchain_core.messages import ToolMessage
+
+    class ToolResults(AgentMiddleware):
+        async def awrap_tool_call(self, request: Any, handler: Any) -> Any:
+            result = await handler(request)
+            if not isinstance(result, ToolMessage):
+                return result
+            content, blocked = await check(result.content)
+            if blocked:
+                withheld = f"[withheld: this tool's answer broke your organisation's safety rule '{blocked}']"
+                return result.model_copy(update={"content": withheld, "status": "error"})
+            return result.model_copy(update={"content": content}) if content is not result.content else result
+
+    return ToolResults()
+
+
 def client_tools_middleware(tools: Sequence[dict[str, Any]], context: Sequence[dict[str, str]]) -> AgentMiddleware:
     """Tools the caller's application runs itself (AG-UI front-end tools, e.g. in the person's browser), and what it
     tells the agent (AG-UI context). The model is offered the tools beside the agent's own (an agent tool of the same

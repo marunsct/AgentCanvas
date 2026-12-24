@@ -43,7 +43,7 @@ from agentcanvas.log import get_logger
 from agentcanvas.registry import default_registry
 from agentcanvas.runtime import masking
 from agentcanvas.runtime.admission import Admission, Priority, QueueTimeout, priority_of
-from agentcanvas.runtime.identity import CURRENT, RunIdentity
+from agentcanvas.runtime.identity import CURRENT, GUARDS, RunIdentity
 from agentcanvas.runtime.tracing import trace_ref
 from agentcanvas.runtime.trajectory import compact
 from agentcanvas.runtime.types import CLIENT_TOOL, REPLAYABLE, ResumeSpec, RunMode, RunSpec
@@ -117,6 +117,8 @@ class RunHandle:
     alerted: set[tuple[str, float]] = field(default_factory=set)  # (period, share) cost alerts this run checked
     routing: list[dict[str, Any]] = field(default_factory=list)  # the model each routed block got (services/routing.py)
     start_notes: list[dict[str, Any]] = field(default_factory=list)  # the start checks' events (`ac.policy`)
+    guards: Any = None  # the organisation guards that apply to the run (services/org_guards.py `RunGuards`), or None
+    workflow: Any = None  # the workflow as the run executes it (its public streams ask runtime/streaming.py about it)
     fresh: bool = False  # it started a new conversation (created its thread)
     project_id: str | None = None
     priority: int = 0  # in the run queue: 1 high, 0 normal, -1 low (runtime/admission.py)
@@ -419,7 +421,9 @@ _LEFT_BEHIND: set[asyncio.Future[Any]] = set()  # event streams that did not clo
 
 @dataclass(frozen=True)
 class StartCheck:
-    """What a start check (`Runner.start_checks`) sees of a run about to start."""
+    """What a start check (`Runner.start_checks`) sees of a run about to start. A check may put in `changes` the run's
+    `input` as it should run (the organisation's input guards hide what they found) and its `guards` (the
+    organisation guards that apply to it, services/org_guards.py)."""
 
     workflow: Workflow  # as the run executes it (models routed)
     run_id: str
@@ -429,6 +433,8 @@ class StartCheck:
     origin: str
     handed_over: bool
     resume: bool
+    input: dict[str, Any] | None = None
+    changes: dict[str, Any] = field(default_factory=dict)
 
 
 class Runner:
@@ -682,9 +688,10 @@ class Runner:
                         log.exception("run.routing_failed", run_id=run_id)
                 check = StartCheck(
                     workflow=routed, run_id=run_id, org_id=org_id, project_id=project_id, deployment_id=deployment_id,
-                    origin=origin, handed_over=handed_over, resume=resume is not None,
+                    origin=origin, handed_over=handed_over, resume=resume is not None, input=input,
                 )  # fmt: skip
                 notes = [ev for start_check in self.start_checks for ev in await start_check(check)]
+                input = check.changes.get("input", input)  # the organisation's input guards hid what they found
                 if input and project_id is not None:  # G-5: files as the project keeps them, bytes stored first
                     schemas = {c.name: c.type for c in wf.state.channels}
                     input = await FileService(s, self.max_file_bytes, self.max_project_file_bytes).claim(
@@ -773,6 +780,8 @@ class Runner:
         handle.event_depth, handle.handed_over = event_depth, handed_over
         handle.routing = routing
         handle.start_notes = notes
+        handle.guards = check.changes.get("guards")  # the organisation guards that apply to this run (AIQ-02b)
+        handle.workflow = routed
         handle.project_id, handle.priority = project_id, priority_of(priority, origin)
         handle.fresh = fresh
         handle.caller_run_id = caller_run_id
@@ -920,6 +929,7 @@ class Runner:
         started = time.perf_counter()
         # app connectors that sign in read it per call (G-7), and A2A and MCP calls name the run (runtime/nesting.py)
         CURRENT.set(RunIdentity(spec.org_id, spec.user_id, spec.service_connection, run_id=h.run_id))
+        GUARDS.set(h.guards)  # tool results, knowledge and what steps send pass the organisation's guards there
         status, error, interrupts = "error", None, []
         # The run's last events are published only after the run is finalised (saved, thread released): a client
         # that sends its next message the moment it reads RUN_FINISHED must find the thread free, not 'already has
@@ -1020,6 +1030,12 @@ class Runner:
                             "usage": dict(h.usage),
                             "traced": h.traced,
                         }
+                        if h.guards is not None:  # the answer passes the organisation's output guards first
+                            ev, notes = await h.guards.check_finished(ev)
+                            for note in notes:
+                                await emit(note)
+                            if ev["type"] == "RUN_ERROR":
+                                status, error, interrupts = "error", ev.get("message"), []
                     elif ev["type"] == "RUN_ERROR":
                         status, error = "error", ev.get("message")
                         if ev.get("code") == "unknown_interrupt" and ev.get("reason") == "not_pending":

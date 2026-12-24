@@ -214,6 +214,10 @@ def build_from_plan(plan: Plan, resources: ac.Resources, checkpointer=None, stor
     # the caller's application's tools and context (AG-UI): every agent is offered them, after its own middleware
     client = getattr(resources, "client_tools", None) or getattr(resources, "client_context", None)
     extra = [ac.client_tools_middleware(resources.client_tools, resources.client_context)] if client else []
+    # the server's organisation guards see what tools give an agent (AIQ-02b); a no-op for runs they do not cover
+    org_guards = getattr(resources, "guards", None)
+    if org_guards is not None and hasattr(org_guards, "tool_result"):
+        extra.append(ac.tool_guard_middleware(org_guards.tool_result))
 
     for p in plan.nodes:
         n, cfg = p.node, p.node.config
