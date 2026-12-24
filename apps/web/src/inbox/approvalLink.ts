@@ -8,14 +8,15 @@ import { t } from "../i18n";
 export interface LinkInfo {
   interrupt_id: string;
   action: "approve" | "deny";
-  kind: string;
-  status: "pending" | "decided" | "expired" | "cancelled" | string;
-  workflow_name: string;
-  project_name: string;
-  step: string;
-  deciders: string;
-  recipient: string | null;
   expires_at: string;
+  // what the item is about: only for a link that decides (`sign_in` false); after signing in, the Inbox says it
+  kind: string | null;
+  status: "pending" | "decided" | "expired" | "cancelled" | string | null;
+  workflow_name: string | null;
+  project_name: string | null;
+  step: string | null;
+  deciders: string | null;
+  recipient: string | null;
   decided_at: string | null;
   sign_in: boolean;
   why_sign_in: string | null;

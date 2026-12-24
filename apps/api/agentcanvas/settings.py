@@ -421,6 +421,12 @@ class Settings(BaseSettings):
     # opening (links for the organisation's own members stay). An organisation may switch it off for itself, never on
     # when the server has it off.
     public_run_summaries: bool = True
+    # what the Approve and Deny links in approval messages do, where an organisation switched them on: decide (one
+    # e-mailed to a person decides as them without a sign-in: whoever holds the message can press it), open (every link
+    # opens the item in the Inbox, where the person signs in) or off (messages carry none). Links already sent follow
+    # it too. The least for every organisation: one may be stricter, not looser. The enterprise profile refuses decide
+    # and takes open when this is unset
+    approval_links: Literal["decide", "open", "off"] = "decide"
     # the mail server approval notifications are sent through: its host (none: e-mail is not offered), port, how the
     # connection is secured ("starttls", port 587; "tls", port 465; "none", only for a relay on a private network) and
     # its sign-in. An organisation's admin switches e-mail on under Settings > Organisation > Notifications

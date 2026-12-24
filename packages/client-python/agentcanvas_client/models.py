@@ -3337,27 +3337,32 @@ class LinkIn(TypedDict):
 
 
 class LinkOut(TypedDict):
+    r"""What the page a link opens needs. A link that decides says what it decides, to the person it was sent to; one
+    that only opens the Inbox (`sign_in`) names the item's address there: what it is about is shown after signing in.
+    """
+
     #: approve or deny
     action: str
     decided_at: NotRequired[str | None]
-    deciders: str
+    deciders: NotRequired[str | None]
     #: when the link stops working
     expires_at: str
     inbox_path: str
     interrupt_id: str
-    kind: str
+    #: approval or tool_approval; null when `sign_in`, as the next ones
+    kind: NotRequired[str | None]
     #: the page's language: the organisation's default, or the reader's browser's when it is auto
     locale: NotRequired[str]
-    project_name: str
-    #: the e-mail address the link was sent to; null: a channel
-    recipient: str | None
+    project_name: NotRequired[str | None]
+    #: the e-mail address the link was sent to
+    recipient: NotRequired[str | None]
     #: the link cannot decide by itself: open the item in the Inbox and sign in
     sign_in: bool
     #: the item's: pending, decided, expired or cancelled
-    status: str
-    step: str
+    status: NotRequired[str | None]
+    step: NotRequired[str | None]
     why_sign_in: NotRequired[str | None]
-    workflow_name: str
+    workflow_name: NotRequired[str | None]
 
 
 class LintItem(TypedDict):
@@ -3854,6 +3859,8 @@ class NotificationsIn(TypedDict):
 class NotificationsOut(TypedDict):
     #: approval messages carry Approve and Deny links: e-mails, bound to each person; Slack and the webhook, links that open the item in the Inbox
     actions: NotRequired[bool]
+    #: what those links may do (the server's AGENTCANVAS_APPROVAL_LINKS, or the organisation's stricter limit): decide = one in an e-mail decides without a sign-in, for whoever holds the message; open = all open the Inbox; off = messages carry none
+    approval_links: NotRequired[Literal["decide", "open", "off"]]
     #: each project's weekly run digest also goes to these channels
     digest: NotRequired[bool]
     email: 'EmailOut'
@@ -3869,6 +3876,8 @@ class NotificationsOut(TypedDict):
 class NotificationsSaved(TypedDict):
     #: approval messages carry Approve and Deny links: e-mails, bound to each person; Slack and the webhook, links that open the item in the Inbox
     actions: NotRequired[bool]
+    #: what those links may do (the server's AGENTCANVAS_APPROVAL_LINKS, or the organisation's stricter limit): decide = one in an e-mail decides without a sign-in, for whoever holds the message; open = all open the Inbox; off = messages carry none
+    approval_links: NotRequired[Literal["decide", "open", "off"]]
     #: each project's weekly run digest also goes to these channels
     digest: NotRequired[bool]
     email: 'EmailOut'
@@ -4261,6 +4270,8 @@ class OrgLimits(TypedDict):
     action_email_domains: NotRequired[list[str] | None]
     #: false: no local MCP servers, even if the server allows
     allow_local_mcp: NotRequired[bool | None]
+    #: what the Approve and Deny links in approval messages do (those already sent too): decide = one e-mailed to a person decides as them without a sign-in, so whoever holds the message can press it; open = every link opens the item in the Inbox, behind the sign-in; off = messages carry none; not looser than the server's
+    approval_links: NotRequired[Literal["decide", "open", "off"] | None]
     #: false: nobody approves or answers an Inbox item of a run they started
     approve_own_runs: NotRequired[bool | None]
     #: which reads the audit log records: sensitive = run details and traces, conversation state, downloads, exports, the audit log, tokens and secret names; all = every read; not less than the server's

@@ -9,9 +9,14 @@ after it was sent. Nothing in it is secret but the signature; changing any field
   Such a link decides as that person, without a sign-in, after the same checks as the Inbox (their role in the
   project, who the step names, approving your own runs), from the organisation's allowed networks only. An
   organisation that requires multi-factor sign-in (or a server that requires a stronger sign-in) gets no decision
-  without one: the link then opens the item in the Inbox.
+  without one: the link then opens the item in the Inbox. Whoever holds the message can press such a link, so a server
+  (or an organisation, for itself) may decide that none does (`approval_links`, below).
 - A Slack message or the organisation's webhook reaches a channel, not a person: its links (`recipient` None) only
   open the item in the Inbox, which needs a sign-in, and the decision is made there by whoever signs in.
+
+What the links do is a setting, `AGENTCANVAS_APPROVAL_LINKS`, which an organisation may make stricter for itself:
+`decide` (as above), `open` (every link opens the item in the Inbox, where the person signs in) or `off` (messages
+carry none). It is read when a link is used, so links already sent follow it (`why_sign_in`).
 
 The link opens a page of the web app (`/approve#<token>`, the token in the fragment so it never reaches a server's
 access log or a Referer). Opening it changes nothing: the page reads what the link is for with a POST that changes
@@ -32,6 +37,11 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
+from agentcanvas.services import mfa, org_settings
+from agentcanvas.settings import Settings
+
+SETTING = "approval_links"
+DECIDE, OPEN, OFF = org_settings.FLOORS[SETTING]
 ACTIONS = ("approve", "deny")
 KINDS = ("approval", "tool_approval")  # what a button can decide: a question needs an answer, written in the Inbox
 MAX_DAYS = 7  # a link in a mailbox is a credential: a later reminder carries fresh ones
@@ -48,6 +58,23 @@ class Link:
     action: str  # approve | deny
     recipient: str | None  # the user id it was sent to; None: a channel (Slack, a webhook), decided in the Inbox
     expires: int  # unix time
+
+
+def level(settings: Settings, own: dict[str, Any] | None) -> str:
+    """What the links do for an organisation (its settings, `own`): decide, open or off."""
+    return org_settings.floor_level(settings, SETTING, own)
+
+
+def why_sign_in(settings: Settings, own: dict[str, Any] | None) -> str | None:
+    """Why no link of an organisation decides by itself (a message key); None: one sent to a person does."""
+    at = level(settings, own)
+    if at == OFF:
+        return "link.why.off"
+    if settings.auth_mode == "matura":
+        return "link.why.matura"
+    if mfa.org_requires(own) or mfa.server_requires(settings):
+        return "link.why.mfa"
+    return "link.why.open" if at == OPEN else None
 
 
 def _key(secret: str) -> bytes:

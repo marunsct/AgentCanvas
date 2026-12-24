@@ -91,12 +91,19 @@ def test_the_decision_is_what_the_inbox_buttons_send():
     assert approval_links.decision("approval", {}, "deny", None) == {"approved": False}
 
 
+def only_the_inbox(info: dict, item_id: str) -> None:
+    """A link that does not decide tells whoever holds it where the item is, and nothing it is about."""
+    said = {k for k, v in info.items() if v is not None}
+    assert said == {"interrupt_id", "action", "expires_at", "sign_in", "why_sign_in", "inbox_path", "locale"}
+    assert info["inbox_path"] == f"/inbox?item={item_id}" and "Support triage" not in json.dumps(info)
+
+
 # -------------------------------------------------------------------------------------------------- e-mail ---
 async def test_an_emailed_link_decides_once_as_its_recipient_and_is_audited(app, triage_api, smtp):  # noqa: F811
     api = triage_api
     item, tokens, wire = await _emailed(app, api, "th_link")
     text = wire.mails[0][2]
-    assert set(tokens) == {"Approve", "Deny"} and "works once and for you only" in text
+    assert set(tokens) == {"Approve", "Deny"} and "for whoever holds this message" in text
 
     # opening the link changes nothing, however often (a mail scanner, a preview)
     seen = [await api.post("/v1/approval-links/inspect", json={"token": tokens["Approve"]}) for _ in range(2)][-1]
@@ -203,6 +210,61 @@ async def test_links_need_a_sign_in_or_an_allowed_network_as_the_organisation_sa
     assert await _status(app, item["id"]) == ("pending", None)
 
 
+async def test_a_server_that_asks_for_a_sign_in_holds_links_already_sent_to_it(app, triage_api, smtp, monkeypatch):  # noqa: F811
+    """AGENTCANVAS_APPROVAL_LINKS=open: a link in someone's mailbox decides nothing, whoever holds it, and says no more
+    than where to sign in."""
+    api = triage_api
+    item, tokens, _ = await _emailed(app, api, "th_server_open")
+    for level, why in (("open", "only open the Inbox"), ("off", "switched off")):
+        monkeypatch.setattr(app.state.settings, "approval_links", level)
+        info = (await api.post("/v1/approval-links/inspect", json={"token": tokens["Approve"]})).json()
+        assert info["sign_in"] is True and why in info["why_sign_in"]
+        only_the_inbox(info, item["id"])
+        r = await api.post("/v1/approval-links/decision", json={"token": tokens["Approve"]})
+        assert r.status_code == 403 and "open the item in the Inbox" in r.json()["detail"]
+        assert (await api.get("/v1/org/notifications")).json()["approval_links"] == level
+    assert await _status(app, item["id"]) == ("pending", None)
+
+
+async def test_an_organisation_may_be_stricter_about_links_never_looser(app, triage_api, smtp, monkeypatch):  # noqa: F811
+    api = triage_api
+
+    async def limit(level: str | None):
+        return await api.put("/v1/org/settings", json={"limits": {"approval_links": level}})
+
+    item, tokens, _ = await _emailed(app, api, "th_org_open")
+    assert (await limit("open")).json()["limits"]["effective"]["approval_links"] == "open"
+    r = await api.post("/v1/approval-links/decision", json={"token": tokens["Approve"]})
+    assert r.status_code == 403
+    monkeypatch.setattr(app.state.settings, "approval_links", "open")
+    refused = await limit("decide")
+    assert refused.status_code == 422 and "AGENTCANVAS_APPROVAL_LINKS" in refused.json()["detail"]
+    async with app.state.db.sessionmaker() as s:  # chosen before the server was stricter: the server's applies
+        await s.execute(
+            update(Organization).where(Organization.id == "org_default").values(settings={"approval_links": "decide"})
+        )
+        await s.commit()
+    assert (await api.post("/v1/approval-links/decision", json={"token": tokens["Approve"]})).status_code == 403
+    assert (await api.get("/v1/org/settings")).json()["limits"]["effective"]["approval_links"] == "open"
+    assert await _status(app, item["id"]) == ("pending", None)
+
+
+async def test_messages_carry_the_links_the_setting_allows(app, triage_api, smtp, monkeypatch):  # noqa: F811
+    api = triage_api
+    monkeypatch.setattr(app.state.settings, "approval_links", "open")
+    _, tokens, wire = await _emailed(app, api, "th_open")
+    assert "you sign in to decide" in wire.mails[0][2] and "whoever holds" not in wire.mails[0][2]
+    for token in tokens.values():  # made for nobody: they decide nothing should the server be looser later
+        assert approval_links.verify(app.state.settings.secret_key, token).recipient is None
+    monkeypatch.setattr(app.state.settings, "approval_links", "off")
+    await _configure(api, slack_url=SLACK)
+    await _waiting(api, api.wf_id, "th_off")
+    later = Wire(app.state.notifier)
+    await app.state.notifier.tick(datetime.now(UTC))
+    assert len(later.mails) == 1 and "/approve#" not in later.mails[0][2] and "/inbox?item=" in later.mails[0][2]
+    assert "/approve#" not in later.to(SLACK)[0].content.decode()
+
+
 async def test_without_links_switched_on_messages_carry_none(app, triage_api, smtp):  # noqa: F811
     api = triage_api
     await _configure(api, email=True, slack_url=SLACK)
@@ -233,7 +295,8 @@ async def test_slack_buttons_and_the_webhook_open_the_item_and_need_a_sign_in(ap
         link = approval_links.verify(app.state.settings.secret_key, token)
         assert link.interrupt_id == item["id"] and link.recipient is None  # a channel, not a person
         info = (await api.post("/v1/approval-links/inspect", json={"token": token})).json()
-        assert info["sign_in"] is True and info["recipient"] is None and "channel" in info["why_sign_in"]
+        assert info["sign_in"] is True and "channel" in info["why_sign_in"]
+        only_the_inbox(info, item["id"])
         r = await api.post("/v1/approval-links/decision", json={"token": token})
         assert r.status_code == 403 and "open the item in the Inbox" in r.json()["detail"]
     assert await _status(app, item["id"]) == ("pending", None)

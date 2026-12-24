@@ -52,6 +52,11 @@ def check_server(settings: Settings, claims: dict[str, Any]) -> None:
         raise _refuse("this server needs a stronger sign-in (such as a second factor): sign in again", acr)
 
 
+def server_requires(settings: Settings) -> bool:
+    """Whether every sign-in to this server is a stronger one, so that nothing is decided without a sign-in."""
+    return bool(settings.oidc_required_acr or settings.oidc_required_amr)
+
+
 def org_requires(org_settings: dict[str, Any] | None) -> bool:
     return bool((org_settings or {}).get(KEY))
 

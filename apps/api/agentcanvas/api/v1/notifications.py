@@ -7,18 +7,20 @@ and the signing secret never are."""
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Any, Literal, cast
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field, StringConstraints
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.api.audit import note
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
-from agentcanvas.db.models import AppUser, OrgNotifier
+from agentcanvas.db.models import AppUser, Organization, OrgNotifier
 from agentcanvas.errors import Conflict, InvalidInput
-from agentcanvas.services import notifier
+from agentcanvas.services import approval_links, notifier
+from agentcanvas.settings import Settings
 
 router = APIRouter(prefix="/org", tags=["organisation"])
 Email = Annotated[str, StringConstraints(pattern=r"^[^@\s]+@[^@\s]+$", max_length=320)]
@@ -42,6 +44,12 @@ class NotificationsOut(BaseModel):
         description="approval messages carry Approve and Deny links: e-mails, bound to each person; Slack and the "
         "webhook, links that open the item in the Inbox",
     )
+    approval_links: Literal["decide", "open", "off"] = Field(
+        default="decide",
+        description="what those links may do (the server's AGENTCANVAS_APPROVAL_LINKS, or the organisation's stricter "
+        "limit): decide = one in an e-mail decides without a sign-in, for whoever holds the message; open = all open "
+        "the Inbox; off = messages carry none",
+    )
     updated_at: datetime | None = None
 
 
@@ -64,9 +72,11 @@ class NotificationsIn(BaseModel):
     actions: bool | None = None
 
 
-def _out(row: OrgNotifier | None, smtp: bool) -> NotificationsOut:
+def _out(row: OrgNotifier | None, smtp: bool, links: str) -> NotificationsOut:
+    level = cast(Any, links)
     if row is None:
         return NotificationsOut(
+            approval_links=level,
             email=EmailOut(enabled=False, to=[], available=smtp), slack=False, webhook_url=None,
             webhook_secret_set=False,
         )  # fmt: skip
@@ -74,8 +84,13 @@ def _out(row: OrgNotifier | None, smtp: bool) -> NotificationsOut:
         email=EmailOut(enabled=row.email, to=list(row.email_to or []), available=smtp),
         slack=row.slack_url is not None, teams=row.teams_url is not None, webhook_url=row.webhook_url,
         webhook_secret_set=row.webhook_secret is not None, digest=row.digest, actions=row.actions,
-        updated_at=row.updated_at,
+        approval_links=level, updated_at=row.updated_at,
     )  # fmt: skip
+
+
+async def _links(session: AsyncSession, settings: Settings, org_id: str) -> str:
+    own = await session.scalar(select(Organization.settings).where(Organization.id == org_id))
+    return approval_links.level(settings, own)
 
 
 @router.get("/notifications", response_model=NotificationsOut)
@@ -83,7 +98,9 @@ async def get_notifications(
     request: Request, session: AsyncSession = Depends(get_session), user: CurrentUser = Depends(current_user)
 ) -> NotificationsOut:
     """Where approval notifications go."""
-    return _out(await session.get(OrgNotifier, user.org_id), notifier.smtp_ready(request.app.state.settings))
+    settings = request.app.state.settings
+    row = await session.get(OrgNotifier, user.org_id)
+    return _out(row, notifier.smtp_ready(settings), await _links(session, settings, user.org_id))
 
 
 @router.put("/notifications", response_model=NotificationsSaved)
@@ -136,7 +153,8 @@ async def put_notifications(
          slack=row.slack_url is not None, teams=row.teams_url is not None,
          webhook_host=urlsplit(row.webhook_url).hostname if row.webhook_url else None,
          secret_made=made is not None, digest=row.digest, actions=row.actions)  # fmt: skip
-    return NotificationsSaved(**_out(row, notifier.smtp_ready(settings)).model_dump(), webhook_secret=made)
+    out = _out(row, notifier.smtp_ready(settings), await _links(session, settings, user.org_id))
+    return NotificationsSaved(**out.model_dump(), webhook_secret=made)
 
 
 class TestResult(BaseModel):

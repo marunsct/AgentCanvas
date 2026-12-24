@@ -152,7 +152,9 @@ does not (I011).
 The people who may decide are told by the organisation's [approval notifications](settings.md#approval-notifications).
 When an admin adds **Approve and Deny** links to them, a person can decide an approval from their e-mail: the link
 opens a page that asks to confirm, and the decision goes through the same checks as the Inbox and is audited as theirs
-(`decide_by_link`). Links posted to Slack or a webhook open the item in the Inbox instead, behind sign-in.
+(`decide_by_link`). Such a link needs no sign-in, so it works for whoever holds the message; an admin, or the server's
+operator, can make every link open the Inbox instead ([Approval notifications](settings.md#approval-notifications)).
+Links posted to Slack or a webhook open the item in the Inbox instead, behind sign-in.
 
 ## Waiting runs
 

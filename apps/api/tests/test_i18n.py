@@ -91,7 +91,8 @@ def test_english_notifications_say_what_they_always_said():
         "Who may decide: the reviewer role.\n"
         "It expires on 2026-12-24 10:30 UTC unless someone decides it.\n"
         "Approve: https://a/approve#x\nDeny: https://a/approve#y\n"
-        "Each opens a page that asks you to confirm, works once and for you only, until 2026-12-24 10:30 UTC.\n"
+        "Each opens a page that asks you to confirm. It decides once, in your name and without a sign-in, for whoever "
+        "holds this message, until 2026-12-24 10:30 UTC: do not forward it.\n"
         "Open it in the Inbox: https://ac.example.com/inbox?item=int_1\n"
     )
     esc = _notice(event="escalated", expires_at=None, escalates_at=WHEN, escalate_to="admin")
@@ -196,7 +197,7 @@ async def test_an_organisation_in_german_gets_german_approval_mail_and_link_page
     assert to == ["lee@example.com"] and subject.startswith("Genehmigung wartet: Support triage")
     assert "wartet beim Schritt" in text and "Wer entscheiden darf: lee@example.com." in text
     approve = dict(re.findall(r"(Genehmigen|Ablehnen): \S+/approve#(\S+)", text))["Genehmigen"]
-    assert "funktioniert einmal und nur für Sie" in text
+    assert "ohne Anmeldung, für jeden, der diese Nachricht hat" in text
 
     info = (await api.post("/v1/approval-links/inspect", json={"token": approve})).json()
     assert info["locale"] == "de" and info["interrupt_id"] == item["id"] and info["sign_in"] is False

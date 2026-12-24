@@ -4544,21 +4544,24 @@ export type Token1 = string;
  */
 export type Action5 = string;
 export type DecidedAt2 = string | null;
-export type Deciders2 = string;
+export type Deciders2 = string | null;
 /**
  * when the link stops working
  */
 export type ExpiresAt6 = string;
 export type InboxPath = string;
 export type InterruptId2 = string;
-export type Kind25 = string;
+/**
+ * approval or tool_approval; null when `sign_in`, as the next ones
+ */
+export type Kind25 = string | null;
 /**
  * the page's language: the organisation's default, or the reader's browser's when it is auto
  */
 export type Locale1 = string;
-export type ProjectName3 = string;
+export type ProjectName3 = string | null;
 /**
- * the e-mail address the link was sent to; null: a channel
+ * the e-mail address the link was sent to
  */
 export type Recipient1 = string | null;
 /**
@@ -4568,10 +4571,10 @@ export type SignIn = boolean;
 /**
  * the item's: pending, decided, expired or cancelled
  */
-export type Status27 = string;
-export type Step3 = string;
+export type Status27 = string | null;
+export type Step3 = string | null;
 export type WhySignIn = string | null;
-export type WorkflowName5 = string;
+export type WorkflowName5 = string | null;
 export type On = boolean;
 /**
  * the deployment as an A2A agent
@@ -5217,6 +5220,10 @@ export type WebhookUrl = string | null;
  */
 export type Actions7 = boolean;
 /**
+ * what those links may do (the server's AGENTCANVAS_APPROVAL_LINKS, or the organisation's stricter limit): decide = one in an e-mail decides without a sign-in, for whoever holds the message; open = all open the Inbox; off = messages carry none
+ */
+export type ApprovalLinks = "decide" | "open" | "off";
+/**
  * each project's weekly run digest also goes to these channels
  */
 export type Digest4 = boolean;
@@ -5235,6 +5242,10 @@ export type WebhookUrl1 = string | null;
  * approval messages carry Approve and Deny links: e-mails, bound to each person; Slack and the webhook, links that open the item in the Inbox
  */
 export type Actions8 = boolean;
+/**
+ * what those links may do (the server's AGENTCANVAS_APPROVAL_LINKS, or the organisation's stricter limit): decide = one in an e-mail decides without a sign-in, for whoever holds the message; open = all open the Inbox; off = messages carry none
+ */
+export type ApprovalLinks1 = "decide" | "open" | "off";
 /**
  * each project's weekly run digest also goes to these channels
  */
@@ -6616,6 +6627,10 @@ export type ActionEmailDomains = string[] | null;
  * false: no local MCP servers, even if the server allows
  */
 export type AllowLocalMcp = boolean | null;
+/**
+ * what the Approve and Deny links in approval messages do (those already sent too): decide = one e-mailed to a person decides as them without a sign-in, so whoever holds the message can press it; open = every link opens the item in the Inbox, behind the sign-in; off = messages carry none; not looser than the server's
+ */
+export type ApprovalLinks2 = ("decide" | "open" | "off") | null;
 /**
  * false: nobody approves or answers an Inbox item of a run they started
  */
@@ -16862,25 +16877,28 @@ export interface LinkIn {
   token: Token1;
 }
 /**
+ * What the page a link opens needs. A link that decides says what it decides, to the person it was sent to; one
+ * that only opens the Inbox (`sign_in`) names the item's address there: what it is about is shown after signing in.
+ *
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
  * via the `definition` "LinkOut".
  */
 export interface LinkOut {
   action: Action5;
   decided_at?: DecidedAt2;
-  deciders: Deciders2;
+  deciders?: Deciders2;
   expires_at: ExpiresAt6;
   inbox_path: InboxPath;
   interrupt_id: InterruptId2;
-  kind: Kind25;
+  kind?: Kind25;
   locale?: Locale1;
-  project_name: ProjectName3;
-  recipient: Recipient1;
+  project_name?: ProjectName3;
+  recipient?: Recipient1;
   sign_in: SignIn;
-  status: Status27;
-  step: Step3;
+  status?: Status27;
+  step?: Step3;
   why_sign_in?: WhySignIn;
-  workflow_name: WorkflowName5;
+  workflow_name?: WorkflowName5;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -17420,6 +17438,7 @@ export interface NotificationsIn {
  */
 export interface NotificationsOut {
   actions?: Actions7;
+  approval_links?: ApprovalLinks;
   digest?: Digest4;
   email: EmailOut;
   slack: Slack;
@@ -17434,6 +17453,7 @@ export interface NotificationsOut {
  */
 export interface NotificationsSaved {
   actions?: Actions8;
+  approval_links?: ApprovalLinks1;
   digest?: Digest5;
   email: EmailOut;
   slack: Slack1;
@@ -17872,6 +17892,7 @@ export interface OrgIn {
 export interface OrgLimits {
   action_email_domains?: ActionEmailDomains;
   allow_local_mcp?: AllowLocalMcp;
+  approval_links?: ApprovalLinks2;
   approve_own_runs?: ApproveOwnRuns;
   audit_reads?: AuditReads;
   audit_retention_days?: AuditRetentionDays;
@@ -17925,6 +17946,7 @@ export interface Operator1 {
 export interface OrgLimits1 {
   action_email_domains?: ActionEmailDomains;
   allow_local_mcp?: AllowLocalMcp;
+  approval_links?: ApprovalLinks2;
   approve_own_runs?: ApproveOwnRuns;
   audit_reads?: AuditReads;
   audit_retention_days?: AuditRetentionDays;

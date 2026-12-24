@@ -96,6 +96,7 @@ runs the server decides how much an organisation may ask of it.
 | Spending caps a day and a month (`AGENTCANVAS_MAX_COST_USD_DAY`, `_MONTH`, in USD; no cap by default) | set a lower cap, or one when the server has none | set one above the server's |
 | Cap alert share (`AGENTCANVAS_COST_WARN_PERCENT`, 80) | choose any percent from 1 to 100 | |
 | Reads in the audit log (`AGENTCANVAS_AUDIT_READS`, off) | record more: sensitive reads, or every read ([Audit log](security.md#audit-log)) | record fewer than the server does |
+| Approval links in messages (`AGENTCANVAS_APPROVAL_LINKS`, `decide`) | be stricter: links that only open the Inbox, or none ([Approve and Deny in messages](#approval-notifications)) | be looser than the server is |
 | Triggers that run a draft (`AGENTCANVAS_DRAFT_TRIGGERS`, `unless_rules`) | be stricter: no new ones, or none at all ([What a trigger runs](publish.md#what-a-trigger-runs)) | be looser than the server is |
 | Encrypt run content (`AGENTCANVAS_ENCRYPT_RUN_CONTENT`, off) | switch it on: runs' inputs, answers, events, approvals and transcripts are stored encrypted with the organisation's key ([Encryption](security.md#encryption)) | switch it off when the server has it on |
 | High-risk releases need a complete record (`AGENTCANVAS_COMPLETE_HIGH_RISK_RECORDS`, off) | switch it on: publishing or promoting a system marked high risk is refused while its record is incomplete ([Refusing incomplete records](ai-act.md#refusing-incomplete-records)) | switch it off when the server has it on |
@@ -250,9 +251,21 @@ role's members get an e-mail of their own, and Slack and the webhook get the ite
 before the escalation says when it will happen instead of when the item expires.
 
 **Approve and Deny in messages** (off until an admin ticks **Add Approve and Deny links to approval messages**, or sends
-`"actions": true` on `PUT /v1/org/notifications`) lets people decide an approval where they read about it:
+`"actions": true` on `PUT /v1/org/notifications`) lets people decide an approval where they read about it. What such
+a link may do is a setting of the server, `AGENTCANVAS_APPROVAL_LINKS`, and **Approval links in messages** under
+**Limits** makes it stricter for one organisation, never looser:
 
-- **E-mail** then goes to each person on their own, with an **Approve** and a **Deny** link made for them. A link opens
+| Setting | What a link does |
+|---|---|
+| `decide` (the default) | A link e-mailed to a person decides as them, without a sign-in. **It works for whoever holds the message**: someone it was forwarded to, everyone who reads a shared mailbox, a delegate. |
+| `open` | Every link opens the item in the Inbox, where the person signs in first. |
+| `off` | Messages carry no links. |
+
+The setting is read when a link is used, so links already sent follow it. The
+[enterprise profile](security.md#the-enterprise-profile) refuses `decide` and takes `open` when nothing is set. With
+`decide`:
+
+- **E-mail** goes to each person on their own, with an **Approve** and a **Deny** link made for them. A link opens
   a page of AgentCanvas that says what it decides and asks to confirm: opening it decides nothing, so a mail scanner or
   a link preview cannot approve. The button decides as the person the link was sent to, after the same checks as the
   Inbox (their role in the project, who the step names, approving your own runs), from the organisation's [allowed
@@ -265,6 +278,8 @@ before the escalation says when it will happen instead of when the item expires.
 - **Slack** gets **Approve**, **Deny** and **Open in the Inbox** buttons (no Slack app is needed), and the **webhook**
   `"actions": {"approve": "<url>", "deny": "<url>"}`. A channel is not a person, so these links open the item in the
   Inbox, where whoever decides signs in first and decides as themselves.
+- A link that does not decide names the item's address in the Inbox and nothing else: which workflow, project and step it
+  is about is shown after signing in.
 - An organisation that requires [multi-factor sign-in](accounts.md#multi-factor-sign-in), a server that requires a
   stronger sign-in, and Matura sign-in get no decision without a sign-in: every link then opens the item in the Inbox.
   So do questions (*Ask a person*), which need a written answer. Switching the setting off stops links already sent from

@@ -66,6 +66,20 @@ describe("Settings › Organisation › Notifications", () => {
     expect(apiFetch).toHaveBeenCalledWith("/org/notifications", { method: "PUT", json: { actions: true } });
   });
 
+  it("says in plain words what a link in an e-mail does, as the server or the limits have it", async () => {
+    renderIt();
+    expect((await screen.findByTestId("approval-links")).textContent).toContain("works for whoever holds the message");
+    cleanup();
+    for (const [links, words] of [["open", "opens the item in the Inbox, where the person signs in"], ["off", "messages carry none"]]) {
+      apiFetch.mockImplementationOnce(async () => ({ ...stored, approval_links: links }));
+      renderIt();
+      const said = (await screen.findByTestId("approval-links")).textContent;
+      expect(said).toContain(words);
+      expect(said).not.toContain("whoever holds");
+      cleanup();
+    }
+  });
+
   it("sends a test and says how each channel went", async () => {
     renderIt();
     fireEvent.change(await screen.findByLabelText("Slack webhook address"), { target: { value: "https://hooks.slack.com/services/T/B/x" } });

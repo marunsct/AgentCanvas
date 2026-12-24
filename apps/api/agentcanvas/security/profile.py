@@ -36,6 +36,7 @@ STRICT_DEFAULTS: dict[str, Any] = {
     "audit_reads": "sensitive",
     "encrypt_run_content": True,
     "connector_allow_private": False,
+    "approval_links": "open",
     "auto_migrate": False,  # the server's role owns no table, so it could not migrate them
 }
 
@@ -82,6 +83,8 @@ def requirements(s: Settings) -> list[Problem]:
     need(s.auth_mode in ("oidc", "saml"), "auth_mode", s.auth_mode,
          "oidc or saml (the sign-ins that can keep the browser's session in an HttpOnly cookie)")  # fmt: skip
     need(s.session_mode == "cookie", "session_mode", s.session_mode, "cookie (no token in the browser)")
+    need(s.approval_links != "decide", "approval_links", s.approval_links,
+         "open or off (a link in an e-mail decides for whoever holds the message, without a sign-in)")  # fmt: skip
     need(s.audit_reads != "off", "audit_reads", s.audit_reads, "sensitive or all")
     need(s.encrypt_run_content, "encrypt_run_content", s.encrypt_run_content, "true")
     need(bool(s.kms_key), "kms_key", _set(s.kms_key),

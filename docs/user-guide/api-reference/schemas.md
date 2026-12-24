@@ -3343,23 +3343,26 @@ What creating the workflow added beside it.
 
 ## LinkOut { #linkout }
 
+What the page a link opens needs. A link that decides says what it decides, to the person it was sent to; one
+that only opens the Inbox (`sign_in`) names the item's address there: what it is about is shown after signing in.
+
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `action` | string | yes | approve or deny |
 | `decided_at` | string (date-time) or null |  |  |
-| `deciders` | string | yes |  |
+| `deciders` | string or null |  |  |
 | `expires_at` | string (date-time) | yes | when the link stops working |
 | `inbox_path` | string | yes |  |
 | `interrupt_id` | string | yes |  |
-| `kind` | string | yes |  |
+| `kind` | string or null |  | approval or tool_approval; null when `sign_in`, as the next ones |
 | `locale` | string |  | the page's language: the organisation's default, or the reader's browser's when it is auto Default `"en"`. |
-| `project_name` | string | yes |  |
-| `recipient` | string or null | yes | the e-mail address the link was sent to; null: a channel |
+| `project_name` | string or null |  |  |
+| `recipient` | string or null |  | the e-mail address the link was sent to |
 | `sign_in` | boolean | yes | the link cannot decide by itself: open the item in the Inbox and sign in |
-| `status` | string | yes | the item's: pending, decided, expired or cancelled |
-| `step` | string | yes |  |
+| `status` | string or null |  | the item's: pending, decided, expired or cancelled |
+| `step` | string or null |  |  |
 | `why_sign_in` | string or null |  |  |
-| `workflow_name` | string | yes |  |
+| `workflow_name` | string or null |  |  |
 
 ## LintItem { #lintitem }
 
@@ -3849,6 +3852,7 @@ Only what is sent changes; `null` removes the Slack address, the Teams address o
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `actions` | boolean |  | approval messages carry Approve and Deny links: e-mails, bound to each person; Slack and the webhook, links that open the item in the Inbox Default `false`. |
+| `approval_links` | one of `"decide"`, `"open"`, `"off"` |  | what those links may do (the server's AGENTCANVAS_APPROVAL_LINKS, or the organisation's stricter limit): decide = one in an e-mail decides without a sign-in, for whoever holds the message; open = all open the Inbox; off = messages carry none Default `"decide"`. |
 | `digest` | boolean |  | each project's weekly run digest also goes to these channels Default `false`. |
 | `email` | [`EmailOut`](#emailout) | yes |  |
 | `slack` | boolean | yes | a Slack incoming webhook is set (its address is never shown) |
@@ -3862,6 +3866,7 @@ Only what is sent changes; `null` removes the Slack address, the Teams address o
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `actions` | boolean |  | approval messages carry Approve and Deny links: e-mails, bound to each person; Slack and the webhook, links that open the item in the Inbox Default `false`. |
+| `approval_links` | one of `"decide"`, `"open"`, `"off"` |  | what those links may do (the server's AGENTCANVAS_APPROVAL_LINKS, or the organisation's stricter limit): decide = one in an e-mail decides without a sign-in, for whoever holds the message; open = all open the Inbox; off = messages carry none Default `"decide"`. |
 | `digest` | boolean |  | each project's weekly run digest also goes to these channels Default `false`. |
 | `email` | [`EmailOut`](#emailout) | yes |  |
 | `slack` | boolean | yes | a Slack incoming webhook is set (its address is never shown) |
@@ -4211,6 +4216,7 @@ What an organisation sets for itself; a field left out keeps its value, null ret
 |---|---|---|---|
 | `action_email_domains` | array of string or null |  | the e-mail domains a Send email step may send to (with their subdomains) |
 | `allow_local_mcp` | boolean or null |  | false: no local MCP servers, even if the server allows |
+| `approval_links` | one of `"decide"`, `"open"`, `"off"` or null |  | what the Approve and Deny links in approval messages do (those already sent too): decide = one e-mailed to a person decides as them without a sign-in, so whoever holds the message can press it; open = every link opens the item in the Inbox, behind the sign-in; off = messages carry none; not looser than the server's |
 | `approve_own_runs` | boolean or null |  | false: nobody approves or answers an Inbox item of a run they started |
 | `audit_reads` | one of `"off"`, `"sensitive"`, `"all"` or null |  | which reads the audit log records: sensitive = run details and traces, conversation state, downloads, exports, the audit log, tokens and secret names; all = every read; not less than the server's |
 | `audit_retention_days` | integer or null |  | not below the server's; 0 = forever |

@@ -43,6 +43,7 @@ WEAKER: list[tuple[str, dict[str, Any]]] = [
     ("AGENTCANVAS_AUTH_MODE", {"auth_mode": "dev"}),
     ("AGENTCANVAS_AUTH_MODE", {"auth_mode": "matura"}),
     ("AGENTCANVAS_SESSION_MODE", {"session_mode": "token"}),
+    ("AGENTCANVAS_APPROVAL_LINKS", {"approval_links": "decide"}),
     ("AGENTCANVAS_AUDIT_READS", {"audit_reads": "off"}),
     ("AGENTCANVAS_ENCRYPT_RUN_CONTENT", {"encrypt_run_content": False}),
     ("AGENTCANVAS_SECRET_KEY", {"secret_key": "dev-only-change-me"}),
@@ -98,12 +99,14 @@ def test_a_complete_configuration_starts_and_what_was_left_unset_is_strict(role)
     assert create_app(settings).state.settings is settings
     assert settings.env == "prod" and settings.session_mode == "cookie" and settings.audit_reads == "sensitive"
     assert settings.encrypt_run_content and not settings.connector_allow_private and not settings.auto_migrate
+    assert settings.approval_links == "open"
     assert settings.retention_days == 90 and settings.audit_retention_days == 400
     assert settings.run_role == role
 
 
 def test_stricter_or_other_allowed_values_are_kept():
-    chosen = {"env": "staging", "audit_reads": "all", "retention_days": 30, "audit_retention_days": 0,
+    chosen = {"env": "staging", "approval_links": "off", "audit_reads": "all", "retention_days": 30,
+              "audit_retention_days": 0,
               "script_execution": "docker", "allow_local_mcp": True, "sandbox_mcp": True}  # fmt: skip
     settings = Settings(**COMPLETE | chosen)
     create_app(settings)

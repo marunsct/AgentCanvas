@@ -501,6 +501,17 @@ def sec_four_eyes(settings: Settings, environ: Mapping[str, str]) -> Check:
     return Check("four eyes", "ok", "nobody approves what a run they started asks")
 
 
+def sec_approval_links(settings: Settings, environ: Mapping[str, str]) -> Check:
+    if settings.approval_links == "decide":
+        return Check(
+            "approval links", "warn",
+            "where an organisation adds approval links to messages, one in an e-mail decides without a sign-in, for "
+            "whoever holds the message: AGENTCANVAS_APPROVAL_LINKS=open",
+        )  # fmt: skip
+    what = "messages carry none" if settings.approval_links == "off" else "they only open the Inbox"
+    return Check("approval links", "ok", f"no approval link decides without a sign-in ({what})")
+
+
 def sec_token_lifetime(settings: Settings, environ: Mapping[str, str]) -> Check:
     if not settings.max_token_days:
         return Check("token lifetime", "warn", "API tokens may never expire: AGENTCANVAS_MAX_TOKEN_DAYS")
@@ -571,8 +582,9 @@ def sec_spending_caps(settings: Settings, environ: Mapping[str, str]) -> Check:
 SECURITY_CHECKS = (
     sec_environment, sec_identity, sec_multi_factor, sec_sessions, sec_master_key, sec_checkpoints, sec_run_content,
     sec_workspace_code, sec_sandbox_network, sec_row_level_security, sec_audit_forwarding, sec_audit_checkpoints,
-    sec_audit_reads, sec_audit_retention, sec_four_eyes, sec_token_lifetime, sec_rotation_reminders, sec_https,
-    sec_network_lists, sec_local_connectors, sec_connector_addresses, sec_spending_caps,
+    sec_audit_reads, sec_audit_retention, sec_four_eyes, sec_approval_links, sec_token_lifetime,
+    sec_rotation_reminders, sec_https, sec_network_lists, sec_local_connectors, sec_connector_addresses,
+    sec_spending_caps,
 )  # fmt: skip
 
 

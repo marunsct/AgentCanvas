@@ -24,6 +24,8 @@ server later tightens every organisation too):
   than the server does, never less;
 - `draft_triggers`: whether a trigger may run a draft (unless_rules < no_new < never, services/draft_triggers.py): an
   organisation may be stricter than the server, never looser;
+- `approval_links`: what the Approve and Deny links in approval messages do (decide < open < off,
+  services/approval_links.py): likewise stricter, never looser;
 - `encrypt_run_content`: run content encrypted with the organisation's data key (SEC-8, security/run_content.py): an
   organisation may switch it on, never off when the server has it on;
 - `complete_high_risk_records`: releases of high-risk systems with an incomplete AI-system record are refused
@@ -79,6 +81,7 @@ LEVELS: dict[str, tuple[str, ...]] = {"mcp_registry": ("off", "approved", "open"
 FLOORS: dict[str, tuple[str, ...]] = {
     "audit_reads": ("off", "sensitive", "all"),
     "draft_triggers": ("unless_rules", "no_new", "never"),
+    "approval_links": ("decide", "open", "off"),
 }
 ENFORCED = ("encrypt_run_content", "complete_high_risk_records")  # the organisation may switch them on, never off
 FIELDS = (*SWITCHES, *CEILINGS, *RETENTIONS, *CHOICES, *NARROWED, *LEVELS, *FLOORS, *ENFORCED)
@@ -161,6 +164,13 @@ class OrgLimits(BaseModel):
         description="whether a trigger may run a workflow's draft: unless_rules = a new one may, unless the project "
         "has release rules; no_new = every new one names an environment; never = those that run a draft are stopped "
         "too; not looser than the server's",
+    )
+    approval_links: Literal["decide", "open", "off"] | None = Field(
+        None,
+        description="what the Approve and Deny links in approval messages do (those already sent too): decide = one "
+        "e-mailed to a person decides as them without a sign-in, so whoever holds the message can press it; open = "
+        "every link opens the item in the Inbox, behind the sign-in; off = messages carry none; not looser than the "
+        "server's",
     )
     encrypt_run_content: bool | None = Field(
         None,

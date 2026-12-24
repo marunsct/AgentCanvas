@@ -45,20 +45,21 @@ export function ApprovalLinkPage() {
     <main className="approve-page" data-testid="approve-page">
       <h1>{info ? t("approve.title", { verb }) : t("approve.heading")}</h1>
       {!info && !error && <p className="muted" role="status">{t("common.loading")}</p>}
-      {info && (
+      {info?.sign_in && (
+        <>
+          <p data-testid="approve-sign-in">{t("approve.signIn", { why: info.why_sign_in ?? "" })}</p>
+          <p><a className="button primary" href={inbox}>{t("approve.openInbox")}</a></p>
+        </>
+      )}
+      {info && !info.sign_in && (
         <>
           <p>{rich("approve.waiting", { workflow: <b>{info.workflow_name}</b>,
-            project: <span className="muted">{t("approve.project", { name: info.project_name })}</span>, step: <b>{t("approve.step", { step: info.step })}</b> })}</p>
-          <p className="muted small">{t("approve.deciders", { who: info.deciders })}</p>
+            project: <span className="muted">{t("approve.project", { name: info.project_name ?? "" })}</span>, step: <b>{t("approve.step", { step: info.step ?? "" })}</b> })}</p>
+          <p className="muted small">{t("approve.deciders", { who: info.deciders ?? "" })}</p>
           {done ? (
             <p className="callout" role="status" data-testid="approve-done">{done}</p>
           ) : info.status !== "pending" ? (
-            <p className="callout" data-testid="approve-gone">{GONE[info.status] ? t(GONE[info.status]) : t("approve.gone.other", { status: info.status })}</p>
-          ) : info.sign_in ? (
-            <>
-              <p data-testid="approve-sign-in">{t("approve.signIn", { why: info.why_sign_in ?? "" })}</p>
-              <p><a className="button primary" href={inbox}>{t("approve.openInbox")}</a></p>
-            </>
+            <p className="callout" data-testid="approve-gone">{GONE[info.status ?? ""] ? t(GONE[info.status ?? ""]) : t("approve.gone.other", { status: info.status ?? "" })}</p>
           ) : (
             <>
               <p className="small">{rich("approve.decideAs", { who: <b>{info.recipient}</b>, until: exact(info.expires_at) })}</p>

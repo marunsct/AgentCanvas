@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { apiFetch } from "../api/client";
 import type { NotificationsOut, NotificationsSaved, TestResult } from "../api/generated";
-import { rich, useT } from "../i18n";
+import { msg, rich, useT } from "../i18n";
 import { toast } from "../ui/dialog";
 import { QueryStatus } from "../ui/QueryStatus";
 import { CHANNEL } from "./YourNotices";
@@ -20,6 +20,9 @@ const CODE = {
   host: "AGENTCANVAS_SMTP_HOST", from: "AGENTCANVAS_SMTP_FROM", signature: "X-AgentCanvas-Signature: sha256=…",
   signed: "<X-AgentCanvas-Timestamp>.<body>", actions: "actions",
 };
+
+/** What approval links do when none decides by itself. */
+const LINKS = { open: msg("notify.actions.open"), off: msg("notify.actions.off") };
 
 export function NotificationSettings() {
   const t = useT();
@@ -59,6 +62,7 @@ export function NotificationSettings() {
   });
   if (!q.data) return <section className="settings-card"><h2>{t("notify.title")}</h2><QueryStatus q={q} what={t("notify.what")} /></section>;
   const d = q.data;
+  const links = d.approval_links ?? "decide"; // what the server and the organisation's limits let a link do
   const addresses = to.split(/[\s,;]+/).filter(Boolean);
   const changed: Record<string, unknown> = {
     ...(email !== d.email.enabled ? { email } : {}),
@@ -126,7 +130,9 @@ export function NotificationSettings() {
       <h3>{t("notify.actions.title")}</h3>
       <label className="row"><input type="checkbox" checked={actions} onChange={(e) => setActions(e.target.checked)} aria-label={t("notify.actions.label")} />
         {t("notify.actions.on")}</label>
-      <p className="muted small">{rich("notify.actions.how", { actions: <code>{CODE.actions}</code> })}</p>
+      <p className="muted small" data-testid="approval-links">{links === "decide" ? rich("notify.actions.decide", { setting: <b>{t("limits.approvalLinks")}</b> })
+        : t(LINKS[links])}</p>
+      {links !== "off" && <p className="muted small">{rich("notify.actions.how", { actions: <code>{CODE.actions}</code> })}</p>}
 
       <h3>{t("notify.digest.title")}</h3>
       <label className="row"><input type="checkbox" checked={digest} onChange={(e) => setDigest(e.target.checked)} aria-label={t("notify.digest.label")} />

@@ -13,7 +13,7 @@ item, and names the setting that closes each gap. `ERROR` lines (a combination t
 database it cannot reach) make it exit 1; `WARN` lines are the gaps below. Keep its output with your change record:
 it is evidence of how the server was configured on that day.
 
-`AGENTCANVAS_PROFILE=enterprise` makes H1, H2, H4, H10, H12, H13, H15, H17, H18, H19, H22 and H25 conditions of
+`AGENTCANVAS_PROFILE=enterprise` makes H1, H2, H4, H10, H12, H13, H15, H17, H18, H19, H22, H25 and H32 conditions of
 starting: the server refuses to start while one is not met
 ([The enterprise profile](../user-guide/security.md#the-enterprise-profile)). The others stay yours to set.
 
@@ -76,6 +76,12 @@ say how. Settings are environment variables ([Server settings](../user-guide/ser
 | H29 | Backups run, and a restore was rehearsed | `python -m agentcanvas.ops.backup` on a schedule (Helm `backup.enabled`), keys stored apart; rehearse with `python -m agentcanvas.ops.restore check` ([Rehearse it](../user-guide/disaster-recovery.md#rehearse-it)) | none |
 | H30 | The server's secrets are in a Secret, not in values | Helm `secrets.existingSecret`, and `secrets.migrateExistingSecret` so the API pods never see the database owner's password | none |
 | H31 | Reports about your installation reach your security team | `SECURITY_CONTACT` and `SECURITY_POLICY` on the web container ([Reporting a vulnerability](../user-guide/security.md#reporting-a-vulnerability)) | none |
+
+## Decisions
+
+| # | Item | How | doctor |
+|---|---|---|---|
+| H32 | No approval is decided by whoever holds a message | `AGENTCANVAS_APPROVAL_LINKS=open` (every approval link opens the Inbox, behind the sign-in) or `off` ([Approval notifications](../user-guide/settings.md#approval-notifications)) | `approval links` |
 
 After a change of settings, run `python -m agentcanvas.doctor --security` again. `helm test` runs the ordinary
 preflight (`python -m agentcanvas.doctor`) after every install and upgrade (Helm `tests.doctor.enabled`).
