@@ -87,6 +87,19 @@ nav:
           - Upgrade notes: user-guide/upgrade-notes/index.md
           - Support policy: user-guide/support-policy.md
       - FAQ: user-guide/faq.md
+  - Trust pack:
+      - Overview: trust/index.md
+      - Shared responsibility: trust/shared-responsibility.md
+      - Hardening checklist: trust/hardening.md
+      - SOC 2 mapping: trust/soc2.md
+      - ISO/IEC 27001 mapping: trust/iso27001.md
+      - ISO/IEC 42001 mapping: trust/iso42001.md
+      - HIPAA Security Rule mapping: trust/hipaa.md
+      - Security questionnaire (CAIQ-lite): trust/caiq-lite.md
+      - Cryptography and FIPS 140: trust/crypto.md
+      - Penetration test readiness: trust/pen-test.md
+      - "Template: business associate agreement": trust/templates/baa.md
+      - "Template: sub-processors": trust/templates/sub-processors.md
   - Developer:
       - Start here: developer/README.md
       - Handover: developer/handover.md
