@@ -8,6 +8,7 @@ from datetime import UTC, date, datetime, timedelta
 import httpx
 import pytest
 from fastapi import FastAPI
+from test_annotation import RUBRIC
 from test_publish import bearer, make_greeter, set_greeting
 
 from agentcanvas.api.conventions import ConventionHeaders, deprecate
@@ -405,3 +406,53 @@ async def test_a_deprecated_route_says_so_and_when_it_ends():
         assert "deprecation" not in (await c.get("/new")).headers
     op = app.openapi()["paths"]["/old"]["get"]
     assert op["deprecated"] is True and op["x-replaced-by"] == "GET /new" and op["x-sunset"] == "2027-07-01"
+
+
+# lists whose cursor is not the server's own, and why
+FOREIGN_CURSOR = {"/v1/mcp-registry": "the registry's own cursor, passed on",
+                  "/v1/operator/orgs": "the operators' own: it counts (paging.int_cursor)"}  # fmt: skip
+
+
+async def test_a_list_refuses_a_cursor_it_never_gave(app, api_client, doc):
+    """Every paged list, envelope or bare array: an unknown cursor is 422 (docs/user-guide/api.md), never a page from
+    somewhere else (DEV: the envelopes compared ids only)."""
+    wf = await make_greeter(api_client)
+
+    async def made(url: str, body: dict, code: int = 201) -> dict:
+        r = await api_client.post(url, json=body)
+        assert r.status_code == code, (url, r.text)
+        return r.json()
+
+    dep = (await made(f"/v1/workflows/{wf}/publish", {}, 200))["deployment"]["id"]
+    r = await api_client.put(f"/v1/deployments/{dep}/app", json={"enabled": True})
+    assert r.status_code == 200, r.text
+    run = {"input": {"who": "Ada"}, "thread_id": "th_cursor"}
+    assert (await api_client.post(f"/v1/workflows/{wf}/runs/stream", json=run)).status_code == 200
+    ds = (await made(f"/v1/workflows/{wf}/datasets", {"name": "d"}))["id"]
+    kb = (await made(f"{P}/knowledge", {"name": "cursors"}))["id"]
+    doc_id = (await made(f"/v1/knowledge/{kb}/documents/text", {"title": "a", "text": "Hello there"}))["id"]
+    await made(f"{P}/prompts", {"name": "tone", "text": "Be kind"})
+    aq = (await made(f"/v1/workflows/{wf}/annotation-queues", {"name": "q", "rubric": RUBRIC}))["id"]
+    hook = (await made("/v1/org/webhooks", {"url": "https://hooks.example.com/x", "types": ["gate.failed"]}))["id"]
+    sa = (await made("/v1/org/service-accounts", {"name": "ci", "role": "viewer"}))["id"]
+    evaluator = (await made(f"/v1/workflows/{wf}/evaluators", {"name": "exact", "kind": "exact", "config": {}}))["id"]
+    await made(f"/v1/datasets/{ds}/examples", {"examples": [{"input": {"who": "Ada"}}]}, 200)
+    exp = (await made(f"/v1/workflows/{wf}/experiments", {"dataset_id": ds, "evaluator_ids": [evaluator]}, 202))["id"]
+    csv = {"file": ("people.csv", b"who\nAda\n", "text/csv")}
+    batch = await api_client.post(f"/v1/apps/{dep}/batches", files=csv)
+    assert batch.status_code == 201, batch.text
+    ids = {
+        "project_id": "prj_default", "wf_id": wf, "dep_id": dep, "app_id": dep, "thread_id": "th_cursor", "ds_id": ds,
+        "kb_id": kb, "doc_id": doc_id, "prompt_name": "tone", "aq_id": aq, "hook_id": hook, "sa_id": sa,
+        "exp_id": exp, "app_batch_id": batch.json()["id"],
+    }  # fmt: skip
+    took = {}
+    for method, path, op in _ops(doc):
+        if method != "get" or "cursor" not in _query(op) or path in FOREIGN_CURSOR:
+            continue
+        needs = {p["name"] for p in op["parameters"] if p.get("in") == "query" and p.get("required")}
+        params = {"cursor": "zzz_unknown", "limit": 1} | {n: "user:x" for n in needs}
+        r = await api_client.get(path.format(**ids), params=params)
+        if r.status_code != 422 or "cursor" not in r.json()["detail"]:
+            took[path] = (r.status_code, r.text[:160])
+    assert not took, "\n".join(f"{k}: {v}" for k, v in took.items())

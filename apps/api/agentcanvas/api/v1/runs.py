@@ -649,7 +649,7 @@ async def list_threads(
             .where(Thread.id == cursor, Project.org_id == user.org_id, seen)
         )
         if known is None:
-            raise InvalidInput(f"unknown cursor '{cursor}'")
+            raise paging.unknown(cursor)
         # compared in SQL, not through a bound value: SQLite keeps CURRENT_TIMESTAMP as text a datetime never equals
         after = select(Thread.created_at).where(Thread.id == cursor).scalar_subquery()
         q = q.where(or_(Thread.created_at < after, and_(Thread.created_at == after, Thread.id < cursor)))
@@ -769,7 +769,13 @@ async def thread_history(
     async with _code(r, wf, target):
         res = r.resources(thread_id, wf)
         with own.using(await own.of_workflow(session, wf)):
-            found = await _travel(r, wf).history(wf, thread_id, res, limit + 1, include_values, before=pages.cursor)
+            travel = _travel(r, wf)
+            if (
+                pages.cursor
+                and (await travel.get_state(wf, thread_id, res, pages.cursor)).checkpoint_id != pages.cursor
+            ):
+                raise paging.unknown(pages.cursor)
+            found = await travel.history(wf, thread_id, res, limit + 1, include_values, before=pages.cursor)
     items = pages.page(found, lambda c: c.checkpoint_id)
     out = [{k: v for k, v in c.__dict__.items() if include_values or k != "values"} for c in items]
     return hide_secrets(out, _secrets(res))

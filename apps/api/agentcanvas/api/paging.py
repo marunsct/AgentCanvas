@@ -22,7 +22,7 @@ from typing import Any
 from urllib.parse import urlencode
 
 from fastapi import Depends, Query, Request, Response
-from sqlalchemy import Select, and_, or_, select
+from sqlalchemy import Select, and_, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.api.urls import api_base
@@ -57,7 +57,7 @@ def window[T](
     if cursor:
         keys = [key(item) for item in items]
         if cursor not in keys:
-            raise InvalidInput(f"unknown cursor '{cursor}': start again without one")
+            raise unknown(cursor)
         start = keys.index(cursor) + 1
     rest = items[start:]
     if limit is None or len(rest) <= limit:
@@ -66,12 +66,24 @@ def window[T](
     return kept, key(kept[-1])
 
 
+def unknown(cursor: str | None) -> InvalidInput:
+    return InvalidInput(f"unknown cursor '{cursor}': start again without one")
+
+
+async def check_cursor(session: AsyncSession, cursor: str | None, *where: Any) -> None:
+    """422 unless `cursor` names a row `where` finds: for a list that compares ids (or names) itself, where a cursor
+    the server never gave would start somewhere else unnoticed. `where` leaves out the list's filters: an item may
+    leave those between two pages (a hold is released), and its page is found all the same."""
+    if cursor and await session.scalar(select(literal(1)).where(*where).limit(1)) is None:
+        raise unknown(cursor)
+
+
 def int_cursor(cursor: str | None) -> int | None:
     """A cursor that carries a number (a version number, an offset): 422 when it does not."""
     if cursor is None:
         return None
     if not cursor.isdigit() or len(cursor) > 18:
-        raise InvalidInput(f"unknown cursor '{cursor}': start again without one")
+        raise unknown(cursor)
     return int(cursor)
 
 
@@ -113,7 +125,7 @@ class Pager:
     def reach(self) -> int:
         """How many items to read for `offset` (a list with a default limit)."""
         if self.start > MAX_START:
-            raise InvalidInput(f"unknown cursor '{self.cursor}': start again without one")
+            raise unknown(self.cursor)
         return self.start + (self.limit or MAX_START) + 1
 
     def offset[T](self, rows: Sequence[T]) -> list[T]:
@@ -136,7 +148,7 @@ class Pager:
         if self.cursor:
             anchor = (q if known is None else known).with_only_columns(by).where(key == self.cursor).order_by(None)
             if (await session.execute(anchor.limit(1))).first() is None:
-                raise InvalidInput(f"unknown cursor '{self.cursor}': start again without one")
+                raise unknown(self.cursor)
             # compared in SQL: SQLite keeps CURRENT_TIMESTAMP as text a bound datetime never equals
             at = select(by).where(key == self.cursor).scalar_subquery()
             q = q.where(

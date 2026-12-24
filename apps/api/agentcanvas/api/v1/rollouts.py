@@ -13,7 +13,7 @@ from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.api.v1.deployments import checker, gate_failed
 from agentcanvas.api.v1.workflows import service
 from agentcanvas.db.models import DeploymentRollout, ReleaseRequest, WorkflowVersion
-from agentcanvas.errors import Conflict, InvalidInput, NotFound
+from agentcanvas.errors import Conflict, NotFound
 from agentcanvas.ir.models import Workflow
 from agentcanvas.services import releases, rollout
 from agentcanvas.services.deployments import DeploymentService
@@ -119,7 +119,7 @@ async def list_rollouts(
     if cursor:
         at = await session.get(DeploymentRollout, cursor)
         if at is None or at.deployment_id != dep_id:
-            raise InvalidInput("cursor: not one of this deployment's rollouts")
+            raise paging.unknown(cursor)
         older = (DeploymentRollout.created_at < at.created_at) | (
             (DeploymentRollout.created_at == at.created_at) & (DeploymentRollout.id < at.id)
         )

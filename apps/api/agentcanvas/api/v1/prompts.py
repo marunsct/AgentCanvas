@@ -151,6 +151,7 @@ async def list_prompts(
 ) -> PromptPage:
     """The project's saved prompts, by name."""
     await ProjectRepo(session).require(project_id)
+    await paging.check_cursor(session, cursor, Prompt.name == cursor, Prompt.project_id == project_id)
     rows = await PromptService(session).list(project_id, limit + 1, cursor)
     found, next_cursor = paging.page(rows, limit, lambda r: r.name)
     return PromptPage(items=[_out(r) for r in found], next_cursor=next_cursor)

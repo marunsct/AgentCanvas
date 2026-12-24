@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas import agentspec, importers
 from agentcanvas.adapters import framework_adapter
+from agentcanvas.api import paging
 from agentcanvas.api.deps import CurrentUser, current_user, get_session, get_settings_dep, if_match
 from agentcanvas.api.v1.workspace import _off_loop
 from agentcanvas.connectors import own
@@ -185,9 +186,11 @@ async def undo_create(
 async def list_workflows(
     project_id: str,
     limit: int = Query(50, ge=1, le=200),
-    cursor: str | None = None,
+    cursor: str | None = paging.cursor_query(),
     svc: WorkflowService = Depends(service),
 ) -> WorkflowPage:
+    known = (WorkflowRow.id == cursor, WorkflowRow.project_id == project_id)
+    await paging.check_cursor(svc.repo.s, cursor, *known)
     rows = await svc.list(project_id, limit + 1, cursor)
     items = [WorkflowSummary(id=r.id, name=r.name, version=r.version, updated_at=r.updated_at) for r in rows[:limit]]
     return WorkflowPage(items=items, next_cursor=items[-1].id if len(rows) > limit else None)
