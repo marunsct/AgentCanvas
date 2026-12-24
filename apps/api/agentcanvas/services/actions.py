@@ -10,7 +10,8 @@ built-ins, and the same preview, once-only claims, per-run cap, kill switch and 
 **Connections.** A project's `connection` rows are where its steps send from: an SMTP server (`smtp`), how to sign
 in to a web API (`http_auth`: an API key, a bearer token or a user name and password, for the hosts it lists only),
 a Slack incoming webhook (`slack_webhook`) or bot (`slack_bot`), a Teams workflow webhook (`teams_webhook`), or any
-webhook (`webhook`, which takes messages and rows). What may be shown is kept in `config`; the secret part (a
+webhook (`webhook`, which takes messages and rows). A mailbox (`imap`) is not for steps: e-mail triggers read the
+mail that arrives in it (services/mail_in.py, HELP-4). What may be shown is kept in `config`; the secret part (a
 password, a token, a webhook's address) in `secret_enc`, encrypted with the organisation's data key. Builders manage
 them (api/v1/action_connections.py); nobody reads a secret back.
 
@@ -110,8 +111,15 @@ KINDS: dict[str, dict[str, Any]] = {
         "secret": ("url", "token"),
         "steps": ("action.message", "action.add_row"),
     },
+    "imap": {
+        "label": "Mailbox (IMAP, for e-mail triggers)",
+        "config": ("host", "port", "security", "username", "address"),
+        "secret": ("password",),
+        "steps": (),
+    },
 }
 URL_KINDS = ("slack_webhook", "teams_webhook", "webhook")  # their address is their secret
+IMAP_SECURITY = ("tls", "starttls")
 
 
 def _text(value: Any, what: str, *, required: bool = False, limit: int = 500) -> str | None:
@@ -162,6 +170,8 @@ def check_connection(kind: str, config: dict[str, Any], secret: dict[str, Any]) 
         return {k: v for k, v in out.items() if v is not None}, {k: v for k, v in secret.items() if v}
     if kind in URL_KINDS or kind == "slack_bot":
         return _check_messaging(kind, config, secret)
+    if kind == "imap":
+        return _check_imap(config, secret)
     scheme = config.get("scheme") or "bearer"
     if scheme not in acts.HTTP_AUTH_SCHEMES:
         raise InvalidInput(f"the sign-in is one of: {', '.join(acts.HTTP_AUTH_SCHEMES)}")
@@ -191,6 +201,29 @@ def check_connection(kind: str, config: dict[str, Any], secret: dict[str, Any]) 
             raise InvalidInput("the test address is an https address on one of the connection's hosts")
         out["test_url"] = test_url
     return out, {k: v for k, v in secret.items() if v}
+
+
+def _check_imap(config: dict[str, Any], secret: dict[str, Any]) -> tuple[dict[str, Any], dict]:
+    """A mailbox's settings: its server (TLS, or STARTTLS: the password is never sent in the clear), the user that
+    signs in, and the address mail is sent to (shown to people as where to send, the user name when it is one)."""
+    host = _text(config.get("host"), "the mail server's host", required=True, limit=253)
+    assert host is not None
+    if not HOST.match(host) or host.startswith("*"):
+        raise InvalidInput(f"'{host}' is not a host name")
+    security = config.get("security") or "tls"
+    if security not in IMAP_SECURITY:
+        raise InvalidInput(f"security is one of: {', '.join(IMAP_SECURITY)}")
+    port = config.get("port", 993 if security == "tls" else 143)
+    if not isinstance(port, int) or not 1 <= port <= 65535:
+        raise InvalidInput("the port is a number from 1 to 65535")
+    username = _text(config.get("username"), "the user name", required=True, limit=320)
+    address = _text(config.get("address"), "the mailbox's address", limit=320)
+    if address is None and username and acts.EMAIL.match(username):
+        address = username
+    if address is not None and not acts.EMAIL.match(address):
+        raise InvalidInput(f"'{address}' is not an e-mail address")
+    out = {"host": host, "port": port, "security": security, "username": username, "address": address}
+    return {k: v for k, v in out.items() if v is not None}, {k: v for k, v in secret.items() if v}
 
 
 def _check_messaging(kind: str, config: dict[str, Any], secret: dict[str, Any]) -> tuple[dict[str, Any], dict]:
@@ -245,6 +278,8 @@ def missing_secret(kind: str, config: dict[str, Any], secret: dict[str, Any]) ->
         return None if secret.get(need) else f"its {need.replace('token', 'key or token')}"
     if kind == "smtp" and config.get("username") and not secret.get("password"):
         return "the password of its user"
+    if kind == "imap" and not secret.get("password"):
+        return "the password of its user"
     return None
 
 
@@ -298,6 +333,11 @@ async def test_connection(conn: Connection, *, public_only: bool, transport: Any
         return
     if conn.kind == "slack_bot":
         await _test_slack_bot(conn, transport)
+        return
+    if conn.kind == "imap":
+        from agentcanvas.services import mail_in
+
+        await mail_in.test_imap(conn, public_only=public_only)
         return
     if conn.kind in URL_KINDS:
         await _test_webhook(conn, public_only=public_only, transport=transport)

@@ -26,7 +26,7 @@ from agentcanvas.services import actions
 from agentcanvas.services.environments import require_environment
 
 router = APIRouter(prefix="/projects/{project_id}/action-connections", tags=["action connections"])
-Kind = Literal["smtp", "http_auth", "slack_webhook", "slack_bot", "teams_webhook", "webhook"]
+Kind = Literal["smtp", "http_auth", "slack_webhook", "slack_bot", "teams_webhook", "webhook", "imap"]
 
 
 class ActionConnectionIn(BaseModel):
@@ -39,19 +39,21 @@ class ActionConnectionIn(BaseModel):
     kind: Kind = Field(
         description="smtp: an e-mail server; http_auth: how to sign in to a web API; slack_webhook: a Slack incoming "
         "webhook; slack_bot: a Slack app's bot token; teams_webhook: a Teams workflow webhook; webhook: any address "
-        "that takes messages and rows as JSON (Zapier, Make, Power Automate…)"
+        "that takes messages and rows as JSON (Zapier, Make, Power Automate…); imap: a mailbox e-mail triggers read"
     )
     config: dict[str, Any] = Field(
         default_factory=dict,
         description="smtp: host, port, security (starttls|tls|none), username, from. http_auth: scheme "
         "(bearer|api_key|basic), hosts (where the key may be sent), header (api_key), username (basic), test_url. "
         "slack_webhook, teams_webhook: channel (shown only). slack_bot: channel (where steps post unless they say). "
-        "webhook: allow_private_network. The host of a webhook's address is kept as host.",
+        "webhook: allow_private_network. imap: host, port, security (tls|starttls), username, address (where people "
+        "send mail; the user name when it is an address). The host of a webhook's address is kept as host.",
     )
     secret: dict[str, str] = Field(
         default_factory=dict,
         description="smtp: password; http_auth: token (bearer, api_key) or password (basic); slack_webhook, "
-        "teams_webhook: url; slack_bot: token (xoxb-…); webhook: url and an optional token (sent as a bearer token)",
+        "teams_webhook: url; slack_bot: token (xoxb-…); webhook: url and an optional token (sent as a bearer token); "
+        "imap: password",
     )
     environment: str | None = Field(
         None, pattern=r"^[a-z][a-z0-9-]{0,30}$",
