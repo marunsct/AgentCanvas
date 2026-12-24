@@ -1870,6 +1870,7 @@ CREATE TABLE public.trigger (
     listen_until timestamp with time zone,
     sample_enc text,
     sample_at timestamp with time zone,
+    token_hash character varying(64),
     CONSTRAINT trigger_kind CHECK ((kind = ANY (ARRAY['webhook'::text, 'cron'::text, 'email'::text, 'form'::text, 'channel'::text, 'app'::text])))
 );
 
@@ -3565,6 +3566,12 @@ CREATE INDEX thread_workflow_created_idx ON public.thread USING btree (workflow_
 --
 
 CREATE INDEX thread_workflow_idx ON public.thread USING btree (workflow_id, updated_at);
+
+--
+-- Name: trigger_token_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX trigger_token_idx ON public.trigger USING btree (token_hash);
 
 --
 -- Name: trigger_workflow_idx; Type: INDEX; Schema: public; Owner: -
