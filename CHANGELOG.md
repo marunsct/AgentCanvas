@@ -669,6 +669,10 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
 - Removing Slack or Microsoft Teams, or switching a deployment's app off, no longer closes the section over its own
   message and the button to set it up again.
 - The Live page fits a phone: a workflow's buttons go to a second line.
+- The menus of the top bar (More, the project list, your own menu) can be seen and clicked again: current Chrome cut them
+  off at the bar's lower edge, so Knowledge, Tables, the Playground and other pages under More could not be reached. The
+  bar is solid now instead of translucent.
+- The top bar stays up when the Inbox request is answered with something that is not a list.
 - Two deployments on one Postgres server that upgrade at the same moment no longer fail over the API's database role: the
   second one tries again.
 
