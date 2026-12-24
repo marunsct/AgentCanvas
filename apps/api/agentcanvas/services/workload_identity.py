@@ -40,6 +40,7 @@ MAX_DOCUMENT_BYTES = 512 * 1024
 LEEWAY_S = 60
 MAX_FEDERATIONS = 10
 MAX_CLAIMS = 10
+MAX_WILDCARDS = 4  # each * is a `.*`: a few keep matching linear enough on any subject
 REFUSED = "this identity token is not one the service account trusts"  # the same answer whatever did not match
 
 
@@ -81,6 +82,8 @@ def check_rule(rule: Mapping[str, Any]) -> dict[str, Any]:
     # a pattern that starts with * would trust every subject of the issuer: every repository on GitHub
     if not subject or subject.startswith("*"):
         raise InvalidInput("the subject pattern must start with a fixed part, e.g. repo:my-org/my-repo:*")
+    if any(p.count("*") > MAX_WILDCARDS for p in (subject, *(str(v) for v in claims.values()))):
+        raise InvalidInput(f"a pattern has at most {MAX_WILDCARDS} *")
     if len(claims) > MAX_CLAIMS or not all(isinstance(k, str) and k and isinstance(v, str) for k, v in claims.items()):
         raise InvalidInput(f"claims: at most {MAX_CLAIMS} names, each with a text pattern")
     if {"iss", "aud", "sub", "exp", "nbf", "iat"} & set(claims):

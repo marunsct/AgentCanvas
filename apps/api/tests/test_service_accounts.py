@@ -387,6 +387,7 @@ async def test_an_exchange_may_ask_for_less_never_more(app, client, issuer):
         {"issuer": "http://token.actions.example.test"},  # not https
         {"audience": ""},
         {"claims": {"sub": "x"}},  # checked already
+        {"subject": "repo:a*b*c*d*e*"},  # too many wildcards
     ],
 )
 async def test_a_federation_that_trusts_too_much_is_refused(client, rule):
