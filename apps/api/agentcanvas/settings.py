@@ -140,12 +140,31 @@ class Settings(BaseSettings):
     # datadoghq.eu, us3.datadoghq.com, us5.datadoghq.com, ap1.datadoghq.com, ddog-gov.com)
     audit_datadog_api_key: str | None = None
     audit_datadog_site: str = "datadoghq.com"
-    # security-relevant audit entries, also written to an S3 bucket (one JSON-lines file per organisation and batch),
-    # reached with the AGENTCANVAS_BLOB_S3_* address and credentials; a folder in it; days each file is locked
-    # (S3 Object Lock, compliance mode: the bucket must have Object Lock on; 0 = not locked)
+    # security-relevant audit entries, also written to a bucket of Amazon's object storage or one that speaks its
+    # protocol (one JSON-lines file per organisation and batch), reached with the AGENTCANVAS_BLOB_S3_* address and
+    # credentials; a folder in it; days each file is locked (Object Lock, compliance mode: the bucket must have
+    # Object Lock on; 0 = not locked)
     audit_s3_bucket: str | None = None
     audit_s3_prefix: str = "audit"
     audit_s3_retention_days: int = Field(default=0, ge=0)
+    # tamper-evident checkpoints of each organisation's audit hash chain: every hour, the chain's last entry and the
+    # number of entries, signed, written to such a bucket with Object Lock on (reached with the
+    # AGENTCANVAS_BLOB_S3_* address and credentials), where nobody can change or delete them until their retention
+    # ends. Unset = none.
+    # python -m agentcanvas.audit verify --checkpoints compares the database with them
+    audit_checkpoint_s3_bucket: str | None = None
+    audit_checkpoint_s3_prefix: str = "audit-checkpoints"
+    # checkpoints: compliance (nobody can shorten the lock, the bucket's root account neither), governance (accounts
+    # allowed to bypass governance retention can), or bucket (send no lock: the bucket's default retention applies)
+    audit_checkpoint_s3_lock_mode: Literal["compliance", "governance", "bucket"] = "compliance"
+    audit_checkpoint_s3_retention_days: int = Field(default=400, ge=1)  # how long each checkpoint is locked
+    audit_checkpoint_interval_s: float = Field(default=3600.0, ge=60)  # seconds between an organisation's checkpoints
+    # checkpoints: the key their HMAC (SHA-256) is made with (32 characters or more; needed with the bucket), and
+    # optionally an Ed25519 private key (PEM, or the 32-byte seed in base64) that also signs them, so whoever holds
+    # only its public key (AGENTCANVAS_AUDIT_CHECKPOINT_ED25519_PUBLIC_KEY, PEM or base64) can check them
+    audit_checkpoint_hmac_key: str | None = None
+    audit_checkpoint_ed25519_key: str | None = None
+    audit_checkpoint_ed25519_public_key: str | None = None
     # forward every audit entry (every change anyone makes), not only the security-relevant ones
     audit_forward_all: bool = False
     # a delivery that keeps failing is retried with a growing delay (up to an hour) this many times, about 15 hours

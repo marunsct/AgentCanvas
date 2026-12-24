@@ -148,6 +148,10 @@ AUDIT_OUTBOX = Gauge(
     "Audit entries waiting for delivery (pending) or given up on (dead), counted in the database",
     ["destination", "state"],
 )
+# checkpoints of the audit hash chain written to the Object Lock bucket (services/audit_checkpoint.py)
+AUDIT_CHECKPOINTS = Counter(
+    "agentcanvas_audit_checkpoints_total", "Audit chain checkpoints written to the bucket, or that failed", ["outcome"]
+)
 # what runs: which pods run which release, during an upgrade or after a rollback
 BUILD_INFO = Gauge("agentcanvas_build_info", "The release and commit this process runs (1)", ["version", "commit"])
 BUILD_INFO.labels(version=VERSION, commit=COMMIT_LABEL).set(1)

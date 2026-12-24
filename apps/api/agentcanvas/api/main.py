@@ -55,6 +55,7 @@ from agentcanvas.runtime.runner import Runner, StartCheck
 from agentcanvas.security.auth import check_auth_settings
 from agentcanvas.security.kms import Keyring
 from agentcanvas.services import (
+    audit_checkpoint,
     audit_sink,
     dispatch,
     knowledge_rerank,
@@ -531,6 +532,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )  # fmt: skip
             if settings.env != "test" and destinations:
                 app.state.audit_forward.start()
+            # signed checkpoints of each organisation's audit chain, to the Object Lock bucket when there is one
+            app.state.audit_checkpoints = audit_checkpoint.CheckpointJob.from_settings(db, settings)
+            if settings.env != "test" and app.state.audit_checkpoints is not None:
+                app.state.audit_checkpoints.start()
             # reads, bearer sign-ins and refused sign-ins, noted by requests and written in batches (SEC-6a)
             app.state.read_audit = read_audit.ReadAudit(db)
             if settings.env != "test":
@@ -560,6 +565,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await app.state.knowledge_sync.stop()
                 await app.state.secrets.stop()
                 await app.state.audit_forward.stop()  # what it has not sent stays in the outbox for the others
+                if app.state.audit_checkpoints is not None:
+                    await app.state.audit_checkpoints.stop()
                 if app.state.matura_feed is not None:
                     await app.state.matura_feed.stop()
                 await runner.drain(settings.drain_grace_s)  # FR-X-10: other instances continue what is left
@@ -589,6 +596,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await app.state.read_audit.aclose()  # what requests noted, written before the forwarder stops
                 await app.state.audit_forward.aclose()
                 audit_sink.install(audit_sink.Forwarding())
+                if app.state.audit_checkpoints is not None:
+                    await app.state.audit_checkpoints.aclose()
                 if app.state.blobs is not None:
                     await app.state.blobs.aclose()
                 if blob.current() is app.state.blobs:

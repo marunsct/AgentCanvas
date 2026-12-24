@@ -1797,6 +1797,20 @@ class AuditAnchor(Base):
     created_at: Mapped[datetime] = _now()
 
 
+class AuditCheckpoint(Base):
+    """The last checkpoint of an organisation's audit chain written to the checkpoint bucket
+    (services/audit_checkpoint.py): which entry it ends at, so servers know when the next one is due. The bucket
+    holds every checkpoint and is what verifying trusts; this row only coordinates the servers."""
+
+    __tablename__ = "audit_checkpoint"
+    org_id: Mapped[str] = mapped_column(ForeignKey("organization.id", ondelete="CASCADE"), primary_key=True)
+    through_id: Mapped[int] = mapped_column(BigInteger)  # the last entry it covers
+    head_hash: Mapped[str] = mapped_column(String(64))  # that entry's row_hash
+    entries: Mapped[int] = mapped_column(BigInteger)  # the organisation's entries up to it
+    object_key: Mapped[str] = mapped_column(Text)
+    written_at: Mapped[datetime] = mapped_column(UtcDateTime())
+
+
 class AuditOutbox(Base):
     """An audit entry still to be delivered to one destination (a SIEM webhook, Splunk), written in the same
     transaction as the entry: delivered rows are deleted, `dead` ones gave up after the last attempt."""
