@@ -144,7 +144,7 @@ def restore_database(url: str, manifest: Manifest, dump: Path, wait_idle: float 
             raise BackupError(f"{tool} is not on the PATH: install the Postgres client (at least as new as the dump)")
     dsn, env = pg_env(url)
     done = subprocess.run(
-        ["sh", str(SCRIPT), str(dump), dsn], env={**env, "WAIT_S": str(int(wait_idle)) if wait_idle > 0 else ""},
+        ["/bin/sh", str(SCRIPT), str(dump), dsn], env={**env, "WAIT_S": str(int(wait_idle)) if wait_idle > 0 else ""},
         capture_output=True, text=True, timeout=PG_TIMEOUT_S + wait_idle, check=False,
     )  # fmt: skip
     if done.returncode != 0:
