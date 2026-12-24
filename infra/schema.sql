@@ -601,7 +601,8 @@ CREATE TABLE public.deployment (
     tool_drift jsonb,
     oauth jsonb,
     system_record jsonb,
-    limits jsonb
+    limits jsonb,
+    max_concurrent_runs integer
 );
 
 ALTER TABLE ONLY public.deployment FORCE ROW LEVEL SECURITY;
@@ -1915,6 +1916,19 @@ CREATE TABLE public.run_digest (
 ALTER TABLE ONLY public.run_digest FORCE ROW LEVEL SECURITY;
 
 --
+-- Name: run_event; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.run_event (
+    run_id character varying NOT NULL,
+    seq integer NOT NULL,
+    payload jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+ALTER TABLE ONLY public.run_event FORCE ROW LEVEL SECURITY;
+
+--
 -- Name: run_hold; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3199,6 +3213,13 @@ ALTER TABLE ONLY public.run_digest
 
 ALTER TABLE ONLY public.run_digest
     ADD CONSTRAINT run_digest_pkey PRIMARY KEY (id);
+
+--
+-- Name: run_event run_event_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.run_event
+    ADD CONSTRAINT run_event_pkey PRIMARY KEY (run_id, seq);
 
 --
 -- Name: run_hold run_hold_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -5223,6 +5244,13 @@ ALTER TABLE ONLY public.run_digest
     ADD CONSTRAINT run_digest_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.project(id) ON DELETE CASCADE;
 
 --
+-- Name: run_event run_event_run_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.run_event
+    ADD CONSTRAINT run_event_run_id_fkey FOREIGN KEY (run_id) REFERENCES public.run(id) ON DELETE CASCADE;
+
+--
 -- Name: run_hold run_hold_org_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6054,6 +6082,14 @@ CREATE POLICY agentcanvas_tenant ON public.run_digest USING (((current_setting('
   WHERE ((p.id)::text = (run_digest.project_id)::text)))));
 
 --
+-- Name: run_event agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY agentcanvas_tenant ON public.run_event USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR (EXISTS ( SELECT 1
+   FROM public.run p
+  WHERE ((p.id)::text = (run_event.run_id)::text)))));
+
+--
 -- Name: run_hold agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -6632,6 +6668,12 @@ ALTER TABLE public.run_callback ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.run_digest ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: run_event; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.run_event ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: run_hold; Type: ROW SECURITY; Schema: public; Owner: -

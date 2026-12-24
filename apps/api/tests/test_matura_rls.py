@@ -71,6 +71,7 @@ LATER = [
     MIGRATIONS / "20261231_d6b1f3a9e2c5_ai_incident.py",
     MIGRATIONS / "20261230_d4a8e2c6f0b3_legal_holds.py",
     MIGRATIONS / "20261230_d4a8f2c6b9e1_batch_runs_and_run_summaries.py",
+    MIGRATIONS / "20270101_b3e7f1a9c4d2_run_event.py",
 ]  # tables added after it, each with its own policy
 
 

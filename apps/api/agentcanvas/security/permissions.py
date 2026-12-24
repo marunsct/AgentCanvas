@@ -123,7 +123,7 @@ PERMISSIONS: dict[str, Permission] = dict(
             "projects.manage",
             "admin",
             "Manage projects",
-            "rename, delete or move projects; their own admins still manage their members",
+            "rename, delete or move projects and limit their runs at once; their own admins still manage their members",
         ),
         _p("tokens.manage", "admin", "Manage API and SCIM tokens", "see and revoke everyone's API tokens, SCIM"),
         _p(
@@ -324,6 +324,7 @@ ROUTES: dict[tuple[str, str], str | None] = {
     ("PUT", "/projects/{project_id}/workspace"): "projects.manage",
     ("GET", "/projects/{project_id}/spending-caps"): "spending.read",
     ("PUT", "/projects/{project_id}/spending-caps"): "spending.manage",
+    ("PUT", "/projects/{project_id}/run-limit"): "projects.manage",  # its share of the run queue (OPS-4)
     ("PUT", "/projects/{project_id}/members"): "members.manage",
     ("DELETE", "/projects/{project_id}/members/{member_id}"): "members.manage",
     ("DELETE", "/org"): "org.delete",

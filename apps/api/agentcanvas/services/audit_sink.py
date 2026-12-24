@@ -113,6 +113,7 @@ SECURITY_ACTIONS = frozenset({
     "sso_role_sync", "sso_member_removed",  # roles from the sign-in token's groups
     "put_spending_caps", "spend_cap_warning", "spend_cap_reached",  # spending caps, and spending reaching them
     "put_deployment_limits",  # what each end user of a deployment may call and spend
+    "put_project_run_limit", "put_deployment_run_limit",  # their own share of the run queue (OPS-4)
     "mcp_tool_drift",  # an app connector's server changed tools a deployment pinned (runs leave them out)
     "delete_organization", "cancel_organization_deletion", "purge_organization",  # offboarding (E-7)
     "create_legal_hold", "release_legal_hold",  # what is kept from retention, erasure and deletion (SEC-6a)

@@ -19,16 +19,23 @@ describe("Publish › Limits for each end user", () => {
   });
 
   it("shows the limits and saves every field", async () => {
-    apiFetch.mockResolvedValue({ requests_per_minute: 10, runs_per_day: null, usd_per_day: null });
+    apiFetch.mockImplementation(async (path: string) => path.endsWith("/run-limit")
+      ? { max_concurrent_runs: 2 } : { requests_per_minute: 10, runs_per_day: null, usd_per_day: null });
     render(<QueryClientProvider client={new QueryClient()}><DeploymentLimits deployment={DEP} /></QueryClientProvider>);
     const rpm = (await screen.findByLabelText("Calls a minute")) as HTMLInputElement;
     expect(rpm.value).toBe("10");
     expect(screen.getByText(/Limits for each end user: on/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText("USD a day"), { target: { value: "0.5" } });
     fireEvent.change(rpm, { target: { value: "" } });
+    const atOnce = screen.getByLabelText("Runs at once") as HTMLInputElement;
+    expect(atOnce.value).toBe("2");  // for everyone together (OPS-4)
+    fireEvent.change(atOnce, { target: { value: "" } });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save limits" })); });
-    expect(apiFetch).toHaveBeenLastCalledWith("/deployments/dep_1/limits", {
+    expect(apiFetch).toHaveBeenCalledWith("/deployments/dep_1/limits", {
       method: "PUT", json: { requests_per_minute: null, runs_per_day: null, usd_per_day: 0.5 },
+    });
+    expect(apiFetch).toHaveBeenLastCalledWith("/deployments/dep_1/run-limit", {
+      method: "PUT", json: { max_concurrent_runs: null },
     });
   });
 });

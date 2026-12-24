@@ -51,6 +51,7 @@ from agentcanvas.registry import default_registry
 from agentcanvas.runtime import masking, nesting
 from agentcanvas.runtime import paused as paused_runs
 from agentcanvas.runtime.admission import Admission
+from agentcanvas.runtime.event_stream import EventStream
 from agentcanvas.runtime.paused import DatabasePaused, DatabaseReplies, MemoryPaused
 from agentcanvas.runtime.runner import Runner, StartCheck
 from agentcanvas.security.auth import check_auth_settings
@@ -350,6 +351,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             runner.max_runs = runner.admission.cap = settings.max_runs_per_server
             runner.admission.move_after_s = settings.dispatch_poll_s * dispatch.MOVE_AFTER_POLLS
             runner.remote_poll_s = 0.05 if settings.env == "test" else 0.5
+            # OPS-2b: any server streams any run, live, through the shared run event stream
+            runner.stream = EventStream(db, keep_s=settings.run_events_keep_s)
+            runner.share_events = settings.shares_run_events
 
             async def max_run_seconds(project_id: str | None) -> float:  # the backstop of runs with no time limit
                 return (await app.state.org_settings.for_project(settings, project_id)).max_run_seconds
@@ -497,6 +501,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.dispatch = (
                 dispatch.DispatchJob(db, runner, settings.dispatch_poll_s) if role != "api" and db.is_postgres else None
             )
+            runner.stream.start()  # in tests too: streams follow it
             app.state.loop_lag = observability.LoopLagMonitor()
             if settings.env != "test":  # tests drive the schedulers with explicit ticks
                 app.state.loop_lag.start()  # `loop.blocked` names what holds the event loop, while it holds it
@@ -591,6 +596,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 # after the drain: runs finishing in it are scored and indexed too, both at once (AFTER_DRAIN_S)
                 await asyncio.gather(app.state.online.stop(), app.state.run_search.drain())
                 await runner.shutdown()
+                await runner.stream.stop()  # after the runs: their last events and ends are written
                 await app.state.loop_lag.stop()
                 await asyncio.to_thread(app.state.trace_export.exporter.shutdown)  # flushes queued traces
                 await app.state.projects.aclose()

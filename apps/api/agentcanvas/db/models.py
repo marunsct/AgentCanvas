@@ -295,6 +295,9 @@ class Deployment(Base):
     # limits per end user (services/enduser_limits.py): {"requests_per_minute", "runs_per_day", "usd_per_day"}, each
     # for one end user of the API or one visitor of its share link; NULL: none
     limits: Mapped[dict[str, Any] | None] = mapped_column(Json)
+    # the most of its runs that go at once, for everyone together (runtime/admission.py, OPS-4); more wait in the run
+    # queue. NULL: no limit of its own (the project's and the organisation's still hold)
+    max_concurrent_runs: Mapped[int | None] = mapped_column(Integer)
 
 
 class DeploymentKey(Base):
@@ -774,6 +777,19 @@ class Run(Base):
     origin: Mapped[str | None] = mapped_column(Text)
     started_at: Mapped[datetime] = _now()
     ended_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
+
+
+class RunEvent(Base):
+    """One event of a run, kept for a moment so that any server can stream it (OPS-2b, runtime/event_stream.py): the
+    run's server writes its events here in small batches as they happen (masked, as every stream gets them), and a
+    server that does not run it follows them from here. The last row of a run marks the end of its stream. Rows go a
+    while after the run ended (AGENTCANVAS_RUN_EVENTS_KEEP_S); the run's own row keeps what lasts (`Run.events`)."""
+
+    __tablename__ = "run_event"
+    run_id: Mapped[str] = mapped_column(ForeignKey("run.id", ondelete="CASCADE"), primary_key=True)
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    payload: Mapped[dict[str, Any]] = mapped_column(Json)
+    created_at: Mapped[datetime] = _now()
 
 
 class RunCallback(Base):
