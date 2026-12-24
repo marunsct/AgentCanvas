@@ -42,7 +42,9 @@ An admin can also make the organisation's own connector from an API's OpenAPI do
 
 A connector's triggers ("react to new issues…") start workflows: add one under **Publish › Triggers & schedules ›
 When something happens in an app** ([Triggers](../publish.md#triggers)). They read the app with the organisation's
-service connection, so an admin connects it for the organisation first.
+service connection, so an admin connects it for the organisation first. The organisation can have
+[several](../agents-and-connectors.md#several-connections-to-one-app), each with a name. GitHub, Slack, Stripe and
+Zendesk can also call AgentCanvas at once ([Instant app triggers](../publish.md#instant-app-triggers)).
 
 An action that lists things reads further pages of the app's answer, up to five in one call (for most apps, a few
 hundred items), or as many items as its own limit field asks for. When the app has more, the result says `more: true`,

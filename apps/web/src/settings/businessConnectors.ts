@@ -34,10 +34,11 @@ export function statusText(status: Status): string {
   return status === "active" ? "connected" : status === "reconnect" ? "expired: connect it again" : "not connected";
 }
 
-/** Send the browser to the app's sign-in; it comes back to this page. False when the person chose not to go. */
-export async function connectApp(id: string, service: boolean): Promise<boolean> {
+/** Send the browser to the app's sign-in; it comes back to this page. False when the person chose not to go.
+ * `about`: which of the organisation's service connections it is for (its id, or a new one's name and scope). */
+export async function connectApp(id: string, service: boolean, about: Record<string, unknown> = {}): Promise<boolean> {
   const out = await apiFetch<AuthorizeOut>(`/connectors/${encodeURIComponent(id)}/authorize`, {
-    method: "POST", json: { service, return_to: location.pathname + location.search },
+    method: "POST", json: { service, ...about, return_to: location.pathname + location.search },
   });
   const question = signInQuestion(out);
   if (question && !(await confirmDialog({ ...question, confirm: "Continue" }))) return false;

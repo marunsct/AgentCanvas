@@ -15,6 +15,7 @@ import { useDebounced } from "../ui/useDebounced";
 import type { ProviderInfo } from "../api/types";
 import { useEditor } from "../editor/store";
 import { ConnectorActionWidget, ConnectorWidget } from "./ConnectorFields";
+import { ConnectorConnectionWidget } from "../settings/ConnectionPicker";
 import { estimateTokens } from "./schema";
 import { describeDuration, describeTime } from "./wait";
 import { ActionConnectionWidget, DataTableWidget } from "./ActionFields";
@@ -283,6 +284,6 @@ export const WIDGETS = {
   prompt: PromptWidget, template: PromptWidget, channel: ChannelWidget, cel: CelWidget, model: ModelWidget,
   import_path: MonoWidget, regex: MonoWidget, url_template: MonoWidget, knowledge_base: KnowledgeBaseWidget,
   member_email: MemberEmailWidget, wait_duration: WaitDurationWidget, wait_time: WaitTimeWidget,
-  connector: ConnectorWidget, connector_action: ConnectorActionWidget, action_connection: ActionConnectionWidget,
+  connector: ConnectorWidget, connector_action: ConnectorActionWidget, connector_connection: ConnectorConnectionWidget, action_connection: ActionConnectionWidget,
   data_table: DataTableWidget, guard_connection: GuardConnectionWidget,
 };

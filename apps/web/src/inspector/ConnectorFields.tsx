@@ -13,6 +13,7 @@ import type { IRNode, IRResource } from "../ir/model";
 import {
   actionsOf, BUSINESS_KEY, businessKey, connectApp, fieldsOf, statusText, useBusinessConnector, useBusinessConnectors, type Status,
 } from "../settings/businessConnectors";
+import { NamedConnection } from "../settings/ConnectionPicker";
 
 /** What the form passes its pickers: the block's chosen app and action. */
 export interface ConnectorContext { connector?: string; action?: string }
@@ -146,7 +147,7 @@ export function ConnectorArgsField(props: FieldProps) {
 
 /** Under a business app block: whose connection its runs use, its state, and Connect / Test (or where to set it up). */
 export function BusinessAppPanel({ element }: { element: IRNode | IRResource }) {
-  const cfg = (element.config ?? {}) as { connector?: string; identity?: string };
+  const cfg = (element.config ?? {}) as { connector?: string; identity?: string; connection?: string };
   const service = cfg.identity === "service";
   const admin = useCanOrg("admin");
   const qc = useQueryClient();
@@ -175,6 +176,8 @@ export function BusinessAppPanel({ element }: { element: IRNode | IRResource }) 
       {!c.org.enabled ? (
         <p className="small"><span className="badge warn">not switched on</span> {admin ? "Switch it on" : "An admin switches it on"} in{" "}
           <Link to="/settings/connectors">Settings › Connectors</Link>.</p>
+      ) : service && cfg.connection ? (
+        <NamedConnection connector={c.id} title={c.title} name={cfg.connection} />
       ) : (
         <>
           <p className="small"><span className={`badge ${status === "active" ? "ok" : "warn"}`}>{statusText(status)}</span>{" "}

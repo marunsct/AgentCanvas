@@ -90,7 +90,12 @@ organisation's service connection reads the app, so no credential is in the file
       question: '{{ body.title }}'
 ```
 
-Changing its settings or mapping changes the trigger in place; it then starts afresh, so the app's items from before
+When the organisation has several connections to the app, `connection: Sales` in `config` names one; without it the
+default reads the app. The connection itself, its key and its projects are the organisation's and are never in the
+files, so it must be there before you apply them. An [instant app trigger](publish.md#instant-app-triggers) is a
+`webhook` with a `source`; another `source` makes a new trigger, with a new address.
+
+Changing its settings, connection or mapping changes the trigger in place; it then starts afresh, so the app's items from before
 the change start nothing. Another connector or event makes a new trigger.
 
 ### Saved prompts

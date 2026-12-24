@@ -10,7 +10,9 @@ import type { ConnectorSummary, PollNowOut, SampleOut, TriggerOut, TriggerSample
 import type { WF } from "../ir/model";
 import { inputFields } from "../run/inputForm";
 import { useBusinessConnectors } from "../settings/businessConnectors";
+import { ConnectionSelect } from "../settings/ConnectionPicker";
 import { FieldMapper, type Mapping } from "./FieldMapper";
+import { type How, HowOften, instantConfig, InstantSteps, useInstant } from "./InstantTrigger";
 
 interface TriggerInfo { name: string; title: string }
 interface Prop { type?: string; description?: string; enum?: unknown[] }
@@ -75,7 +77,7 @@ function Settings({ schema, values, onChange }: {
 }
 
 export function NewAppTrigger({ onCreate, wf }: {
-  onCreate: (config: Record<string, unknown>) => Promise<boolean | void>; wf?: WF | null;
+  onCreate: (config: Record<string, unknown>, kind?: "webhook") => Promise<boolean | void>; wf?: WF | null;
 }) {
   const catalogue = useBusinessConnectors();
   const apps = usable(catalogue.data?.connectors);
@@ -87,6 +89,10 @@ export function NewAppTrigger({ onCreate, wf }: {
   const [values, setValues] = useState<Record<string, string>>({});
   const [mapping, setMapping] = useState<Mapping | null>(null);
   const [mappingOpen, setMappingOpen] = useState(false);
+  const [connection, setConnection] = useState("");
+  const [how, setHow] = useState<How>("poll");
+  const instant = useInstant(chosen?.id, event?.name);
+  const push = how === "push" ? instant : null; // an app that cannot call us is read, whatever was chosen for another
   const fields = useMemo(() => (wf ? inputFields(wf).map((f) => f.name) : []), [wf]);
   if (catalogue.data && !catalogue.data.enabled) return null; // business connectors are off on this server
   const schema = info.data?.input_schema as Record<string, unknown> | undefined;
@@ -95,8 +101,9 @@ export function NewAppTrigger({ onCreate, wf }: {
   const blocker = !chosen ? "No app is switched on yet" : missing.length ? `Fill in ${missing.join(", ")}` : null;
   const create = async () => {
     if (!chosen || !event) return;
-    const made = await onCreate({
-      connector: chosen.id, trigger: event.name, params: paramsOf(values, schema), input_mapping: mapping,
+    const params = paramsOf(values, schema);
+    const made = push ? await onCreate(instantConfig(push, params, mapping), "webhook") : await onCreate({
+      connector: chosen.id, trigger: event.name, params, input_mapping: mapping, ...(connection ? { connection } : {}),
     });
     if (made !== false) { setValues({}); setMapping(null); setMappingOpen(false); }
   };
@@ -110,7 +117,7 @@ export function NewAppTrigger({ onCreate, wf }: {
         <>
           <div className="row gap wrap small">
             <label className="row gap">App
-              <select aria-label="app" value={chosen.id} onChange={(e) => { setConnector(e.target.value); setTrigger(""); setValues({}); setMapping(null); }}>
+              <select aria-label="app" value={chosen.id} onChange={(e) => { setConnector(e.target.value); setConnection(""); setTrigger(""); setValues({}); setMapping(null); }}>
                 {apps.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
               </select>
             </label>
@@ -122,13 +129,16 @@ export function NewAppTrigger({ onCreate, wf }: {
           </div>
           {info.data?.description && <p className="small muted">{info.data.description}</p>}
           <Settings schema={schema} values={values} onChange={setValues} />
-          {service !== "active" && (
+          {instant && <HowOften how={how} onChange={setHow} />}
+          {push && <InstantSteps instant={push} app={chosen.title} />}
+          {!push && <ConnectionSelect connector={chosen.id} value={connection} onChange={(name) => setConnection(name ?? "")} />}
+          {!push && service !== "active" && !connection && (
             <p className="small warn-text" role="note">
               ⚠ {chosen.title} {service === "reconnect" ? "needs Reconnect" : "has no service connection yet"}: an admin
               connects it under Settings › Connectors (“Connect for the organisation”). Until then the trigger cannot read it.
             </p>
           )}
-          <p className="small muted">It reads {chosen.title} about once a minute with the organisation’s connection. What is there now never starts a run: only what arrives after.</p>
+          {!push && <p className="small muted">It reads {chosen.title} about once a minute with the organisation’s connection. What is there now never starts a run: only what arrives after.</p>}
           <button type="button" className="link small" aria-expanded={mappingOpen} onClick={() => setMappingOpen(!mappingOpen)}>
             Choose what fills each field{mapping ? ` (${Object.keys(mapping).length} chosen)` : ""}
           </button>
@@ -183,6 +193,7 @@ export function AppRow({ t, act, wf, apps }: {
     <div className="webhook-row small" data-testid="app-row">
       <div className="row gap wrap">
         <span>When <b>{event?.title ?? trigger}</b> in <b>{app?.title ?? connector}</b></span>
+        {typeof t.config.connection === "string" && <span className="muted">· {t.config.connection}</span>}
         {params.length > 0 && <span className="muted">· {params.map(([k, v]) => `${k} ${String(v)}`).join(", ")}</span>}
       </div>
       <p className="muted">
@@ -192,6 +203,8 @@ export function AppRow({ t, act, wf, apps }: {
       <div className="row gap wrap">
         <button type="button" className="link small" onClick={() => void readNow()}>{t.enabled ? "Read now" : "Fetch a sample"}</button>
         <button type="button" className="link small" aria-expanded={editing} onClick={() => setEditing(!editing)}>Choose what fills each field</button>
+        <ConnectionSelect connector={connector} value={String(t.config.connection ?? "")}
+          onChange={(name) => void act(() => apiFetch(`/triggers/${t.id}`, { method: "PATCH", json: { connection: name ?? null } }))} />
       </div>
       {said && <p className="muted" role="status" data-testid="app-poll-said">{said}</p>}
       {editing && sample !== undefined && (
