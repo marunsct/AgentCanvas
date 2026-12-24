@@ -5885,6 +5885,7 @@ ALTER TABLE public.a2a_reply ENABLE ROW LEVEL SECURITY;
 CREATE POLICY agentcanvas_tenant ON public.a2a_reply USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR (EXISTS ( SELECT 1
    FROM public.thread p
   WHERE ((p.id)::text = (a2a_reply.thread_id)::text)))));
+
 --
 -- Name: ai_incident agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
 --
@@ -5926,6 +5927,7 @@ CREATE POLICY agentcanvas_tenant ON public.answer_cache USING (((current_setting
 --
 -- Name: approval_notice agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
 --
+
 CREATE POLICY agentcanvas_tenant ON public.approval_notice USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR ((org_id)::text = current_setting('matura.tenant_id'::text, true))));
 
 --
