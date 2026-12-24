@@ -1,0 +1,296 @@
+"""Projects as code (DEV-5): a project's manifest, plan, apply and import.
+
+Export -> import -> export gives the same bytes; a plan changes nothing; apply refuses a stale plan (409), deletes
+only with prune, needs each change's permission (a viewer plans, never applies); secrets' values and trigger secrets
+never appear in a manifest, a plan or apply's answer."""
+
+from __future__ import annotations
+
+import base64
+import json
+
+import yaml
+from sqlalchemy import func, select
+from test_custom_roles import act_as  # noqa: F401 - fixture: act with a (custom) role
+from test_publish import make_greeter
+
+from agentcanvas.db.models import (
+    Dataset,
+    DatasetVersion,
+    Evaluator,
+    OrgPolicy,
+    ReleaseGate,
+    Secret,
+    TestCase,
+    Trigger,
+    Variable,
+    WorkflowRow,
+)
+from agentcanvas.services import manifest
+
+P = "/v1/projects/prj_default"
+SECRET = "tok-very-secret-6612"
+EXAMPLES = [{"input": {"who": w}, "reference": {"out": f"Hello {w}"}} for w in ("Ada", "Bob")]
+
+
+async def ok(r, code: int = 200) -> dict:
+    assert r.status_code == code, r.text
+    return r.json() if r.content else {}
+
+
+async def rich_project(api) -> tuple[str, str]:
+    """A project with one of each: a workflow with tests, a dataset, an evaluator, a gate, a schedule and a webhook,
+    a variable for every environment and prod's own, a secret, an organisation policy. Returns (workflow id, the
+    webhook's secret)."""
+    wf = await make_greeter(api)
+    await ok(await api.put(f"{P}/variables/CRM_URL", json={"value": "https://crm.example.com"}))
+    await ok(await api.put(f"{P}/variables/CRM_URL?environment=prod", json={"value": "https://crm.prod.example.com"}))
+    await ok(await api.put(f"{P}/secrets/API_TOKEN", json={"value": SECRET}), 204)
+    ds = await ok(await api.post(f"/v1/workflows/{wf}/datasets", json={"name": "Smoke tests", "description": "two"}), 201)
+    await ok(await api.post(f"/v1/datasets/{ds['id']}/examples", json={"examples": EXAMPLES}))
+    await ok(await api.post(f"/v1/workflows/{wf}/evaluators", json={"name": "exact", "kind": "exact", "config": {}}), 201)
+    await ok(await api.put(f"/v1/workflows/{wf}/gates/prod", json={"dataset_id": ds["id"], "min_scores": {"exact": 0.9}}))
+    test = {"name": "hello", "input": {"who": "Ada"}, "expect": {"channels": {"out": "Hello Ada"}}}
+    await ok(await api.post(f"/v1/workflows/{wf}/test-cases", json=test), 201)
+    cron = {"kind": "cron", "config": {"schedule": "0 9 * * 1-5", "timezone": "Europe/Berlin"}}
+    await ok(await api.post(f"/v1/workflows/{wf}/triggers", json=cron), 201)
+    hook = await ok(await api.post(f"/v1/workflows/{wf}/triggers", json={"kind": "webhook", "config": {}}), 201)
+    policy = {"name": "no shell", "require": "true", "scope": "node", "runtime": "warn"}
+    await ok(await api.post("/v1/org/policies", json=policy), 201)
+    return wf, hook["secret"]
+
+
+async def export(api, project: str = P) -> dict[str, str]:
+    return (await ok(await api.get(f"{project}/manifest?format=json")))["files"]
+
+
+async def plan(api, files: dict[str, str], prune: bool = False, project: str = P) -> dict:
+    return await ok(await api.post(f"{project}/manifest/plan", json={"files": files, "prune": prune}))
+
+
+async def apply(api, files: dict[str, str], prune: bool = False, project: str = P, **kw) -> dict:
+    p = await plan(api, files, prune, project)
+    return await ok(await api.post(
+        f"{project}/manifest/apply", json={"files": files, "prune": prune, "plan_hash": p["plan_hash"]}, **kw
+    ))  # fmt: skip
+
+
+def changed(p: dict) -> list[tuple[str, str, str]]:
+    return [(i["kind"], i["name"], i["action"]) for i in p["items"] if i["action"] != "none"]
+
+
+async def test_export_import_export_gives_the_same_bytes(api_client):
+    _, hook_secret = await rich_project(api_client)
+    files = await export(api_client)
+    assert set(files) == {
+        "agentcanvas.yaml", "org/policies.yaml",
+        "workflows/greeter/workflow.ir.json", "workflows/greeter/tests.json", "workflows/greeter/triggers.yaml",
+        "workflows/greeter/gate.yaml", "workflows/greeter/datasets.yaml",
+        "workflows/greeter/datasets/smoke-tests.jsonl", "workflows/greeter/evaluators/exact.yaml",
+    }  # fmt: skip
+    root = yaml.safe_load(files["agentcanvas.yaml"])
+    assert root["project"] == {"name": "Default project"}
+    assert root["variables"] == {"CRM_URL": {"*": "https://crm.example.com", "prod": "https://crm.prod.example.com"}}
+    assert root["secrets"] == {"API_TOKEN": ["*"]}
+    everything = json.dumps(files)
+    assert SECRET not in everything and hook_secret not in everything and "whsec_" not in everything
+    triggers = yaml.safe_load(files["workflows/greeter/triggers.yaml"])
+    assert [(t["name"], t["kind"]) for t in triggers] == [("cron", "cron"), ("webhook", "webhook")]
+    assert yaml.safe_load(files["workflows/greeter/gate.yaml"]) == {
+        "prod": {"dataset": "Smoke tests", "max_regression": None, "min_scores": {"exact": 0.9}}
+    }
+    # the same project plans to nothing at all
+    assert changed(await plan(api_client, files)) == []
+
+    made = await ok(await api_client.post("/v1/projects/import", json={"files": files, "name": "Copy"}), 201)
+    assert [(i["kind"], i["name"]) for i in made["skipped"]] == [("secret", "API_TOKEN")]
+    assert made["skipped"][0]["note"] == "needs secret"
+    webhook = next(i for i in made["applied"] if i["name"] == "greeter/webhook")
+    assert webhook["note"].startswith("a new address; needs secret")
+    assert SECRET not in json.dumps(made) and "whsec_" not in json.dumps(made)
+
+    copy = f"/v1/projects/{made['project_id']}"
+    assert "secrets" not in yaml.safe_load((await export(api_client, copy))["agentcanvas.yaml"])  # until it is set
+    await ok(await api_client.put(f"{copy}/secrets/API_TOKEN", json={"value": "another-value-0091"}), 204)
+    again = await export(api_client, copy)
+    again["agentcanvas.yaml"] = again["agentcanvas.yaml"].replace("name: Copy", "name: Default project")
+    assert again == files
+    assert manifest.to_zip(again) == manifest.to_zip(files)  # byte for byte, zip included
+    zipped = await api_client.get(f"/v1/projects/{made['project_id']}/manifest")
+    assert zipped.headers["content-type"] == "application/zip" and zipped.content[:2] == b"PK"
+
+
+async def test_a_plan_changes_nothing(app, api_client):
+    wf, _ = await rich_project(api_client)
+    files = await export(api_client)
+    files["agentcanvas.yaml"] = files["agentcanvas.yaml"].replace("crm.example.com", "crm2.example.com")
+    files["workflows/greeter/tests.json"] = json.dumps([{"name": "new test", "input": {"who": "Cy"}}])
+    files["workflows/greeter/evaluators/regex.yaml"] = "name: has hello\nkind: regex\nconfig: {pattern: Hello}\n"
+    files["workflows/other/workflow.ir.json"] = files["workflows/greeter/workflow.ir.json"].replace("Greeter", "Other")
+
+    async def state() -> list:
+        async with app.state.db.sessionmaker() as s:
+            return [
+                (await s.scalar(select(func.count()).select_from(t)))
+                for t in (WorkflowRow, Variable, TestCase, Evaluator, Dataset, DatasetVersion, ReleaseGate, Trigger,
+                          OrgPolicy, Secret)
+            ] + [(await s.get(WorkflowRow, wf)).version]  # type: ignore[union-attr]  # fmt: skip
+
+    before = await state()
+    p = await plan(api_client, files, prune=True)
+    assert await state() == before
+    assert changed(p) == [
+        ("variable", "CRM_URL", "update"),
+        ("workflow", "other", "create"),
+        ("evaluator", "greeter/has hello", "create"),
+        ("test_case", "greeter/hello", "delete"),
+        ("test_case", "greeter/new test", "create"),
+    ]
+    var = next(i for i in p["items"] if i["name"] == "CRM_URL")
+    assert var["diff"] == [{"path": "value", "before": "https://crm.example.com", "after": "https://crm2.example.com"}]
+    assert p["summary"]["create"] == 3 and p["summary"]["delete"] == 1
+
+
+async def test_apply_refuses_a_stale_plan(api_client):
+    await rich_project(api_client)
+    files = await export(api_client)
+    files["agentcanvas.yaml"] = files["agentcanvas.yaml"].replace("crm.example.com", "crm2.example.com")
+    p = await plan(api_client, files)
+    await ok(await api_client.put(f"{P}/variables/CRM_URL", json={"value": "https://someone-else.example.com"}))
+    stale = await api_client.post(f"{P}/manifest/apply", json={"files": files, "plan_hash": p["plan_hash"]})
+    assert stale.status_code == 409 and "plan again" in stale.text
+    vars_ = (await ok(await api_client.get(f"{P}/variables")))
+    assert {v["value"] for v in vars_ if v["environment"] is None} == {"https://someone-else.example.com"}
+    done = await apply(api_client, files)
+    assert [(i["kind"], i["name"]) for i in done["applied"]] == [("variable", "CRM_URL")]
+
+
+async def test_apply_deletes_only_with_prune(api_client):
+    wf, _ = await rich_project(api_client)
+    files = await export(api_client)
+    files["workflows/greeter/tests.json"] = "[]"
+    del files["workflows/greeter/triggers.yaml"]
+    p = await plan(api_client, files)
+    deletes = [i for i in p["items"] if i["action"] == "delete"]
+    assert {i["name"] for i in deletes} == {"greeter/hello", "greeter/cron", "greeter/webhook"}
+    assert all(i["skipped"] == "kept: apply with prune to delete it" for i in deletes)
+    assert (await apply(api_client, files))["applied"] == []
+    assert len((await ok(await api_client.get(f"/v1/workflows/{wf}/test-cases")))) == 1
+
+    pruned = await apply(api_client, files, prune=True)
+    assert sorted(i["name"] for i in pruned["applied"]) == ["greeter/cron", "greeter/hello", "greeter/webhook"]
+    assert (await ok(await api_client.get(f"/v1/workflows/{wf}/test-cases"))) == []
+    assert (await ok(await api_client.get(f"/v1/workflows/{wf}/triggers"))) == []
+    # secrets are never deleted, prune or not; policies only when the files name them
+    del files["org/policies.yaml"]
+    files["agentcanvas.yaml"] = yaml.safe_dump({**yaml.safe_load(files["agentcanvas.yaml"]), "secrets": {}})
+    p = await plan(api_client, files, prune=True)
+    secret = next(i for i in p["items"] if i["kind"] == "secret")
+    assert secret["action"] == "delete" and "never deleted" in secret["skipped"]
+    assert not [i for i in p["items"] if i["kind"] == "policy"]
+    await apply(api_client, files, prune=True)
+    assert len((await ok(await api_client.get(f"{P}/secrets")))) == 1
+    assert len((await ok(await api_client.get("/v1/org/policies")))) == 1
+
+
+async def test_apply_changes_what_the_files_say(api_client):
+    wf, _ = await rich_project(api_client)
+    files = await export(api_client)
+    ir = json.loads(files["workflows/greeter/workflow.ir.json"])
+    ir["description"] = "says hello"
+    files["workflows/greeter/workflow.ir.json"] = json.dumps(ir)
+    files["workflows/greeter/evaluators/exact.yaml"] = "name: exact\nkind: exact\nconfig: {}\nthreshold: 0.5\n"
+    files["workflows/greeter/triggers.yaml"] = files["workflows/greeter/triggers.yaml"].replace(
+        "0 9 * * 1-5", "30 8 * * *"
+    )
+    lines = files["workflows/greeter/datasets/smoke-tests.jsonl"].splitlines()
+    files["workflows/greeter/datasets/smoke-tests.jsonl"] = lines[0] + "\n"
+    p = await plan(api_client, files)
+    assert changed(p) == [
+        ("workflow", "greeter", "update"),
+        ("evaluator", "greeter/exact", "update"),
+        ("dataset", "greeter/Smoke tests", "update"),
+        ("trigger", "greeter/cron", "update"),
+    ]
+    wf_item = next(i for i in p["items"] if i["kind"] == "workflow")
+    assert wf_item["diff"] == [{"path": "workflow.description", "before": "", "after": "says hello"}]
+    hook_id = next(t["id"] for t in await ok(await api_client.get(f"/v1/workflows/{wf}/triggers"))
+                   if t["kind"] == "webhook")  # fmt: skip
+    await apply(api_client, files)
+    assert (await ok(await api_client.get(f"/v1/workflows/{wf}")))["ir"]["description"] == "says hello"
+    [ev] = await ok(await api_client.get(f"/v1/workflows/{wf}/evaluators"))
+    assert ev["threshold"] == 0.5
+    triggers = await ok(await api_client.get(f"/v1/workflows/{wf}/triggers"))
+    assert {t["kind"]: t["config"].get("schedule") for t in triggers}["cron"] == "30 8 * * *"
+    assert hook_id in {t["id"] for t in triggers}  # the webhook was not touched: its address stays
+    [ds] = await ok(await api_client.get(f"/v1/workflows/{wf}/datasets"))
+    assert ds["examples"] == 1
+    assert changed(await plan(api_client, await export(api_client))) == []
+
+
+async def test_a_viewer_plans_but_never_applies_and_each_change_needs_its_permission(api_client, act_as):  # noqa: F811
+    await rich_project(api_client)
+    files = await export(api_client)
+    files["agentcanvas.yaml"] = files["agentcanvas.yaml"].replace("crm.example.com", "crm2.example.com")
+    act_as("viewer")
+    p = await plan(api_client, files)
+    refused = await api_client.post(f"{P}/manifest/apply", json={"files": files, "plan_hash": p["plan_hash"]})
+    assert refused.status_code == 403, refused.text
+    assert (await api_client.post("/v1/projects/import", json={"files": files, "name": "V"})).status_code == 403
+
+    act_as("builder")  # a builder may change the variable, not the gate (an admin's)
+    gate = dict(files)
+    gate["workflows/greeter/gate.yaml"] = gate["workflows/greeter/gate.yaml"].replace("0.9", "0.1")
+    p = await plan(api_client, gate)
+    refused = await api_client.post(f"{P}/manifest/apply", json={"files": gate, "plan_hash": p["plan_hash"]})
+    assert refused.status_code == 403 and "policies.manage" in refused.text
+    assert (await apply(api_client, files))["applied"][0]["name"] == "CRM_URL"
+    # the organisation's policies are in an export only for those who manage them
+    assert "org/policies.yaml" not in await export(api_client)
+
+
+async def test_apply_is_idempotent_with_a_key(api_client):
+    await rich_project(api_client)
+    files = await export(api_client)
+    files["agentcanvas.yaml"] = files["agentcanvas.yaml"].replace("crm.example.com", "crm2.example.com")
+    p = await plan(api_client, files)
+    body, headers = {"files": files, "plan_hash": p["plan_hash"]}, {"Idempotency-Key": "apply-1"}
+    first = await api_client.post(f"{P}/manifest/apply", json=body, headers=headers)
+    second = await api_client.post(f"{P}/manifest/apply", json=body, headers=headers)
+    assert first.status_code == second.status_code == 200
+    assert second.headers.get("Idempotency-Replayed") == "true" and second.json() == first.json()
+
+
+async def test_releases_and_environment_bound_items_wait_for_the_release_flow(api_client):
+    wf, _ = await rich_project(api_client)
+    await ok(await api_client.post(f"/v1/workflows/{wf}/publish", json={"environment": "staging"}))
+    [dep] = [d for d in await ok(await api_client.get(f"/v1/workflows/{wf}/deployments"))]
+    [ev] = await ok(await api_client.get(f"/v1/workflows/{wf}/evaluators"))
+    await ok(await api_client.post(f"/v1/deployments/{dep['id']}/online-evaluators",
+                                   json={"evaluator_id": ev["id"], "sampling": 0.5}), 201)  # fmt: skip
+    files = await export(api_client)
+    assert yaml.safe_load(files["agentcanvas.yaml"])["deployments"] == {"greeter": {"staging": "1.0.0"}}
+    assert yaml.safe_load(files["workflows/greeter/online/staging.yaml"])["exact"]["sampling"] == 0.5
+
+    made = await ok(await api_client.post("/v1/projects/import", json={"files": files, "name": "Copy"}), 201)
+    skipped = {(i["kind"], i["name"]): i["skipped"] for i in made["skipped"]}
+    assert "publish 1.0.0 to staging through the release flow" in skipped[("deployment", "greeter/staging")]
+    assert skipped[("online_evaluator", "greeter/staging/exact")].startswith("waits for a deployment in staging")
+
+
+async def test_a_manifest_is_checked(api_client):
+    await rich_project(api_client)
+    files = await export(api_client)
+    bad = await api_client.post(f"{P}/manifest/plan", json={"files": {**files, "../etc/passwd": "x"}})
+    assert bad.status_code == 422
+    bad = await api_client.post(f"{P}/manifest/plan", json={"files": {**files, "agentcanvas.yaml": "format: 9\n"}})
+    assert bad.status_code == 422 and "format 9" in bad.text
+    bad = dict(files)
+    bad["workflows/greeter/triggers.yaml"] = "- {name: x, kind: webhook, config: {secret: whsec_planted}}\n"
+    assert (await api_client.post(f"{P}/manifest/plan", json={"files": bad})).status_code == 422
+    # the downloaded zip, sent back as it is, plans to nothing
+    archive = base64.b64encode((await api_client.get(f"{P}/manifest")).content).decode()
+    p = await ok(await api_client.post(f"{P}/manifest/plan", json={"archive": archive}))
+    assert changed(p) == []
+    unknown = await ok(await api_client.post(f"{P}/manifest/plan", json={"files": {**files, "notes.txt": "hi"}}))
+    assert unknown["warnings"] == ["notes.txt: not a file this server reads; left alone"]
