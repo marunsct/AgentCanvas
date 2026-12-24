@@ -172,15 +172,19 @@ asks Slack who a bot token belongs to, sends a Slack webhook an empty message (w
 when the address is right), or checks that a Teams or other webhook's address can be reached. The list shows how the
 last test went.
 
-A step names its connection by name. Renaming or deleting a connection makes the steps that name it fail the check
-**E131** until they are changed.
+A step names its connection by name. A step that names a connection the project does not have yet shows the warning
+**W132**: test runs still preview it (and say the connection is missing), a real run would fail, and publishing is
+refused (**E131**) until you add a connection with that name. Templates use this: one that posts to Slack names the
+connection it needs, and its card says so. A connection of the wrong kind (an e-mail connection on a Post message
+step) is always **E131**.
 
 ## Check before you send AI-written text
 
 When a step that acts sends a field an AI step wrote, with no **Ask for approval** step between them, the workflow
 shows the warning **W130**. Whatever the AI writes then goes out unread. Add an approval step that shows the text
 (for example **Show: reply**) so a person reads, edits or rejects it before it is sent; or keep the warning if
-sending without a check is what you want.
+sending without a check is what you want. An **Add row** step that keeps its row in a table of this project is
+left out: the row stays in the project, where you can read it on the **Tables** page.
 
 ## Exported apps
 

@@ -5722,9 +5722,21 @@ export type Id92 = string;
 export type Kit = string[];
 export type Name88 = string;
 /**
+ * what its steps that act do, e.g. 'sends an e-mail (after a person approves)'; test runs only preview them
+ */
+export type Actions5 = string[];
+/**
  * steps that pause for a person: approvals, questions, tools
  */
 export type Approvals2 = number;
+/**
+ * business apps to switch on and connect (Settings > Connectors)
+ */
+export type Apps = string[];
+/**
+ * connections to add in Settings > Connections first, e.g. "'Team channel': a Slack, Teams or webhook connection"
+ */
+export type Connections1 = string[];
 /**
  * app connectors (MCP servers) it connects to
  */
@@ -5741,6 +5753,10 @@ export type Models5 = string[];
  * project secrets it reads
  */
 export type Secrets2 = string[];
+/**
+ * anything else to set up, from the gallery metadata
+ */
+export type Setup3 = string[];
 /**
  * tools its agents may call
  */
@@ -12742,11 +12758,15 @@ export interface TemplateInfo {
  * models, tools, app connectors, knowledge, approvals and secrets it needs
  */
 export interface TemplateNeeds {
+  actions?: Actions5;
   approvals?: Approvals2;
+  apps?: Apps;
+  connections?: Connections1;
   connectors?: Connectors3;
   knowledge?: Knowledge2;
   models?: Models5;
   secrets?: Secrets2;
+  setup?: Setup3;
   tools?: Tools6;
 }
 /**
@@ -12763,11 +12783,15 @@ export interface TemplateStep {
  * via the `definition` "TemplateNeeds".
  */
 export interface TemplateNeeds1 {
+  actions?: Actions5;
   approvals?: Approvals2;
+  apps?: Apps;
+  connections?: Connections1;
   connectors?: Connectors3;
   knowledge?: Knowledge2;
   models?: Models5;
   secrets?: Secrets2;
+  setup?: Setup3;
   tools?: Tools6;
 }
 /**

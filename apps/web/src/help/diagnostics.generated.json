@@ -102,7 +102,7 @@
     },
     "E021": {
       "what": "A step uses a data field that does not exist yet.",
-      "fix": "Click empty canvas, then add the field (\u201c+ Channel\u201d) with the exact name from the message, or pick an existing field in the step's settings."
+      "fix": "Click empty canvas, then add the field (\u201c+ Data field\u201d) with the exact name from the message, or pick an existing field in the step's settings."
     },
     "E022": {
       "what": "\u201cRepeat for each item\u201d runs copies at the same time, and they overwrite the same field.",
@@ -110,7 +110,7 @@
     },
     "E023": {
       "what": "A step reads a data field that does not exist.",
-      "fix": "Add the field (click empty canvas, \u201c+ Channel\u201d) or correct its name in the step."
+      "fix": "Add the field (click empty canvas, \u201c+ Data field\u201d) or correct its name in the step."
     },
     "E024": {
       "what": "This AI model runs in your own cloud account (AWS Bedrock or Google Vertex AI) and needs a region: the place its prompts are sent to and processed in. It always uses the provider's own address.",
@@ -205,7 +205,7 @@
       "fix": "Select the step and list the hosts it may call under Allowed domains, e.g. api.example.com."
     },
     "E131": {
-      "what": "A step that sends (Send email, HTTP request, Post message, Add row) names a connection this project does not have, or one of the wrong kind.",
+      "what": "A step that sends (Send email, HTTP request, Post message, Add row) names a connection of the wrong kind, or, when publishing, one this project does not have.",
       "fix": "Add the connection under Settings \u203a Connections with that name, or pick another one in the step's \u201cSend from\u201d, \u201cSign in with\u201d, \u201cPost to\u201d or \u201cOr send the row to\u201d setting.",
       "link": {"to": "/settings/action-connections", "label": "Open Connections"}
     },
@@ -388,12 +388,17 @@
       "fix": "In the workflow panel, set Budget \u203a Seconds per run to the longest a run should take (for example 300). Runs that pass it stop with an error instead of waiting."
     },
     "W130": {
-      "what": "A step that sends (Send email, HTTP request) sends text an AI step wrote, and nobody checks it first: whatever the AI writes goes out as it is.",
+      "what": "A step that sends (Send email, HTTP request, Post message, Add row to a webhook) sends text an AI step wrote, and nobody checks it first: whatever the AI writes goes out as it is.",
       "fix": "Add an Approval step between the AI step and this one, so a person reads it before it is sent. Test runs never send, so you can try the flow safely first."
     },
     "W131": {
       "what": "An HTTP request step signs in with a connection over plain http://, so its key or password travels unencrypted.",
       "fix": "Change the address to https:// if the service offers it."
+    },
+    "W132": {
+      "what": "A step that sends (Send email, HTTP request, Post message, Add row) names a connection this project does not have yet. Test runs only preview the step and say the connection is missing; a real run would fail, and publishing waits until it is added.",
+      "fix": "Add the connection under Settings \u203a Connections with the name the step shows (a template names the one it needs), or pick another one in the step.",
+      "link": {"to": "/settings/action-connections", "label": "Open Connections"}
     },
     "W098": {
       "what": "This AI model is not one of your organisation's approved models. Runs still work for now, but each one notes it.",
