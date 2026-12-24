@@ -22,6 +22,7 @@ import type { InvitationOut as Invitation, KitOut, ModelHealth, SettingsOut as C
 import { toast } from "../ui/dialog";
 import { useModelHealth } from "../api/queries"; // the setup banner's model status
 import { ModelStatus } from "../ui/ModelStatus";
+import { useRecipes, WizardCards } from "./wizards/WizardsPage";
 
 /** A workflow's name from what someone asked the Copilot to build: the first line, cut at a word, at most 60 characters. */
 export function nameFrom(description: string): string {
@@ -112,6 +113,7 @@ export function HomePage() {
   const newWorkflow = canBuild && (
     <section id="new-workflow">
       <h2>New workflow</h2>
+      <JobWizards fresh={fresh} />
       {!fresh && copilotOn && <BuildPrompt ready={ready} health={health} copilot={copilot.data} />}
       <form className="row gap" onSubmit={(e) => { e.preventDefault(); create.mutate({ name: name.trim() || "Untitled workflow" }); }}>
         <input placeholder="Workflow name" value={name} onChange={(e) => setName(e.target.value)} aria-label="workflow name" />
@@ -262,5 +264,18 @@ function Invitations() {
       ))}
       {answer.error && <p className="error-text">{(answer.error as Error).message}</p>}
     </section>
+  );
+}
+
+/** The outcome wizards (HELP-8): a new project sees them as cards, the others a link. */
+function JobWizards({ fresh }: { fresh: boolean }) {
+  const recipes = useRecipes();
+  if (!recipes.data?.length) return null;
+  if (!fresh) return <p className="small" data-testid="home-wizards-link"><Link to="/wizards">Set up a job in a few questions</Link>: a support inbox, answers from your documents, a morning report, approvals, form submissions.</p>;
+  return (
+    <div data-testid="home-wizards">
+      <h3>Set up a job in a few questions</h3>
+      <WizardCards recipes={recipes.data} />
+    </div>
   );
 }

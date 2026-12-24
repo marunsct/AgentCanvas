@@ -12,7 +12,7 @@ import { ACTION_CONNECTIONS, useActionConnections } from "../inspector/ActionFie
 import { confirmDialog, toast } from "../ui/dialog";
 import { QueryStatus } from "../ui/QueryStatus";
 
-type Kind = "smtp" | "imap" | "http_auth" | "slack_webhook" | "slack_bot" | "teams_webhook" | "webhook";
+export type Kind = "smtp" | "imap" | "http_auth" | "slack_webhook" | "slack_bot" | "teams_webhook" | "webhook";
 
 /** The form's values: every setting as text (port and hosts are converted on save). */
 export interface Draft {
@@ -180,8 +180,10 @@ export function ActionConnections() {
   );
 }
 
-function ConnectionForm({ draft, setDraft, editing, pending, onSave, onCancel }: {
+/** A connection's settings; `kinds`: only these kinds are offered (an outcome wizard's question asks for one kind). */
+export function ConnectionForm({ draft, setDraft, editing, pending, onSave, onCancel, kinds }: {
   draft: Draft; setDraft: (d: Draft) => void; editing: ActionConnectionOut | null; pending: boolean; onSave: () => void; onCancel: () => void;
+  kinds?: Kind[];
 }) {
   const envs = useEnvironments();
   const set = (part: Partial<Draft>) => setDraft({ ...draft, ...part });
@@ -211,7 +213,7 @@ function ConnectionForm({ draft, setDraft, editing, pending, onSave, onCancel }:
         <label className="stack">
           <span>Kind</span>
           <select aria-label="Kind" value={draft.kind} disabled={Boolean(editing)} onChange={(e) => set(kindDefaults(e.target.value as Kind))}>
-            {(Object.keys(KIND_LABEL) as Kind[]).map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
+            {(kinds ?? (Object.keys(KIND_LABEL) as Kind[])).map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
           </select>
         </label>
         <label className="stack">
