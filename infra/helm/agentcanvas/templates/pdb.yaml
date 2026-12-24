@@ -8,7 +8,8 @@ or more; with one replica a PDB would block every drain, so none is made. */}}
 {{- $_ := set $components "worker" (ternary .Values.worker.autoscaling.minReplicas .Values.worker.replicas $scaled) }}
 {{- end }}
 {{- if .Values.sandbox.enabled }}
-{{- $_ := set $components "sandbox" .Values.sandbox.replicas }}
+{{- $sbxScaled := or .Values.sandbox.autoscaling.enabled .Values.sandbox.keda.enabled }}
+{{- $_ := set $components "sandbox" (ternary .Values.sandbox.autoscaling.minReplicas .Values.sandbox.replicas $sbxScaled) }}
 {{- if .Values.sandbox.egress.enabled }}{{ $_ := set $components "egress" .Values.sandbox.egress.replicas }}{{ end }}
 {{- end }}
 {{- range $component, $replicas := $components }}

@@ -151,6 +151,12 @@ class Settings(BaseSettings):
     )
     sandbox_token: str | None = None  # the bearer token the service expects
     sandbox_image: str = "python:3.12-slim"  # "docker": the image workspace code runs in
+    # "docker": the container runtime each sandbox container runs with, e.g. runsc (gVisor) or kata, which the Docker
+    # daemon must know (its "runtimes"); empty: the daemon's default (runc)
+    sandbox_docker_runtime: str = ""
+    # "docker": the seccomp profile of each sandbox container: empty for Docker's default, "agentcanvas" for the one
+    # AgentCanvas ships (Docker's, less ptrace, other processes' memory, io_uring and new namespaces), or a file's path
+    sandbox_docker_seccomp: str = ""
     # local (stdio) app connectors run in the sandbox instead of on the API server: a sandbox of their own for each
     # run (or conversation), with the project's sandbox.json egress list and limits. Needs script execution docker
     # or remote, and AGENTCANVAS_ALLOW_LOCAL_MCP; the hosted edition allows only the gallery's connectors marked to
@@ -414,7 +420,7 @@ DIRECT_ENV = frozenset({
     "AGENTCANVAS_ADAPTERS", "AGENTCANVAS_DOCS_DIR", "AGENTCANVAS_GIT_SHA", "AGENTCANVAS_IN_DOCKER",
     "AGENTCANVAS_KNOWLEDGE_DIR", "AGENTCANVAS_LOCAL_MODELS_HOST", "AGENTCANVAS_MASTRA_DIR", "AGENTCANVAS_MODEL_PRICES",
     "AGENTCANVAS_NODE", "AGENTCANVAS_PERSISTENCE_POOL_SIZE", "AGENTCANVAS_SANDBOX_CONCURRENCY",
-    "AGENTCANVAS_SANDBOX_SWEEP",
+    "AGENTCANVAS_SANDBOX_METRICS_PORT", "AGENTCANVAS_SANDBOX_SWEEP",
 })  # fmt: skip
 _FRAMEWORK_PYTHON = re.compile(r"AGENTCANVAS_[A-Z0-9_]+_PYTHON")  # designs.framework_python: AGENTCANVAS_<ID>_PYTHON
 

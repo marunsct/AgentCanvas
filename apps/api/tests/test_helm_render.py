@@ -75,7 +75,8 @@ def test_ci_values_cover_each_optional_feature_and_the_gates_render_them_all():
     names = {f.name for f in FEATURES}
     for needed in ["test-values.yaml", "hpa-values.yaml", "monitoring-values.yaml", "backup-values.yaml",
                    "no-networkpolicy-values.yaml", "existing-secret-values.yaml", "minimal-values.yaml",
-                   "worker-values.yaml", "worker-keda-values.yaml"]:  # fmt: skip
+                   "worker-values.yaml", "worker-keda-values.yaml", "sandbox-values.yaml",
+                   "sandbox-keda-values.yaml"]:  # fmt: skip
         assert needed in names, needed
     script = (ROOT / "scripts" / "helm-check.sh").read_text()
     assert '"$CHART"/ci/*-values.yaml' in script and "kubeconform" in script and "--strict" in script
@@ -147,7 +148,7 @@ def test_helm_test_runs_the_doctor_with_the_apis_settings_and_may_reach_the_sand
     for policy_name, port in [("-sandbox", 8090), ("-egress", 3128)]:
         policy = find(docs, "NetworkPolicy", policy_name)
         assert policy
-        (rule,) = policy["spec"]["ingress"]
+        (rule,) = [r for r in policy["spec"]["ingress"] if r["ports"] == [{"port": port}]]
         components = {p["podSelector"]["matchLabels"]["app.kubernetes.io/component"] for p in rule["from"]}
         assert "doctor" in components and rule["ports"] == [{"port": port}]
     off = docs_of(CI_VALUES, sets=("tests.doctor.enabled=false",))
@@ -169,6 +170,8 @@ def test_helm_test_runs_the_doctor_with_the_apis_settings_and_may_reach_the_sand
         (("config.scriptExecution=sandbox",), "config.scriptExecution"),
         (("topologySpread.whenUnsatisfiable=Maybe",), "whenUnsatisfiable"),
         (("unknownTopLevel=1",), "unknownTopLevel"),
+        (("sandbox.seccompProfile.type=Unconfined",), "sandbox.seccompProfile.type"),
+        (("sandbox.autoscaling.targetBusy=2",), "sandbox.autoscaling.targetBusy"),
     ],
 )
 def test_the_values_schema_refuses_a_misspelt_or_wrong_value(sets, message):
@@ -347,3 +350,104 @@ def test_a_restore_stops_the_api_and_workers_then_checks_restores_and_migrates()
     assert not find(off, "Job", "-restore-1") and find(off, "Deployment", "-api")["spec"]["replicas"] == 2  # type: ignore[index]
     done = template(CI_VALUES, sets=("restore.enabled=true", "restore.from=yesterday"))
     assert done.returncode != 0 and "restore.from" in done.stderr
+
+
+def _sandbox(docs: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    """The sandbox Deployment, its pod spec and its container."""
+    deployment = find(docs, "Deployment", "-sandbox")
+    assert deployment
+    spec = deployment["spec"]["template"]["spec"]
+    (container,) = spec["containers"]
+    return deployment, spec, container
+
+
+@needs_helm
+def test_a_sandbox_pod_is_ready_only_while_its_slot_is_free_and_prometheus_reads_only_its_slots():
+    """OPS-9: the Service sends calls only to pods that can take one at once; a busy one comes back when it is done.
+    Liveness stays /healthz (busy is not dead). The metrics have a port of their own, the only one open to the
+    scraper."""
+    docs = docs_of(CI_VALUES)
+    deployment, spec, container = _sandbox(docs)
+    assert deployment["spec"]["replicas"] == 4
+    ready, live = container["readinessProbe"], container["livenessProbe"]
+    assert ready["httpGet"]["path"] == "/readyz" and ready["periodSeconds"] == 1 and ready["failureThreshold"] == 1
+    assert live["httpGet"]["path"] == "/healthz"
+    assert _env(deployment)["AGENTCANVAS_SANDBOX_METRICS_PORT"] == "8091"
+    assert {"name": "metrics", "containerPort": 8091} in container["ports"]
+    assert deployment["spec"]["template"]["metadata"]["annotations"]["prometheus.io/port"] == "8091"
+    assert spec["terminationGracePeriodSeconds"] >= 600  # a leaving pod finishes its call
+    policy = find(docs, "NetworkPolicy", "-sandbox")
+    assert policy
+    scrape = [r for r in policy["spec"]["ingress"] if "namespaceSelector" in r["from"][0]]
+    assert [r["ports"] for r in scrape] == [[{"port": 8091}]]
+    assert not find(docs, "HorizontalPodAutoscaler", "-sandbox") and not find(docs, "ScaledObject", "-sandbox")
+    off = docs_of(CI_VALUES, sets=("observability.metrics.enabled=false",))
+    _, _, container = _sandbox(off)
+    assert [p["name"] for p in container["ports"]] == ["http"]
+    policy = find(off, "NetworkPolicy", "-sandbox")
+    assert policy and len(policy["spec"]["ingress"]) == 1
+
+
+@needs_helm
+def test_the_sandbox_scales_on_its_slots_in_use_and_the_calls_waiting():
+    docs = docs_of(CI_VALUES, CHART / "ci" / "sandbox-values.yaml")
+    deployment, _, _ = _sandbox(docs)
+    assert "replicas" not in deployment["spec"]  # the HorizontalPodAutoscaler sets it
+    hpa = find(docs, "HorizontalPodAutoscaler", "-sandbox")
+    assert hpa and hpa["spec"]["minReplicas"] == 3 and hpa["spec"]["maxReplicas"] == 30
+    targets = {
+        (m.get("pods") or m.get("external"))["metric"]["name"]: (m.get("pods") or m.get("external"))["target"]
+        for m in hpa["spec"]["metrics"]
+    }
+    assert targets == {
+        "agentcanvas_sandbox_slots_busy": {"type": "AverageValue", "averageValue": "800m"},
+        "agentcanvas_sandbox_waiting": {"type": "AverageValue", "averageValue": "800m"},
+    }
+    pdb = find(docs, "PodDisruptionBudget", "-sandbox")
+    assert pdb  # minReplicas 3 pods: a budget
+    done = template(CI_VALUES, CHART / "ci" / "sandbox-values.yaml", sets=("observability.metrics.enabled=false",))
+    assert done.returncode != 0 and "observability.metrics.enabled" in done.stderr
+
+
+@needs_helm
+def test_keda_scales_the_sandbox_on_what_it_is_asked_for():
+    docs = docs_of(CI_VALUES, CHART / "ci" / "sandbox-keda-values.yaml")
+    scaled = find(docs, "ScaledObject", "-sandbox")
+    assert scaled and not find(docs, "HorizontalPodAutoscaler", "-sandbox")
+    (trigger,) = scaled["spec"]["triggers"]
+    query = trigger["metadata"]["query"]
+    assert "agentcanvas_sandbox_slots_busy" in query and "agentcanvas_sandbox_waiting" in query
+    assert "or vector(0)" in query  # no waiting calls (no series yet) must not empty the sum
+    assert trigger["metadata"]["threshold"] == "0.7"
+    monitor = find(docs, "PodMonitor", "-sandbox")
+    assert monitor and monitor["spec"]["podMetricsEndpoints"][0]["port"] == "metrics"
+    deployment, _, _ = _sandbox(docs)
+    assert "replicas" not in deployment["spec"] and "annotations" not in deployment["spec"]["template"]["metadata"]
+    done = template(CI_VALUES, sets=("sandbox.keda.enabled=true",))
+    assert done.returncode != 0 and "sandbox.keda.serverAddress" in done.stderr
+
+
+@needs_helm
+def test_the_sandbox_pods_are_hardened():
+    """SEC-9: their own IPC and process namespaces, a bounded /dev/shm in memory, the runtime's seccomp profile; and
+    on request a RuntimeClass (gVisor, Kata), a user namespace and the seccomp profile AgentCanvas ships."""
+    _, spec, container = _sandbox(docs_of(CI_VALUES))
+    assert spec["hostIPC"] is False and spec["hostPID"] is False
+    assert "hostUsers" not in spec and "runtimeClassName" not in spec  # today's behaviour unless asked
+    assert container["securityContext"]["seccompProfile"] == {"type": "RuntimeDefault"}
+    assert {"name": "shm", "mountPath": "/dev/shm"} in container["volumeMounts"]
+    shm = next(v for v in spec["volumes"] if v["name"] == "shm")
+    assert shm["emptyDir"] == {"medium": "Memory", "sizeLimit": "64Mi"}
+    _, spec, container = _sandbox(docs_of(CI_VALUES, CHART / "ci" / "sandbox-values.yaml"))
+    assert spec["runtimeClassName"] == "gvisor" and spec["hostUsers"] is False
+    assert container["securityContext"]["seccompProfile"] == {
+        "type": "Localhost", "localhostProfile": "agentcanvas/sandbox-seccomp.json"
+    }  # fmt: skip
+    done = template(CI_VALUES, sets=("sandbox.seccompProfile.type=Localhost",))
+    assert done.returncode != 0 and "localhostProfile" in done.stderr
+
+
+def test_the_charts_seccomp_profile_is_the_one_the_docker_sandbox_uses():
+    from agentcanvas.sandbox.runners import SECCOMP_PROFILE
+
+    assert (CHART / "files" / "sandbox-seccomp.json").read_text() == SECCOMP_PROFILE.read_text()

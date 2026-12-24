@@ -7,9 +7,12 @@ import asyncio
 import json
 import math
 import os
+import random
+import socket
 import sys
+import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +34,11 @@ class ScriptError(RuntimeError):
 
 
 QUEUE_WAIT_S = 60  # how long a call may wait for a free sandbox (each runs one call at a time, S-2)
+# how long a call waits at the sandbox replica it reached for that replica's slot, in seconds (the service's own
+# limit is QUEUE_WAIT_S); the API sends 0: a busy replica says so at once and the API tries again, perhaps reaching a
+# free one, instead of queueing behind the busy one while another is free (OPS-9)
+WAIT_HEADER = "X-Sandbox-Wait"
+BACKOFF_S = (0.1, 2.0)  # the first and the longest pause between tries for a free sandbox
 # what the parent keeps of a child's output: the result line (stdout) up to MAX_STDOUT, else the child is stopped;
 # of what its code printed (stderr), the last STDERR_TAIL bytes, for the error message
 MAX_STDOUT = 32 * 1024 * 1024
@@ -79,6 +87,7 @@ def _limits(memory_bytes: int, cpu_s: int, processes: int | None = None) -> Call
     def apply() -> None:  # pragma: no cover - runs in the child before exec
         import resource
 
+        clear_signal_mask()
         resource.setrlimit(resource.RLIMIT_AS, (memory_bytes * 2, memory_bytes * 2))
         resource.setrlimit(resource.RLIMIT_CPU, (cpu_s, cpu_s + 1))
         resource.setrlimit(resource.RLIMIT_NOFILE, (64, 64))
@@ -88,6 +97,14 @@ def _limits(memory_bytes: int, cpu_s: int, processes: int | None = None) -> Call
             resource.setrlimit(resource.RLIMIT_NPROC, (cap, cap))
 
     return apply
+
+
+def clear_signal_mask() -> None:  # pragma: no cover - runs in the child before exec
+    """A child starts with no signal blocked, whatever its parent blocks: the sandbox service blocks the signals it
+    stops on (`service.shield_from_children`), and a mask is inherited across fork and exec."""
+    import signal
+
+    signal.pthread_sigmask(signal.SIG_SETMASK, ())
 
 
 async def resolve_proxy(address: str) -> str:
@@ -125,6 +142,20 @@ def subprocess_command(workspace: Path, import_path: str) -> tuple[list[str], di
     return [sys.executable, "-I", str(CHILD), import_path], env, workspace
 
 
+SECCOMP_PROFILE = Path(__file__).with_name("seccomp.json")  # AGENTCANVAS_SANDBOX_DOCKER_SECCOMP=agentcanvas
+
+
+def docker_options(settings: Settings) -> list[str]:
+    """What AGENTCANVAS_SANDBOX_DOCKER_RUNTIME and _SECCOMP add to each sandbox container (SEC-9): another runtime
+    (gVisor's runsc, Kata) and a seccomp profile other than Docker's default (`agentcanvas`: the one shipped here,
+    which also refuses ptrace, reading other processes' memory and io_uring)."""
+    out = ["--runtime", settings.sandbox_docker_runtime] if settings.sandbox_docker_runtime else []
+    if profile := settings.sandbox_docker_seccomp:
+        path = SECCOMP_PROFILE if profile == "agentcanvas" else Path(profile)
+        out += ["--security-opt", f"seccomp={path}"]
+    return out
+
+
 def docker_command(
     image: str,
     workspace: Path,
@@ -132,9 +163,11 @@ def docker_command(
     memory_mb: int = 512,
     name: str | None = None,
     proxy: str | None = None,
+    options: list[str] | tuple[str, ...] = (),
 ) -> list[str]:
     """`docker create` for one call: `_exchange` starts it attached and removes it however the call ends (a
-    `docker run --rm` killed while it was still creating the container could leave it running, RT-19)."""
+    `docker run --rm` killed while it was still creating the container could leave it running, RT-19). `options`
+    come from `docker_options`."""
     # no network at all; with an egress allow-list, the internal network whose only way out is the egress proxy
     from agentcanvas.sandbox.docker_egress import NETWORK
 
@@ -145,6 +178,8 @@ def docker_command(
         "--network", NETWORK if proxy else "none", *env,
         "--memory", f"{memory_mb}m", "--cpus", "1", "--pids-limit", "64",
         "--read-only", "--tmpfs", "/tmp:size=16m", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+        "--ipc", "private",  # its own shared memory and message queues, whatever the daemon's default (SEC-9)
+        *options,
         "-v", f"{workspace}:/ws:ro", "-v", f"{CHILD}:/sandbox/child.py:ro", "-w", "/ws",
         "-e", "PYTHONDONTWRITEBYTECODE=1",
         image, "python", "-I", "/sandbox/child.py", import_path,
@@ -189,13 +224,15 @@ async def _exchange(
     timeout: float,
     memory_mb: int = MEMORY_MB,
     proxy: str | None = None,
+    options: list[str] | tuple[str, ...] = (),
 ) -> dict:
     name = f"ac-sbx-{uuid.uuid4().hex[:12]}"
     if mode != "docker":
         return await _attached(mode, subprocess_command(workspace, import_path), payload, timeout, memory_mb,
                                import_path, name, proxy)  # fmt: skip
     try:
-        created = await _docker("create", docker_command(image, workspace, import_path, memory_mb, name, proxy))
+        argv = docker_command(image, workspace, import_path, memory_mb, name, proxy, options)
+        created = await _docker("create", argv)
         if created:
             raise ScriptError(f"{import_path} failed: the sandbox container was not created: {created[-500:]}")
         start = (["docker", "start", "-ai", name], None, None)
@@ -343,6 +380,59 @@ async def run_in_sandbox(
 REMOTE_TRANSPORT: Any = None
 
 
+class SandboxBusy(Exception):
+    """The replica reached had no free slot, or no replica took the connection (Kubernetes takes a busy one out of its
+    Service, so with every one busy there is none to connect to): try again."""
+
+    def __init__(self, unreachable: str | None = None):
+        super().__init__(unreachable or "busy")
+        self.unreachable = unreachable  # the connection's error, when there was no answer at all
+
+
+def _name_unknown(exc: BaseException | None) -> bool:
+    """The sandbox's host name does not resolve: a wrong AGENTCANVAS_SANDBOX_URL, not a busy sandbox."""
+    while exc is not None:
+        if isinstance(exc, socket.gaierror):
+            return True
+        exc = exc.__cause__ or exc.__context__
+    return False
+
+
+async def until_free[T](attempt: Callable[[], Awaitable[T]]) -> T:
+    """`attempt()` again, after a growing pause, while it raises SandboxBusy, for up to QUEUE_WAIT_S in all; then
+    SandboxBusy. Each try asks the replica it reaches to answer busy at once (WAIT_HEADER 0), so a call never queues
+    at a busy replica while another is free; the API's metrics say how long calls waited and how many gave up."""
+    from agentcanvas import observability as obs
+
+    started = time.monotonic()
+    pause = BACKOFF_S[0]
+    while True:
+        tried = time.monotonic()
+        try:
+            result = await attempt()
+        except SandboxBusy:
+            left = started + QUEUE_WAIT_S - time.monotonic()
+            if left <= 0:
+                obs.SANDBOX_WAIT.observe(time.monotonic() - started)
+                obs.SANDBOX_GAVE_UP.inc()
+                raise
+            obs.SANDBOX_WAITING.inc()
+            try:
+                await asyncio.sleep(min(left, pause * random.uniform(0.5, 1.0)))
+            finally:
+                obs.SANDBOX_WAITING.dec()
+            pause = min(pause * 2, BACKOFF_S[1])
+            continue
+        obs.SANDBOX_WAIT.observe(tried - started)
+        return result
+
+
+def busy_message(exc: SandboxBusy) -> str:
+    if exc.unreachable:
+        return f"the sandbox service is not reachable ({exc.unreachable})"
+    return f"every sandbox was busy for {QUEUE_WAIT_S:g} s; add sandbox replicas"
+
+
 async def _remote_exchange(
     settings: Settings,
     workspace: Path,
@@ -353,7 +443,8 @@ async def _remote_exchange(
     proxy: str | None = None,
 ) -> dict:
     """Run one call in the sandbox service (`script_execution = "remote"`): its own container, with no database
-    credentials, keys or other projects' files. The workspace travels with each call."""
+    credentials, keys or other projects' files. The workspace travels with each call; a busy replica answers at once
+    and the call is tried again (`until_free`), on a new connection, which may reach another replica."""
     import base64
 
     import httpx
@@ -370,18 +461,31 @@ async def _remote_exchange(
         "import_path": import_path, "payload": payload, "workspace": base64.b64encode(packed).decode(),
         "timeout_s": timeout, "memory_mb": memory_mb, "egress_proxy": proxy,
     }  # fmt: skip
+    headers = {"Authorization": f"Bearer {settings.sandbox_token}", WAIT_HEADER: "0"}
+
+    async def attempt() -> httpx.Response:
+        try:  # a client per try: a kept-alive connection would reach the same (busy) replica again
+            async with httpx.AsyncClient(
+                base_url=settings.sandbox_url or "", transport=REMOTE_TRANSPORT, headers=headers,
+                timeout=httpx.Timeout(timeout + QUEUE_WAIT_S + 10, connect=10),
+            ) as client:  # fmt: skip
+                r = await client.post("/run", json=body)
+        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:  # nothing was sent: no replica took it
+            if _name_unknown(exc):
+                raise
+            raise SandboxBusy(type(exc).__name__) from None
+        if r.status_code == 503:
+            raise SandboxBusy()
+        return r
+
     try:
-        async with httpx.AsyncClient(
-            base_url=settings.sandbox_url, transport=REMOTE_TRANSPORT, timeout=timeout + QUEUE_WAIT_S + 10,
-            headers={"Authorization": f"Bearer {settings.sandbox_token}"},
-        ) as client:  # fmt: skip
-            r = await client.post("/run", json=body)
+        r = await until_free(attempt)
+    except SandboxBusy as exc:
+        raise ScriptError(f"{import_path} failed: {busy_message(exc)}") from None
     except httpx.HTTPError as exc:
         raise ScriptError(
             f"{import_path} failed: the sandbox service is not reachable ({type(exc).__name__})"
         ) from None
-    if r.status_code == 503:
-        raise ScriptError(f"{import_path} failed: every sandbox was busy for {QUEUE_WAIT_S} s; add sandbox replicas")
     if r.status_code != 200:
         raise ScriptError(f"{import_path} failed: the sandbox service answered {r.status_code}")
     result = r.json()
@@ -444,8 +548,9 @@ class SandboxRunner:
             )
         if mode != "langsmith":
             image = self.settings.sandbox_image
+            options = docker_options(self.settings) if mode == "docker" else []
             return await _exchange(
-                mode, self.workspace, import_path, payload, image, policy.timeout_s, policy.memory_mb, proxy
+                mode, self.workspace, import_path, payload, image, policy.timeout_s, policy.memory_mb, proxy, options
             )
         if self._box is None:
             from agentcanvas.sandbox.langsmith import LangSmithBox

@@ -37,7 +37,18 @@ from mcp.shared.message import SessionMessage
 
 from agentcanvas.log import get_logger
 from agentcanvas.sandbox.policy import McpPolicy, PolicyError, load_policy
-from agentcanvas.sandbox.runners import MCP_CHILD, MCP_PROCESSES, QUEUE_WAIT_S, _docker
+from agentcanvas.sandbox.runners import (
+    MCP_CHILD,
+    MCP_PROCESSES,
+    QUEUE_WAIT_S,
+    WAIT_HEADER,
+    SandboxBusy,
+    _docker,
+    _name_unknown,
+    busy_message,
+    docker_options,
+    until_free,
+)
 
 log = get_logger(__name__)
 
@@ -246,9 +257,17 @@ async def open_connector(runner: Any, server: McpServer) -> tuple[Pipe, McpPolic
 
 
 def docker_mcp_command(
-    image: str, name: str, workspace: Path, server: McpServer, limits: McpPolicy, env_file: str, online: bool
+    image: str,
+    name: str,
+    workspace: Path,
+    server: McpServer,
+    limits: McpPolicy,
+    env_file: str,
+    online: bool,
+    options: list[str] | tuple[str, ...] = (),
 ) -> list[str]:
-    """`docker create` for one connector sandbox (`--init` reaps the processes a browser leaves)."""
+    """`docker create` for one connector sandbox (`--init` reaps the processes a browser leaves); `options` from
+    `runners.docker_options` (another runtime, a seccomp profile)."""
     from agentcanvas.sandbox.docker_egress import NETWORK
 
     return [
@@ -256,7 +275,7 @@ def docker_mcp_command(
         "--user", "65534:65534", "--network", NETWORK if online else "none", "--env-file", env_file,
         "--memory", f"{limits.memory_mb}m", "--memory-swap", f"{limits.memory_mb}m", "--cpus", "1",
         "--pids-limit", str(MCP_PROCESSES), "--read-only", "--tmpfs", f"/tmp:size={TMP_MB}m",
-        "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+        "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--ipc", "private", *options,
         "-v", f"{workspace}:/ws:ro", "-v", f"{MCP_CHILD}:/sandbox/mcp_child.py:ro", "-w", "/ws",
         image, "python3", "-I", "/sandbox/mcp_child.py", server.command, *server.args,
     ]  # fmt: skip
@@ -285,7 +304,8 @@ async def _open_docker(settings: Any, workspace: Path, server: McpServer, limits
         fd = os.open(env_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "w") as f:
             f.write(_env_lines(env))
-        argv = docker_mcp_command(image, name, workspace, server, limits, env_file, online=bool(proxy))
+        options = docker_options(settings)
+        argv = docker_mcp_command(image, name, workspace, server, limits, env_file, online=bool(proxy), options=options)
         failed = await _docker("create", argv)
     finally:
         shutil.rmtree(folder, ignore_errors=True)
@@ -334,28 +354,41 @@ async def _open_remote(settings: Any, workspace: Path, server: McpServer, limits
         "workspace": base64.b64encode(packed).decode(), "memory_mb": limits.memory_mb,
         "lifetime_s": limits.lifetime_s, "egress_proxy": proxy,
     }  # fmt: skip
-    try:  # never through a proxy of the API's own environment: the service is on the sandbox-control network
-        ws = await connect(
-            _ws_url(url), additional_headers={"Authorization": f"Bearer {settings.sandbox_token}"}, proxy=None,
-            max_size=MAX_LINE + 1024, open_timeout=30, ping_interval=20, ping_timeout=60,
-        )  # fmt: skip
-    except (OSError, TimeoutError, WebSocketException) as exc:
-        raise McpSandboxError(
-            f"'{server.label}': the sandbox service is not reachable ({type(exc).__name__}: {exc})"
-        ) from None
+    headers = {"Authorization": f"Bearer {settings.sandbox_token}", WAIT_HEADER: "0"}
+
+    async def attempt() -> Pipe:
+        try:  # never through a proxy of the API's own environment: the service is on the sandbox-control network
+            ws = await connect(
+                _ws_url(url), additional_headers=headers, proxy=None,
+                max_size=MAX_LINE + 1024, open_timeout=30, ping_interval=20, ping_timeout=60,
+            )  # fmt: skip
+        except (OSError, WebSocketException) as exc:  # OSError: refused (no free replica in the Service) or timed out
+            if isinstance(exc, WebSocketException) or _name_unknown(exc):
+                raise McpSandboxError(
+                    f"'{server.label}': the sandbox service is not reachable ({type(exc).__name__}: {exc})"
+                ) from None
+            raise SandboxBusy(f"{type(exc).__name__}: {exc}") from None
+        try:
+            await ws.send(json.dumps(start))
+            reply = json.loads(await asyncio.wait_for(ws.recv(), QUEUE_WAIT_S + START_S))
+        except BaseException as exc:
+            await asyncio.shield(ws.close())
+            if isinstance(exc, TimeoutError | WebSocketException | ValueError):
+                raise McpSandboxError(f"'{server.label}': the sandbox service did not start it ({exc})") from None
+            raise
+        if isinstance(reply, dict) and reply.get("busy"):  # that replica's slot is taken: try again
+            await ws.close()
+            raise SandboxBusy()
+        if not isinstance(reply, dict) or not reply.get("ready"):
+            await ws.close()
+            error = reply.get("error") if isinstance(reply, dict) else None
+            raise McpSandboxError(f"'{server.label}' did not start in the sandbox: {error or reply}")
+        return WebSocketPipe(ws)
+
     try:
-        await ws.send(json.dumps(start))
-        reply = json.loads(await asyncio.wait_for(ws.recv(), QUEUE_WAIT_S + START_S))
-    except BaseException as exc:
-        await asyncio.shield(ws.close())
-        if isinstance(exc, TimeoutError | WebSocketException | ValueError):
-            raise McpSandboxError(f"'{server.label}': the sandbox service did not start it ({exc})") from None
-        raise
-    if not isinstance(reply, dict) or not reply.get("ready"):
-        await ws.close()
-        error = reply.get("error") if isinstance(reply, dict) else None
-        raise McpSandboxError(f"'{server.label}' did not start in the sandbox: {error or reply}")
-    return WebSocketPipe(ws)
+        return await until_free(attempt)
+    except SandboxBusy as exc:
+        raise McpSandboxError(f"'{server.label}': {busy_message(exc)}") from None
 
 
 # ------------------------------------------------------------------ one sandbox per run or conversation ----

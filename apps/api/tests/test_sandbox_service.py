@@ -8,6 +8,7 @@ import io
 import os
 import sys
 import tarfile
+from pathlib import Path
 
 import httpx
 import pytest
@@ -82,11 +83,14 @@ async def test_remote_mode_needs_its_settings(remote):
 
 
 async def test_an_unreachable_service_is_a_script_error(remote, monkeypatch):
+    """After the wait for a free sandbox: a refused connection is also what every replica busy looks like in
+    Kubernetes (none is ready), so it is tried again for QUEUE_WAIT_S first (test_sandbox_capacity)."""
     _, ws, settings, _ = remote
 
     def refuse(request):
         raise httpx.ConnectError("no route")
 
+    monkeypatch.setattr(runners, "QUEUE_WAIT_S", 0.3)
     monkeypatch.setattr(runners, "REMOTE_TRANSPORT", httpx.MockTransport(refuse))
     with pytest.raises(ScriptError, match="not reachable"):
         await SandboxRunner(settings, ws, {})("scripts.hi:run")({"who": "x"})
@@ -265,6 +269,8 @@ def test_the_sandbox_containers_pid_1_ends_a_forking_chain(tmp_path):
     unshare = shutil.which("unshare")
     namespace = [unshare, "-rpf", "--mount-proc"] if unshare else []
     if not namespace or subprocess.run([*namespace, "true"], capture_output=True, check=False).returncode:
+        if os.environ.get("SANDBOX_TESTS_NEED_NAMESPACES"):  # CI: the PID 1 behaviour must be tested, not skipped
+            pytest.fail("no unprivileged PID namespaces here (kernel.apparmor_restrict_unprivileged_userns?)")
         pytest.skip("no unprivileged PID namespaces here")
     probe = subprocess.run([*namespace, sys.executable, "-c", FORK_RUNNER, str(tmp_path)],
                            capture_output=True, text=True, timeout=60, check=False)  # fmt: skip
@@ -339,3 +345,161 @@ def test_workspace_code_cannot_read_the_services_token_from_proc(tmp_path):
         [sys.executable, str(script)], env=env, capture_output=True, text=True, timeout=60, check=False
     )
     assert done.stdout.strip() == "DENIED", (done.stdout, done.stderr[-500:])
+
+
+# ------------------------------------------------------------------------------- SEC-9: hardening ----
+@pytest.mark.skipif(sys.platform != "linux", reason="System V IPC and /proc/sysvipc are Linux's")
+def test_the_sweep_removes_what_a_call_left_in_shared_memory_and_message_queues(tmp_path):
+    """Shared memory segments, semaphore sets and message queues outlive the processes that made them: the next call
+    (perhaps another project's, the same user) could read them. The sweep removes them, and the files of /dev/shm and
+    /dev/mqueue. Here only the objects this test made are listed, so nothing else of this machine's is touched."""
+    import ctypes
+
+    from agentcanvas.sandbox import service as svc
+
+    libc = ctypes.CDLL(None, use_errno=True)
+    made = {
+        "shm": libc.shmget(0, 4096, 0o1000 | 0o600),  # IPC_PRIVATE, IPC_CREAT
+        "sem": libc.semget(0, 1, 0o1000 | 0o600),
+        "msg": libc.msgget(0, 0o1000 | 0o600),
+    }
+    if min(made.values()) < 0:
+        pytest.skip("System V IPC is not available here")
+    listed = tmp_path / "sysvipc"
+    listed.mkdir()
+    for kind, ident in made.items():
+        (listed / kind).write_text(f"       key      id perms\n         0 {ident:>7}   600\n")
+    shm = tmp_path / "shm"
+    shm.mkdir()
+    (shm / "sem.left-behind").write_bytes(b"x")
+    (shm / "psm_secret").write_bytes(b"a secret")
+    (shm / "folder").mkdir()
+    try:
+        assert svc.clear_ipc([shm, tmp_path / "no-mqueue-here"], listed) == 6
+        assert list(shm.iterdir()) == []
+        for kind, ident in made.items():
+            ids = [row.split()[1] for row in Path(f"/proc/sysvipc/{kind}").read_text().splitlines()[1:]]
+            assert str(ident) not in ids, kind
+    finally:  # had it failed
+        libc.shmctl(made["shm"], 0, None)
+        libc.semctl(made["sem"], 0, 0)
+        libc.msgctl(made["msg"], 0, None)
+
+
+async def test_the_service_clears_ipc_after_a_call_only_as_its_containers_pid_1(monkeypatch):
+    """As PID 1 the service has a container of its own, with its own IPC namespace; anywhere else (a developer's
+    machine) shared memory and queues are the machine's, and are left alone."""
+    from agentcanvas.sandbox import service as svc
+
+    swept: list[bool] = []
+    monkeypatch.setattr(svc, "sweep", lambda ipc=False: swept.append(ipc))
+    monkeypatch.setattr(svc, "_become_subreaper", lambda: None)
+    monkeypatch.setenv("AGENTCANVAS_SANDBOX_SWEEP", "1")
+    body = {"import_path": "scripts.hi:run", "payload": {"state": {}}, "workspace": base64.b64encode(
+        pack_workspace(Path(__file__).parent / "importers")).decode()}  # fmt: skip
+
+    async def ok(*args, **kwargs):
+        return {"ok": True, "update": {}}
+
+    for pid_1 in (True, False):
+        monkeypatch.setattr(svc, "_is_pid_1", lambda pid_1=pid_1: pid_1)
+        app = create_service(TOKEN, run=ok)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://s",
+                                     headers={"Authorization": f"Bearer {TOKEN}"}) as c:  # fmt: skip
+            assert (await c.post("/run", json=body)).status_code == 200
+    assert swept == [True, False]
+
+
+SIGNAL_PROBE = """
+import os, signal, subprocess, sys, time
+from agentcanvas.sandbox import runners, service
+
+service.shield_from_children()
+stopped = []
+signal.signal(signal.SIGTERM, lambda signo, frame: stopped.append(signo))  # as uvicorn does
+signal.signal(signal.SIGINT, lambda signo, frame: stopped.append(signo))
+code = (
+    "import os, signal\\n"
+    "blocked = [l for l in open('/proc/self/status') if l.startswith('SigBlk:')][0].split()[1]\\n"
+    "os.kill(os.getppid(), signal.SIGTERM); os.kill(os.getppid(), signal.SIGINT)\\n"
+    "print(int(blocked, 16))\\n"
+)
+limits = runners._limits(1 << 30, 10)  # what a call's child gets, the signal mask cleared first
+child = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, preexec_fn=limits)
+time.sleep(0.5)
+print("RESULT", "stopped" if stopped else "alive", child.stdout.strip() or child.stderr[-300:], flush=True)
+deadline = time.monotonic() + 20
+while not stopped and time.monotonic() < deadline:
+    time.sleep(0.02)
+print("RESULT stopped by", stopped, flush=True)
+"""
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="sigwaitinfo and /proc are Linux's")
+def test_workspace_code_cannot_stop_the_service_with_a_signal(tmp_path):
+    """SEC-9: the code runs as the service's user and could send it SIGTERM, which stopped the replica. The service
+    ignores the signals it stops on unless they come from outside its container (the kubelet), its parent or itself;
+    the code it starts begins with no signal blocked."""
+    import signal
+    import subprocess
+
+    probe = subprocess.Popen([sys.executable, "-c", SIGNAL_PROBE], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             text=True)  # fmt: skip
+    try:
+        assert probe.stdout is not None and probe.stderr is not None
+        logged = []  # the log goes to stdout too
+        while (line := probe.stdout.readline()) and not line.startswith("RESULT"):
+            logged.append(line)
+        assert line.split() == ["RESULT", "alive", "0"], (line, probe.stderr.read() if probe.poll() is not None else "")
+        assert sum("sandbox.signal_ignored" in ln for ln in logged) == 2, logged  # SIGTERM and SIGINT, both ignored
+        probe.send_signal(signal.SIGTERM)  # its parent: as the kubelet's, it stops the service
+        out, err = probe.communicate(timeout=30)
+    finally:
+        probe.kill()
+    assert out.strip().splitlines()[-1] == f"RESULT stopped by [{int(signal.SIGTERM)}]", (out, err[-500:])
+
+
+def test_docker_sandboxes_get_their_own_ipc_and_the_configured_runtime_and_seccomp_profile():
+    from agentcanvas.sandbox.mcp import McpPolicy, McpServer, docker_mcp_command
+    from agentcanvas.sandbox.runners import SECCOMP_PROFILE, docker_command, docker_options
+
+    plain = docker_command("python:3.12-slim", Path("/ws"), "m:f")
+    assert plain[plain.index("--ipc") + 1] == "private" and "--runtime" not in plain
+    assert not any(a.startswith("seccomp=") for a in plain)  # Docker's default profile, as before
+    assert docker_options(Settings()) == []
+    hardened = docker_options(Settings(sandbox_docker_runtime="runsc", sandbox_docker_seccomp="agentcanvas"))
+    assert hardened == ["--runtime", "runsc", "--security-opt", f"seccomp={SECCOMP_PROFILE}"]
+    own = docker_options(Settings(sandbox_docker_seccomp="/etc/agentcanvas/seccomp.json"))
+    assert own == ["--security-opt", "seccomp=/etc/agentcanvas/seccomp.json"]
+    argv = docker_command("img", Path("/ws"), "m:f", options=hardened)
+    assert argv.index("--runtime") < argv.index("img") and f"seccomp={SECCOMP_PROFILE}" in argv
+    connector = docker_mcp_command("img", "n", Path("/ws"), McpServer("x", "npx", (), ()), McpPolicy(), "/env",
+                                   online=False, options=hardened)  # fmt: skip
+    assert connector[connector.index("--ipc") + 1] == "private"
+    assert connector.index("--runtime") < connector.index("img")
+
+
+def test_the_shipped_seccomp_profile_refuses_what_workspace_code_never_needs():
+    """Docker's default allow-list for a container without capabilities, less: ptrace and reading or writing
+    another process's memory, io_uring, personality changes, new namespaces (clone flags, unshare, setns, clone3)
+    and sockets to the host or hypervisor (AF_VSOCK). Anything not listed is refused."""
+    import json
+
+    from agentcanvas.sandbox.runners import SECCOMP_PROFILE
+
+    profile = json.loads(SECCOMP_PROFILE.read_text())
+    assert profile["defaultAction"] == "SCMP_ACT_ERRNO"
+    allowed = {n for rule in profile["syscalls"] if rule["action"] == "SCMP_ACT_ALLOW" and "args" not in rule
+               for n in rule["names"]}  # fmt: skip
+    for refused in ("ptrace", "process_vm_readv", "process_vm_writev", "io_uring_setup", "io_uring_enter",
+                    "personality", "unshare", "setns", "mount", "bpf", "keyctl", "userfaultfd", "kexec_load",
+                    "init_module", "perf_event_open", "open_by_handle_at", "pidfd_getfd", "clone",
+                    "clone3"):  # fmt: skip
+        assert refused not in allowed, refused
+    for needed in ("read", "write", "openat", "mmap", "futex", "execve", "wait4", "rt_sigprocmask", "epoll_pwait",
+                   "socketpair", "shmget", "prctl", "getrandom", "rseq", "statx", "close_range"):  # fmt: skip
+        assert needed in allowed, needed
+    by_name = {rule["names"][0]: rule for rule in profile["syscalls"] if "args" in rule or "errnoRet" in rule}
+    assert by_name["clone"]["args"] == [{"index": 0, "value": 0x7E020000, "valueTwo": 0, "op": "SCMP_CMP_MASKED_EQ"}]
+    assert by_name["clone3"] == {"names": ["clone3"], "action": "SCMP_ACT_ERRNO", "errnoRet": 38}  # ENOSYS
+    assert by_name["socket"]["args"] == [{"index": 0, "value": 40, "op": "SCMP_CMP_NE"}]

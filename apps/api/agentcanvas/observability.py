@@ -2,8 +2,8 @@
 
 - **Prometheus** at `GET /metrics` (`AGENTCANVAS_METRICS_ENABLED`, on by default): runs started and finished by
   status, run duration, tokens and cost, active runs, the run queue (runs waiting, how long they waited, runs that
-  gave up), open event streams, HTTP requests by route and status, and online evaluation (mean score per deployment
-  and evaluator, open drift alerts).
+  gave up), the wait for a free sandbox, open event streams, HTTP requests by route and status, and online evaluation
+  (mean score per deployment and evaluator, open drift alerts).
   The web image's nginx does not proxy it; scrape the API pods directly.
 - **OpenTelemetry** traces for FastAPI, SQLAlchemy and httpx when `OTEL_EXPORTER_OTLP_ENDPOINT` is set (the
   standard OTel environment variables configure the exporter). Each request span carries the request id, and log
@@ -73,6 +73,19 @@ RUN_QUEUE_WAIT = Histogram(
 )
 RUN_QUEUE_TIMEOUTS = Counter(
     "agentcanvas_run_queue_timeouts_total", "Runs that gave up waiting for a slot (AGENTCANVAS_MAX_QUEUE_WAIT_S)"
+)
+# the sandbox service (AGENTCANVAS_SCRIPT_EXECUTION=remote, `sandbox.runners.until_free`): a busy replica answers at
+# once and the call tries again; the sandbox replicas report their own slots (agentcanvas_sandbox_slots_busy)
+SANDBOX_WAIT = Histogram(
+    "agentcanvas_sandbox_wait_seconds",
+    "How long a call of workspace code waited for a free sandbox (those that gave up too)",
+    buckets=(0.05, 0.25, 1, 2.5, 5, 10, 30, 60, 120),
+)
+SANDBOX_WAITING = Gauge(
+    "agentcanvas_sandbox_waiting", "Calls of workspace code waiting to try again for a free sandbox (all were busy)"
+)
+SANDBOX_GAVE_UP = Counter(
+    "agentcanvas_sandbox_busy_total", "Calls of workspace code that gave up: every sandbox was busy (or unreachable)"
 )
 TOKENS = Counter("agentcanvas_tokens_total", "Model tokens", ["direction"])
 COST = Counter("agentcanvas_cost_usd_total", "Model cost in US dollars (priced models only)")

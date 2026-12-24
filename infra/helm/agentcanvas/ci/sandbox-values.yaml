@@ -1,0 +1,9 @@
+# On top of test-values.yaml: the sandbox pods scaled by a HorizontalPodAutoscaler on their slots in use and the
+# calls waiting for one, and hardened: a RuntimeClass (gVisor), the shipped seccomp profile on the nodes, a user
+# namespace and a bigger /dev/shm.
+sandbox:
+  autoscaling: { enabled: true, minReplicas: 3, maxReplicas: 30, targetBusy: 0.8 }
+  runtimeClassName: gvisor
+  seccompProfile: { type: Localhost, localhostProfile: agentcanvas/sandbox-seccomp.json }
+  hostUsers: false
+  shmSize: 256Mi

@@ -23,6 +23,7 @@ from test_catalog import MESSAGES, workflow
 from agentcanvas.adapters.langchain.interpreter import abuild_graph
 from agentcanvas.adapters.langchain.nodes import Resources
 from agentcanvas.sandbox import mcp as sandbox_mcp
+from agentcanvas.sandbox import runners
 from agentcanvas.sandbox import service as sandbox_service
 from agentcanvas.sandbox.egress import EgressProxy
 from agentcanvas.sandbox.mcp import McpSandboxError, McpSessions, docker_mcp_command
@@ -151,14 +152,36 @@ async def test_a_connector_lives_no_longer_than_its_lifetime(service, ws):
 
 
 async def test_a_connector_takes_a_sandbox_slot(ws, monkeypatch):
-    """One call or connector at a time per sandbox: a second waits, then hears that every sandbox is busy."""
-    monkeypatch.setattr(sandbox_service, "QUEUE_WAIT_S", 0.3)
+    """One call or connector at a time per sandbox: a second is answered busy and tries again, then hears that
+    every sandbox is busy."""
+    monkeypatch.setattr(runners, "QUEUE_WAIT_S", 0.3)  # the API's wait for a free sandbox
     async with serving(sandbox_service.create_service(TOKEN)) as port:
         runner = SandboxRunner(remote(f"http://127.0.0.1:{port}"), ws, {})
         async with Client(tiny(runner)):
-            with pytest.raises(McpSandboxError, match="busy"):
+            with pytest.raises(McpSandboxError, match="every sandbox was busy"):
                 async with McpSessions().once(lambda: Client(tiny(runner))):
                     pass
+
+
+async def test_a_connector_that_found_the_sandbox_busy_starts_once_it_is_free(ws):
+    """OPS-9: the busy replica answers at once (it is not made to wait there), and the API tries again until a
+    replica is free: here the same one, once the first connector ends."""
+    async with serving(sandbox_service.create_service(TOKEN)) as port:
+        runner = SandboxRunner(remote(f"http://127.0.0.1:{port}"), ws, {})
+        first = Client(tiny(runner))
+        await first.__aenter__()
+        try:
+            second = asyncio.create_task(text_of_second(runner))
+            await asyncio.sleep(0.6)
+            assert not second.done()  # waiting for the slot
+        finally:
+            await first.__aexit__(None, None, None)
+        assert await asyncio.wait_for(second, 30) == "[]"
+
+
+async def text_of_second(runner: SandboxRunner) -> str:
+    async with Client(tiny(runner)) as client:
+        return await text(client, "recall")
 
 
 async def test_egress_goes_through_a_relay_that_holds_the_credential(service, ws, monkeypatch):
