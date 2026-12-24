@@ -58,19 +58,22 @@ def _short(exc: BaseException) -> str:
 
 
 def check_settings(settings: Settings, environ: Mapping[str, str]) -> list[Check]:
+    from agentcanvas.security import profile
     from agentcanvas.security.auth import check_auth_settings
 
-    out = []
-    try:
-        check_auth_settings(settings)
-    except RuntimeError as exc:
-        out.append(Check("settings", "error", str(exc)))
+    out = [Check("settings", "error", problem.text) for problem in profile.problems(settings)]
+    if not out:  # the enterprise profile's problems hold these too
+        try:
+            check_auth_settings(settings)
+        except RuntimeError as exc:
+            out.append(Check("settings", "error", str(exc)))
     out += [Check("settings", "warn", hint) for _, hint in setting_warnings(settings, environ)]
     if settings.env in ("staging", "prod") and settings.script_execution in ("inprocess", "subprocess"):
         out.append(Check("settings", "warn", "workspace code runs as the API's user: AGENTCANVAS_SCRIPT_EXECUTION"))
     if not out:
         names = sum(1 for n in environ if n.upper().startswith("AGENTCANVAS_"))
-        detail = f"env {settings.env}, sign-in {settings.auth_mode}, {names} AGENTCANVAS_* variables, all known"
+        kept = f"profile {settings.profile} (every requirement met), " if settings.profile else ""
+        detail = f"{kept}env {settings.env}, sign-in {settings.auth_mode}, {names} AGENTCANVAS_* variables, all known"
         out.append(Check("settings", "ok", detail))
     return out
 
@@ -81,6 +84,7 @@ async def check_database(settings: Settings) -> Check:
 
     from agentcanvas.db.rls import bypasses_policies
     from agentcanvas.db.session import Database, _newer_than_code
+    from agentcanvas.security import profile
 
     where = make_url(settings.database_url).render_as_string(hide_password=True)
     db = Database(settings.database_url)
@@ -90,16 +94,27 @@ async def check_database(settings: Settings) -> Check:
                 await conn.execute(text("SELECT 1"))
             current, heads = await db.revisions()
             bypasses = await bypasses_policies(db.engine)
+            refused = await profile.database_problems(db.engine) if profile.enforced(settings) else []
+            longer = await profile.longer_retentions(settings, db) if current == heads else []
     except Exception as exc:  # noqa: BLE001 - not reachable, wrong password, no such database: all the answer
         return Check("database", "error", f"{where}: {_short(exc)}")
     finally:
         await db.dispose()
     at, need = ", ".join(sorted(current)) or "none", ", ".join(sorted(heads))
+    if refused:  # the server would not start (in the enterprise profile)
+        return Check("database", "error", f"{where}: {'; '.join(refused)}")
     if bypasses:  # in every sign-in mode: row-level security keeps organisations apart (db/rls.py)
         return Check(
             "database", "warn",
             f"{where} is migrated to {at}, but its role is a superuser or has BYPASSRLS, so row-level security does "
             "not keep organisations apart: connect the API as an ordinary role (python -m agentcanvas.db.app_role)",
+        )  # fmt: skip
+    if longer:  # deleting cannot be taken back: say it before the server starts
+        return Check(
+            "database", "warn",
+            f"{where}, migrated ({at}); {len(longer)} organisation(s) keep conversations longer than the profile "
+            f"allows ({', '.join(longer[:5])}): what is older than {settings.retention_days} days is deleted when "
+            "the server starts, unless a legal hold keeps it",
         )  # fmt: skip
     if current == heads:
         return Check("database", "ok", f"{where}, migrated ({at})")

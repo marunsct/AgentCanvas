@@ -22,6 +22,8 @@ x-api: &api
     # the API connects as an ordinary role, so row-level security applies (the owner only runs migrations)
     DATABASE_URL: postgresql://agentcanvas_app:${POSTGRES_APP_PASSWORD:?set POSTGRES_APP_PASSWORD}@postgres:5432/agentcanvas
     AGENTCANVAS_ENV: ${AGENTCANVAS_ENV:-prod}
+    # enterprise = refuse to start unless every security setting is strict (docs/user-guide/security.md); "" = no profile
+    AGENTCANVAS_PROFILE: ${AGENTCANVAS_PROFILE:-}
     # dev = one company's own server (builders may reach its private network); hosted = shared by organisations
     # that do not trust each other (public addresses only). See docs/user-guide/deploy.md, "Essential settings".
     AGENTCANVAS_EDITION: ${AGENTCANVAS_EDITION:-dev}

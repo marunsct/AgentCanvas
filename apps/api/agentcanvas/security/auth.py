@@ -19,6 +19,7 @@ import jwt
 from jwt import PyJWKClient, PyJWKSet
 
 from agentcanvas.errors import Unauthorized
+from agentcanvas.security.profile import Problem
 from agentcanvas.settings import Settings
 
 ALGORITHMS = ["RS256", "RS384", "RS512", "ES256", "ES384", "PS256"]
@@ -46,74 +47,102 @@ DEV_SECRET_KEY = "dev-only-change-me"
 
 def check_auth_settings(settings: Settings) -> None:
     """Fail fast on configurations that would leave the API open or unable to verify tokens."""
+    for problem in auth_problems(settings):
+        raise RuntimeError(problem.text)
+
+
+def auth_problems(settings: Settings) -> list[Problem]:
+    """Every such configuration, the first being the one `check_auth_settings` refuses to start with."""
+    out: list[Problem] = []
+
+    def refuse(setting: str, text: str) -> None:
+        out.append(Problem(setting, text))
+
     if settings.auth_mode == "dev" and (settings.env in ("staging", "prod") or settings.edition == "hosted"):
-        raise RuntimeError(
+        refuse(
+            "auth_mode",
             "AGENTCANVAS_AUTH_MODE=dev gives every request admin rights; set AGENTCANVAS_AUTH_MODE=oidc "
-            "with AGENTCANVAS_OIDC_ISSUER and AGENTCANVAS_OIDC_AUDIENCE for staging, prod or the hosted edition"
+            "with AGENTCANVAS_OIDC_ISSUER and AGENTCANVAS_OIDC_AUDIENCE for staging, prod or the hosted edition",
         )
     if settings.auth_mode in ("oidc", "matura") and not (settings.oidc_issuer and settings.oidc_audience):
-        raise RuntimeError(
-            f"AGENTCANVAS_AUTH_MODE={settings.auth_mode} needs AGENTCANVAS_OIDC_ISSUER and AGENTCANVAS_OIDC_AUDIENCE"
+        refuse(
+            "oidc_issuer",
+            f"AGENTCANVAS_AUTH_MODE={settings.auth_mode} needs AGENTCANVAS_OIDC_ISSUER and AGENTCANVAS_OIDC_AUDIENCE",
         )
     if settings.session_mode == "cookie" and settings.auth_mode not in PROVIDER_MODES:
-        raise RuntimeError(
+        refuse(
+            "session_mode",
             "AGENTCANVAS_SESSION_MODE=cookie signs people in through an identity provider: it needs "
-            f"AGENTCANVAS_AUTH_MODE=oidc or saml (it is {settings.auth_mode})"
+            f"AGENTCANVAS_AUTH_MODE=oidc or saml (it is {settings.auth_mode})",
         )
     if settings.auth_mode == "saml":
         from agentcanvas.security import saml
 
-        saml.check_settings(settings)
+        try:
+            saml.check_settings(settings)
+        except RuntimeError as exc:
+            refuse("saml", str(exc))
     if (
         settings.session_mode == "cookie"
         and settings.auth_mode == "oidc"
         and not (settings.oidc_client_id and settings.oidc_client_secret)
     ):
-        raise RuntimeError(
+        refuse(
+            "oidc_client_secret",
             "AGENTCANVAS_SESSION_MODE=cookie signs people in as a confidential client: set AGENTCANVAS_OIDC_CLIENT_ID "
-            "and AGENTCANVAS_OIDC_CLIENT_SECRET (a client whose redirect URI is <public URL>/api/v1/auth/callback)"
+            "and AGENTCANVAS_OIDC_CLIENT_SECRET (a client whose redirect URI is <public URL>/api/v1/auth/callback)",
         )
     web = (settings.public_url or next(iter(settings.cors_origins), "")).rstrip("/")
     if settings.session_mode == "cookie" and settings.env in ("staging", "prod") and not web.startswith("https://"):
-        raise RuntimeError(
+        refuse(
+            "public_url",
             "AGENTCANVAS_SESSION_MODE=cookie in staging or prod needs AGENTCANVAS_PUBLIC_URL on https: the session "
-            "cookie is Secure only there"
+            "cookie is Secure only there",
         )
     if settings.auth_mode == "matura" and settings.matura_url and not settings.matura_client_secret:
-        raise RuntimeError("AGENTCANVAS_MATURA_URL needs AGENTCANVAS_MATURA_CLIENT_SECRET to read the change feed")
+        refuse(
+            "matura_client_secret",
+            "AGENTCANVAS_MATURA_URL needs AGENTCANVAS_MATURA_CLIENT_SECRET to read the change feed",
+        )
     production = settings.env in ("staging", "prod") or settings.edition == "hosted"
     # real sign-in means real people's data whatever AGENTCANVAS_ENV says (left unset, it is "dev"): the key signs
     # links and sessions and, without a KMS, wraps the secrets' keys (L4). Only the test suite's "test" is let off
     signed_in = settings.auth_mode != "dev" and settings.env != "test"
     if (production or signed_in) and (settings.secret_key == DEV_SECRET_KEY or len(settings.secret_key) < 32):
-        raise RuntimeError(
+        refuse(
+            "secret_key",
             "AGENTCANVAS_SECRET_KEY is the development default or shorter than 32 characters; set 64+ random "
-            "characters for staging, prod, the hosted edition or any sign-in other than local mode"
+            "characters for staging, prod, the hosted edition or any sign-in other than local mode",
         )
     if settings.edition == "hosted" and settings.script_execution not in ("docker", "langsmith", "remote"):
-        raise RuntimeError(
+        refuse(
+            "script_execution",
             "the hosted edition runs workspace scripts in a sandbox: set AGENTCANVAS_SCRIPT_EXECUTION=remote "
-            "(the sandbox service), docker or langsmith"
+            "(the sandbox service), docker or langsmith",
         )
     if (
         settings.env in ("staging", "prod")
         and settings.script_execution in ("inprocess", "subprocess")
         and not settings.allow_unisolated_scripts
     ):
-        raise RuntimeError(
+        refuse(
+            "script_execution",
             f"AGENTCANVAS_SCRIPT_EXECUTION={settings.script_execution} runs workspace code as the API's own user, with "
             "its database password and keys in reach: set it to remote (the sandbox service), docker or langsmith, "
-            "or AGENTCANVAS_ALLOW_UNISOLATED_SCRIPTS=true when only people you trust edit workspaces"
+            "or AGENTCANVAS_ALLOW_UNISOLATED_SCRIPTS=true when only people you trust edit workspaces",
         )
     if settings.sandbox_mcp and settings.script_execution not in ("docker", "remote"):
-        raise RuntimeError(
+        refuse(
+            "sandbox_mcp",
             "AGENTCANVAS_SANDBOX_MCP runs local app connectors in the sandbox, which needs "
-            f"AGENTCANVAS_SCRIPT_EXECUTION=docker or remote (it is {settings.script_execution})"
+            f"AGENTCANVAS_SCRIPT_EXECUTION=docker or remote (it is {settings.script_execution})",
         )
     if settings.script_execution == "remote" and not (settings.sandbox_url and settings.sandbox_token):
-        raise RuntimeError(
-            "AGENTCANVAS_SCRIPT_EXECUTION=remote needs AGENTCANVAS_SANDBOX_URL and AGENTCANVAS_SANDBOX_TOKEN"
+        refuse(
+            "sandbox_url",
+            "AGENTCANVAS_SCRIPT_EXECUTION=remote needs AGENTCANVAS_SANDBOX_URL and AGENTCANVAS_SANDBOX_TOKEN",
         )
+    return out
 
 
 class Authenticator:

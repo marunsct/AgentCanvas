@@ -55,7 +55,7 @@ from agentcanvas.runtime.admission import Admission
 from agentcanvas.runtime.event_stream import EventStream
 from agentcanvas.runtime.paused import DatabasePaused, DatabaseReplies, MemoryPaused
 from agentcanvas.runtime.runner import Runner, StartCheck
-from agentcanvas.security import run_content
+from agentcanvas.security import profile, run_content
 from agentcanvas.security.auth import check_auth_settings
 from agentcanvas.security.kms import Keyring
 from agentcanvas.services import (
@@ -180,6 +180,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     configure_logging(json=settings.log_json, level=logging.getLevelNamesMapping()[settings.log_level.upper()])
     for event, hint in setting_warnings(settings, os.environ):  # a misspelt name, SMTP without a sender
         log.warning(event, hint=hint)
+    profile.check(settings)  # AGENTCANVAS_PROFILE=enterprise: every setting that is not strict, at once
     check_auth_settings(settings)
     default_registry()  # a malformed AGENTCANVAS_MODEL_PRICES stops the start, not the first run that needs a price
 
@@ -211,8 +212,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "hides every row: a connection pooler dropped the startup option. Run `python -m "
                 "agentcanvas.db.app_role` as the owner (it gives the API's role that default), or connect directly"
             )
+        await profile.check_database(settings, db.engine)  # enterprise: a role held by row-level security
+        # where the database role must not skip row-level security, a server whose role does refuses to start
+        rls_required = profile.enforced(settings) or (
+            settings.auth_mode == "matura" and settings.env in ("staging", "prod")
+        )
         if db.replica is not None:
-            db.replica.refuses_bypass = settings.auth_mode == "matura" and settings.env in ("staging", "prod")
+            db.replica.refuses_bypass = rls_required
             await db.replica.check()  # one that does not answer does not stop the start: its reads go to the database
             if db.replica.hides_rows:
                 raise RuntimeError(
@@ -229,11 +235,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await retire_dev_user(s)
         if await bypasses_policies(db.engine) or (db.replica is not None and db.replica.bypasses):
             # row-level security keeps organisations apart in every sign-in mode (db/rls.py); a superuser or BYPASSRLS
-            # role skips it. Matura's contract makes it the tenant boundary: there a production server refuses
+            # role skips it. A production server in Matura mode (its contract makes it the tenant boundary) and one
+            # in the enterprise profile refuse to start with such a role
             hint = "connect the API as an ordinary role (NOSUPERUSER NOBYPASSRLS); keep the owner for migrations"
-            if settings.auth_mode == "matura" and settings.env in ("staging", "prod"):
+            if rls_required:
                 raise RuntimeError(f"the database role bypasses row-level security: {hint}")
             log.warning("rls.bypassed", hint=hint)
+        if profile.enforced(settings):
+            log.info("profile.enforced", profile=settings.profile)
+            if orgs := await profile.longer_retentions(settings, db):
+                log.warning(
+                    "profile.retention_shortened", org_ids=orgs, days=settings.retention_days,
+                    hint="these organisations asked to keep conversations longer than AGENTCANVAS_RETENTION_DAYS, the "
+                    "most in this profile: their older ones are deleted",
+                )  # fmt: skip
         app.state.db = db
         # where attached files and export archives keep their bytes (OPS-5a); None: in the database
         app.state.blobs = blob.from_settings(settings)

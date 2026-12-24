@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from agentcanvas import licensing, version
 from agentcanvas.adapters import installed_adapters
+from agentcanvas.security import profile
 
 router = APIRouter(tags=["server"])
 
@@ -88,6 +89,7 @@ async def server_settings(request: Request) -> list[ServerSetting]:
     )  # fmt: skip
     rows = [
         ("Server", "Environment", s.env, "AGENTCANVAS_ENV"),
+        ("Server", "Security profile", profile.describe(s), "AGENTCANVAS_PROFILE"),
         ("Server", "Edition", s.edition, "AGENTCANVAS_EDITION"),
         ("Server", "Database", database, "DATABASE_URL"),
         (

@@ -13,6 +13,10 @@ item, and names the setting that closes each gap. `ERROR` lines (a combination t
 database it cannot reach) make it exit 1; `WARN` lines are the gaps below. Keep its output with your change record:
 it is evidence of how the server was configured on that day.
 
+`AGENTCANVAS_PROFILE=enterprise` makes H1, H2, H4, H10, H12, H13, H15, H17, H18, H19, H22 and H25 conditions of
+starting: the server refuses to start while one is not met
+([The enterprise profile](../user-guide/security.md#the-enterprise-profile)). The others stay yours to set.
+
 The **doctor** column names the line of `--security` that checks an item; items with none are yours to check, and
 say how. Settings are environment variables ([Server settings](../user-guide/server-settings.md)); Helm values are in
 `infra/helm/agentcanvas/values.yaml`.

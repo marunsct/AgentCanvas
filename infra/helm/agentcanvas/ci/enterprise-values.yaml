@@ -1,0 +1,9 @@
+# On top of test-values.yaml: the enterprise profile, with the worker tier (docs/user-guide/security.md, "The enterprise
+# profile"). The Secret also holds AGENTCANVAS_KMS_KEY and AGENTCANVAS_OIDC_CLIENT_SECRET, and its DATABASE_URL names the
+# role the migrate Job makes (APP_DB_USER), whose owner's credentials only that Job reads.
+secrets: { migrateExistingSecret: agentcanvas-migrate }
+config:
+  profile: enterprise
+  extraEnv:
+    AGENTCANVAS_PUBLIC_URL: https://agentcanvas.example.com
+worker: { enabled: true }
