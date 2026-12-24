@@ -622,15 +622,21 @@ export function Gates({ wfId }: { wfId: string }) {
   const [regression, setRegression] = useState("");
   const [kappa, setKappa] = useState("");
   const save = useMutation({
-    mutationFn: () => apiFetch<GateOut>(`/workflows/${wfId}/gates/${environment}`, {
-      method: "PUT",
-      json: {
-        dataset_id: dataset || datasets.data?.[0]?.id,
-        min_scores: Object.fromEntries(Object.entries(mins).filter(([, v]) => v.trim()).map(([k, v]) => [k, Number(v)])),
-        max_regression: regression.trim() ? Number(regression) / 100 : null,
-        judge_min_kappa: kappa.trim() ? Number(kappa) : null,
-      },
-    }),
+    mutationFn: () => {
+      // the form has no red-team inputs: send the gate's own, or the PUT would clear its red-team condition
+      const now = list.data?.find((g) => g.environment === environment);
+      return apiFetch<GateOut>(`/workflows/${wfId}/gates/${environment}`, {
+        method: "PUT",
+        json: {
+          dataset_id: dataset || datasets.data?.[0]?.id,
+          min_scores: Object.fromEntries(Object.entries(mins).filter(([, v]) => v.trim()).map(([k, v]) => [k, Number(v)])),
+          max_regression: regression.trim() ? Number(regression) / 100 : null,
+          judge_min_kappa: kappa.trim() ? Number(kappa) : null,
+          red_team_min: now?.red_team_min ?? null,
+          red_team_days: now?.red_team_days ?? null,
+        },
+      });
+    },
     onSuccess: () => void qc.invalidateQueries({ queryKey: key }),
   });
   const remove = useMutation({ mutationFn: (env: string) => apiFetch(`/workflows/${wfId}/gates/${env}`, { method: "DELETE" }), onSuccess: () => void qc.invalidateQueries({ queryKey: key }) });

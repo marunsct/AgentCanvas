@@ -27,7 +27,7 @@ vi.mock("../api/client", () => ({
       return [{ id: "aq1", name: "Triage", rubric: [{ name: "helpful", scale: 5 }, { name: "on topic", scale: 2 }] }];
     }
     if (path === "/workflows/wf1/gates") {
-      return [{ id: "g1", environment: "prod", dataset_id: "ds1", min_scores: {}, evaluators: ["polite", "greets"], judge_min_kappa: 0.6 }];
+      return [{ id: "g1", environment: "prod", dataset_id: "ds1", min_scores: {}, evaluators: ["polite", "greets"], judge_min_kappa: 0.6, red_team_min: 0.9, red_team_days: 14 }];
     }
     if (path === "/workflows/wf1/datasets") return [{ id: "ds1", name: "Golden" }];
     if (path === "/workflows/wf1/deployments") return [{ id: "d1", environment: "prod", semver: "1.0.0", active: true }];
@@ -97,6 +97,8 @@ it("shows a gate's judges with their calibration, and saves the minimum kappa", 
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save gate" })); });
   const [[method, path, body]] = sent;
   expect([method, path, (body as { judge_min_kappa: number }).judge_min_kappa]).toEqual(["PUT", "/workflows/wf1/gates/prod", 0.7]);
+  // the form has no red-team inputs: saving keeps the gate's red-team condition instead of clearing it
+  expect(body).toMatchObject({ red_team_min: 0.9, red_team_days: 14 });
 });
 
 it("shows each online evaluator's calibration on Production", async () => {
