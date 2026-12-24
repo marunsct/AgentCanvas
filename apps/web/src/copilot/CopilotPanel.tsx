@@ -1,5 +1,5 @@
 /** The Copilot panel (S14): chat about the open workflow; its changes appear on the canvas to accept or reject. */
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { can, useCan, useMe } from "../api/session";
 import { useEditor } from "../editor/store";
@@ -207,12 +207,14 @@ function SettingChanges({ changes }: { changes: { path: string; before: unknown;
   );
 }
 
-/** A proposed file: a new one whole, a changed one as the lines it removes and adds. */
+/** A proposed file: a new one whole, a changed one as the lines it removes and adds (worked out once it is opened,
+ * and once per file: the panel renders on every streamed word). */
 function FilePreview({ before, content }: { before: string | null; content: string }) {
-  const lines = before == null ? null : lineDiff(before, content);
+  const [open, setOpen] = useState(false);
+  const lines = useMemo(() => (open && before != null ? lineDiff(before, content) : null), [open, before, content]);
   return (
-    <details className="file-preview">
-      <summary className="small">{lines ? "Show the changes" : "Show the code"}</summary>
+    <details className="file-preview" onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
+      <summary className="small">{before != null ? "Show the changes" : "Show the code"}</summary>
       {lines
         ? <pre className="json small file-diff">{lines.map((l, i) => (
             <span key={i} className={l.kind === "+" ? "diff-add" : l.kind === "-" ? "diff-del" : undefined}>{l.kind} {l.text}{"\n"}</span>
@@ -247,7 +249,7 @@ export function CopilotPanel() {
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
     const t = text.trim();
-    if (!t) return;
+    if (!t || busy) return; // typed while it answers: kept in the box until the answer ends
     setText("");
     follow(); // sending: show the answer as it comes, wherever the log was scrolled
     void useCopilot.getState().send(t, mode);
@@ -342,8 +344,9 @@ export function CopilotPanel() {
       )}
 
       <form className="copilot-input" onSubmit={submit}>
-        <textarea aria-label="Message the Copilot" rows={2} value={text} disabled={busy}
-          placeholder={mode === "build" ? "What should this workflow do?" : "Ask about this workflow"}
+        <textarea aria-label="Message the Copilot" rows={2} value={text}
+          placeholder={busy ? "Type your next message; send it when this answer ends"
+            : mode === "build" ? "What should this workflow do?" : "Ask about this workflow"}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) submit(e); }} />
         <div className="row gap">

@@ -12,6 +12,40 @@ describe("Copilot code diff (S17)", () => {
   });
 });
 
+describe("Copilot code diff on long files (AIQ-12)", () => {
+  const file = (n: number) => Array.from({ length: n }, (_, i) => `line ${i}`);
+
+  it("finds a small change in a long file quickly, without showing the whole file as replaced", () => {
+    const before = file(20_000);
+    const after = [...before];
+    after[10_000] = "changed";
+    after.splice(15_000, 0, "inserted");
+    const started = performance.now();
+    const d = lineDiff(before.join("\n") + "\n", after.join("\n") + "\n");
+    expect(performance.now() - started).toBeLessThan(1_000);
+    const changes = d.filter((l) => l.kind !== "same").map((l) => `${l.kind}:${l.text}`);
+    expect(changes).toEqual(["del:line 10000", "add:changed", "add:inserted"]);
+    expect(d.length).toBe(20_002);
+  });
+
+  it("gives the fewest changes, also when lines repeat", () => {
+    const show = (a: string, b: string) => lineDiff(a, b).map((l) => `${l.kind[0]}${l.text}`).join(" ");
+    expect(show("a\nb\nc\na\nb\nb\na\n", "c\nb\na\nb\na\nc\n").split(" ").filter((x) => x[0] !== "s")).toHaveLength(5);
+    expect(show("x\n", "")).toBe("dx");
+    expect(show("a\nb\n", "b\na\n").split(" ").filter((x) => x[0] !== "s")).toHaveLength(2);
+    // every line of both sides is there, in order
+    const d = lineDiff("a\nb\nc\nd\ne\n", "a\nx\nc\ny\ne\nz\n");
+    expect(d.filter((l) => l.kind !== "add").map((l) => l.text)).toEqual(["a", "b", "c", "d", "e"]);
+    expect(d.filter((l) => l.kind !== "del").map((l) => l.text)).toEqual(["a", "x", "c", "y", "e", "z"]);
+  });
+
+  it("shows a change too big to work out as removed, then added", () => {
+    const before = file(3_000), after = file(3_000).map((l) => l + "!");
+    const d = lineDiff(before.join("\n"), after.join("\n"));
+    expect(d.slice(0, 3_000).every((l) => l.kind === "del") && d.slice(3_000).every((l) => l.kind === "add")).toBe(true);
+  });
+});
+
 describe("starter code (S17)", () => {
   it("knows the folder of shared and per-workflow files", () => {
     expect(kindOf("scripts/a.py")).toBe("scripts");
