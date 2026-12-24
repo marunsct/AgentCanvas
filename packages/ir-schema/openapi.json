@@ -34792,7 +34792,7 @@
     "/v1/mcp-registry/probe": {
       "post": {
         "description": "How a remote MCP server signs in, asked of the server itself: none, each person signs in (OAuth: whether\nAgentCanvas registers itself or an admin enters a client first), or a key in a header. Sends no credentials.",
-        "operationId": "probe_server_v1_mcp_registry_probe_post",
+        "operationId": "probe_mcp_server_v1_mcp_registry_probe_post",
         "parameters": [
           {
             "description": "organisation to act in (default: last used)",
@@ -34860,7 +34860,7 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Probe Server",
+        "summary": "Probe Mcp Server",
         "tags": [
           "catalog"
         ]
