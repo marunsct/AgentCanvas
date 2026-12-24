@@ -27,7 +27,13 @@ depends_on: str | Sequence[str] | None = None
 
 POLICY = "agentcanvas_tenant"
 TABLE = "org_model"
-CONDITION = "current_setting('agentcanvas.all_tenants', true) = 'on' OR org_id = current_setting('matura.tenant_id', true)"  # copied, as in a3c7e9b1d5f2
+TABLES: dict[str, tuple[str, None]] = {TABLE: ("org_id", None)}  # copied, as in a3c7e9b1d5f2
+
+
+def _condition(table: str) -> str:
+    column, _ = TABLES[table]
+    own = f"{column} = current_setting('matura.tenant_id', true)"
+    return f"current_setting('agentcanvas.all_tenants', true) = 'on' OR {own}"
 
 
 def upgrade() -> None:
@@ -66,7 +72,7 @@ def upgrade() -> None:
         op.execute(f'ALTER TABLE "{TABLE}" ENABLE ROW LEVEL SECURITY')
         op.execute(f'ALTER TABLE "{TABLE}" FORCE ROW LEVEL SECURITY')
         op.execute(f'DROP POLICY IF EXISTS {POLICY} ON "{TABLE}"')
-        op.execute(f'CREATE POLICY {POLICY} ON "{TABLE}" USING ({CONDITION})')
+        op.execute(f'CREATE POLICY {POLICY} ON "{TABLE}" USING ({_condition(TABLE)})')
 
 
 def downgrade() -> None:
