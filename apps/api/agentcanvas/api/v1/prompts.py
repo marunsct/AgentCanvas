@@ -63,13 +63,13 @@ class PromptPatch(BaseModel):
     description: str = Field(max_length=MAX_DESCRIPTION)
 
 
-class VersionIn(BaseModel):
+class PromptVersionIn(BaseModel):
     text: str = Field(min_length=1, max_length=MAX_TEXT)
     message: str = Field("", max_length=MAX_MESSAGE, description="what changed")
     labels: Labels = Field(default_factory=list, max_length=MAX_LABELS, description="labels to move to it")
 
 
-class VersionOut(BaseModel):
+class PromptVersionOut(BaseModel):
     number: int
     text: str
     message: str
@@ -78,35 +78,35 @@ class VersionOut(BaseModel):
     created_at: datetime
 
 
-class VersionPage(BaseModel):
-    items: list[VersionOut]
+class PromptVersionPage(BaseModel):
+    items: list[PromptVersionOut]
     next_cursor: str | None = None
 
 
-class LabelIn(BaseModel):
+class PromptLabelIn(BaseModel):
     version: int = Field(ge=1, description="the version the label points at from now on")
 
 
-class DiffOut(BaseModel):
+class PromptDiffOut(BaseModel):
     a: int
     b: int
     lines: list[str] = Field(description="unified diff lines from version a to version b (empty: the same text)")
 
 
-class UsedBlock(BaseModel):
+class PromptUsedBlock(BaseModel):
     node_id: str
     block: str = Field(description="the block's name (inside subflows: their names first, '/' between)")
     field: str
     label: str
 
 
-class UsedDraft(BaseModel):
+class PromptUsedDraft(BaseModel):
     workflow_id: str
     workflow_name: str
-    blocks: list[UsedBlock]
+    blocks: list[PromptUsedBlock]
 
 
-class UsedDeployment(BaseModel):
+class PromptUsedDeployment(BaseModel):
     deployment_id: str
     environment: str
     workflow_id: str
@@ -115,12 +115,12 @@ class UsedDeployment(BaseModel):
     versions: list[int] = Field(description="the prompt's versions the published workflow version holds")
 
 
-class UsageOut(BaseModel):
-    drafts: list[UsedDraft] = Field(description="workflows whose draft names the prompt: their test runs use it")
-    deployments: list[UsedDeployment] = Field(description="deployments that run a version published with its text")
+class PromptUsageOut(BaseModel):
+    drafts: list[PromptUsedDraft] = Field(description="workflows whose draft names it: their test runs use it")
+    deployments: list[PromptUsedDeployment] = Field(description="deployments running a version published with its text")
 
 
-class SyncOut(BaseModel):
+class PromptSyncOut(BaseModel):
     changed: list[str] = Field(description="the blocks whose text was brought up to date (top-level block ids)")
     version: int = Field(description="the draft's version after it (If-Match)")
 
@@ -130,12 +130,12 @@ def _out(row: Prompt) -> PromptOut:
                      labels=dict(row.labels or {}), updated_at=row.updated_at)  # fmt: skip
 
 
-def _version(row: Prompt, v: PromptVersion) -> VersionOut:
+def _version(row: Prompt, v: PromptVersion) -> PromptVersionOut:
     labels = sorted(k for k, n in (row.labels or {}).items() if n == v.number)
     if v.number == row.latest:
         labels = ["latest", *labels]
-    return VersionOut(number=v.number, text=v.text, message=v.message or "", labels=labels, created_by=v.created_by,
-                      created_at=v.created_at)  # fmt: skip
+    return PromptVersionOut(number=v.number, text=v.text, message=v.message or "", labels=labels,
+                            created_by=v.created_by, created_at=v.created_at)  # fmt: skip
 
 
 async def _by(session: AsyncSession, user: CurrentUser) -> str | None:
@@ -210,31 +210,31 @@ async def delete_prompt(
     return Response(status_code=204)
 
 
-@router.get(BASE + "/{prompt_name}/versions", response_model=VersionPage)
+@router.get(BASE + "/{prompt_name}/versions", response_model=PromptVersionPage)
 async def list_prompt_versions(
     project_id: str,
     prompt_name: str = NAME,
     limit: int = Query(50, ge=1, le=200),
     cursor: str | None = paging.cursor_query(),
     session: AsyncSession = Depends(get_session),
-) -> VersionPage:
+) -> PromptVersionPage:
     """A prompt's versions, newest first, with their text."""
     svc = PromptService(session)
     row = await svc.get(project_id, prompt_name)
     rows = await svc.versions(row, limit + 1, paging.int_cursor(cursor))
     found, next_cursor = paging.page(rows, limit, lambda v: str(v.number))
-    return VersionPage(items=[_version(row, v) for v in found], next_cursor=next_cursor)
+    return PromptVersionPage(items=[_version(row, v) for v in found], next_cursor=next_cursor)
 
 
-@router.post(BASE + "/{prompt_name}/versions", response_model=VersionOut, status_code=201)
+@router.post(BASE + "/{prompt_name}/versions", response_model=PromptVersionOut, status_code=201)
 async def add_prompt_version(
     project_id: str,
-    body: VersionIn,
+    body: PromptVersionIn,
     request: Request,
     prompt_name: str = NAME,
     session: AsyncSession = Depends(get_session),
     user: CurrentUser = Depends(current_user),
-) -> VersionOut:
+) -> PromptVersionOut:
     """Save the prompt's next version (409 when its text is the newest version's), moving `labels` to it. Drafts
     whose blocks follow 'latest' or a moved label use it in their next test run; published versions do not change."""
     svc = PromptService(session)
@@ -246,13 +246,13 @@ async def add_prompt_version(
     return _version(await svc.get(project_id, prompt_name), v)
 
 
-@router.get(BASE + "/{prompt_name}/versions/{version}", response_model=VersionOut)
+@router.get(BASE + "/{prompt_name}/versions/{version}", response_model=PromptVersionOut)
 async def get_prompt_version(
     project_id: str,
     prompt_name: str = NAME,
     version: int = Path(ge=1),
     session: AsyncSession = Depends(get_session),
-) -> VersionOut:
+) -> PromptVersionOut:
     svc = PromptService(session)
     row = await svc.get(project_id, prompt_name)
     return _version(row, await svc.version(row, version))
@@ -261,7 +261,7 @@ async def get_prompt_version(
 @router.put(BASE + "/{prompt_name}/labels/{label}", response_model=PromptOut)
 async def set_prompt_label(
     project_id: str,
-    body: LabelIn,
+    body: PromptLabelIn,
     request: Request,
     prompt_name: str = NAME,
     label: str = LABEL,
@@ -287,39 +287,39 @@ async def delete_prompt_label(
     return Response(status_code=204)
 
 
-@router.get(BASE + "/{prompt_name}/diff", response_model=DiffOut)
+@router.get(BASE + "/{prompt_name}/diff", response_model=PromptDiffOut)
 async def diff_prompt_versions(
     project_id: str,
     prompt_name: str = NAME,
     a: int = Query(ge=1, description="the older version"),
     b: int = Query(ge=1, description="the newer version"),
     session: AsyncSession = Depends(get_session),
-) -> DiffOut:
+) -> PromptDiffOut:
     """What changed from version a to version b."""
     svc = PromptService(session)
     row = await svc.get(project_id, prompt_name)
-    return DiffOut(a=a, b=b, lines=await svc.diff(row, a, b))
+    return PromptDiffOut(a=a, b=b, lines=await svc.diff(row, a, b))
 
 
-@router.get(BASE + "/{prompt_name}/usage", response_model=UsageOut)
+@router.get(BASE + "/{prompt_name}/usage", response_model=PromptUsageOut)
 async def prompt_usage(
     project_id: str, prompt_name: str = NAME, session: AsyncSession = Depends(get_session)
-) -> UsageOut:
+) -> PromptUsageOut:
     """Where the prompt is used: workflows' drafts that name it, and live deployments published with its text."""
     svc = PromptService(session)
     await svc.get(project_id, prompt_name)
-    return UsageOut.model_validate(await svc.usage(project_id, prompt_name))
+    return PromptUsageOut.model_validate(await svc.usage(project_id, prompt_name))
 
 
-@router.post("/workflows/{wf_id}/prompts/sync", response_model=SyncOut)
+@router.post("/workflows/{wf_id}/prompts/sync", response_model=PromptSyncOut)
 async def sync_prompts(
     wf_id: str, request: Request, session: AsyncSession = Depends(get_session), svc: WorkflowService = Depends(service)
-) -> SyncOut:
+) -> PromptSyncOut:
     """Copy into the draft's blocks the text their saved prompts' labels point at now, and note those versions: what
     saving a version or publishing does first. An edit of the draft like any other."""
     view, changed = await sync_draft(svc, session, wf_id)
     note(request, blocks=changed)
-    return SyncOut(changed=changed, version=view.row.version)
+    return PromptSyncOut(changed=changed, version=view.row.version)
 
 
 async def sync_draft(svc: WorkflowService, session: AsyncSession, wf_id: str) -> tuple[WorkflowView, list[str]]:
