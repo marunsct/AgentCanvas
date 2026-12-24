@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agentcanvas import i18n
 from agentcanvas.api.audit import note, payload_hash
 from agentcanvas.api.deps import CurrentUser, get_session, get_settings_dep
-from agentcanvas.api.v1.runs import _not_your_own, _thread, _thread_target, runner
+from agentcanvas.api.v1.runs import _not_your_own, _thread, _thread_target, resume_as, runner
 from agentcanvas.db import rls
 from agentcanvas.db.models import (
     AppUser,
@@ -195,7 +195,8 @@ async def decide_by_link(
          payload_sha256=payload_hash(value))  # fmt: skip
     wf, target_kw = await _thread_target(session, settings, t)
     h = await r.start(
-        wf, thread_id=t.id, resume=ResumeSpec(value, task.id), user_id=uid, decided_by=uid, **target_kw
+        wf, thread_id=t.id, resume=ResumeSpec(value, task.id), user_id=uid, decided_by=uid, **target_kw,
+        **await resume_as(session, t),
     )  # fmt: skip
     return Response(
         json.dumps({"run_id": h.run_id, "thread_id": h.thread_id, "action": found.link.action}),

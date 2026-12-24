@@ -350,6 +350,11 @@ class TestRunIn(BaseModel):
     __test__ = False
     ids: list[str] | None = Field(default=None, description="run only these cases (default: all)")
     version: str | None = Field(default=None, description="run against a version instead of the draft")
+    outcome: bool = Field(
+        default=False,
+        description="also go on past each approval, as if it was approved, and say what the case would send (`outcome` "
+        "of its result). Nothing is sent, and pass or fail stays what the case expects",
+    )
 
 
 class TestRunOut(BaseModel):
@@ -434,6 +439,7 @@ async def run_test_cases(
         lambda given: _context(wf, given, user),
         user_id=user.id,
         record=body.version is None,
+        outcome=body.outcome,
     )
     passed = sum(r.passed for r in results)
     return TestRunOut(passed=passed, failed=len(results) - passed, results=results)

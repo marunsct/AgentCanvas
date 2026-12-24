@@ -322,6 +322,13 @@ async def _thread_target(
     return (await svc.get(t.workflow_id)).workflow, {}
 
 
+async def resume_as(session: AsyncSession, t: Thread) -> dict[str, Any]:
+    """How a decision continues a conversation of a test run: as a test, so its steps go on showing what they would
+    send. Without it, approving a saved test's pause in the Inbox sent its sample e-mail for real."""
+    q = select(Run.origin).where(Run.thread_id == t.id).order_by(Run.started_at.desc(), Run.id.desc()).limit(1)
+    return {"origin": "test"} if t.deployment_id is None and await session.scalar(q) == "test" else {}
+
+
 async def handover_target(
     session: AsyncSession, settings: Settings, thread_id: str, version_id: str | None
 ) -> tuple[Workflow, dict[str, Any]]:
@@ -845,6 +852,7 @@ async def resume_thread(
         mode="debug" if body.pins or body.mocks or body.dry_run else "normal",
         **_debug(wf, body, "debug"),
         **target_kw,
+        **await resume_as(session, t),
     )
     return _respond(r, h, body.stream)
 
@@ -1124,5 +1132,6 @@ async def decide(
         user_id=user.id,
         decided_by=user.id,
         **target_kw,
+        **await resume_as(session, t),
     )
     return _respond(r, h, stream)
