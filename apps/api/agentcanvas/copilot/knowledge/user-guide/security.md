@@ -69,9 +69,9 @@ providers use TLS as you configure them (`sslmode` in `DATABASE_URL`; providers'
   server without it says so in its log.
 - **Keys and tokens people present** are stored only as hashes (SHA-256), found by their hash and compared in
   constant time: deployment API keys, personal API tokens, the SCIM token, web sessions, webhook secret addresses,
-  export download links and share links. A share link's token is also kept encrypted with the organisation's data
-  key, so a builder can copy the link again. The paths that carry such a token (`/s/…`, `/v1/share/…`,
-  `/v1/hooks/…/…`, `/v1/exports/…`) show it as `***` in the API's and the web server's access logs (Referer
+  export download links, share links and form links. A share link's or form link's token is also kept encrypted
+  with the organisation's data key, so a builder can copy the link again. The paths that carry such a token
+  (`/s/…`, `/v1/share/…`, `/f/…`, `/v1/forms/…`, `/v1/hooks/…/…`, `/v1/exports/…`) show it as `***` in the API's and the web server's access logs (Referer
   included), in audit entries and in traces.
 - **Errors from addresses people type.** A **Test** button's failure (a model's address and key) says the error's
   kind, the HTTP status and a fixed hint, never what the server answered, so an address field cannot be used to read
@@ -118,7 +118,7 @@ security.
   deployment until an admin releases the hold; schedules and webhooks skip meanwhile ([Settings](settings.md#settings)).
 - **Programmatic access**: personal API tokens act as their owner with the lower of the two roles; each published
   deployment has its own API key, which can be rotated; public calls are rate-limited per deployment, webhook,
-  project and share-link visitor ([API tokens](accounts.md#api-tokens)).
+  project, share-link visitor and form visitor ([API tokens](accounts.md#api-tokens)).
 - **Allowed networks**: an admin can accept the organisation's requests only from listed networks, for every kind of
   credential, sign-ins, API tokens, deployment keys, share links and SCIM alike
   ([Allowed networks](accounts.md#allowed-networks)).
@@ -199,6 +199,7 @@ below is the services **you** choose, each of which processes data under your ow
 | **Your OpenTelemetry collector** | the server's own request, database and outgoing-call spans | only when the operator sets `OTEL_EXPORTER_OTLP_ENDPOINT` |
 | **Tools, app connectors, MCP servers, other agents (A2A), web pages** | what the workflow sends them | only those a builder adds to a workflow or a knowledge base |
 | **Mail servers, chat tools and web services that steps act on** (Send email, Post message to Slack or Teams, Add row to a webhook, HTTP request) | the e-mail, message, row or request the step builds from the run's data | only live runs of workflows with such a step; test runs, experiments and dry runs only preview ([Steps that act](actions.md)) |
+| **Your mail server or mail service** (an IMAP mailbox; Mailgun, SendGrid or Postmark inbound) | AgentCanvas signs in to the mailbox and reads new mail; the services post the mail they receive | only for e-mail triggers a builder makes ([Triggers](publish.md#triggers)) |
 | **GitHub** | a workflow's files | only when a builder connects a workflow to a repository |
 | **The MCP registry** (`registry.modelcontextprotocol.io`, or the one the operator sets) | the words a builder searches for; nothing about your workflows or people | only when someone opens **Browse the MCP registry**; `AGENTCANVAS_MCP_REGISTRY_URL` empty, or the organisation's *MCP registry* limit off, stops it ([Browse the MCP registry](agents-and-connectors.md#browse-the-mcp-registry)) |
 | **Visitors' browsers' speech services** (Google's in Chrome, Apple's in Safari) | what a visitor says into a share link's chat page | only on links whose builder switched voice on, and only when the visitor presses the microphone; the browser sends it, not AgentCanvas ([Voice](publish.md#share-as-an-app-or-a-chat-widget)) |

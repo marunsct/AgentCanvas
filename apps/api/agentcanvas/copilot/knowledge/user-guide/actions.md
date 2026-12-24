@@ -149,6 +149,11 @@ delete them; everyone in the project can see which exist. The form says where to
 
 - **E-mail (SMTP server):** the mail server's host and port, encryption (STARTTLS on port 587 or TLS on 465), the
   user name and password, and the address to send as.
+- **Mailbox (IMAP, for e-mail triggers):** the mail server (for Gmail `imap.gmail.com` with an app password; for
+  Outlook / Microsoft 365 `outlook.office365.com`, if your admin allows IMAP), encryption (TLS on port 993 or
+  STARTTLS on 143; never without), the user name and password, and the mailbox's address (shown on the triggers
+  that read it). It is not offered to steps: [e-mail triggers](publish.md#triggers) read it, leaving mail unread.
+  **Test** signs in and opens the inbox.
 - **Web API sign-in:** a bearer token, an API key in a header you name, or a user name and password, and **only for
   these hosts**: the key is sent to those hosts (and their subdomains) only, never to another address a step names.
   Adding a host later asks for the key again. An optional test address is called by **Test**.

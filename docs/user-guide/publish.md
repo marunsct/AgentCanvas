@@ -3,7 +3,7 @@
 Shipping starts in the editor: saved test cases on the **Test cases** tab, version history on the **Versions** tab,
 and everything that takes the workflow out of the editor under **Publish** in the top bar. Publish opens a panel with
 four tabs: **Publish & API** (deployments, keys and the pre-publish checklist), **Share & embed** (a chat page and a
-website widget), **Triggers & schedules** (webhooks and cron) and **Export**.
+website widget), **Triggers & schedules** (webhooks, cron, e-mail and forms) and **Export**.
 
 ## Tests before you ship
 
@@ -576,8 +576,9 @@ Under **Publish › Triggers & schedules**:
   Every refused call gets the same `401`, whatever the reason. A call the app sends again (a retry, a redelivery) is
   refused with `409` rather than run twice: the app's own delivery id when it sends one (GitHub, Shopify, Stripe's
   event id…), else the same body within ten minutes (send an `Idempotency-Key` header to say two identical bodies
-  are different calls). The body may be JSON or a form (`application/x-www-form-urlencoded`); multipart bodies (a
-  Mailgun route that forwards attachments) are not accepted yet.
+  are different calls). The body may be JSON or a form (`application/x-www-form-urlencoded`, or
+  `multipart/form-data` as a Mailgun route or a form tool's upload sends it: its text fields are read as a form's,
+  and each file is described by its name, kind and size).
 
   Without a mapping the request body is the input. To build the input from the body, press **Listen for a test
   delivery** and send a test from the app within ten minutes: that call is kept (encrypted, for a day) instead of
@@ -602,6 +603,38 @@ Under **Publish › Triggers & schedules**:
   was running (a restart or an outage at that minute) fires once when one is back, if it is less than an hour old
   (the operator's `AGENTCANVAS_CRON_CATCHUP_S`); older ones are skipped, as is anything due while the trigger was
   switched off.
+
+- **E-mail** starts a run for each e-mail that arrives. Choose where the mail comes from:
+  - **A mailbox I connect (IMAP)**: pick a **Mailbox (IMAP)** connection ([Connections](actions.md#connections)) and
+    a folder (`INBOX` by default). The trigger shows the mailbox's address to copy: send or forward mail there. Mail
+    is read about once a minute (the operator's `AGENTCANVAS_MAIL_POLL_S`), starting with mail that arrives after
+    the trigger is made, and left unread in the mailbox. If the mailbox cannot be read (a changed password), the
+    trigger says so and tries again next minute without losing its place.
+  - **A Mailgun route**, **SendGrid Inbound Parse** or **Postmark inbound**: the mail service receives the mail and
+    posts it to the address the trigger shows (to copy into the service). Mailgun's posts are checked with its HTTP
+    webhook signing key (paste it when you make the trigger, or later); SendGrid's address is secret (shown once);
+    Postmark's address holds a user name and password (shown once).
+
+  Each part of the e-mail that should fill an input field is picked from a list (**Message**, without the quoted
+  replies below it; **Subject**; **Sender's address** or **name**; **Whole message text**; **Attachments**…), with
+  a first guess from the field's name; **Wait for a test e-mail** keeps the next e-mail to check the fields instead
+  of running it. Without a choice the e-mail's own fields (`from`, `from_name`, `to`, `cc`, `subject`, `text`,
+  `full_text`, `message_id`, `in_reply_to`, `date`, `attachments`) are the input. HTML mail is read as text.
+  Attachments become files of the run (up to ten, of the kinds a run takes and at most the upload limit each;
+  others are listed in `attachments_skipped`) when a field takes files. **Only from** keeps mail from other senders
+  out (addresses or domains; a sender's address can be forged, so this is a filter, not a check of who sent it).
+  Automatic mail (out-of-office replies, bounces, mailing lists and newsletters) never starts a run, and an e-mail
+  seen before (the same `Message-ID`, within 30 days) runs once, however many servers read it.
+- **Form** makes a public page, behind a link, that asks for the input fields you tick, by the labels you give
+  them, with a title, a text above the fields, the button's text and what people see once it is sent. Each time it
+  is sent a run starts. The link (`/f/…`) is shown to builders, with **Copy** and **Open**; **New link** stops the
+  old one; **Edit the form** changes the page without changing the link. What is sent is read strictly: only the
+  form's fields, each of its type; files are sent with the form. Each visitor may send it a few times a minute
+  (the operator's `AGENTCANVAS_RATE_LIMIT_PER_FORM_CLIENT`); a form whose workflow's new runs are on hold says it
+  is not taking answers. Do not ask for passwords or card numbers on a form.
+
+  A workflow with an AI step that an e-mail or form trigger starts reads text anyone can write. The trigger warns
+  until the workflow checks its input with **Check for prompt injection** before the AI step reads it.
 
 A trigger runs its deployment's pinned version when it is attached to one, otherwise the draft: the panel warns
 when nothing is published, and marks each trigger that runs the draft, since every edit changes what it runs. For starting
