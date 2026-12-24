@@ -296,14 +296,25 @@ async def pin_library(
     """Pin a version of the organisation library in this project: its files replace the workspace's `org/` folder as
     one commit (null: the folder goes). Workflows then use its blocks, tools and scripts; they keep this version's code
     until another one is pinned."""
+    before, row = await pin_version(session, user.org_id, ws, body.tag)
+    if row is None:
+        note(request, library=None, was=before.tag if before else None)
+    else:
+        note(request, library=row.tag, digest=row.digest, was=before.tag if before else None)
+    return await _status(session, user.org_id, ws)
+
+
+async def pin_version(
+    session: AsyncSession, org_id: str, ws: Workspace, tag: str | None
+) -> tuple[library.Pin | None, LibraryVersion | None]:
+    """Pin the organisation library's version `tag` in the workspace (None: no version, `org/` goes), as one commit;
+    (the pin before, the version pinned). The pin route's and a manifest's (`library:` in agentcanvas.yaml)."""
     before = await asyncio.to_thread(library.pinned, ws.root)
-    if body.tag is None:
+    if tag is None:
         if before is not None or (ws.root / LIBRARY_DIR).is_dir():
             await _off_loop(ws, lambda: ws.replace_library(None, "organisation library: no version pinned"))
-        note(request, library=None, was=before.tag if before else None)
-        return await _status(session, user.org_id, ws)
-    row = await LibraryService(session, user.org_id).get(body.tag, files=True)
+        return before, None
+    row = await LibraryService(session, org_id).get(tag, files=True)
     copy = library.copy_files(row.tag, dict(row.files or {}), list((row.meta or {}).get("blocks") or []), row.message)
     await _off_loop(ws, lambda: ws.replace_library(copy, f"organisation library: pin {row.tag}"))
-    note(request, library=row.tag, digest=row.digest, was=before.tag if before else None)
-    return await _status(session, user.org_id, ws)
+    return before, row

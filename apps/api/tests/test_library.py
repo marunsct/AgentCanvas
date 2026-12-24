@@ -307,3 +307,86 @@ def test_a_library_file_path_must_be_one(tmp_path):
         lib.from_project(ws.root, ["sandbox.json"])
     with pytest.raises(FileNotFoundError):
         lib.from_project(ws.root, ["tools/none.py"])
+
+
+# ------------------------------------------------------------------------------ projects as code (FIX-2) ----
+async def manifest_files(api, project: str = "prj_default") -> dict[str, str]:
+    r = await api.get(f"/v1/projects/{project}/manifest", params={"format": "json"})
+    assert r.status_code == 200, r.text
+    return r.json()["files"]
+
+
+async def push(api, files: dict[str, str], prune: bool = False, project: str = "prj_default") -> dict:
+    """Plan, then apply exactly that plan; the plan and what was applied."""
+    url = f"/v1/projects/{project}/manifest"
+    plan = (await api.post(f"{url}/plan", json={"files": files, "prune": prune})).json()
+    done = await api.post(f"{url}/apply", json={"files": files, "prune": prune, "plan_hash": plan["plan_hash"]})
+    assert done.status_code == 200, done.text
+    return {"plan": plan, **done.json()}
+
+
+def with_library(files: dict[str, str], tag: str | None) -> dict[str, str]:
+    import yaml
+
+    root = yaml.safe_load(files["agentcanvas.yaml"])
+    return {**files, "agentcanvas.yaml": yaml.safe_dump({**root, "library": tag})}
+
+
+async def test_a_manifest_carries_the_library_pin_and_push_pins_it(api_client):
+    """DEV-9b follow-up: agentcanvas.yaml says which version of the organisation library the project pins (the tag,
+    never the library's files); push pins another through the same path as the pin route, and unpins with prune."""
+    import yaml
+
+    assert "library" not in yaml.safe_load((await manifest_files(api_client))["agentcanvas.yaml"])  # no pin yet
+    await first_version(api_client)
+    await pin(api_client, "prj_default", "v1")
+    files = await manifest_files(api_client)
+    assert yaml.safe_load(files["agentcanvas.yaml"])["library"] == "v1"
+    assert not [p for p in files if p.startswith("org/") and p != "org/policies.yaml"]  # only the tag
+    assert all("def mark" not in text for text in files.values())
+    same = (await api_client.post(f"{P}/manifest/plan", json={"files": files})).json()
+    assert same["summary"]["create"] + same["summary"]["update"] + same["summary"]["delete"] == 0, same
+
+    await put(api_client, "prj_default", "scripts/fmt.py", FMT_V2)
+    await publish(api_client, tag="v2", paths=["scripts/fmt.py"])
+    done = await push(api_client, with_library(files, "v2"))
+    item = next(i for i in done["plan"]["items"] if i["kind"] == "library")
+    assert (item["name"], item["action"], item["diff"]) == (
+        "org", "update", [{"path": "tag", "before": "v1", "after": "v2"}]
+    )  # fmt: skip
+    assert [(i["kind"], i["action"]) for i in done["applied"]] == [("library", "update")]
+    status = (await api_client.get(f"{P}/library")).json()
+    assert status["tag"] == "v2" and not status["modified"]
+    fmt = (await api_client.get(f"{P}/files/org/scripts/fmt.py")).json()["content"]
+    assert fmt == FMT_V2
+
+    missing = (await api_client.post(f"{P}/manifest/plan", json={"files": with_library(files, "v9")})).json()
+    item = next(i for i in missing["items"] if i["kind"] == "library")
+    assert "no version 'v9'" in item["skipped"]
+    bad = await api_client.post(f"{P}/manifest/plan", json={"files": with_library(files, "../x")})
+    assert bad.status_code == 422
+
+    kept = await push(api_client, with_library(files, None))  # without prune nothing is deleted
+    assert kept["applied"] == [] and "prune" in kept["skipped"][0]["skipped"]
+    assert (await api_client.get(f"{P}/library")).json()["tag"] == "v2"
+    gone = await push(api_client, with_library(files, None), prune=True)
+    assert [(i["kind"], i["action"]) for i in gone["applied"]] == [("library", "delete")]
+    assert (await api_client.get(f"{P}/library")).json()["tag"] is None
+
+    # a project made from a manifest pins its version too
+    made = await api_client.post("/v1/projects/import", json={"files": with_library(files, "v1"), "name": "Copy"})
+    assert made.status_code == 201, made.text
+    assert (await api_client.get(f"/v1/projects/{made.json()['project_id']}/library")).json()["tag"] == "v1"
+
+
+def test_pinning_from_a_manifest_needs_edit_code():
+    """The pin route's permission (a custom role may build workflows without editing code)."""
+    from agentcanvas.errors import Forbidden
+    from agentcanvas.services import manifest
+
+    ctx = manifest.Ctx(None, "org_default", "prj_default", "usr_dev", "builder",  # type: ignore[arg-type]
+                       can=lambda p: p != "code.edit", org_can=lambda _: False)  # fmt: skip
+    plan = manifest.Plan([manifest.Item("library", "org", "create", after={"tag": "v1"})], [], False)
+    with pytest.raises(Forbidden) as err:
+        manifest.check_permissions(ctx, plan)
+    assert "code.edit" in err.value.detail

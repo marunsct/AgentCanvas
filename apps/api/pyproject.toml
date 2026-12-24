@@ -53,6 +53,7 @@ dependencies = [
   "pillow>=11",
   "ag-ui-protocol>=1.0,<2",
   "signxml>=5.4", # SAML sign-in (SEC-3): XML signature checks of the identity provider's answers
+  "pyyaml>=6", # YAML: OpenAPI connector documents, projects as code (manifests), the organisation library
 ]
 
 [project.optional-dependencies]

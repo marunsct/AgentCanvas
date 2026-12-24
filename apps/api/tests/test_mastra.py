@@ -12,6 +12,7 @@ import io
 import json
 import shutil
 import subprocess
+import sys
 import threading
 import zipfile
 from pathlib import Path
@@ -548,3 +549,27 @@ def test_export_is_a_typescript_project_of_its_own(tmp_path):
     tests = subprocess.run([node, "--test", "tests/workflow.test.ts"], cwd=project, env=env, capture_output=True,
                            text=True, timeout=180, check=False)  # fmt: skip
     assert tests.returncode == 0, tests.stdout + tests.stderr
+
+
+async def test_an_export_searches_its_knowledge_bases_offline(api_client, tmp_path):
+    """A Mastra export carries the knowledge bases it searches where its Python helper reads them (FIX-2): the
+    route puts them in src/knowledge/, as for every framework, and the helper finds them there with no settings."""
+    from test_knowledge import P, make_search_flow
+
+    assert (await api_client.post(f"{P}/knowledge", json={"sample": "handbook"})).status_code == 201
+    wf = await make_search_flow(api_client)
+    r = await api_client.get(f"/v1/workflows/{wf}/export.zip", params={"framework": "mastra"})
+    assert r.status_code == 200, r.text
+    zipfile.ZipFile(io.BytesIO(r.content)).extractall(tmp_path)
+    project = next(p for p in tmp_path.iterdir() if p.is_dir())
+    assert (project / "python" / "sidecar.py").is_file()
+    assert (project / "src" / "knowledge" / "handbook.jsonl").is_file()
+    request = {"op": "search", "knowledge_base": "handbook", "query": "How many vacation days?", "mode": "hybrid",
+               "top_k": 3, "min_score": 0.0}  # fmt: skip
+    out = subprocess.run(
+        [sys.executable, "-I", "python/sidecar.py"], cwd=project, input=json.dumps(request) + "\n",
+        capture_output=True, text=True, timeout=60, check=False, env={"PATH": "/usr/bin:/bin"},
+    )  # fmt: skip
+    reply = json.loads(out.stdout.splitlines()[0])
+    assert "error" not in reply, reply
+    assert reply["value"] and reply["value"][0]["source"] == "vacation-policy.md", reply

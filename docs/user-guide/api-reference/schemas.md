@@ -3320,7 +3320,7 @@ What creating the workflow added beside it.
 |---|---|---|---|
 | `action` | one of `"create"`, `"update"`, `"delete"`, `"none"` | yes |  |
 | `diff` | array of [`ManifestDiffOut`](#manifestdiffout) |  |  |
-| `kind` | string | yes | variable, secret, workflow, evaluator, dataset, test_case, trigger, gate, online_evaluator, deployment or policy |
+| `kind` | string | yes | variable, secret, prompt, library, workflow, evaluator, dataset, test_case, trigger, gate, online_evaluator, deployment or policy |
 | `name` | string | yes | its name: a workflow's folder, then the item's own (support-bot/exact-answer) |
 | `note` | string or null |  | what to know about it, e.g. 'needs secret' |
 | `skipped` | string or null |  | why apply leaves it as it is (a secret's value, a release, …) |

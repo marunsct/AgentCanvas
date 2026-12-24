@@ -17,7 +17,7 @@ Download a project's manifest with `GET /v1/projects/{id}/manifest` (a zip), or 
 
 | File | What it holds |
 | --- | --- |
-| `agentcanvas.yaml` | the project's name, the organisation's environments, variables, the names of secrets, deployment pins |
+| `agentcanvas.yaml` | the project's name, the organisation's environments, variables, the names of secrets, deployment pins, the version of the organisation library it pins |
 | `workflows/<folder>/workflow.ir.json` | the workflow's draft, as the [Git round trip](export.md#git-round-trip-a-pull-request-for-every-change) writes it |
 | `workflows/<folder>/layout.json` | where its steps sit on the canvas |
 | `workflows/<folder>/tests.json` | its saved test cases |
@@ -48,7 +48,14 @@ secrets:
 deployments:
   support-bot:
     prod: 1.4.0
+library: v3                               # the organisation library's version the project pins
 ```
+
+`library` is only the tag of the [organisation library](workspace.md#organisation-library) version the project pins,
+never the library's files. Applying another tag pins that version, as **Workspace > Organisation library** does: its
+files are copied under the workspace's `org/` folder, before the workflows that use them change. It needs **Edit
+code**. A tag the organisation's library does not have is `skipped`: publish it first. A file without `library`
+leaves the pin alone; `library: null` unpins, with `prune` only.
 
 A trigger in `triggers.yaml`:
 

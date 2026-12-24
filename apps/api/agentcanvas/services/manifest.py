@@ -3,7 +3,8 @@
 The manifest is a set of text files (a zip when downloaded):
 
     agentcanvas.yaml                        format, project name, the organisation's environments, variables,
-                                            secret names (never their values), deployment pins
+                                            secret names (never their values), deployment pins, the
+                                            organisation library version it pins (the tag, never its files)
     workflows/<slug>/workflow.ir.json       the draft, as the Git round trip writes it (`gitsync.ir_bytes`)
     workflows/<slug>/layout.json            where its steps sit on the canvas
     workflows/<slug>/tests.json             saved test cases
@@ -202,6 +203,7 @@ class Hooks:
     forget_conversations: Callable[[str], Awaitable[None]]
     secrets_changed: Callable[[], Awaitable[None]]
     rules_changed: Callable[[], None]
+    pin_library: Callable[[str | None], Awaitable[None]] | None = None  # pin a library version (None: none)
 
 
 @dataclass
@@ -217,6 +219,7 @@ class Ctx:
     rows: dict[str, WorkflowRow] = field(default_factory=dict)  # slug -> the project's workflow
     environments: list[str] | None = None  # the organisation's, when it keeps a list
     new_ids: dict[str, str] = field(default_factory=dict)  # apply: new workflows' ids, made in the files' order
+    workspace: Any = None  # the project's Workspace: its org/block.yaml says which library version it pins
 
     def wf_id(self, wf: str) -> str | None:
         row = self.rows.get(wf)
@@ -548,6 +551,72 @@ async def _secret_names(ctx: Ctx) -> list[tuple[str, str]]:
 
     q = select(Secret.name, Secret.environment).where(Secret.project_id == ctx.project_id)
     return sorted((n, env_key(e)) for n, e in (await ctx.session.execute(q)).all())
+
+
+# ---- the organisation library's version the project pins (DEV-9b): only its tag, never the library's files
+LIBRARY_ITEM = "org"
+
+
+class LibraryKind(Kind):
+    """`library: <tag>` in agentcanvas.yaml. A manifest without the key leaves the pin alone; `library: null` says
+    the project pins no version: apply with prune unpins (without prune nothing is deleted). Apply pins through the
+    same path as Workspace > Organisation library: the version's files are copied under the workspace's org/ as one
+    commit. Before the workflows, which may use them."""
+
+    key, permission, order, in_workflow = "library", "code.edit", 12, False
+
+    def managed(self, files: Files) -> bool:
+        root = load_yaml(files, ROOT, {})
+        return isinstance(root, dict) and "library" in root
+
+    def exported(self, ctx: Ctx) -> bool:
+        return ctx.workspace is not None
+
+    async def current(self, ctx: Ctx) -> dict[str, Any]:
+        import asyncio
+
+        from agentcanvas.workspace import library
+
+        if ctx.workspace is None:
+            return {}
+        pin = await asyncio.to_thread(library.pinned, ctx.workspace.root)
+        return {LIBRARY_ITEM: {"tag": pin.tag}} if pin is not None else {}
+
+    def read(self, files: Files, root: dict[str, Any]) -> dict[str, Any]:
+        from agentcanvas.workspace.library import TAG
+
+        tag = root.get("library")
+        if tag is None:
+            return {}
+        if not isinstance(tag, str | int | float) or isinstance(tag, bool) or not TAG.match(str(tag)):
+            raise InvalidInput(f"{ROOT}: library is the tag of a version of the organisation library (v1, 2.0.1)",
+                               file=ROOT)  # fmt: skip
+        return {LIBRARY_ITEM: {"tag": str(tag)}}
+
+    def write(self, specs: dict[str, Any], files: Files, root: dict[str, Any]) -> None:
+        if LIBRARY_ITEM in specs:
+            root["library"] = specs[LIBRARY_ITEM]["tag"]
+
+    async def skipped(self, ctx: Ctx, item: Item, prune: bool) -> str | None:
+        from agentcanvas.errors import NotFound
+        from agentcanvas.services.library import LibraryService
+
+        if item.action == "delete" and not prune:
+            return "kept: apply with prune to unpin the organisation library (its copy under org/ goes)"
+        if item.action in ("create", "update"):
+            try:
+                await LibraryService(ctx.session, ctx.org_id).get(item.after["tag"])
+            except NotFound:
+                return (f"the organisation library has no version '{item.after['tag']}': publish it first "
+                        "(Workspace > Organisation library)")  # fmt: skip
+        return None
+
+    async def apply(self, ctx: Ctx, item: Item) -> str | None:
+        assert ctx.hooks is not None
+        if ctx.hooks.pin_library is None:
+            raise InvalidInput("this server cannot pin the organisation library from a manifest here")
+        await ctx.hooks.pin_library(None if item.action == "delete" else item.after["tag"])
+        return None
 
 
 # ---- workflows
@@ -1439,8 +1508,8 @@ class PolicyKind(Kind):
 
 
 KINDS: list[Kind] = [
-    SecretKind(), VariableKind(), PromptKind(), WorkflowKind(), EvaluatorKind(), DatasetKind(), TestCaseKind(),
-    TriggerKind(), GateKind(), OnlineKind(), DeploymentKind(), PolicyKind(),
+    SecretKind(), VariableKind(), PromptKind(), LibraryKind(), WorkflowKind(), EvaluatorKind(), DatasetKind(),
+    TestCaseKind(), TriggerKind(), GateKind(), OnlineKind(), DeploymentKind(), PolicyKind(),
 ]  # fmt: skip
 
 

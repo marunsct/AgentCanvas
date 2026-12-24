@@ -34,6 +34,7 @@ from agentcanvas.services import gates, manifest
 from agentcanvas.services.gitsync import slug
 from agentcanvas.services.workflows import WorkflowService
 from agentcanvas.settings import Settings
+from agentcanvas.workspace import remote
 
 router = APIRouter(tags=["projects as code"])
 
@@ -45,8 +46,8 @@ class ManifestDiffOut(BaseModel):
 
 
 class ManifestItemOut(BaseModel):
-    kind: str = Field(description="variable, secret, workflow, evaluator, dataset, test_case, trigger, gate, "
-                      "online_evaluator, deployment or policy")  # fmt: skip
+    kind: str = Field(description="variable, secret, prompt, library, workflow, evaluator, dataset, test_case, "
+                      "trigger, gate, online_evaluator, deployment or policy")  # fmt: skip
     name: str = Field(description="its name: a workflow's folder, then the item's own (support-bot/exact-answer)")
     action: Literal["create", "update", "delete", "none"]
     diff: list[ManifestDiffOut] = Field(default_factory=list)
@@ -120,6 +121,14 @@ async def _ctx(
 
         _rules_changed(request, user.org_id)
 
+    await remote.fresh(project_id)  # the workspace's org/block.yaml says the library version it pins
+    ws = request.app.state.projects.workspace(project_id)
+
+    async def pin_library(tag: str | None) -> None:
+        from agentcanvas.api.v1.library import pin_version
+
+        await pin_version(session, user.org_id, ws, tag)
+
     hooks = manifest.Hooks(
         workflows=lambda: WorkflowService(session, settings, request.app.state.projects.registry),
         keyring=request.app.state.keyring,
@@ -127,6 +136,7 @@ async def _ctx(
         forget_conversations=forget,
         secrets_changed=secrets_changed,
         rules_changed=rules_changed,
+        pin_library=pin_library,
     )
     ctx = manifest.Ctx(
         session=session,
@@ -137,6 +147,7 @@ async def _ctx(
         can=(lambda p: p in org_perms) if in_org else user.can,
         org_can=org_can,
         hooks=hooks,
+        workspace=ws,
     )
     return await manifest.load(ctx)
 
@@ -166,7 +177,8 @@ async def get_manifest(
     session: AsyncSession = Depends(get_session),
     user: CurrentUser = Depends(current_user),
 ) -> Any:
-    """The project as files: agentcanvas.yaml (variables, secret names, deployment pins), and per workflow its
+    """The project as files: agentcanvas.yaml (variables, secret names, deployment pins, the organisation library
+    version it pins), and per workflow its
     draft, layout, tests, triggers, gates, datasets, evaluators and online evaluators; the organisation's policies
     for those who manage them. Never a secret's value, a trigger's secret, token or address."""
     project = await ProjectRepo(session).require(project_id)
