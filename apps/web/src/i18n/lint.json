@@ -1,0 +1,19 @@
+{
+  "//": "HELP-12: scripts/i18n.mjs reads this. `migrated`: files and folders (ending in /) whose visible text must come from the catalogue: no raw text in JSX, nor in the attributes below. `complete`: key prefixes every language must translate (the public pages and the apps); other missing translations are only warned about. docs/developer/i18n.md explains both.",
+  "migrated": [
+    "app/AppShell.tsx",
+    "app/HomePage.tsx",
+    "apps/",
+    "forms/",
+    "inbox/ApprovalLinkPage.tsx",
+    "share/SharePage.tsx",
+    "share/ShareForm.tsx",
+    "summary/",
+    "theme/ThemeSwitcher.tsx"
+  ],
+  "attributes": [
+    "alt", "anyway", "aria-description", "aria-label", "aria-valuetext", "body", "confirm", "description", "label",
+    "placeholder", "submitLabel", "text", "title", "what"
+  ],
+  "complete": ["approve.", "app.", "apps.", "bulk.", "common.", "form.", "result.", "share.", "summary.", "time.", "voice."]
+}
