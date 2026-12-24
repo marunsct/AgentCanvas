@@ -18,6 +18,9 @@ class Settings(BaseSettings):
     env: Literal["dev", "test", "staging", "prod"] = "dev"  # staging and prod refuse development defaults
     # hosted = a multi-tenant service: blocks that reach the server or private networks are refused
     edition: Literal["dev", "hosted"] = "dev"
+    # where Settings > About's "Get a licence" link goes: the page of whoever sells this server's licences (editions,
+    # prices, support, evaluation help); empty: the user guide's Editions page
+    licence_contact_url: str = ""
     # SQLAlchemy URL of the control DB. postgresql://… (production) or sqlite+aiosqlite:///… (local edition).
     database_url: str = Field(default="sqlite+aiosqlite:///./agentcanvas.db", validation_alias="DATABASE_URL")
     # LangGraph checkpointer/store location; defaults to the control DB ("memory" = ephemeral, tests only)

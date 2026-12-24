@@ -33,10 +33,25 @@ async def test_the_running_version_and_commit_can_be_read(app, api_client, monke
 
     installed = metadata.version("agentcanvas")
     monkeypatch.setattr(version, "COMMIT", "0123abc")
-    assert (await api_client.get("/v1/version")).json() == {"version": installed, "commit": "0123abc"}
+    assert (await api_client.get("/v1/version")).json() == {
+        "version": installed, "commit": "0123abc", "edition": "dev", "licence": "BUSL-1.1",
+        "licence_url": "https://marunsct.github.io/AgentCanvas/user-guide/editions/",
+    }  # fmt: skip
     assert app.openapi()["info"]["version"] == installed
     labels = {"version": installed, "commit": version.COMMIT_LABEL}
     assert REGISTRY.get_sample_value("agentcanvas_build_info", labels) == 1
+
+
+async def test_about_links_to_where_the_operator_sells_licences(app, api_client):
+    """COMP-11: Settings > About's "Get a licence" goes where the operator says (a web page or an e-mail address);
+    anything else (javascript:, a plain http address) falls back to the Editions page."""
+    app.state.settings.licence_contact_url = "https://licences.example.com/agentcanvas"
+    assert (await api_client.get("/v1/version")).json()["licence_url"] == "https://licences.example.com/agentcanvas"
+    app.state.settings.licence_contact_url = "mailto:sales@example.com"
+    assert (await api_client.get("/v1/version")).json()["licence_url"] == "mailto:sales@example.com"
+    for bad in ("javascript:alert(1)", "http://plain.example.com", "https://user:pw@x.example.com", "mailto:nobody"):
+        app.state.settings.licence_contact_url = bad
+        assert (await api_client.get("/v1/version")).json()["licence_url"].endswith("/user-guide/editions/"), bad
 
 
 async def test_not_ready_when_the_run_store_does_not_answer(app, api_client, monkeypatch):
