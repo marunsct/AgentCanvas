@@ -383,7 +383,7 @@ cannot carry the sign-in token.
 ## `GET /v1/threads` { #list_threads }
 
 Conversations (threads) newest first, each with its workflow's name and a summary of its runs: of the projects
-the caller sees.
+the caller sees. Read from the database's read-only copy when there is one (AGENTCANVAS_DATABASE_READ_URL).
 
 - **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
 - **Clients:** Python `list_threads` (every page: `iter_list_threads`), TypeScript `listThreads`

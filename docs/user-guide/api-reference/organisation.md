@@ -930,7 +930,8 @@ Put Org Settings
 ## `GET /v1/org/spending` { #org_spending }
 
 What the organisation's runs spent in a period (UTC; a time without an offset is UTC): in total and per
-project, workflow, person (who started the conversation) and deployment, with tokens and cache hits (G-8).
+project, workflow, person (who started the conversation) and deployment, with tokens and cache hits (G-8). Read
+from the database's read-only copy when there is one (AGENTCANVAS_DATABASE_READ_URL).
 
 - **Sign-in:** permission `spending.read` (built-in roles from admin up)
 - **Clients:** Python `org_spending`, TypeScript `orgSpending`

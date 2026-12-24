@@ -191,7 +191,8 @@ refused (`organisation_suspended_by_operator`, with the reason), and its runs st
 ## `GET /v1/operator/usage` { #operator_usage }
 
 What every organisation's runs and other model calls cost, for chargeback: per organisation, project or UTC
-day, counted as each organisation's spending report counts (`GET /v1/org/spending`).
+day, counted as each organisation's spending report counts (`GET /v1/org/spending`). Read from the database's
+read-only copy when there is one (AGENTCANVAS_DATABASE_READ_URL).
 
 - **Sign-in:** an operator of the service: an operator's own API token with the scope `operator`
 - **Clients:** Python `operator_usage`, TypeScript `operatorUsage`
