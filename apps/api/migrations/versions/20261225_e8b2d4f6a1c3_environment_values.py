@@ -32,6 +32,7 @@ depends_on: str | Sequence[str] | None = None
 
 SCOPED = ("secret", "connection")
 POLICY = "agentcanvas_tenant"
+TABLES: dict[str, tuple[str, str]] = {"project_variable": ("project_id", "project")}  # copied, as in a3c7e9b1d5f2
 EVERY = sa.text("environment IS NULL")
 ONE = sa.text("environment IS NOT NULL")
 # SQLite's unique constraints have no name: batch mode names them by this convention to drop them
@@ -41,6 +42,12 @@ NAMES = {"uq": "uq_%(table_name)s_%(column_0_N_name)s"}
 def _unique_name(table: str) -> str:
     postgres = op.get_bind().dialect.name == "postgresql"
     return f"{table}_project_id_name_key" if postgres else f"uq_{table}_project_id_name"
+
+
+def _condition(table: str) -> str:
+    column, parent = TABLES[table]
+    own = f'EXISTS (SELECT 1 FROM {parent} p WHERE p.id = "{table}".{column})'
+    return f"current_setting('agentcanvas.all_tenants', true) = 'on' OR {own}"
 
 
 def _indexes(table: str) -> None:
@@ -74,12 +81,11 @@ def upgrade() -> None:
     )
     _indexes("project_variable")
     if op.get_bind().dialect.name == "postgresql":
-        own = 'EXISTS (SELECT 1 FROM project p WHERE p.id = "project_variable".project_id)'
-        condition = f"current_setting('agentcanvas.all_tenants', true) = 'on' OR {own}"
-        op.execute('ALTER TABLE "project_variable" ENABLE ROW LEVEL SECURITY')
-        op.execute('ALTER TABLE "project_variable" FORCE ROW LEVEL SECURITY')
-        op.execute(f'DROP POLICY IF EXISTS {POLICY} ON "project_variable"')
-        op.execute(f'CREATE POLICY {POLICY} ON "project_variable" USING ({condition})')
+        for table in TABLES:
+            op.execute(f'ALTER TABLE "{table}" ENABLE ROW LEVEL SECURITY')
+            op.execute(f'ALTER TABLE "{table}" FORCE ROW LEVEL SECURITY')
+            op.execute(f'DROP POLICY IF EXISTS {POLICY} ON "{table}"')
+            op.execute(f'CREATE POLICY {POLICY} ON "{table}" USING ({_condition(table)})')
 
 
 def downgrade() -> None:
