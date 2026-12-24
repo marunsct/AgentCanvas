@@ -489,10 +489,18 @@ jobs:
         run: |
           set -o pipefail
           for s in "$EXPORTS"/*/*/*/deploy/*/deploy.sh; do bash -n "$s"; done
+          mkdir -p "$RUNNER_TEMP/schemas"
           for c in "$EXPORTS"/kubernetes/*/*/deploy/kubernetes/chart; do  # with every framework's (kubernetes/<framework>-<template>)
             helm lint "$c" --set image.repository=example/app
             helm template x "$c" --set image.repository=example/app --set ingress.enabled=true --set ingress.host=a.example.com \
-              --set autoscaling.enabled=true | docker run --rm -i ghcr.io/yannh/kubeconform:v0.6.7-alpine -strict -summary -kubernetes-version 1.31.0 - >/dev/null
+              --set autoscaling.enabled=true > "$RUNNER_TEMP/chart.yaml"
+            # the schemas are downloaded: kept for the next chart, and a download that fails is tried again
+            for try in 1 2 3; do
+              docker run --rm -i -v "$RUNNER_TEMP/schemas:/schemas" ghcr.io/yannh/kubeconform:v0.6.7-alpine \
+                -strict -summary -cache /schemas -kubernetes-version 1.31.0 - < "$RUNNER_TEMP/chart.yaml" && break
+              [ "$try" -lt 3 ] || { echo "::error::$c does not match the Kubernetes schemas"; exit 1; }
+              sleep 5
+            done
           done
           for f in "$EXPORTS"/*/*/*/deploy/local/docker-compose.yml "$EXPORTS"/*/*/*/deploy/server/docker-compose.yml; do
             d="${f%/deploy/*}"  # every target's and every framework's (DEV-11) Compose files
