@@ -414,10 +414,13 @@ class RunGuards:
     async def check_finished(self, event: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         """A RUN_FINISHED event as it may leave: its output checked by the output guards (redacted), or a
         RUN_ERROR `guard_blocked` when one blocks; and the `ac.guard` events to publish before it."""
-        if not self.has("output") or event.get("output") is None:
+        asks = event.get("interrupts")
+        if not self.has("output") or (event.get("output") is None and not asks):
             return event, []
         start = len(self.decisions)
-        output, got = await self.check_value("output", event["output"])
+        output, got = event.get("output"), Checked("")
+        if output is not None:  # a pause may have written nothing yet: what it asks is checked all the same
+            output, got = await self.check_value("output", output)
         notes = self.events(start)
         if got.blocked is not None:
             message = (
@@ -428,7 +431,6 @@ class RunGuards:
                 if k in event:
                     error[k] = event[k]
             return error, notes
-        asks = event.get("interrupts")
         if isinstance(asks, list) and asks:  # a paused run: what it shows whoever is asked leaves the server too
             shown, got = await self.check_value(
                 "output", [i.get("payload") if isinstance(i, dict) else None for i in asks], where="meta", earlier=True
@@ -438,7 +440,7 @@ class RunGuards:
             else:  # it could not be checked at all
                 asks = [{**i, "payload": {}} if isinstance(i, dict) else i for i in asks]
             event, notes = {**event, "interrupts": asks}, self.events(start)
-        return ({**event, "output": output} if output is not event["output"] else event), notes
+        return ({**event, "output": output} if output is not event.get("output") else event), notes
 
 
 async def screen_text(rg: RunGuards | None, stage: str, value: Any) -> tuple[Any, Checked]:

@@ -462,7 +462,8 @@ keeping it.
 
 While a guard on answers covers a run, the deployment's API stream, share links and AG-UI show the run's steps and
 then the checked answer, never text written before the check (as with a safety block in the workflow). Runs on
-MCP and A2A answer with the checked result.
+MCP and A2A answer with the checked result. What a pause asks its caller is checked too, wherever it is read; the
+people who decide it in the Inbox see it as the step wrote it.
 
 **What a guard reads.** Every text in the value, however deep: field names as well as their values, every message of a
 conversation with its tool calls and other fields, the text of attached files (plain text, PDF, Word), and files sent

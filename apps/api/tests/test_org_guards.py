@@ -323,6 +323,15 @@ async def test_tool_results_pass_the_tool_result_guards_before_the_agent_reads_t
     assert await tool_answer(None, "t3") == "sent: write to ada@example.com"
 
 
+async def test_what_a_pause_asks_is_checked_when_the_run_wrote_no_output():
+    rg = _run_guards(Guard("ogd_1", "No e-mail", "output", "pii", "redact", settings={"types": ["email"]}))
+    asks = [{"id": "i1", "kind": "input", "payload": {"question": "Is ada@example.com you?"}}]
+    event = {"type": "RUN_FINISHED", "outcome": "interrupt", "output": None, "interrupts": asks}
+    shown, notes = await rg.check_finished(event)
+    assert shown["interrupts"][0]["payload"] == {"question": "Is [REDACTED_EMAIL] you?"} and shown["output"] is None
+    assert [n["value"]["outcome"] for n in notes] == ["redacted"]
+
+
 async def test_knowledge_passages_pass_the_retrieval_guards():
     async def search(name: str, query: str, **_: Any) -> list[dict[str, Any]]:
         return [

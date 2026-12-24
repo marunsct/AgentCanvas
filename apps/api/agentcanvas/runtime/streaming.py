@@ -18,9 +18,27 @@ from agentcanvas.ir.models import Workflow
 
 GUARD_PREFIX = "guard."
 STREAMED = ("core.llm", "core.agent")  # steps whose written text is the answer when they finish the run
-# the notes a guarded run's API stream still carries: how the run goes, never what it writes before the checks
-SAFE_CUSTOM = {"ac.policy", "ac.queued", "ac.usage", "ac.route", "ac.guard", "ac.warning", "ac.interrupt"}
+# the notes a guarded run's streams still carry, and which of their fields: how the run goes, never what it writes
+# before the checks. A field that is not named here does not leave. A pause says that it waits (`ac.interrupt`); what
+# it asks comes with RUN_FINISHED, whose copy the organisation's guards checked.
+SAFE_CUSTOM: dict[str, tuple[str, ...]] = {
+    "ac.policy": ("environment", "breaches"),
+    "ac.queued": ("position", "limit", "server", "project"),
+    "ac.usage": (
+        "canvas_node_id", "model", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens",
+        "cost_usd", "latency_ms", "cached", "failed",
+    ),
+    "ac.route": ("resource", "chosen", "default", "by", "reason", "considered"),
+    "ac.guard": (
+        "source", "guard", "guard_id", "stage", "node", "provider", "outcome", "categories", "latency_ms",
+    ),
+    "ac.warning": ("kind", "resource", "unpinned", "added", "changed", "outcome", "message"),
+    "ac.interrupt": ("id", "kind", "canvas_node_id"),
+}  # fmt: skip
 STEP_KEYS = ("type", "stepName", "canvas_node_id", "status", "task_id", "seq")
+CUSTOM_KEYS = ("type", "name", "canvas_node_id", "seq")
+ERROR_KEYS = ("type", "code", "runId", "threadId", "usage", "duration_ms", "seq")
+STOPPED = "' stopped the run"  # guardrails.stop_message, before its reasons
 
 
 def has_guard_block(wf: Workflow) -> bool:
@@ -65,23 +83,47 @@ def answer_steps(wf: Workflow, handle: Any = None) -> set[str]:
     return {n.id for n in wf.nodes if n.type in STREAMED and n.id in last}
 
 
-def public_event(ev: dict[str, Any]) -> dict[str, Any] | None:
-    """A guarded run's event as its API stream may carry it, or None: steps without their data, and the run's
-    outcome (whose answer the guards checked)."""
+def _error(ev: dict[str, Any]) -> dict[str, Any]:
+    """A guarded run's RUN_ERROR: the text of an exception may quote what a step wrote ("'<answer>' is not a number",
+    a format check's findings), so only what failed is said. The run's page has the whole message."""
+    if ev.get("code") != "error":
+        return ev  # the server's own words (a limit, a guard that withheld the answer, a cancelled run)
+    message = str(ev.get("message") or "")
+    kind, sep, rest = message.partition(": ")
+    if kind == "GuardrailError" and rest.startswith("Safety check '") and STOPPED in rest:
+        said = rest.partition(STOPPED)[0] + STOPPED
+    else:
+        said = f"the run failed ({kind})" if sep and kind.isidentifier() else "the run failed"
+    return {**{k: v for k, v in ev.items() if k in ERROR_KEYS}, "message": said}
+
+
+def public_event(ev: dict[str, Any], *, checked: bool = False) -> dict[str, Any] | None:
+    """A guarded run's event as its public streams may carry it, or None: steps without their data, and the run's
+    outcome. `checked`: the organisation's output guards looked at the outcome, a pause's included. Without them only
+    the workflow's own safety blocks check, and at a pause those after it have not: the fields written so far stay
+    inside, and the caller gets only what the pause asks."""
     kind = ev.get("type")
-    if kind in ("RUN_STARTED", "RUN_FINISHED", "RUN_ERROR"):
+    if kind == "RUN_STARTED":
         return ev
+    if kind == "RUN_ERROR":
+        return _error(ev)
+    if kind == "RUN_FINISHED":
+        return {**ev, "output": None} if ev.get("outcome") == "interrupt" and not checked else ev
     if kind in ("STEP_STARTED", "STEP_FINISHED"):
         return {k: ev[k] for k in STEP_KEYS if k in ev}
-    if kind == "CUSTOM" and ev.get("name") in SAFE_CUSTOM:
-        return ev
+    if kind == "CUSTOM" and (fields := SAFE_CUSTOM.get(str(ev.get("name")))) is not None:
+        value = ev.get("value")
+        shown = {k: value[k] for k in fields if k in value} if isinstance(value, dict) else {}
+        return {**{k: ev[k] for k in CUSTOM_KEYS if k in ev}, "value": shown}
     return None
 
 
-async def public_events(events: AsyncIterator[dict[str, Any]], *, guarded: bool) -> AsyncIterator[dict[str, Any]]:
-    """A run's events for its API stream: all of them, or for a guarded run only `public_event`s."""
+async def public_events(
+    events: AsyncIterator[dict[str, Any]], *, guarded: bool, checked: bool = False
+) -> AsyncIterator[dict[str, Any]]:
+    """A run's events for a public stream: all of them, or for a guarded run only `public_event`s."""
     async for ev in events:
         if not guarded:
             yield ev
-        elif (shown := public_event(ev)) is not None:
+        elif (shown := public_event(ev, checked=checked)) is not None:
             yield shown

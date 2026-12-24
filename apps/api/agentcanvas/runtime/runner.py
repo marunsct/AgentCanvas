@@ -223,6 +223,8 @@ def _result_columns(h: RunHandle, interrupts: list[dict[str, Any]]) -> dict[str,
         return {}
     finished = next((e for e in reversed([*h.events, *h.held]) if e["type"] == "RUN_FINISHED"), None)
     output = finished.get("output") if finished else None
+    if finished is not None:  # as the caller was told: what a pause asks, after the organisation's output guards
+        interrupts = finished.get("interrupts") or []
     return {"output": _plain(output) if isinstance(output, dict) else None, "interrupts": _plain(interrupts) or None}
 
 

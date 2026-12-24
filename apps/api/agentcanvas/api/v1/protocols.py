@@ -506,14 +506,18 @@ async def _answer_asked(
             raise RpcError(-32602, "the paused run is gone (its conversation was deleted)")
         return _call_result(request, dep, wf, api_result(found), tool, args, caller)
     interrupt = {"id": row.id, "kind": row.kind, "payload": row.payload}
+    # what the caller may read again is what the run told it: the Inbox's own copy did not pass the output guards
+    told = await session.scalar(select(Run.interrupts).where(Run.id == row.run_id)) or []
+    asked = next((i for i in told if isinstance(i, dict) and i.get("id") == row.id), None)
+    shown = {**interrupt, "payload": asked.get("payload")} if asked is not None else interrupt
     responses = params.get("inputResponses")
     response = responses.get(row.id) if isinstance(responses, dict) else None
     outcome, value = mcp_input.answer(interrupt, response, lambda ok, why: answer_value(interrupt, ok, why, None))
     if outcome == "ask_again":
-        return _input_required(request, dep, wf, state.thread_id, interrupt, tool, args)
+        return _input_required(request, dep, wf, state.thread_id, shown, tool, args)
     if outcome in ("declined", "dismissed"):
         what = "declined to answer" if outcome == "declined" else "closed the question without answering"
-        paused = ApiResult(run_id=row.run_id, thread_id=state.thread_id, status="interrupted", interrupts=[interrupt])
+        paused = ApiResult(run_id=row.run_id, thread_id=state.thread_id, status="interrupted", interrupts=[shown])
         return {
             "content": [{"type": "text", "text": f"The person {what}. The run still waits (thread_id "
                          f"{state.thread_id}); it can also be answered in AgentCanvas's Inbox."}],

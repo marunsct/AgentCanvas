@@ -196,3 +196,18 @@ def test_a_tool_approval_lists_the_calls():
     shape = lambda ok, why: {"ok": ok, "why": why}  # noqa: E731
     assert mcp_input.answer(interrupt, {"action": "accept", "content": {"approve": False, "comment": "no"}}, shape) == (
         "resume", {"ok": False, "why": "no"})  # fmt: skip
+
+
+async def test_what_a_pause_asks_again_passed_the_output_guards(app, api_client):
+    """The Inbox keeps what the step asked; the caller gets the checked copy, on the first answer and on every retry."""
+    rule = {"name": "Mail", "provider": "pii", "settings": {"types": ["email"]}, "stage": "output", "action": "redact"}
+    assert (await api_client.post("/v1/org/guards", json=rule)).status_code == 201
+    url, auth, tool = await _triage(app, api_client)
+    call = {"name": tool, "arguments": {"ticket": "down, says ada@example.com"}}
+    asked = await _call(api_client, url, auth, call)
+    [iid] = asked["inputRequests"]
+    assert "ada@example.com" in str((await _pending(app, iid)).payload)
+    for response in ({"action": "maybe"}, {"action": "cancel"}):
+        retry = {**call, "requestState": asked["requestState"], "inputResponses": {iid: response}}
+        told = await _call(api_client, url, auth, retry, id_=2)
+        assert "ada@example.com" not in str(told) and "[REDACTED_EMAIL]" in str(told)

@@ -899,7 +899,9 @@ async def api_run_stream(
     h = await _start(request, session, dep_id, body, authorization)
     # a safety check covers the answer: what is written before it is checked does not leave (AIQ-02b)
     guarded = h.workflow is not None and streaming.guarded(h.workflow, h)
-    events = streaming.public_events(request.app.state.runner.subscribe(h.run_id), guarded=guarded)
+    events = streaming.public_events(
+        request.app.state.runner.subscribe(h.run_id), guarded=guarded, checked=streaming.output_guarded(h)
+    )
     return StreamingResponse(
         _sse(marked(events)),
         media_type="text/event-stream",
