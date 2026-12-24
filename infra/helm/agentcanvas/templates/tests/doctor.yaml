@@ -35,6 +35,7 @@ spec:
       command: ["python", "-m", "agentcanvas.doctor"]
       env:
         {{- include "agentcanvas.apiEnv" . | nindent 8 }}
+        {{- include "agentcanvas.roleEnv" (dict "root" . "role" "api") | nindent 8 }}
       envFrom:
         - secretRef:
             name: {{ include "agentcanvas.secret" . }}

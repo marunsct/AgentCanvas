@@ -74,7 +74,8 @@ def test_ci_values_cover_each_optional_feature_and_the_gates_render_them_all():
     script, which loops over every file, so a new feature file is checked without editing the workflow."""
     names = {f.name for f in FEATURES}
     for needed in ["test-values.yaml", "hpa-values.yaml", "monitoring-values.yaml", "backup-values.yaml",
-                   "no-networkpolicy-values.yaml", "existing-secret-values.yaml", "minimal-values.yaml"]:  # fmt: skip
+                   "no-networkpolicy-values.yaml", "existing-secret-values.yaml", "minimal-values.yaml",
+                   "worker-values.yaml", "worker-keda-values.yaml"]:  # fmt: skip
         assert needed in names, needed
     script = (ROOT / "scripts" / "helm-check.sh").read_text()
     assert '"$CHART"/ci/*-values.yaml' in script and "kubeconform" in script and "--strict" in script
@@ -190,3 +191,65 @@ def test_the_values_schema_describes_every_key_of_values_yaml():
             walk(child, node["properties"][key], f"{path}{key}.")
 
     walk(values, schema, "")
+
+
+def _env(doc: dict[str, Any]) -> dict[str, str]:
+    (container,) = doc["spec"]["template"]["spec"]["containers"]
+    return {e["name"]: e.get("value") for e in container["env"]}
+
+
+@needs_helm
+def test_without_the_worker_tier_the_api_pods_run_their_runs():
+    docs = docs_of(CI_VALUES)
+    api = find(docs, "Deployment", "-api")
+    assert api and _env(api)["AGENTCANVAS_ROLE"] == "all" and _env(api)["AGENTCANVAS_MAX_RUNS_PER_SERVER"] == "0"
+    assert not find(docs, "Deployment", "-worker")
+    done = template(CI_VALUES, sets=("api.role=api",))  # nobody would run the runs
+    assert done.returncode != 0 and "worker.enabled" in done.stderr
+
+
+@needs_helm
+def test_the_worker_tier_runs_the_runs_the_api_pods_start():
+    docs = docs_of(CI_VALUES, CHART / "ci" / "worker-values.yaml")
+    api, worker = find(docs, "Deployment", "-api"), find(docs, "Deployment", "-worker")
+    assert api and worker
+    assert _env(api)["AGENTCANVAS_ROLE"] == "api"
+    assert _env(worker)["AGENTCANVAS_ROLE"] == "worker" and _env(worker)["AGENTCANVAS_MAX_RUNS_PER_SERVER"] == "6"
+    # the same settings otherwise: they share the database, secrets, sandbox and models
+    same = {k: v for k, v in _env(api).items() if k not in ("AGENTCANVAS_ROLE", "AGENTCANVAS_MAX_RUNS_PER_SERVER")}
+    assert {k: v for k, v in _env(worker).items() if k in same} == same
+    spec = worker["spec"]["template"]["spec"]
+    (container,) = spec["containers"]
+    assert container["livenessProbe"]["httpGet"]["path"] == "/livez" and "replicas" not in worker["spec"]
+    assert spec["terminationGracePeriodSeconds"] >= 60 and spec["topologySpreadConstraints"]
+    # no Service sends requests to a worker; only Prometheus may reach one
+    for svc in (d for d in docs if d["kind"] == "Service"):
+        assert svc["spec"]["selector"].get("app.kubernetes.io/component") != "worker"
+    policy = find(docs, "NetworkPolicy", "-worker")
+    assert policy and [list(r["from"][0]) for r in policy["spec"]["ingress"]] == [["namespaceSelector"]]
+    sandbox = find(docs, "NetworkPolicy", "-sandbox")
+    assert sandbox
+    sources = {
+        p["podSelector"]["matchLabels"]["app.kubernetes.io/component"] for p in sandbox["spec"]["ingress"][0]["from"]
+    }
+    assert {"api", "worker"} <= sources  # workers run workspace code
+    hpa = find(docs, "HorizontalPodAutoscaler", "-worker")
+    assert hpa and hpa["spec"]["minReplicas"] == 2 and hpa["spec"]["maxReplicas"] == 12
+    external = next(m for m in hpa["spec"]["metrics"] if m["type"] == "External")
+    assert external["external"]["metric"]["name"] == "agentcanvas_run_queue_depth"
+    assert external["external"]["target"]["averageValue"] == "3"
+    assert find(docs, "PodDisruptionBudget", "-worker")
+
+
+@needs_helm
+def test_keda_scales_the_workers_on_the_queue():
+    docs = docs_of(CI_VALUES, CHART / "ci" / "worker-keda-values.yaml")
+    scaled = find(docs, "ScaledObject", "-worker")
+    assert scaled and not find(docs, "HorizontalPodAutoscaler", "-worker")  # KEDA makes its own
+    (trigger,) = scaled["spec"]["triggers"]
+    assert trigger["type"] == "prometheus" and "agentcanvas_run_queue_depth" in trigger["metadata"]["query"]
+    assert find(docs, "PodMonitor", "-worker")
+    api = find(docs, "Deployment", "-api")
+    assert api and _env(api)["AGENTCANVAS_ROLE"] == "all" and _env(api)["AGENTCANVAS_MAX_RUNS_PER_SERVER"] == "4"
+    done = template(CI_VALUES, sets=("worker.enabled=true", "worker.keda.enabled=true"))
+    assert done.returncode != 0 and "worker.keda.serverAddress" in done.stderr

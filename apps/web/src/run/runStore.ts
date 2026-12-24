@@ -116,9 +116,10 @@ export function reduce(s: RunState, ev: RunEvent): Partial<RunState> {
         return { interrupts, interrupt: interrupts[0] };
       }
       if (ev.name === "ac.warning" || ev.name === "ac.cost_alert") return { warnings: [...s.warnings, String(ev.value.message ?? "")] };
-      if (ev.name === "ac.queued") { // past the organisation's runs-at-once limit: one line, kept current
+      if (ev.name === "ac.queued") { // past the organisation's (or this server's) runs-at-once limit: one line, kept current
         const place = Number(ev.value.position ?? 1);
-        const line = `${QUEUED} ${place === 1 ? "next in line" : `${place} in line`} (this organisation runs ${String(ev.value.limit)} at once)`;
+        const who = ev.value.server ? "this server" : "this organisation";
+        const line = `${QUEUED} ${place === 1 ? "next in line" : `${place} in line`} (${who} runs ${String(ev.value.limit)} at once)`;
         return { warnings: [...s.warnings.filter((w) => !w.startsWith(QUEUED)), line] };
       }
       if (ev.name === "ac.rubric") {

@@ -55,6 +55,7 @@ spec:
             - { name: http, containerPort: 8000 }
           env:
             {{- include "agentcanvas.apiEnv" . | nindent 12 }}
+            {{- include "agentcanvas.roleEnv" (dict "root" . "role" "api") | nindent 12 }}
           envFrom:
             - secretRef:
                 name: {{ include "agentcanvas.secret" . }}

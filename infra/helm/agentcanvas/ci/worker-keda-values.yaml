@@ -1,0 +1,9 @@
+# On top of test-values.yaml: the worker tier scaled by KEDA (a ScaledObject with a Prometheus trigger), its pods
+# scraped through a PodMonitor, and API pods that run runs too (role all) with a limit of their own.
+api: { role: all, maxRunsPerServer: 4 }
+worker:
+  enabled: true
+  keda: { enabled: true, serverAddress: "http://prometheus-operated.monitoring:9090" }
+observability:
+  metrics: { podAnnotations: false }
+  serviceMonitor: { enabled: true, labels: { release: kube-prometheus-stack } }

@@ -308,6 +308,23 @@ class Settings(BaseSettings):
     handover_interval_s: float = 10.0
     # a running run whose instance has not refreshed it for this long lost its instance and is handed over
     orphan_after_s: float = 60.0
+    # what this server does with runs (docs/user-guide/operations.md, "A separate worker tier"): all = answers requests
+    # and runs runs (as before); api = answers requests, and the runs it starts are run by a worker (their start is
+    # checked here: policies, holds, guards, caps); worker = runs the runs API servers hand it, and the schedules,
+    # timers, experiments and hand-overs. With SQLite there is one server, so it is always all
+    role: Literal["all", "api", "worker"] = "all"
+    # the most runs this server runs at once, across every organisation; past it a run waits for one of its runs to
+    # end, a worker takes no more runs, and a run that waits here longer than a few rounds of
+    # AGENTCANVAS_DISPATCH_POLL_S moves to a server with room. 0 = no limit
+    max_runs_per_server: int = Field(default=0, ge=0)
+    # how often a worker looks for runs to take when no notice reached it (Postgres LISTEN/NOTIFY wakes it at once;
+    # a connection pooler in transaction mode drops those notices), in seconds
+    dispatch_poll_s: float = Field(default=2.0, gt=0)
+
+    @property
+    def run_role(self) -> Literal["all", "api", "worker"]:
+        """The role this server takes: `role`, except with SQLite (one server, nothing to hand runs to)."""
+        return "all" if self.database_url.startswith("sqlite") else self.role
 
     @property
     def isolates_workspace_code(self) -> bool:

@@ -52,7 +52,7 @@ from agentcanvas.runtime.paused import DatabasePaused, DatabaseReplies, MemoryPa
 from agentcanvas.runtime.runner import Runner, StartCheck
 from agentcanvas.security.auth import check_auth_settings
 from agentcanvas.security.kms import Keyring
-from agentcanvas.services import audit_sink, oauth, routing, run_hold
+from agentcanvas.services import audit_sink, dispatch, oauth, routing, run_hold
 from agentcanvas.services import projects as projects_module
 from agentcanvas.services.actions import ActionService
 from agentcanvas.services.callbacks import CallbackJob
@@ -288,6 +288,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             runner.admission = Admission(
                 db, concurrent_limit, stale_after_s=settings.orphan_after_s, max_wait_s=settings.max_queue_wait_s
             )
+            # OPS-2a: api servers check and save the runs they start and leave them to workers (services/dispatch.py);
+            # each server begins at most AGENTCANVAS_MAX_RUNS_PER_SERVER runs at once
+            role = settings.run_role
+            runner.dispatch = role == "api"
+            runner.max_runs = runner.admission.cap = settings.max_runs_per_server
+            runner.admission.move_after_s = settings.dispatch_poll_s * dispatch.MOVE_AFTER_POLLS
+            runner.remote_poll_s = 0.05 if settings.env == "test" else 0.5
 
             async def max_run_seconds(project_id: str | None) -> float:  # the backstop of runs with no time limit
                 return (await app.state.org_settings.for_project(settings, project_id)).max_run_seconds
@@ -330,6 +337,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )  # fmt: skip
             runner.start_checks.append(app.state.org_guards)
             runner.finish_hooks.append(app.state.org_guards.on_run_finished)
+
+            async def keep_start_decisions(start: StartCheck) -> None:  # a dispatched run's finish hooks run elsewhere
+                if (rg := start.changes.get("guards")) is not None:
+                    await app.state.org_guards.keep(rg)
+
+            runner.dispatched_hooks.append(keep_start_decisions)
             app.state.projects.guards = app.state.org_guards
             app.state.events = EventService(db, runner, app.state.projects)
             runner.after_hooks.append(app.state.events.on_run_finished)
@@ -338,6 +351,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             observability.RUNS_QUEUED.set_function(runner.admission.waiting)
             observability.OLDEST_RUN.set_function(runner.oldest_run_s)
             observability.RUNS_OVERDUE.set_function(runner.overdue_runs)
+            observability.RUN_ROOM.set_function(lambda: -1 if (room := runner.room()) is None else room)
             runner.finish_hooks.append(observability.run_finished)
             runner.alert_hooks.append(observability.cost_alert)
             # tests check drift after every score; servers at most every few seconds per evaluator
@@ -406,22 +420,29 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 db, runner, handover_target, settings.handover_interval_s, settings.orphan_after_s
             )
             app.state.experiments = ExperimentJob(db, runner, settings.handover_interval_s, settings.orphan_after_s)
+            # workers (and servers that do everything) take the runs api servers dispatched; with SQLite nobody does
+            app.state.dispatch = (
+                dispatch.DispatchJob(db, runner, settings.dispatch_poll_s) if role != "api" and db.is_postgres else None
+            )
             app.state.loop_lag = observability.LoopLagMonitor()
             if settings.env != "test":  # tests drive the schedulers with explicit ticks
                 app.state.loop_lag.start()  # `loop.blocked` names what holds the event loop, while it holds it
-                app.state.experiments.start()
-                app.state.cron.start()
-                app.state.timers.start()
+                if role != "api":  # what starts runs runs where runs run (an api server would only dispatch them)
+                    app.state.experiments.start()
+                    app.state.cron.start()
+                    app.state.timers.start()
+                    app.state.handover.start()
+                    app.state.online.start()
+                if app.state.dispatch is not None:
+                    app.state.dispatch.start()
                 app.state.retention.start()
                 app.state.notifier.start()
                 app.state.digests.start()
                 app.state.offboarding.start()
                 app.state.crawl.start()
-                app.state.handover.start()
                 app.state.callbacks.start()
                 app.state.event_webhooks.start()
                 app.state.run_notify.start()
-                app.state.online.start()
                 app.state.secrets.start()
             app.state.matura_feed = None
             if settings.auth_mode == "matura" and settings.matura_url:
@@ -449,6 +470,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 """From the stop signal on (api/shutdown.py): no more work starts here, and the runs drain."""
                 app.state.presence.close()  # endless streams end: uvicorn's wait for connections need not last
                 await app.state.experiments.stop()  # before the drain: its runs are handed over with the rest
+                if app.state.dispatch is not None:
+                    await app.state.dispatch.stop()  # a draining server takes no more runs
                 await app.state.cron.stop()
                 await app.state.timers.stop()
                 await app.state.retention.stop()

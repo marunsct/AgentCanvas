@@ -100,6 +100,11 @@ spec:
         - podSelector:
             matchLabels:
               {{- include "agentcanvas.selector" (dict "root" . "component" "api") | nindent 14 }}
+        {{- if .Values.worker.enabled }}
+        - podSelector:   # the workers run the runs, and so their workspace code
+            matchLabels:
+              {{- include "agentcanvas.selector" (dict "root" . "component" "worker") | nindent 14 }}
+        {{- end }}
         {{- if .Values.tests.doctor.enabled }}
         - podSelector:   # `helm test`: the doctor checks the service answers and accepts the token
             matchLabels:
