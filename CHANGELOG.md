@@ -186,6 +186,24 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
   there is more, with `Link` and `X-Next-Cursor`; without `limit` they answer as before.
 - The client libraries take path arguments in the order of the address: `api_run_get`, `api_run_cancel`, `api_feedback`
   and `delete_file` changed. Use a CLI and a server of the same version for projects as code.
+- Where an environment has release rules, a new trigger must **name its environment**, and switching a trigger on that
+  runs the draft is refused. Ones already on keep running and are listed on the Triggers, Go-live and Policies pages,
+  with one click to bind them. Organisations can forbid new draft triggers, or all of them.
+- A failed red-team run stands until one that is at least as large holds; builders cannot delete runs a gate reads.
+- Lowering a workflow's risk class needs an admin (`policies.manage`) and is audited.
+- A canary is judged on its own scores and may wait for them instead of advancing. Rollback in an environment with rules
+  or gates reaches the last 5 versions or 30 days. With direct publishing off, only a version some environment has
+  served can be promoted.
+- **Use the best quality** compares models within one workflow and tries a listed model it knows little about on up to
+  10% of scored runs, so it may choose another model, or a dearer one, than before.
+- `gate.yaml` carries every gate field (one larger diff at the next pull) and refuses keys it does not know.
+- New organisations start with approval notices by e-mail switched on (they need a mail server); existing ones keep
+  their settings. The Go-live list has new checks (who is told of an approval, apps, triggers), so a live workflow may
+  show one more to do.
+- The top bar is regrouped, with the rest under **More**. Settings › Connections is now **Mailboxes and webhooks**,
+  Connectors is **Business connectors** and My connections is **My app sign-ins**; their addresses are unchanged.
+- Choosing a Google Sheet from a list needs a new permission: connect Google Sheets again to get it. Connections made
+  before keep working with typed ids.
 
 #### Security
 - Row-level security narrows every request to its organisation in every sign-in mode (development, OIDC, Matura) and for
@@ -370,6 +388,11 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
   file diffs are fast. Code help and Ask about runs give up on a model that does not answer, and the Deep Agents engine
   gets the loop's time limits. The Agent Spec export, designed agents' code and the Copilot's export plan use the
   project's model for blocks that follow it.
+- Release gates can ask for red-team categories, a least number of attacks, a judge and an age, and show the interval of
+  every score (pass on its lower bound if you choose). A judge's calibration needs at least 40 labels, ages after 180
+  days, and goes stale when its model or instructions change.
+- A rule can hold back high-risk releases whose record is incomplete. Drift is measured by when a run happened, so
+  scoring old runs neither opens nor closes alerts.
 
 #### Connectors and knowledge
 - Business connectors: declarative manifests run by one pinned, host-restricted executor, with a conformance kit every
@@ -409,6 +432,8 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
 - An organisation's own connectors (made from an OpenAPI document) are canvas blocks: Business app and "Do something in
   an app", in runs, triggers, policies, exports and packs. The approved-connectors list offers them too. A run whose
   workflow uses one that is switched off or removed is refused at the start, with the reason (E060).
+- Channels, folders, sheets and projects are chosen from a list in steps, app triggers and wizards; typing an id still
+  works. A step can use the organisation's account or the person's by itself (`auto`).
 
 #### Developer platform
 - Environments: secrets and project connections can have their own value per environment; Settings › Variables holds
@@ -501,8 +526,21 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
   reader's browser"; the server default is `AGENTCANVAS_DEFAULT_LOCALE`. Approval notices and result messages go out in
   the organisation's language. For developers, `pnpm lint` fails on text written into the code of the screens that use
   the message catalogue (docs/developer/i18n.md).
+- Wizards work with Gmail, Outlook, Zendesk, Slack and Teams, without a password; two new jobs sum up a shared folder and
+  draft replies on support tickets. Their sample shows the e-mail, message or row it would send. All in English and
+  German.
+- Form fields can be needed, a single line or an e-mail address, with a line written for the visitor.
+- The Inbox approves or rejects up to 50 items of one step together, each checked and audited on its own, and shows text
+  and labelled fields instead of JSON. The Go-live list says when nobody would be told of an approval. Notices also go
+  to Microsoft Teams, and anyone who may decide can switch on their own e-mail.
+- Bulk runs read Excel files and return Excel or CSV; rows that wait link to the Inbox.
+- The Copilot proposes app steps and triggers (switched off until you turn them on) and lists which apps and connections
+  are ready.
 
 #### Fixed
+- The support-inbox wizard no longer insists on an order number, and a workflow's internal flags are no longer inputs in
+  wizard workflows.
+- A version that no environment had released could be promoted by its id where direct publishing is off.
 - A deployment's `runs/stream` no longer streams text written before a safety block checked it.
 - A hand-over restart keeps an answer that covered several pauses at once; a stream's follower waits for a run a
   hand-over is still saving instead of ending in between.
@@ -534,9 +572,9 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
 - An S3 answer that contains a document type is refused.
 
 #### Upgrading
-- The new migrations run at start-up, in one chain ending at `f3a8c1e6d4b2`; take a backup
+- The new migrations run at start-up, in one chain ending at `c9e5b1d7f3a2`; take a backup
   first (`python -m agentcanvas.ops.backup`, or `migrations.preDump` in Helm).
-- New Python dependency `signxml` 5.4.0 (SAML); the API image gains the `uv` binary (sandbox packages).
+- New Python dependencies: `signxml` 5.4.0 (SAML) and `openpyxl` (Excel files); the API image gains the `uv` binary (sandbox packages).
 - `pyyaml` is now a declared API dependency (it was installed already). A project's manifest names its organisation
   library pin (`library:` in `agentcanvas.yaml`), which push applies and `agentcanvas pull`/`push` carry.
 - The cloud-credentials warning moved from W028 to W030: update anything that matches on the code.

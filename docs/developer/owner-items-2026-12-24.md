@@ -43,7 +43,7 @@ current.
 
 ## Trust and compliance
 
-- [ ] Have a native German speaker review `apps/web/src/i18n/de.json` and the server's German catalogue, and approve
+- [ ] Have a native German speaker review the wizards, the Inbox, `apps/web/src/i18n/de.json` and the server's German catalogue, and approve
   the wording of the AI notice in each language. [Languages](i18n.md)
 - [ ] Decide which assurances to obtain and update the trust pack's "What the project does not have" as each arrives.
   [Trust pack](../trust/index.md#what-the-project-does-not-have)
@@ -127,6 +127,10 @@ scopes per action; these are all of them.
   [CI](../user-guide/ci.md)
 - [ ] The Git round trip on GitLab, Bitbucket Cloud (form fields, `%2F` in paths), Azure DevOps (diffs and commits on
   api-version 7.0) and GitHub Enterprise Server, and with a GitHub App. [Export](../user-guide/export.md)
+- [ ] The wizards and pickers once each with real Google, Microsoft, Slack and Zendesk accounts. For Google, switch on the
+      Drive API, add `drive.metadata.readonly` to the OAuth app (the sheet picker) and check whether Google's
+      verification applies.
+- [ ] Notices to a real Microsoft Teams workflow webhook; look at the new top bar on a laptop and a phone.
 - [ ] Slack and Teams channels on a real workspace and tenant (messages, threads, approvals on cards).
   [Talk to a deployment from Slack or Teams](../user-guide/channels.md)
 - [ ] E-mail triggers from a real IMAP mailbox, Mailgun, SendGrid and Postmark; vendor webhook signatures (Zendesk's

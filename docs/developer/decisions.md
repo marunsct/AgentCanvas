@@ -17,6 +17,26 @@ worktrees and merged into `claude/enterprise-readiness`. One entry per judgment 
 small related calls are combined. What only you can do (OAuth app registrations, live checks, the pen test,
 certifications, prices) is in [owner-items-2026-12-24.md](owner-items-2026-12-24.md), with the known limits left open.
 
+### FIX-8: what may run a draft, and how sure a gate must be
+A trigger names its environment where rules exist; ones that already run a draft go on, listed, because stopping them
+would break production quietly. Lower bounds are opt-in, a comparison with the live version stays a point estimate, and
+a canary's rollback rules use point estimates (waiting for certainty would keep a bad version longer). Model trials are
+drawn per run. Rollback reaches 5 versions or 30 days: older ones pass the rules again. Looking at a gate several times
+makes its 95% interval optimistic. Reverse: `AGENTCANVAS_DRAFT_TRIGGERS`, `services/{gates,rollout,routing}.py`.
+
+### FIX-10: unattended runs use the organisation's account; lists come from the account the step will use
+New app steps choose by themselves (`auto`: the person's account when a person runs it, else the organisation's);
+existing steps are not changed. A picker never shows more than that account sees. The Copilot's triggers are made
+switched off. A data field's description is a note for builders, so new public forms never show it. Reverse:
+`connectors/`, `services/forms.py`.
+
+### FIX-11: deciding together stays one decision each
+Up to 50 items of one step, without editing; each has its own checks and audit entry, and a refused one holds back none
+of the others. E-mail notices are on for new organisations only. An Excel formula is read as its stored result, and
+refused without one. Wizard translations are keyed by the English text, and a test fails when one is missing or stale.
+Its own fix for a test that sends after approval was dropped for `runtime/previews.py`, which also covers timers and
+hand-overs.
+
 ### FIX-6: guards fail closed on what they cannot read; public pages share one limit
 A value too large or too deep to check is refused rather than let through; a hit in an earlier turn withholds that text,
 not the whole conversation. Pages without a sign-in use the per-client limit, ten times it for page reads. With links for
