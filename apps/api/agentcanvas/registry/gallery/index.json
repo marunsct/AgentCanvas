@@ -343,8 +343,8 @@
     {
       "id": "social-posts",
       "name": "Social media posts",
-      "version": "1.0.0",
-      "description": "Turns one announcement into a LinkedIn post, a post for X and an Instagram caption, one step per network, and adds them to the Content calendar table (Tables page) for someone to review and post.",
+      "version": "1.0.1",
+      "description": "Turns one announcement into a LinkedIn post, a post for X and an Instagram caption, one step per network. It reads the newest entries of the Content calendar table first, so the new posts do not repeat them, and adds the new ones to it (Tables page) for someone to review and post.",
       "author": "AgentCanvas",
       "category": "Content",
       "tags": [
@@ -353,8 +353,8 @@
         "tables"
       ],
       "pack_url": "social-posts.acpack",
-      "sha256": "5c88b4bea25b7dc743f6eb66f2aab48fe1bc641f499066db3fe3707b0d0a12b6",
-      "size": 2198,
+      "sha256": "1b1d14531095449d3d260ec10bd4aeebbc7149677da61c15f0df1a9fd505172d",
+      "size": 2565,
       "needs": {
         "models": [
           "anthropic:claude-haiku-5-5"

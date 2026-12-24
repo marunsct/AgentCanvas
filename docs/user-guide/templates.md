@@ -39,7 +39,7 @@ text goes out.
 | **Feedback sentiment triage** | Adds each piece of feedback, its sentiment and the reply to the *Feedback* table. |
 | **Meeting notes and action items** | Sends the approved follow-up e-mail to the attendees. |
 | **Quote with a follow-up** | Sends the approved quote, then waits for the customer's reply. |
-| **Social media posts** | Adds the three posts to the *Content calendar* table, to review and post. |
+| **Social media posts** | Reads the last posts in the *Content calendar* table, so as not to repeat them, and adds the three new ones, to review and post. |
 | **Lead qualification** | Adds every lead and its tier (and a hot lead's drafted e-mail) to the *Leads* table. |
 | **Daily metrics report** | Posts the approved report to your team's channel every weekday morning. |
 | **Lead scoring with research** | Sends the approved first e-mail to a hot lead and saves every lead in your CRM. |
@@ -124,7 +124,7 @@ shown instead of the packs that come with the server; there is no public AgentCa
 | Template | What it does | Level |
 |---|---|---|
 | **Blog post writer** | Outline, then draft, then an editor's review: a rejected draft is revised and comes back for review until the editor approves it. | intermediate |
-| **Social media posts** | Turns one announcement into a LinkedIn post, a post for X and an Instagram caption, one step per network, and adds them to the Content calendar table (Tables page) for someone to review and post. | beginner |
+| **Social media posts** | Turns one announcement into a LinkedIn post, a post for X and an Instagram caption, one step per network. It reads the newest entries of the Content calendar table first, so the new posts do not repeat them, and adds the new ones to it (Tables page) for someone to review and post. | beginner |
 | **Translation with glossary** | Translates text into another language using your glossary for brand and product terms, then checks that every glossary term was used. | beginner |
 | **Editorial crew** | A CrewAI crew researches and writes an article, an editor agent polishes it under a house rule, and a person approves it. Runs on CrewAI (`make crewai` on the server). | advanced |
 
