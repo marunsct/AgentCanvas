@@ -243,6 +243,7 @@ _AREAS: tuple[tuple[str, str], ...] = (
     ("/org/guards/events", "audit.read"),  # which runs a guard blocked or changed (no text): audit material
     ("/org/spending", "spending.read"),
     ("/org/tokens", "tokens.manage"),
+    ("/org/rotation", "tokens.manage"),  # what is due for rotation: everyone's tokens among it (SEC-7b)
     ("/org/service-accounts", "tokens.manage"),  # identities that are not people, and their tokens (SEC-5)
     ("/org/scim", "tokens.manage"),
     ("/org/notifications", "org.settings"),

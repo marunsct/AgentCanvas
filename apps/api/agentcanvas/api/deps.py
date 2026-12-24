@@ -539,7 +539,7 @@ def required_role(method: str, path: str) -> str:
     # go, which runs a guard stopped, the organisation's deletion and its export: admins only
     if path.startswith((
         "/org/audit", "/org/spending", "/org/tokens", "/org/service-accounts", "/org/scim", "/org/notifications",
-        "/org/deletion", "/org/export", "/org/webhooks", "/org/guards/events", "/server/",
+        "/org/deletion", "/org/export", "/org/webhooks", "/org/guards/events", "/org/rotation", "/server/",
     )):  # fmt: skip
         return "admin"
     if path.startswith("/org/") and path.endswith("/export"):  # someone else's data (E-7)

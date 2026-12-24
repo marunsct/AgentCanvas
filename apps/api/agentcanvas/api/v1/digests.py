@@ -41,6 +41,13 @@ class FlaggedRun(BaseModel):
     why: list[str]
 
 
+class RotationDue(BaseModel):
+    kind: str = Field(description="secret | deployment_key")
+    name: str
+    environment: str | None = None
+    due_at: datetime
+
+
 class DigestSummary(BaseModel):
     runs: int
     failed: int
@@ -52,6 +59,9 @@ class DigestSummary(BaseModel):
     failure_groups: list[FailureGroupOut]
     workflows: list[WorkflowLine] = Field(description="the busiest workflows (at most 5)")
     flagged: list[FlaggedRun] = Field(description="the runs flagged most (at most 5)")
+    rotation_due: list[RotationDue] = Field(
+        default_factory=list, description="the project's secrets and deployment keys due for rotation (SEC-7b)"
+    )
 
 
 class RunDigestOut(BaseModel):
