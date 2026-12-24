@@ -1,0 +1,15 @@
+# Generated from packages/ir-schema/openapi.json by apps/api/scripts/gen_clients.py (make clients). Do not edit.
+[project]
+name = "agentcanvas-client"
+version = "0.32.3"
+description = "Python client for the AgentCanvas API, generated from its OpenAPI document"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["httpx>=0.27"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["agentcanvas_client"]
