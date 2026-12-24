@@ -39,7 +39,7 @@
     "core.approval": "the run pauses and is saved as JSON; it continues from that step when a person answers",
     "core.human_input": "the run pauses and asks again when an answer does not fit",
     "core.script": "your workspace function is called from the flow",
-    "knowledge.search": "the flow searches the knowledge base; exports search its file with the built-in embedder",
+    "knowledge.search": "the flow searches the knowledge base; exports search its file with the built-in embedder; its metadata filter and the reranker apply on LangGraph only",
     "core.llm": "a LlamaIndex FunctionAgent with the block's model, run once",
     "core.agent": "a LlamaIndex FunctionAgent (system prompt, OpenAILike LLM, tools, output_cls); tools named in 'Ask before using' wait inside the agent's workflow (InputRequiredEvent, then HumanResponseEvent): its serialized Context and chat memory are saved with the pause and it continues when a person approves, edits or rejects the call (one call at a time)",
     "mw.model_call_limit": "the agent's own max_iterations: past the limit the agent stops with a note, or the run fails when the block says so",

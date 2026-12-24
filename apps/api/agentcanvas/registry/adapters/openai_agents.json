@@ -39,7 +39,7 @@
     "core.approval": "the flow pauses between steps; the SDK has no approval step of its own",
     "core.human_input": "the flow pauses between steps and asks again when an answer does not fit",
     "core.script": "your workspace function is called from the flow",
-    "knowledge.search": "the flow searches the knowledge base; exports search its file with the built-in embedder",
+    "knowledge.search": "the flow searches the knowledge base; exports search its file with the built-in embedder; its metadata filter and the reranker apply on LangGraph only",
     "core.agent": "an edited tool call is sent back to the agent to make again with the new arguments",
     "mw.model_call_limit": "becomes the agent's max_turns (model calls in one run of the agent); a per-conversation limit is not kept",
     "core.decide": "an Agent with the block's model is asked once (Runner.run) to pick a path and say how sure it is; the decision {choice, confidence, reason} is saved and the flow follows the choice (the default path when there is none or it is below the minimum confidence)",

@@ -40,7 +40,7 @@
     "core.approval": "the node yields ADK's RequestInput; the run continues from the saved fields when a person answers",
     "core.human_input": "the node yields ADK's RequestInput and asks again when an answer does not fit",
     "core.script": "your workspace function is called from the workflow",
-    "knowledge.search": "the workflow searches the knowledge base; exports search its file with the built-in embedder",
+    "knowledge.search": "the workflow searches the knowledge base; exports search its file with the built-in embedder; its metadata filter and the reranker apply on LangGraph only",
     "mw.model_call_limit": "a before_model_callback that stops the run after that many model calls in one turn of the agent",
     "core.decide": "a node of the ADK workflow whose route is the model's choice: the block's model is asked once to pick a path and say how sure it is, the decision {choice, confidence, reason} is saved and its route follows the choice (the default one when there is none or it is below the minimum confidence)",
     "connector.app": "business app blocks run on LangGraph flows: run this workflow on LangGraph (Framework in the workflow settings); an Agent block designed for this framework there can still use the app's actions",

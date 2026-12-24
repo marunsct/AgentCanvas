@@ -807,16 +807,30 @@ class Resources:
         return safe_import(config["import_path"], self.workspace)
 
     async def search_knowledge(
-        self, name: str, query: str, *, mode: str = "hybrid", top_k: int = 5, min_score: float = 0.0
+        self,
+        name: str,
+        query: str,
+        *,
+        mode: str = "hybrid",
+        top_k: int = 5,
+        min_score: float = 0.0,
+        filter: dict[str, Any] | None = None,
+        rerank: bool = True,
     ) -> list[dict[str, Any]]:
         """Search the knowledge base `name` (S24): the server's own when it injected `knowledge`, else the file
         `knowledge/<name>.jsonl` (in $AGENTCANVAS_KNOWLEDGE_DIR, the workspace, an export's src/ folder or the
-        current directory)."""
+        current directory). `filter` keeps the documents whose metadata matches it; `rerank`: with the knowledge
+        base's reranker, when it has one (the server's knowledge bases only: a file has none)."""
         if self.knowledge is not None:
-            return await self.knowledge(name, query, mode=mode, top_k=top_k, min_score=min_score)
+            extra: dict[str, Any] = {}
+            if filter:
+                extra["filter"] = filter
+            if not rerank:
+                extra["rerank"] = False
+            return await self.knowledge(name, query, mode=mode, top_k=top_k, min_score=min_score, **extra)
         index, embed = self._knowledge_file(name)
         qv = (await embed([query]))[0] if mode != "keyword" and query.strip() else None
-        return ks.search(index, query, mode=mode, top_k=top_k, min_score=min_score, query_vector=qv)
+        return ks.search(index, query, mode=mode, top_k=top_k, min_score=min_score, query_vector=qv, filter=filter)
 
     def _knowledge_file(self, name: str) -> tuple[ks.Index, Callable[..., Awaitable[list[list[float]]]]]:
         if not ks.NAME.match(name):
@@ -2162,14 +2176,28 @@ def knowledge_search_node(
     min_score: float = 0.0,
     sources_output: str | None = None,
     resources: Resources | None = None,
+    filter: dict[str, Any] | None = None,
+    rerank: bool = True,
 ) -> Callable:
     """Search knowledge (S24): the passages of a knowledge base that best match the rendered query, each with
-    its title, page and a `cite` number, saved in `output`; `sources_output` gets the citation list."""
+    its title, page and a `cite` number, saved in `output`; `sources_output` gets the citation list. `filter`
+    ({field: value or [values]}, text values Jinja templates) keeps the documents whose metadata matches; `rerank`
+    uses the knowledge base's reranker, when it has one (AIQ-07)."""
+
+    def rendered(state: Any) -> dict[str, Any] | None:
+        if not filter:
+            return None
+
+        def one(v: Any) -> Any:
+            return render_template(v, state).strip() if isinstance(v, str) else v
+
+        out = {k: [one(x) for x in v] if isinstance(v, list) else one(v) for k, v in filter.items()}
+        return {k: v for k, v in out.items() if v not in ("", [])} or None  # an empty value: that field unfiltered
 
     async def run(state: Any) -> dict:
         q = render_template(query, state).strip()
         found = await (resources or Resources()).search_knowledge(
-            knowledge_base, q, mode=mode, top_k=top_k, min_score=min_score
+            knowledge_base, q, mode=mode, top_k=top_k, min_score=min_score, filter=rendered(state), rerank=rerank
         ) if q else []  # fmt: skip
         out: dict[str, Any] = {output: found}
         if sources_output:

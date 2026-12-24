@@ -1,8 +1,9 @@
 """Knowledge search (S24): chunking, a built-in offline embedder, keyword (BM25), meaning (cosine) and hybrid search.
 
 Pure Python with no dependencies, so the server and exported projects search the same way. A knowledge base is a list
-of chunks: `{"id", "doc_id", "title", "source", "text", "page", "heading", "vector"}`; `vector` is the chunk's
-embedding (from the built-in embedder or a provider model), `None` when it has none.
+of chunks: `{"id", "doc_id", "title", "source", "text", "page", "heading", "vector", "meta"}`; `vector` is the chunk's
+embedding (from the built-in embedder or a provider model), `None` when it has none; `meta` is its document's
+metadata ({"team": "sales", "year": 2026}), which a search `filter` matches (AIQ-07).
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ DIM = 512
 MODES = ("hybrid", "semantic", "keyword")
 STRATEGIES = ("paragraphs", "sentences", "fixed", "markdown")
 RRF_K = 60  # reciprocal-rank fusion constant (Cormack et al. 2009)
+MAX_FILTER = 20  # fields a search filter may name
 FUSED = 50  # hybrid search fuses the best 50 of each ranking
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")  # a knowledge base's name: also its file name in exports
 
@@ -158,6 +160,55 @@ def cosine(a: Sequence[float], b: Sequence[float]) -> float:
     return dot / (na * nb) if na and nb else 0.0
 
 
+# -------------------------------------------------------------------- filter ----
+SCALARS = (str, int, float, bool)  # what a filter value may be
+
+
+def check_filter(filter: Any) -> dict[str, list[str]] | None:
+    """A search filter in its normal form: {field: [allowed value, …]} (a single value is a list of one), values
+    compared as text. Raises ValueError for anything else: a filter names at most `MAX_FILTER` fields, each a short
+    name, with values that are text, numbers or true/false."""
+    if filter is None or filter == {}:
+        return None
+    if not isinstance(filter, dict):
+        raise ValueError("a search filter is an object: {field: value or [values]}")
+    if len(filter) > MAX_FILTER:
+        raise ValueError(f"a search filter names at most {MAX_FILTER} fields")
+    out: dict[str, list[str]] = {}
+    for key, value in filter.items():
+        if not isinstance(key, str) or not key or len(key) > 64:
+            raise ValueError("a search filter's fields are names of 1-64 characters")
+        values = value if isinstance(value, list) else [value]
+        if not values or len(values) > 100 or not all(isinstance(v, SCALARS) for v in values):
+            raise ValueError(f"filter '{key}': a value, or a list of 1-100 values (text, numbers or true/false)")
+        out[key] = [_text(v) for v in values]
+    return out
+
+
+def _text(value: Any) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value)
+
+
+def matches(meta: Any, filter: dict[str, list[str]] | None) -> bool:
+    """Whether a document's metadata passes a filter (from `check_filter`): every field it names is set, to one of
+    its values (a list field: any of its items). No filter passes everything; a document without metadata passes
+    none."""
+    if not filter:
+        return True
+    if not isinstance(meta, dict):
+        return False
+    for key, allowed in filter.items():
+        value = meta.get(key)
+        have = value if isinstance(value, list) else [value]
+        if not any(v is not None and _text(v) in allowed for v in have):
+            return False
+    return True
+
+
 # -------------------------------------------------------------------- search ----
 @dataclass
 class Index:
@@ -214,6 +265,7 @@ def search(
     top_k: int = 5,
     min_score: float = 0.0,
     query_vector: Sequence[float] | None = None,
+    filter: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """The best `top_k` chunks for `query`, each with `score` and a `cite` number (1, 2, …) for answers to quote.
     keyword = BM25 over words; semantic = cosine of embeddings (`query_vector` is the query's embedding from the
@@ -222,23 +274,34 @@ def search(
     keywords: comparing vectors of different models gives noise.
 
     `score` (and `min_score`) is 0-1 in every mode: keyword = BM25 relative to the best match (which scores 1);
-    semantic = the cosine; hybrid = the fused score relative to the most possible (1: first in both rankings)."""
+    semantic = the cosine; hybrid = the fused score relative to the most possible (1: first in both rankings).
+
+    `filter` ({field: value or [values]}, see `check_filter`) keeps the chunks whose document's `meta` matches it;
+    the scores are then relative to the best match among those."""
     if mode not in MODES:
         raise ValueError(f"unknown search mode {mode!r}; use one of {', '.join(MODES)}")
+    wanted = check_filter(filter)
     if not index.chunks or not query.strip():
         return []
+    keep = None if wanted is None else [matches(c.get("meta"), wanted) for c in index.chunks]
+    if keep is not None and not any(keep):
+        return []
+
+    def only(scores: list[float]) -> list[float]:
+        return scores if keep is None else [s if k else 0.0 for s, k in zip(scores, keep, strict=True)]
+
     ranked: list[tuple[int, float]]
     qv = None if mode == "keyword" else query_vector if query_vector is not None else builtin_embed([query])[0]
     if qv is None or not index.comparable(qv):
-        ranked = _ranked(index.bm25(query))
+        ranked = _ranked(only(index.bm25(query)))
         top = ranked[0][1] if ranked else 1.0
         ranked = [(i, s / top) for i, s in ranked]
     else:
-        semantic = _ranked(index.semantic(qv))
+        semantic = _ranked(only(index.semantic(qv)))
         if mode == "semantic":
             ranked = [(i, min(s, 1.0)) for i, s in semantic]
         else:
-            ranked = fuse(_ranked(index.bm25(query)), semantic)
+            ranked = fuse(_ranked(only(index.bm25(query))), semantic)
     out = []
     for i, score in ranked:
         if len(out) >= top_k:
@@ -309,6 +372,8 @@ def jsonl_header(name: str, embedding: dict[str, Any]) -> str:
 def jsonl_row(c: dict[str, Any], *, keep_vector: bool) -> str:
     """One chunk's line of `dump_jsonl`."""
     row = {k: c.get(k) for k in ("id", "doc_id", "title", "source", "text", "page", "heading")}
+    if c.get("meta"):  # what a search filter matches, in exports too
+        row["meta"] = c["meta"]
     if keep_vector and c.get("vector"):
         row["vector"] = [round(float(v), 6) for v in c["vector"]]
     return json.dumps(row, ensure_ascii=False)

@@ -182,3 +182,24 @@ async def test_the_migration_moves_existing_chunks_into_pgvector_and_back():
         async with admin.connect() as c:
             await c.execute(text(f"DROP DATABASE IF EXISTS {name} WITH (FORCE)"))
         await admin.dispose()
+
+
+@postgres
+@pytest.mark.parametrize("mode", ks.MODES)
+async def test_postgres_filters_by_document_metadata_like_the_in_process_engine(app, mode):
+    """AIQ-07: a search filter narrows the database search to the matching documents, in every mode."""
+    async with app.state.db.sessionmaker() as s:
+        svc = kn.KnowledgeService(s)
+        assert await svc.pgvector() is not None
+        kb = await svc.create("prj_default", f"filtered-{mode}")
+        eu = await svc.add(kb.id, title="EU leave", text="Everyone in the EU gets 25 vacation days a year.")
+        us = await svc.add(kb.id, title="US leave", text="US staff get 15 vacation days a year.")
+        await svc.add(kb.id, title="IT", text="Report a lost laptop to IT.")
+        await svc.set_meta(kb.id, eu.id, {"region": "eu"})
+        await svc.set_meta(kb.id, us.id, {"region": ["us", "ca"]})
+        row = await svc.get(kb.id)
+        everything = await svc.search(row, "vacation days", mode=mode, top_k=10)
+        assert {r["doc_id"] for r in everything} >= {eu.id, us.id}
+        only = await svc.search(row, "vacation days", mode=mode, top_k=10, filter={"region": "ca"})
+        assert [r["doc_id"] for r in only] == [us.id] and only[0]["cite"] == 1
+        assert await svc.search(row, "vacation days", mode=mode, filter={"region": "jp"}) == []

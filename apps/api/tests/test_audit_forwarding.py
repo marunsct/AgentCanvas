@@ -59,7 +59,7 @@ ROUTINE = {
     # knowledge bases
     "create_knowledge_base", "update_knowledge_base", "delete_knowledge_base", "add_text", "add_url", "add_sitemap",
     "upload_documents", "delete_document", "reindex_knowledge_base", "recrawl_now", "set_recrawl", "search_knowledge",
-    "sync_knowledge_source",
+    "sync_knowledge_source", "set_document_meta", "clear_unanswered",
     # the Copilot, presence, the person's own preferences and invitations, memory items
     "send_message", "stop_turn", "code_help", "decide_proposal", "accept_proposal", "choose_chat_model", "new_chat",
     "open_thread", "rename_thread", "heartbeat", "leave", "put_preferences", "decline_invitation", "delete_item",
