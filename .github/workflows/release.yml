@@ -2,7 +2,8 @@ name: release
 # Publishes a release (docs/user-guide/releases.md) when the owner pushes a tag v<major>.<minor>.<patch> made with
 # `scripts/release.py cut`: both images for linux/amd64 and linux/arm64 to GHCR, signed with Sigstore (keyless), with
 # SLSA build provenance and a CycloneDX bill of materials each; the Helm chart to oci://ghcr.io/marunsct/charts,
-# signed; the air-gap bundle; and a GitHub release with the CHANGELOG section. Run by hand (Actions > release > Run
+# signed; the air-gap bundle; the Python client, the command line and the TypeScript client as files (never to PyPI or
+# npm); and a GitHub release with the CHANGELOG section. Run by hand (Actions > release > Run
 # workflow) it is a dry run unless dry_run is unticked on a tag: everything is built and packaged, nothing published.
 # Pull requests run the cheap part of the dry run in ci.yml (`release-dry-run`).
 on:
@@ -209,8 +210,33 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with: { name: bundle, path: dist/, retention-days: 3 }
 
+  packages:
+    # the Python client, the command line and the TypeScript client, as files on the GitHub release: a dry run builds
+    # them too, and nothing is ever published to PyPI or npm from here
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write       # the provenance attestation
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115  # v6.1.1 (pnpm's version: package.json packageManager)
+        with: { package_json_file: apps/web/package.json }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with: { node-version: 22 }
+      - run: cd apps/web && pnpm install --frozen-lockfile --ignore-scripts  # its TypeScript builds the TypeScript client
+      - run: scripts/build-packages.sh --out dist/packages
+      - if: needs.check.outputs.publish == 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
+        with: { subject-path: "dist/packages/*" }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with: { name: packages, path: dist/packages/, if-no-files-found: error }
+
   github-release:
-    needs: [check, publish, chart, bundle]
+    needs: [check, publish, chart, bundle, packages]
     if: needs.check.outputs.publish == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -221,7 +247,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
-        with: { pattern: "{sbom-*,chart,bundle}", merge-multiple: true, path: assets }
+        with: { pattern: "{sbom-*,chart,bundle,packages}", merge-multiple: true, path: assets }
       - name: Create the GitHub release (the CHANGELOG section, how to verify, every asset and SHA256SUMS)
         env: { GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
         run: |

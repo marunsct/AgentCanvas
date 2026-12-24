@@ -45,6 +45,10 @@ The file holds JavaScript modules and their type declarations, so plain Node.js,
 
 These need something that does not exist until the project's owner makes it:
 
+- **The release's files**: the GitHub release of `v1.2.3` holds each client, ready to install: for Python,
+  `pip install ./agentcanvas_client-1.2.3-py3-none-any.whl`; for TypeScript,
+  `npm install ./agentcanvas-client-1.2.3.tgz`. [Check them](releases.md#verify-a-release-before-you-install-it)
+  first.
 - **A release tag** (`v1.2.3`): once your server's release has one, write it in place of `<commit>` above.
 - **PyPI and npm**: once the packages are published there, `pip install agentcanvas-client==<version>` and
   `npm install @agentcanvas/client@<version>`. Until then nothing under these names comes
