@@ -750,7 +750,7 @@ class TestCaseKind(Kind):
 
     def write(self, specs: dict[str, Any], files: Files, root: dict[str, Any]) -> None:
         by: dict[str, list[dict[str, Any]]] = {}
-        for name, spec in specs.items():  # in the project's order (oldest first)
+        for name, spec in sorted(specs.items()):  # by name: the same files whatever order they were made in
             wf, t = split(name)
             by.setdefault(wf, []).append({"name": t, **spec})
         for wf, tests in by.items():
@@ -882,7 +882,7 @@ class TriggerKind(Kind):
 
     def write(self, specs: dict[str, Any], files: Files, root: dict[str, Any]) -> None:
         by: dict[str, list[dict[str, Any]]] = {}
-        for name, spec in specs.items():
+        for name, spec in sorted(specs.items()):  # by name, as tests
             wf, t = split(name)
             doc: dict[str, Any] = {"name": t, "kind": spec["kind"]}
             if spec["environment"]:

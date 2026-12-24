@@ -52,6 +52,8 @@ async def rich_project(api) -> tuple[str, str]:
     await ok(await api.put(f"/v1/workflows/{wf}/gates/prod", json={"dataset_id": ds["id"], "min_scores": {"exact": 0.9}}))
     test = {"name": "hello", "input": {"who": "Ada"}, "expect": {"channels": {"out": "Hello Ada"}}}
     await ok(await api.post(f"/v1/workflows/{wf}/test-cases", json=test), 201)
+    again = {"name": "another", "input": {"who": "Bob"}, "expect": {"channels": {"out": "Hello Bob"}}}
+    await ok(await api.post(f"/v1/workflows/{wf}/test-cases", json=again), 201)  # made later, named earlier
     cron = {"kind": "cron", "config": {"schedule": "0 9 * * 1-5", "timezone": "Europe/Berlin"}}
     await ok(await api.post(f"/v1/workflows/{wf}/triggers", json=cron), 201)
     hook = await ok(await api.post(f"/v1/workflows/{wf}/triggers", json={"kind": "webhook", "config": {}}), 201)
@@ -143,12 +145,13 @@ async def test_a_plan_changes_nothing(app, api_client):
         ("variable", "CRM_URL", "update"),
         ("workflow", "other", "create"),
         ("evaluator", "greeter/has hello", "create"),
+        ("test_case", "greeter/another", "delete"),
         ("test_case", "greeter/hello", "delete"),
         ("test_case", "greeter/new test", "create"),
     ]
     var = next(i for i in p["items"] if i["name"] == "CRM_URL")
     assert var["diff"] == [{"path": "value", "before": "https://crm.example.com", "after": "https://crm2.example.com"}]
-    assert p["summary"]["create"] == 3 and p["summary"]["delete"] == 1
+    assert p["summary"]["create"] == 3 and p["summary"]["delete"] == 2
 
 
 async def test_apply_refuses_a_stale_plan(api_client):
@@ -172,13 +175,15 @@ async def test_apply_deletes_only_with_prune(api_client):
     del files["workflows/greeter/triggers.yaml"]
     p = await plan(api_client, files)
     deletes = [i for i in p["items"] if i["action"] == "delete"]
-    assert {i["name"] for i in deletes} == {"greeter/hello", "greeter/cron", "greeter/webhook"}
+    assert {i["name"] for i in deletes} == {"greeter/another", "greeter/hello", "greeter/cron", "greeter/webhook"}
     assert all(i["skipped"] == "kept: apply with prune to delete it" for i in deletes)
     assert (await apply(api_client, files))["applied"] == []
-    assert len((await ok(await api_client.get(f"/v1/workflows/{wf}/test-cases")))) == 1
+    assert len((await ok(await api_client.get(f"/v1/workflows/{wf}/test-cases")))) == 2
 
     pruned = await apply(api_client, files, prune=True)
-    assert sorted(i["name"] for i in pruned["applied"]) == ["greeter/cron", "greeter/hello", "greeter/webhook"]
+    assert sorted(i["name"] for i in pruned["applied"]) == [
+        "greeter/another", "greeter/cron", "greeter/hello", "greeter/webhook"
+    ]
     assert (await ok(await api_client.get(f"/v1/workflows/{wf}/test-cases"))) == []
     assert (await ok(await api_client.get(f"/v1/workflows/{wf}/triggers"))) == []
     # secrets are never deleted, prune or not; policies only when the files name them
