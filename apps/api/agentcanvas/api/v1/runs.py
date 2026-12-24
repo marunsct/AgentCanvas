@@ -275,6 +275,9 @@ class InterruptOut(BaseModel):
     )
     may_decide: bool = Field(True, description="whether you may decide it (who it names, approving your own runs)")
     why_not: str | None = Field(None, description="why you may not decide it")
+    preview: bool = Field(
+        False, description="a test or a dry run waits: deciding it continues the test, and nothing is sent"
+    )
 
 
 class Decision(BaseModel):
@@ -1002,6 +1005,7 @@ def _intr(
     ir: dict | None = None,
     project: Project | None = None,
     refused: str | None = None,
+    preview: bool = False,
 ) -> InterruptOut:
     node = next((n for n in (ir or {}).get("nodes", []) if n.get("id") == x.canvas_node_id), None)
     policy = approvers.Approvers.of(x.approvers)
@@ -1026,6 +1030,7 @@ def _intr(
         deciders=policy.summary(x.assignee_role) if policy.named else None,
         may_decide=refused is None,
         why_not=refused,
+        preview=preview,
     )
 
 
@@ -1043,7 +1048,7 @@ async def inbox(
     the projects the caller sees, with whether they may decide each: by their role in its project."""
     access = await project_access(request, session, user)
     q = (
-        select(InterruptTask, Thread.workflow_id, WorkflowRow.name, Project, Thread.created_by)
+        select(InterruptTask, Thread.workflow_id, WorkflowRow.name, Project, Thread.created_by, Thread.preview)
         .join(Thread, Thread.id == InterruptTask.thread_id)
         .join(WorkflowRow, WorkflowRow.id == Thread.workflow_id)
         .join(Project, Project.id == WorkflowRow.project_id)
@@ -1054,7 +1059,7 @@ async def inbox(
     # newest first: a long backlog must not hide what is waiting right now
     rows = (await session.execute(q.order_by(InterruptTask.created_at.desc()).limit(limit))).all()
     # each workflow's document once, for its steps' labels: not once per waiting item (F-2)
-    wids = {wid for _, wid, _, _, _ in rows}
+    wids = {row[1] for row in rows}
     irs = dict(
         (await session.execute(select(WorkflowRow.id, WorkflowRow.draft_ir).where(WorkflowRow.id.in_(wids)))).all()
     )
@@ -1074,7 +1079,10 @@ async def inbox(
         policy = approvers.Approvers.of(x.approvers)
         return approvers.refusal(policy, x.assignee_role, replace(me, role=role), x.requested_by or started_by)
 
-    return [_intr(x, wid, name, irs.get(wid), p, refused(x, p.id, by)) for x, wid, name, p, by in rows]
+    return [
+        _intr(x, wid, name, irs.get(wid), p, refused(x, p.id, by), preview=bool(preview))
+        for x, wid, name, p, by, preview in rows
+    ]
 
 
 async def _not_your_own(

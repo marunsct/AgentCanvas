@@ -175,7 +175,13 @@ def checker(request: Request, session: AsyncSession, svc: WorkflowService, wf_id
     async def run_tests(wf: Workflow) -> list[Any]:
         cases = await tests.list(wf_id)
         return await tests.run(
-            request.app.state.runner, wf, cases, lambda g: _context(wf, g, user), user_id=user.id, priority="normal"
+            request.app.state.runner,
+            wf,
+            cases,
+            lambda g: _context(wf, g, user),
+            user_id=user.id,
+            priority="normal",
+            unattended=True,
         )
 
     async def evaluate(gate: Any, wf: Workflow, live: Any, commit: str | None) -> Check:

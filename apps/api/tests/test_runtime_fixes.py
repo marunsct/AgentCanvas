@@ -285,7 +285,7 @@ async def test_every_outbound_check_sees_through_ipv6_forms_of_private_addresses
 
     assert not is_public(address) and egress._private(address)
     with pytest.raises(pinned.RefusedAddress):
-        await pinned.public_address(address, 443)
+        await pinned.public_addresses(address, 443)
 
     async def getaddrinfo(host, port, *a, **k):
         return [(socket.AF_INET6, socket.SOCK_STREAM, 6, "", (address, port, 0, 0))]
@@ -294,7 +294,7 @@ async def test_every_outbound_check_sees_through_ipv6_forms_of_private_addresses
     from langchain_core.tools import ToolException
 
     with pytest.raises(ToolException, match="private or internal"):
-        await nodes._public_address("rebinding.example", 443)
+        await nodes._public_addresses("rebinding.example", 443)
 
 
 @pytest.mark.parametrize("address", ["8.8.8.8", "2606:4700:4700::1111", "64:ff9b::808:808", "::ffff:8.8.8.8"])

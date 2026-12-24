@@ -17,6 +17,7 @@ import { ConnectSection } from "./ConnectSection";
 import { DeploymentKeys } from "./DeploymentKeys";
 import { DeploymentLimits } from "./DeploymentLimits";
 import { DeploymentOAuth } from "./DeploymentOAuth";
+import { goLiveKey } from "./GoLive";
 import { EnvironmentLadder } from "./EnvironmentLadder";
 import { RolloutSection } from "./RolloutSection";
 import { SystemRecordSection } from "./SystemRecordSection";
@@ -49,6 +50,7 @@ export function PublishSection({ wfId }: { wfId: string }) {
     void qc.invalidateQueries({ queryKey: ["deployments", wfId] });
     void qc.invalidateQueries({ queryKey: ["versions", wfId] });
     void qc.invalidateQueries({ queryKey: ["test-cases", wfId] });
+    void qc.invalidateQueries({ queryKey: goLiveKey(wfId) }); // its checklist said "publish it first" until reopened
     void qc.invalidateQueries({ queryKey: ["live"] }); // the Live page and Home's status columns
   };
   const publish = useMutation({

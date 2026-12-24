@@ -415,6 +415,7 @@ RUN_TEXT = {
     "run.archive_key": "where its archived events are (OPS-12): ids and a month; the object seals what the row did",
     "run.error": "the engine's error message (secrets masked): what support reads in the run list",
     "thread.id": IDS, "thread.workflow_id": IDS, "thread.deployment_id": IDS, "thread.status": IDS,
+    "thread.preview": IDS,
     "thread.created_by": IDS, "thread.end_user": "the end user's id: data-subject requests find conversations by it",
     "run_event.run_id": IDS, "interrupt_task.id": IDS, "interrupt_task.thread_id": IDS, "interrupt_task.run_id": IDS,
     "interrupt_task.canvas_node_id": IDS, "interrupt_task.kind": IDS, "interrupt_task.status": IDS,

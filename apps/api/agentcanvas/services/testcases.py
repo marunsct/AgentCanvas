@@ -11,13 +11,14 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agentcanvas.db.models import TestCase
+from agentcanvas.db.models import InterruptTask, TestCase
 from agentcanvas.db.repositories import WorkflowRepo
 from agentcanvas.errors import NotFound
 from agentcanvas.ids import new_id
@@ -124,11 +125,13 @@ class TestCaseService:
         user_id: str | None = None,
         record: bool = True,
         priority: Priority | None = None,
+        unattended: bool = False,
     ) -> list[CaseResult]:
         """Run the cases against `wf` (the draft or a version); stores each result on its case when `record`.
 
         `context_for(case.context)` builds the run context (identity fields come from the caller, not the case).
-        `priority`: in the run queue (default low: test runs wait behind people's)."""
+        `priority`: in the run queue (default low: test runs wait behind people's). `unattended`: a check started them
+        (a publish), so nobody answers the ones that stopped at a person's step: their questions leave the Inbox."""
         gate = asyncio.Semaphore(CONCURRENCY)
 
         async def one(case: TestCase) -> CaseResult:
@@ -141,6 +144,14 @@ class TestCaseService:
 
         await self.s.commit()  # a case can run for minutes: hold no connection meanwhile (the next query reopens one)
         results = list(await asyncio.gather(*(one(c) for c in cases)))
+        if unattended:
+            asked = [res.thread_id for res in results if res.thread_id]
+            await self.s.execute(
+                update(InterruptTask)
+                .where(InterruptTask.thread_id.in_(asked), InterruptTask.status == "pending")
+                .values(status="cancelled", decided_at=datetime.now(UTC), noticed="quiet")
+            )
+            await self.s.commit()
         if record:
             for case, res in zip(cases, results, strict=True):
                 case.last_result = res.model_dump(mode="json")

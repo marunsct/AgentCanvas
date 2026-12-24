@@ -63,6 +63,19 @@ describe("Inbox", () => {
     }
   });
 
+  it("says when a test waits: deciding it sends nothing", async () => {
+    listed = [{ ...item("p"), preview: true }, item("q")];
+    try {
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false, refetchInterval: false } } });
+      render(<QueryClientProvider client={qc}><MemoryRouter><InboxPage /></MemoryRouter></QueryClientProvider>);
+      const [test, real] = await screen.findAllByTestId("inbox-item");
+      expect(within(test).getByTestId("inbox-preview").textContent).toBe("Test: nothing is sent");
+      expect(within(real).queryByTestId("inbox-preview")).toBeNull();
+    } finally {
+      listed = null;
+    }
+  });
+
   it("shows a run at a Wait step as waiting, with no decision to make, and stops it", async () => {
     listed = [{ ...item("w"), kind: "timer", run_id: "run_w", may_decide: false, why_not: "it continues on its own",
       payload: { kind: "timer", due_at: "2030-01-02T09:00:00+00:00", event: "invoice.paid", key: "INV-7" } }];

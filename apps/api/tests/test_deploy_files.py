@@ -1029,3 +1029,11 @@ def test_the_chart_can_scale_the_api_watch_it_with_the_operator_and_back_it_up()
     env = {e["name"]: e.get("value") for e in container["env"]}
     assert env["AGENTCANVAS_BACKUP_TARGET"] == "fs" and env["AGENTCANVAS_BACKUP_DIR"] == "/backups"
     assert find(docs, "PersistentVolumeClaim", "-backups")
+
+
+def test_the_web_server_passes_on_the_host_with_its_port():
+    """`$host` has no port: on http://localhost:7777 the Live page, webhooks and agent cards named http://localhost."""
+    template = (ROOT / "infra" / "nginx.conf").read_text()
+    assert set(re.findall(r"proxy_set_header Host (\S+);", template)) == {"$public_host"}
+    [body] = re.findall(r"map \$http_host \$public_host \{(.*?)\}", template, flags=re.S)
+    assert re.findall(r"^\s*(\S+)\s+(\S+);$", body, flags=re.M) == [('""', "$host"), ("default", "$http_host")]

@@ -2410,6 +2410,7 @@ CREATE TABLE public.thread (
     paused_state text,
     end_user text,
     pruned_at timestamp with time zone,
+    preview text,
     CONSTRAINT thread_status CHECK ((status = ANY (ARRAY['idle'::text, 'running'::text, 'interrupted'::text, 'error'::text])))
 );
 

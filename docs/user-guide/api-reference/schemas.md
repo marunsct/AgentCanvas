@@ -2893,6 +2893,7 @@ What changes; fields left out stay.
 | `may_decide` | boolean |  | whether you may decide it (who it names, approving your own runs) Default `true`. |
 | `node_label` | string or null |  | the waiting block's label (or name) in the workflow's draft |
 | `payload` | object | yes |  |
+| `preview` | boolean |  | a test or a dry run waits: deciding it continues the test, and nothing is sent Default `false`. |
 | `project_id` | string or null |  | the workflow's project: the Inbox spans the organisation |
 | `project_name` | string or null |  |  |
 | `run_id` | string | yes |  |

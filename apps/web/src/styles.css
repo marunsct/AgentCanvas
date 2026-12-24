@@ -816,11 +816,12 @@ label.button:has(+ input:focus-visible) { outline: 2px solid var(--accent); outl
 .go-live summary { cursor: pointer; }
 .go-live-checks { list-style: none; margin: 8px 0 4px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .go-live-checks li { display: grid; grid-template-columns: 18px 1fr auto; gap: 8px; align-items: start; }
+.go-live-checks .stack { display: flex; flex-direction: column; gap: 2px; }
 .go-live-mark { font-weight: 700; text-align: center; }
 .go-live-ok .go-live-mark { color: var(--ok); }
 .go-live-warn .go-live-mark { color: var(--warn); }
 .go-live-skip { opacity: .65; }
-.wizard-questions { list-style: none; padding: 0; margin: 0; }
+ul.cards, .wizard-questions { list-style: none; padding: 0; margin: 0; }
 .wizard-questions fieldset { border: 0; padding: 0; margin: 0; }
 .wizard-questions textarea, .wizard-questions input[type="text"] { width: 100%; max-width: 560px; }
 .help-drawer h3 { margin: 0; }

@@ -64,7 +64,7 @@ from agentcanvas.db.repositories import AuditRepo
 from agentcanvas.errors import InvalidInput
 from agentcanvas.ids import new_id
 from agentcanvas.log import get_logger
-from agentcanvas.security.addresses import is_metadata, is_public
+from agentcanvas.security.addresses import answering, is_metadata, is_public
 from agentcanvas.security.kms import Keyring
 from agentcanvas.services import approval_links, outbound, project_access
 from agentcanvas.services.approvers import ROLES, Approvers
@@ -327,7 +327,7 @@ async def _address(host: str, port: int, allow_private: bool) -> str:
         _allowed(host, a, allow_private)
     if not answers:
         raise DeliveryError(f"'{host}' does not resolve")
-    return answers[0]
+    return await answering(answers, port)
 
 
 async def post(url: str, body: bytes, headers: dict[str, str], allow_private: bool, transport: Any = None) -> None:

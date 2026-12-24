@@ -459,10 +459,10 @@ async def _pinned(url: str, headers: dict[str, str], private_ok: bool, checked: 
         raise AgentError(f"'{url}' is not an http(s) address")
     if not checked:
         return _Target(url, headers, None)
-    from agentcanvas.adapters.langchain.nodes import _reachable_address
+    from agentcanvas.adapters.langchain.nodes import _connect_address
 
     port = parts.port or (443 if parts.scheme == "https" else 80)
-    ip = await _reachable_address(parts.hostname, port, private_ok)
+    ip = await _connect_address(parts.hostname, port, private_ok)
     netloc = f"[{ip}]:{port}" if ":" in ip else f"{ip}:{port}"
     return _Target(
         parts._replace(netloc=netloc).geturl(),

@@ -3911,6 +3911,10 @@ export type MayDecide = boolean;
  */
 export type NodeLabel = string | null;
 /**
+ * a test or a dry run waits: deciding it continues the test, and nothing is sent
+ */
+export type Preview1 = boolean;
+/**
  * the workflow's project: the Inbox spans the organisation
  */
 export type ProjectId5 = string | null;
@@ -15657,6 +15661,7 @@ export interface InterruptOut {
   may_decide?: MayDecide;
   node_label?: NodeLabel;
   payload: Payload;
+  preview?: Preview1;
   project_id?: ProjectId5;
   project_name?: ProjectName1;
   run_id: RunId11;
