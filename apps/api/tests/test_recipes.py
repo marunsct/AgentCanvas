@@ -129,8 +129,11 @@ def test_every_combination_of_choices_makes_a_valid_workflow_that_checks_outside
         answers = _filled(r, way)
         doc = recipes.build(r, answers, list_templates_doc(r))
         wf = Workflow.model_validate({"id": "wf_x", "name": "x", **doc})
-        bad = [d for d in validate(wf) if d.severity == "error" or d.code in ("W130", "W131", "W132")]
+        bad = [d for d in validate(wf) if d.severity == "error" or d.code in ("W003", "W130", "W131", "W132")]
         assert not bad, (way, bad)
+        # what only the flow writes (a flag, a report) is never an input: a form, an app or a caller could set it
+        both = [c.name for c in wf.state.channels if c.io == "inout"]
+        assert not both, f"{way}: in, out or private? {both}"
         kinds = {t.kind for t in r.triggers if recipes._asked(t.when, answers)}
         if not kinds & set(OUTSIDE_TEXT) and r.share is None:
             continue

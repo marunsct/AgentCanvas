@@ -17,7 +17,7 @@
   "edits": [
     {"when": {"knowledge_base": "*"}, "drop": ["e6"], "passes": ["n_search"],
      "channels": [
-       {"name": "passages", "type": {"type": "array"}, "description": "What the documents say about it"},
+       {"name": "passages", "io": "private", "type": {"type": "array"}, "description": "What the documents say about it"},
        {"name": "sources", "type": {"type": "array"}, "io": "out", "description": "The documents the draft used"}
      ],
      "nodes": [

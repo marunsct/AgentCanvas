@@ -28,6 +28,7 @@
       },
       {
         "name": "suspicious",
+        "io": "private",
         "type": {
           "type": "boolean"
         },
@@ -35,6 +36,7 @@
       },
       {
         "name": "personal_data_found",
+        "io": "out",
         "type": {
           "type": "object"
         },

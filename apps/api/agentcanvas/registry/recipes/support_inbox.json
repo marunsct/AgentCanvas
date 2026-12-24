@@ -44,7 +44,7 @@
      "channels": [
        {"name": "mail_id", "io": "in", "default": "", "description": "The id of a new e-mail in the mailbox: it is read first. Left empty: the e-mail is given as subject, email and sender"},
        {"name": "mail", "type": {"type": "object"}, "io": "private", "description": "The e-mail as the mailbox gives it"},
-       {"name": "thread_id", "default": "", "description": "The conversation the reply goes into"}
+       {"name": "thread_id", "io": "private", "default": "", "description": "The conversation the reply goes into"}
      ],
      "nodes": [
        {"id": "n_new", "type": "core.router", "name": "new_in_the_mailbox", "label": "New in the mailbox?",

@@ -27,6 +27,7 @@
       },
       {
         "name": "suspicious",
+        "io": "private",
         "type": {
           "type": "boolean"
         },
@@ -34,6 +35,7 @@
       },
       {
         "name": "injection_report",
+        "io": "out",
         "type": {
           "type": "object"
         },
@@ -41,6 +43,7 @@
       },
       {
         "name": "personal_data_found",
+        "io": "out",
         "type": {
           "type": "object"
         },
@@ -48,14 +51,17 @@
       },
       {
         "name": "message",
+        "io": "private",
         "description": "The tidied email: subject and text, without quotes or signature"
       },
       {
         "name": "order_number",
+        "io": "out",
         "description": "The order number found in the email, or empty"
       },
       {
         "name": "needs_details",
+        "io": "out",
         "type": {
           "type": "boolean"
         },
@@ -63,6 +69,7 @@
       },
       {
         "name": "details",
+        "io": "private",
         "default": "",
         "description": "The order number a person added"
       },
