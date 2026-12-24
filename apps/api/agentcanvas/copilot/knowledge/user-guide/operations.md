@@ -114,7 +114,9 @@ The settings to decide first are in [Deploy and operate](deploy.md#essential-set
   and every project's default model (a local server answers; a hosted provider's key is in the server's environment).
   `ERROR` lines make it exit 1, so it can gate a deploy; `WARN` lines are worth reading; `--json` prints one object
   per check. The API logs the settings warnings itself when it starts (`settings.unknown`,
-  `settings.smtp_without_sender`).
+  `settings.smtp_without_sender`). `--security` checks the server's security posture instead: the settings, whether
+  the database role skips row-level security, and each item of the
+  [hardening checklist](../trust/hardening.md) the settings show, each `WARN` naming the setting that closes the gap.
 - **Blob store (attached files and export archives).** By default the bytes of files people attach to runs and of
   organisation export archives are kept in the database, as before. `AGENTCANVAS_BLOB_STORE=fs` keeps them as files
   under `AGENTCANVAS_BLOB_FS_DIR` (every replica must see the same folder); `s3` keeps them in an S3-compatible bucket:
