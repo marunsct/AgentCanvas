@@ -164,6 +164,38 @@ async def test_a_stream_whose_server_died_ends_with_what_the_run_row_keeps(app, 
     assert seen[-1]["type"] == "RUN_FINISHED" and seen[-1]["output"]["out"] == "slept"  # from its row
 
 
+async def test_a_follower_waits_for_the_run_a_claimed_hand_over_is_still_saving(app, api_client):
+    """A hand-over claims the run (its row no longer waits for one) before it saves the run that continues it: a
+    follower that looks in between waits for that run instead of ending the stream there."""
+    from sqlalchemy import update
+
+    from agentcanvas.db.models import Run
+
+    wf = await make(api_client, TWO_STEPS)
+    first, thread = await _start(api_client, wf, 0.01)
+    nxt, _ = await _start(api_client, wf, 0.01)
+    for run_id in (first, nxt):
+        await asyncio.wait_for(app.state.runner.wait(run_id), 20)
+        await _written(app, run_id)
+    async with app.state.db.sessionmaker() as s:  # the first was drained: its stream ends with `redeploy`
+        await s.execute(delete(RunEvent).where(RunEvent.run_id == first, RunEvent.seq > 2))
+        s.add(RunEvent(run_id=first, seq=3, payload={"type": "RUN_ERROR", "code": "redeploy", "seq": 3}))
+        s.add(RunEvent(run_id=first, seq=4, payload={"type": END, "seq": 4}))
+        await s.execute(update(Run).where(Run.id == first).values(status="interrupted", handover=False))
+        await s.execute(update(Run).where(Run.id == nxt).values(thread_id=thread, queue_key=None))
+        await s.commit()
+    stream = EventStream(app.state.db, poll_s=0.02, end_grace_s=2.0, check_s=0.02)
+    follow = asyncio.create_task(_collect(stream.tail(first)))
+    await asyncio.sleep(0.3)  # the follower has looked: no run continues it yet
+    assert not follow.done()
+    async with app.state.db.sessionmaker() as s:  # now it is saved
+        await s.execute(update(Run).where(Run.id == nxt).values(queue_key=first))
+        await s.commit()
+    seen = await asyncio.wait_for(follow, 10)
+    assert [e["seq"] for e in seen] == list(range(1, len(seen) + 1))
+    assert seen[-1]["type"] == "RUN_FINISHED" and seen[-1]["output"]["out"] == "slept"  # the run that continues it
+
+
 # ---------------------------------------------------------------------------------------------- clean up ----
 async def test_events_go_a_while_after_their_run_ended(app, api_client):
     stream = app.state.runner.stream

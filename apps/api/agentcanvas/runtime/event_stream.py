@@ -394,6 +394,11 @@ class Tail:
                 if handover:  # a server is to continue it
                     await stream._wait(self.run_id, waiter)
                     continue
+                if held is not None:  # a server claimed it and is saving the run that continues it: waited for
+                    quiet_since = quiet_since or now
+                    if now - quiet_since < stream.end_grace_s:
+                        await stream._wait(self.run_id, waiter)
+                        continue
             if not ended:  # its row says it ended: its last rows are on their way, unless its server died
                 quiet_since = quiet_since or now
                 if now - quiet_since < stream.end_grace_s:
