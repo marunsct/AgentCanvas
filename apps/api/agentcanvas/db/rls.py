@@ -56,6 +56,7 @@ TENANT_TABLES: dict[str, tuple[str, str | None]] = {
     "model_spend": ("project_id", "project"),
     "project_member": ("project_id", "project"),
     "personal_token": ("org_id", None),
+    "service_account": ("org_id", None),
     "spend_cap_alert": ("org_id", None),
     "scim_group": ("org_id", None),
     "org_notifier": ("org_id", None),
