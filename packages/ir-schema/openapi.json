@@ -1,6 +1,19 @@
 {
   "components": {
     "schemas": {
+      "AbortIn": {
+        "properties": {
+          "reason": {
+            "default": "",
+            "description": "why it is stopped (the rollout and audit log keep it)",
+            "maxLength": 500,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "title": "AbortIn",
+        "type": "object"
+      },
       "AcceptIn": {
         "properties": {
           "commands": {
@@ -452,6 +465,19 @@
           "reference"
         ],
         "title": "AddToDataset",
+        "type": "object"
+      },
+      "AdvanceIn": {
+        "properties": {
+          "message": {
+            "default": "",
+            "description": "said in the release history when it completes",
+            "maxLength": 500,
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "AdvanceIn",
         "type": "object"
       },
       "AgentCodeOut": {
@@ -1801,6 +1827,73 @@
           "request"
         ],
         "title": "ApproveOut",
+        "type": "object"
+      },
+      "ArmStats": {
+        "properties": {
+          "error_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Rate"
+          },
+          "errors": {
+            "title": "Errors",
+            "type": "integer"
+          },
+          "guard_block_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Guard Block Rate"
+          },
+          "guard_blocked": {
+            "description": "runs a guard or safety block stopped",
+            "title": "Guard Blocked",
+            "type": "integer"
+          },
+          "mean_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Score"
+          },
+          "runs": {
+            "description": "finished runs (success or error)",
+            "title": "Runs",
+            "type": "integer"
+          },
+          "scored": {
+            "description": "online scores",
+            "title": "Scored",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "runs",
+          "errors",
+          "error_rate",
+          "guard_blocked",
+          "guard_block_rate",
+          "scored",
+          "mean_score"
+        ],
+        "title": "ArmStats",
         "type": "object"
       },
       "AssistantMessage": {
@@ -4335,6 +4428,46 @@
           "inverse"
         ],
         "title": "CommandResult",
+        "type": "object"
+      },
+      "Comparison": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "breach": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the rule the candidate breaks (none: healthy, or too early)",
+            "title": "Breach"
+          },
+          "candidate": {
+            "$ref": "#/components/schemas/ArmStats"
+          },
+          "judged": {
+            "description": "the candidate has enough runs for the rules to be judged",
+            "title": "Judged",
+            "type": "boolean"
+          },
+          "live": {
+            "$ref": "#/components/schemas/ArmStats"
+          }
+        },
+        "required": [
+          "live",
+          "candidate",
+          "judged",
+          "at"
+        ],
+        "title": "Comparison",
         "type": "object"
       },
       "Connect": {
@@ -22279,9 +22412,11 @@
       "ReleaseRequestOut": {
         "properties": {
           "action": {
+            "description": "rollout: approving starts a staged rollout of the version (AIQ-03) rather than releasing it",
             "enum": [
               "publish",
-              "promote"
+              "promote",
+              "rollout"
             ],
             "title": "Action",
             "type": "string"
@@ -23326,6 +23461,409 @@
           "release"
         ],
         "title": "RollbackOut",
+        "type": "object"
+      },
+      "RolloutIn": {
+        "properties": {
+          "message": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Message",
+            "type": "string"
+          },
+          "mode": {
+            "default": "canary",
+            "enum": [
+              "canary",
+              "shadow"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "override_reason": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "admins: start although the release gate fails (audited)",
+            "title": "Override Reason"
+          },
+          "percent": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "shadow: the share of live runs mirrored (100)",
+            "title": "Percent"
+          },
+          "rules": {
+            "$ref": "#/components/schemas/RolloutRules"
+          },
+          "steps": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "maxItems": 10,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "canary: the percentages of new conversations it moves through, rising (default 5, 25, 50, 100)",
+            "title": "Steps"
+          },
+          "version": {
+            "description": "the candidate, by version id or semver",
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "RolloutIn",
+        "type": "object"
+      },
+      "RolloutOut": {
+        "properties": {
+          "candidate_semver": {
+            "title": "Candidate Semver",
+            "type": "string"
+          },
+          "candidate_version_id": {
+            "title": "Candidate Version Id",
+            "type": "string"
+          },
+          "comparison": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Comparison"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the candidate against the live version, now"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "deployment_id": {
+            "title": "Deployment Id",
+            "type": "string"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "ended_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "who ended it (none: the controller, by a rule)",
+            "title": "Ended By"
+          },
+          "environment": {
+            "title": "Environment",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "live_semver": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Live Semver"
+          },
+          "live_version_id": {
+            "title": "Live Version Id",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "canary",
+              "shadow"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "percent": {
+            "description": "canary: the share of new conversations on the candidate; shadow: of runs mirrored",
+            "title": "Percent",
+            "type": "integer"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why it ended",
+            "title": "Reason"
+          },
+          "release_request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the release request its approvers decide (pending)",
+            "title": "Release Request Id"
+          },
+          "rules": {
+            "$ref": "#/components/schemas/RolloutRules"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "started_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started By"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "active",
+              "completed",
+              "aborted",
+              "rolled_back",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "step": {
+            "description": "where it is in `steps` (from 0)",
+            "title": "Step",
+            "type": "integer"
+          },
+          "step_started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Started At"
+          },
+          "steps": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "deployment_id",
+          "environment",
+          "candidate_version_id",
+          "candidate_semver",
+          "live_version_id",
+          "live_semver",
+          "mode",
+          "status",
+          "percent",
+          "steps",
+          "step",
+          "rules",
+          "reason",
+          "release_request_id",
+          "message",
+          "started_by",
+          "started_at",
+          "step_started_at",
+          "ended_by",
+          "ended_at",
+          "created_at"
+        ],
+        "title": "RolloutOut",
+        "type": "object"
+      },
+      "RolloutPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RolloutOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "where the next page starts (none: this is the last)",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "RolloutPage",
+        "type": "object"
+      },
+      "RolloutRules": {
+        "description": "When the controller rolls a rollout back on its own, and when a healthy canary moves on.",
+        "properties": {
+          "abort_on_eval_alert": {
+            "default": true,
+            "description": "canary: roll back when an online evaluator's alert opens on the deployment",
+            "title": "Abort On Eval Alert",
+            "type": "boolean"
+          },
+          "advance_after_minutes": {
+            "anyOf": [
+              {
+                "maximum": 10080.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "canary: move on to the next step after this long when healthy (not past the last; null: by hand)",
+            "title": "Advance After Minutes"
+          },
+          "max_error_rate_increase": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": 0.05,
+            "description": "roll back when the candidate's error rate is this much above live's (null: off)",
+            "title": "Max Error Rate Increase"
+          },
+          "max_guard_block_rate_increase": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": 0.05,
+            "description": "roll back when the share of runs a guard stopped is this much above live's (null: off)",
+            "title": "Max Guard Block Rate Increase"
+          },
+          "max_score_drop": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": 0.1,
+            "description": "roll back when the online evaluators' mean is this much below live's (null: off)",
+            "title": "Max Score Drop"
+          },
+          "min_runs": {
+            "default": 20,
+            "description": "finished candidate runs before any rule is judged",
+            "maximum": 100000.0,
+            "minimum": 1.0,
+            "title": "Min Runs",
+            "type": "integer"
+          },
+          "min_scores": {
+            "default": 10,
+            "description": "online scores each side needs before scores count",
+            "maximum": 100000.0,
+            "minimum": 1.0,
+            "title": "Min Scores",
+            "type": "integer"
+          }
+        },
+        "title": "RolloutRules",
         "type": "object"
       },
       "RotateIn": {
@@ -30884,7 +31422,7 @@
           },
           "source": {
             "default": "editor",
-            "description": "where the conversation came from, by its first run: editor, api, trigger, event, test, share, ag-ui, mcp, a2a, app, slack or teams (the Runs page's From column)",
+            "description": "where the conversation came from, by its first run: editor, api, trigger, event, test, share, ag-ui, mcp, a2a, app, slack, teams or shadow (a staged rollout's dry run of its candidate) (the Runs page's From column)",
             "title": "Source",
             "type": "string"
           },
@@ -33750,7 +34288,7 @@
               "maxLength": 64,
               "type": "string"
             },
-            "maxItems": 20,
+            "maxItems": 25,
             "minItems": 1,
             "title": "Types",
             "type": "array"
@@ -33880,7 +34418,7 @@
                   "maxLength": 64,
                   "type": "string"
                 },
-                "maxItems": 20,
+                "maxItems": 25,
                 "minItems": 1,
                 "type": "array"
               },
@@ -43938,6 +44476,491 @@
           }
         ],
         "summary": "Rollback",
+        "tags": [
+          "releases"
+        ]
+      }
+    },
+    "/v1/deployments/{dep_id}/rollout": {
+      "get": {
+        "description": "The deployment's latest rollout, with how its candidate compares with the live version now.",
+        "operationId": "get_rollout_v1_deployments__dep_id__rollout_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dep_id",
+            "required": true,
+            "schema": {
+              "title": "Dep Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RolloutOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Rollout",
+        "tags": [
+          "releases"
+        ]
+      },
+      "post": {
+        "description": "Try a version on part of the deployment's traffic before it serves everyone: `canary` sends a share of new\nconversations to it, moving through `steps`; `shadow` runs a share of live runs again on it as dry runs nobody\nsees. The version is checked like a promotion (the environment's rule, policies, secrets, tests, release gate).\nWhere the rule asks for approvals, the rollout waits (`status: pending`) for its release request to be approved.",
+        "operationId": "start_rollout_v1_deployments__dep_id__rollout_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dep_id",
+            "required": true,
+            "schema": {
+              "title": "Dep Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          },
+          {
+            "description": "any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x20-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RolloutIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RolloutOut"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "Idempotency-Replayed": {
+                "description": "`true` when this is the kept answer to an earlier request with the same `Idempotency-Key`",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Start Rollout",
+        "tags": [
+          "releases"
+        ]
+      }
+    },
+    "/v1/deployments/{dep_id}/rollout/abort": {
+      "post": {
+        "description": "Stop the rollout: new conversations get the live version again (it never stopped serving), and shadow runs\nstop. Conversations that began on the candidate continue on the live version when it can resume them. A pending\nrollout's release request is withdrawn with it.",
+        "operationId": "abort_rollout_v1_deployments__dep_id__rollout_abort_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dep_id",
+            "required": true,
+            "schema": {
+              "title": "Dep Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/AbortIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RolloutOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Abort Rollout",
+        "tags": [
+          "releases"
+        ]
+      }
+    },
+    "/v1/deployments/{dep_id}/rollout/advance": {
+      "post": {
+        "description": "Move a canary to its next step; at its last step (and for a shadow rollout) complete it: the candidate is\nreleased to the deployment and serves everyone (the quick checks run once more; a rollout an environment's\napprovers approved is released with their approvals).",
+        "operationId": "advance_rollout_v1_deployments__dep_id__rollout_advance_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dep_id",
+            "required": true,
+            "schema": {
+              "title": "Dep Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/AdvanceIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RolloutOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Advance Rollout",
+        "tags": [
+          "releases"
+        ]
+      }
+    },
+    "/v1/deployments/{dep_id}/rollouts": {
+      "get": {
+        "description": "The deployment's rollouts, newest first (without comparisons), a page at a time.",
+        "operationId": "list_rollouts_v1_deployments__dep_id__rollouts_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dep_id",
+            "required": true,
+            "schema": {
+              "title": "Dep Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RolloutPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Rollouts",
         "tags": [
           "releases"
         ]
