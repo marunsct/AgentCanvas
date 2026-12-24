@@ -31,10 +31,21 @@ from sqlalchemy import ColumnElement, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.db.models import Membership, Organization, Project, ProjectMember, ScimGroup, ScimGroupMember
+from agentcanvas.security import permissions
+from agentcanvas.security.permissions import RoleDef
 
 KEY = "private_projects"  # in `organization.settings`
-ROLES = ("viewer", "reviewer", "builder", "admin")
-RANK = {r: i for i, r in enumerate(ROLES)}
+ROLES = permissions.ROLES
+RANK = permissions.RANK
+
+
+def capped(perms: frozenset[str], role: str, token_role: str | None) -> frozenset[str]:
+    """What an API token may do of `perms` (its owner's, with `role`): a token made with a lower role than theirs
+    does no more than that role's built-in permissions; one made with their own role acts as them, custom role
+    included."""
+    if token_role and RANK.get(token_role, -1) < RANK.get(role, -1):
+        return perms & permissions.builtin(token_role)
+    return perms
 
 
 def private(org_settings: dict[str, Any] | None) -> bool:
@@ -59,6 +70,10 @@ class Access:
     private: bool
     bound: dict[str, str] = field(default_factory=dict)  # project id -> their highest binding there
     token_role: str | None = None  # an API token's own role: the most it may do anywhere
+    # what the organisation role may do (a custom role's permissions, SEC-4); None: its built-in role's
+    member_perms: frozenset[str] | None = None
+    # project id -> what the bindings there give (all of them together); a project missing: its built-in role's
+    bound_perms: dict[str, frozenset[str]] = field(default_factory=dict)
 
     @property
     def sees_all(self) -> bool:
@@ -66,16 +81,38 @@ class Access:
 
     def role_in(self, project_id: str) -> str | None:
         """Their role in the project, None when they may not see it."""
-        own = self.bound.get(project_id)
-        if self.member_role == "admin":
-            role: str | None = "admin"
-        elif self.private:
-            role = own
-        else:
-            role = stronger(self.member_role, own)
+        role = self._role_in(project_id)
         if role is None:
             return None
         return weaker(role, self.token_role) if self.token_role else role
+
+    def _role_in(self, project_id: str) -> str | None:
+        own = self.bound.get(project_id)
+        if self.member_role == "admin":
+            return "admin"
+        if self.private:
+            return own
+        return stronger(self.member_role, own)
+
+    def permissions_in(self, project_id: str | None) -> frozenset[str] | None:
+        """What they may do in the project (None: in the organisation itself), None when they may not see it. Like
+        the role: an organisation admin's everywhere; with private projects, what the bindings give; otherwise the
+        organisation role's and the bindings' together. An API token made with a lower role than theirs there does no
+        more than that role (`capped`)."""
+        own = self.member_perms if self.member_perms is not None else permissions.builtin(self.member_role)
+        if project_id is None:
+            return capped(own, self.member_role, self.token_role)
+        role = self._role_in(project_id)
+        if role is None:
+            return None
+        if self.member_role == "admin":
+            perms = own
+        else:
+            here = self.bound_perms.get(project_id)
+            if here is None and project_id in self.bound:
+                here = permissions.builtin(self.bound[project_id])
+            perms = (here or frozenset()) if self.private else own | (here or frozenset())
+        return capped(perms, role, self.token_role)
 
     def project_filter(self) -> ColumnElement[bool]:
         """A WHERE clause on `Project.id` keeping the projects they see."""
@@ -86,20 +123,33 @@ class Access:
 
 async def bindings(session: AsyncSession, org_id: str, user_id: str) -> dict[str, str]:
     """Project id -> the highest role a person's bindings give them there (directly or through a SCIM group)."""
+    return (await _bindings(session, org_id, user_id))[0]
+
+
+async def _bindings(
+    session: AsyncSession, org_id: str, user_id: str, defs: dict[str, RoleDef] | None = None
+) -> tuple[dict[str, str], dict[str, frozenset[str]]]:
+    """Project id -> the highest role a person's bindings give them there (directly or through a SCIM group), and,
+    for the projects where a binding has a custom role, what all of them give together."""
     groups = (
         select(ScimGroupMember.group_id)
         .join(ScimGroup, ScimGroup.id == ScimGroupMember.group_id)
         .where(ScimGroupMember.user_id == user_id, ScimGroup.org_id == org_id)
     )
     q = (
-        select(ProjectMember.project_id, ProjectMember.role)
+        select(ProjectMember.project_id, ProjectMember.role, ProjectMember.custom_role)
         .join(Project, Project.id == ProjectMember.project_id)
         .where(Project.org_id == org_id, or_(ProjectMember.user_id == user_id, ProjectMember.group_id.in_(groups)))
     )
     out: dict[str, str] = {}
-    for project_id, role in (await session.execute(q)).all():
+    perms: dict[str, frozenset[str]] = {}
+    custom: set[str] = set()
+    for project_id, role, key in (await session.execute(q)).all():
         out[project_id] = stronger(out.get(project_id), role) or role
-    return out
+        perms[project_id] = perms.get(project_id, frozenset()) | permissions.of(role, key, defs)
+        if key:
+            custom.add(project_id)
+    return out, {p: perms[p] for p in custom}
 
 
 async def is_private(session: AsyncSession, org_id: str) -> bool:
@@ -113,14 +163,19 @@ async def load(
     member_role: str,
     token_role: str | None = None,
     private: bool | None = None,
+    custom_role: str | None = None,
+    defs: dict[str, RoleDef] | None = None,
 ) -> Access:
     """A person's access; an organisation admin's needs no lookup of their bindings. `private`: the organisation's
-    setting, when the caller has read it already."""
+    setting, when the caller has read it already; `custom_role`: their organisation role's custom (or ready-made)
+    role, and `defs` the organisation's custom roles (SEC-4)."""
     if private is None:
         private = await is_private(session, org_id)
+    own = permissions.of(member_role, custom_role, defs) if custom_role else None
     if member_role == "admin":
-        return Access(member_role, private, token_role=token_role)
-    return Access(member_role, private, await bindings(session, org_id, user_id), token_role)
+        return Access(member_role, private, token_role=token_role, member_perms=own)
+    bound, bound_perms = await _bindings(session, org_id, user_id, defs)
+    return Access(member_role, private, bound, token_role, own, bound_perms)
 
 
 async def member_roles(session: AsyncSession, org_id: str, project_id: str) -> dict[str, str]:

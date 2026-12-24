@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agentcanvas.api.deps import RANK, CurrentUser, current_user, get_session
+from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.api.urls import api_url
 from agentcanvas.db.models import Deployment, WorkflowVersion
 from agentcanvas.db.repositories import ProjectRepo
@@ -91,7 +91,7 @@ async def project_live(
     """Every workflow of the project, newest change first, with its deployments (version, addresses, share link),
     triggers (next and last run of a schedule, a webhook's address) and last run. Reads no workflow definitions."""
     await ProjectRepo(session).require(project_id)
-    builder = RANK.get(user.role, -1) >= RANK["builder"]  # a share link is a capability: builders hand it out
+    builder = user.can("deployment.manage")  # a share link is a capability: builders hand it out
     out = []
     found = await live.project_live(session, project_id)
     drift = await _policy_drift(request, session, user.org_id, project_id, [d for w in found for d in w.deployments])

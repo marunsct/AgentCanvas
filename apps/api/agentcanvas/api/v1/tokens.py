@@ -22,7 +22,7 @@ from agentcanvas.services import org_settings
 from agentcanvas.services.tokens import TokenService
 
 router = APIRouter(tags=["tokens"])
-Role = Literal["admin", "builder", "reviewer", "viewer"]
+Role = Literal["admin", "builder", "reviewer", "viewer", "user"]
 
 
 class TokenIn(BaseModel):

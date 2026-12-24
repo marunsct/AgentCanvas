@@ -77,8 +77,12 @@ security.
 
 - **Single sign-on** through any OpenID Connect provider (Keycloak, Okta, Entra ID, Auth0, Google...), or through
   Matura. A production server refuses to run without sign-in ([Sign-in](deploy.md#sign-in)).
-- **Roles**: viewer, reviewer, builder and admin, per organisation, given by an admin or by your directory's groups
-  ([Roles](accounts.md#roles), [Roles from groups](accounts.md#roles-from-groups)).
+- **Roles**: user (runs shared apps only), viewer, reviewer, builder and admin, per organisation and per project,
+  given by an admin or by your directory's groups; every request needs one **permission**, and an organisation may
+  define **custom roles** (a built-in base plus or minus permissions) beside the ready-made auditor and publisher.
+  Nobody gives a role that can do more than they can. **Separation of duties** can stop those who build from
+  publishing ([Roles](accounts.md#roles), [Permissions and custom roles](accounts.md#permissions-and-custom-roles),
+  [Roles from groups](accounts.md#roles-from-groups)).
 - **SCIM 2.0** provisioning keeps members in step with your directory: deactivating someone there suspends their
   access and their API tokens at once ([SCIM](accounts.md#provisioning-from-your-directory-scim)).
 - **Policies** an admin writes (for example a person's approval before every external write), and the organisation's

@@ -9,7 +9,7 @@ import { confirmDialog, toast } from "../ui/dialog";
 import { QueryStatus } from "../ui/QueryStatus";
 import { ago, exact } from "../ui/time";
 
-const ROLES: Role[] = ["viewer", "reviewer", "builder", "admin"];
+const ROLES: Role[] = ["user", "viewer", "reviewer", "builder", "admin"];
 const EXPIRY: [string, number | null][] = [["30 days", 30], ["90 days", 90], ["1 year", 365], ["Never", null]];
 
 /** The lifetimes offered when the organisation allows at most `cap` days (0: no limit, and "Never" too). */

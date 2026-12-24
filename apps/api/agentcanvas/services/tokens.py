@@ -20,9 +20,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agentcanvas.db.models import AppUser, Membership, PersonalToken
 from agentcanvas.errors import Forbidden, NotFound, Unauthorized
 from agentcanvas.ids import new_id
+from agentcanvas.security import permissions
 
 PREFIX = "act_"
-RANK = {"viewer": 0, "reviewer": 1, "builder": 2, "admin": 3}
+RANK = permissions.RANK  # the built-in roles, weakest first (`user` included, SEC-4)
 USED_EVERY = timedelta(minutes=1)  # how often a token's last use is written down
 
 
@@ -50,6 +51,7 @@ class TokenCaller:
     member_role: str = ""  # the person's role in the organisation
     token_role: str = ""  # the most the token may do, in any project too
     expires_at: datetime | None = None
+    custom_role: str | None = None  # the person's custom role in the organisation (SEC-4), on top of `member_role`
 
 
 class TokenService:
@@ -110,7 +112,15 @@ class TokenService:
         user = await self.s.get(AppUser, row.user_id)
         role = min(row.role, member.role, key=RANK.__getitem__)
         caller = TokenCaller(
-            row.id, row.user_id, row.org_id, role, user.email if user else "", member.role, row.role, row.expires_at
+            row.id,
+            row.user_id,
+            row.org_id,
+            role,
+            user.email if user else "",
+            member.role,
+            row.role,
+            row.expires_at,
+            member.custom_role,
         )
         if row.last_used_at is None or row.last_used_at <= now - USED_EVERY:
             await self.s.execute(update(PersonalToken).where(PersonalToken.id == row.id).values(last_used_at=now))

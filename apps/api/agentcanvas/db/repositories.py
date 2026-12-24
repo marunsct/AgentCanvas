@@ -136,6 +136,12 @@ class UserRepo:
         q = q.order_by(Membership.last_used_at.desc().nulls_last(), Membership.org_id)
         return {org: role for org, role in (await self.s.execute(q)).all()}
 
+    async def custom_role(self, user_id: str, org_id: str) -> str | None:
+        """The custom (or ready-made) role a member has in the organisation on top of their built-in one (SEC-4)."""
+        return await self.s.scalar(
+            select(Membership.custom_role).where(Membership.user_id == user_id, Membership.org_id == org_id)
+        )
+
     async def used(self, user_id: str, org_id: str) -> None:
         """Remember the organisation a user just chose: it is their default from now on. At most once a minute
         per organisation: two clients (or tabs) acting in different organisations would otherwise write on every
@@ -217,9 +223,12 @@ class MemberRepo:
         )
         return [(u, m) for u, m in (await self.s.execute(q)).all()]
 
-    async def set_role(self, org_id: str, email: str, role: str, *, retry: bool = True) -> tuple[AppUser, str]:
-        """Add the person with this email to the organisation, or change their role. Someone who has never
-        signed in gets a placeholder user that their first verified sign-in claims."""
+    async def set_role(
+        self, org_id: str, email: str, role: str, *, custom_role: str | None = None, retry: bool = True
+    ) -> tuple[AppUser, str]:
+        """Add the person with this email to the organisation, or change their role (`role` the built-in one,
+        `custom_role` a custom or ready-made role on it, SEC-4). Someone who has never signed in gets a placeholder
+        user that their first verified sign-in claims."""
         email = email.strip().lower()
         await self._lock(org_id)
         user = await self.s.scalar(select(AppUser).where(func.lower(AppUser.email) == email).order_by(AppUser.id))
@@ -232,7 +241,7 @@ class MemberRepo:
                 await self.s.rollback()
                 if not retry:
                     raise
-                return await self.set_role(org_id, email, role, retry=False)
+                return await self.set_role(org_id, email, role, custom_role=custom_role, retry=False)
         m = await self.s.get(Membership, (org_id, user.id))
         if m is None:
             elsewhere = await self.s.scalar(
@@ -241,9 +250,11 @@ class MemberRepo:
                 .where(Membership.user_id == user.id, Membership.org_id != org_id, Membership.accepted.is_(True))
             )
             # someone who already belongs to another organisation decides whether to join (S11)
-            self.s.add(Membership(org_id=org_id, user_id=user.id, role=role, accepted=not elsewhere))
+            self.s.add(
+                Membership(org_id=org_id, user_id=user.id, role=role, custom_role=custom_role, accepted=not elsewhere)
+            )
         else:
-            m.role = role
+            m.role, m.custom_role = role, custom_role
             await self._keep_an_admin(org_id)
         await self.s.commit()
         return user, role
@@ -258,6 +269,8 @@ class MemberRepo:
         if m is None:
             self.s.add(Membership(org_id=org_id, user_id=user_id, role=role, accepted=True))
         elif m.role != role or not m.accepted:
+            if m.role != role:  # a custom role on another base no longer applies (SEC-4)
+                m.custom_role = None
             m.role, m.accepted = role, True
         else:
             await self.s.commit()  # nothing to change: release the lock
@@ -273,6 +286,8 @@ class MemberRepo:
         m = await self.s.get(Membership, (org_id, user_id))
         if m is None:
             raise NotFound(f"user '{user_id}' is not a member")
+        if m.role != role:  # a custom role on another base no longer applies (SEC-4)
+            m.custom_role = None
         m.role = role
         await self._keep_an_admin(org_id)
         await self.s.commit()
@@ -354,20 +369,28 @@ class ProjectMemberRepo:
         return [(b, u, g) for b, u, g in (await self.s.execute(q)).all()]
 
     async def bind(
-        self, project_id: str, role: str, *, user_id: str | None = None, group_id: str | None = None, by: str | None
+        self,
+        project_id: str,
+        role: str,
+        *,
+        user_id: str | None = None,
+        group_id: str | None = None,
+        by: str | None,
+        custom_role: str | None = None,
     ) -> tuple[ProjectMember, str | None]:
-        """Give one person or one group this role in the project (the binding, and the role it had before)."""
+        """Give one person or one group this role in the project (the binding, and the role it had before; with a
+        custom role, `role` is its base)."""
         assert (user_id is None) != (group_id is None)
         q = select(ProjectMember).where(ProjectMember.project_id == project_id)
         q = q.where(ProjectMember.user_id == user_id if user_id else ProjectMember.group_id == group_id)
         row = await self.s.scalar(q.with_for_update())
-        before = row.role if row is not None else None
+        before = (row.custom_role or row.role) if row is not None else None
         if row is None:
             row = ProjectMember(
                 id=new_id("pmb"), project_id=project_id, user_id=user_id, group_id=group_id, role=role, created_by=by
             )
             self.s.add(row)
-        row.role = role
+        row.role, row.custom_role = role, custom_role
         try:
             await self.s.commit()
         except IntegrityError:  # the same binding made at the same moment: theirs stands, with this role
@@ -375,7 +398,7 @@ class ProjectMemberRepo:
             row = await self.s.scalar(q)
             if row is None:
                 raise
-            before, row.role = row.role, role
+            before, row.role, row.custom_role = row.custom_role or row.role, role, custom_role
             await self.s.commit()
         await self.s.refresh(row)
         return row, before

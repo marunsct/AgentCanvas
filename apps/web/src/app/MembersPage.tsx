@@ -4,13 +4,15 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { maturaMode } from "../api/auth";
 import { apiDownload, apiFetch } from "../api/client";
-import { orgPortalUrl, useCanOrg, useMe, type Role } from "../api/session";
+import { orgPortalUrl, useMe, usePermission } from "../api/session";
+import { roleOptions, useRoles } from "../settings/OrgRoles";
 import { QueryStatus } from "../ui/QueryStatus";
 import type { MemberOut as Member } from "../api/generated";
 import { confirmDialog, promptDialog, toast } from "../ui/dialog";
 
 
-const ROLES: { role: Role; what: string }[] = [
+const ROLES: { role: string; what: string }[] = [
+  { role: "user", what: "runs the apps shared with them, nothing else" },
   { role: "viewer", what: "sees workflows and runs" },
   { role: "reviewer", what: "also answers approvals in the Inbox" },
   { role: "builder", what: "also builds, runs and publishes" },
@@ -21,10 +23,11 @@ export function MembersPage() {
   const qc = useQueryClient();
   const members = useQuery({ queryKey: ["members"], queryFn: () => apiFetch<Member[]>("/org/members") });
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<Role>("builder");
+  const [role, setRole] = useState("builder");
+  const choices = roleOptions(useRoles().data);
   const done = () => void qc.invalidateQueries({ queryKey: ["members"] });
   const set = useMutation({
-    mutationFn: (body: { email: string; role: Role }) => apiFetch<Member>("/org/members", { method: "PUT", json: body }),
+    mutationFn: (body: { email: string; role: string }) => apiFetch<Member>("/org/members", { method: "PUT", json: body }),
     onSuccess: () => { setEmail(""); done(); },
   });
   const remove = useMutation({
@@ -66,7 +69,8 @@ export function MembersPage() {
     erase.mutate({ id: m.user_id, reason: reason.trim(), conversations });
   };
   const me = useMe((s) => s.me);
-  const admin = useCanOrg("admin") && !maturaMode();
+  // who manages members: admins, or a custom role with that permission (the API refuses what is above them)
+  const admin = usePermission("members.manage") && !maturaMode();
   const portal = orgPortalUrl("members");
   const error = (set.error ?? remove.error ?? erase.error ?? exportData.error ?? signOutMember.error) as Error | null;
   return (
@@ -74,6 +78,7 @@ export function MembersPage() {
       <h2>Members</h2>
       <p className="muted small">Who belongs to this organisation, and what each role may do.</p>
       <ul className="small muted">{ROLES.map((r) => <li key={r.role}><b>{r.role}</b> {r.what}</li>)}</ul>
+      <p className="small muted">Ready-made and custom roles, and what each may do: Settings › Organisation › Roles.</p>
       {maturaMode() && (
         <p className="muted" data-testid="managed-in-matura">
           Members and roles are managed in Matura{portal ? <>: <a href={portal} target="_blank" rel="noreferrer" data-testid="portal-link">open the portal</a></> : "."}
@@ -82,8 +87,8 @@ export function MembersPage() {
       {admin && (
         <form className="row gap" onSubmit={(e) => { e.preventDefault(); set.mutate({ email: email.trim(), role }); }}>
           <input type="email" required placeholder="name@example.com" value={email} onChange={(e) => setEmail(e.target.value)} aria-label="email" />
-          <select value={role} onChange={(e) => setRole(e.target.value as Role)} aria-label="role">
-            {ROLES.map((r) => <option key={r.role} value={r.role}>{r.role}</option>)}
+          <select value={role} onChange={(e) => setRole(e.target.value)} aria-label="role">
+            {choices.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}
           </select>
           <button type="submit" className="primary" disabled={set.isPending}>Invite</button>
         </form>
@@ -103,10 +108,10 @@ export function MembersPage() {
                 : <span className="badge ok">member</span>}</td>
               <td>
                 {admin && m.user_id !== me.id
-                  ? <select value={m.role} aria-label={`role of ${m.email}`} onChange={(e) => set.mutate({ email: m.email, role: e.target.value as Role })}>
-                      {ROLES.map((r) => <option key={r.role} value={r.role}>{r.role}</option>)}
+                  ? <select value={m.custom_role ?? m.role} aria-label={`role of ${m.email}`} onChange={(e) => set.mutate({ email: m.email, role: e.target.value })}>
+                      {choices.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}
                     </select>
-                  : m.role}
+                  : m.custom_role ?? m.role}
               </td>
               <td>{admin && m.user_id !== me.id && (
                 m.invited

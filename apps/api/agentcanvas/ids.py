@@ -54,6 +54,7 @@ PREFIXES = {
     "rdg",  # a weekly run digest (F-11)
     "dgn",  # a weekly run digest to send on one channel (F-11)
     "pmb",  # a person or group bound to a project (E-10)
+    "orl",  # an organisation's own role (SEC-4)
     "rel",  # a deployment's release: a publish, promotion or rollback (DEV-1)
     "rrq",  # a release waiting for approval (DEV-1, AIQ-04)
     "ewh",  # an organisation's event webhook (DEV-4)

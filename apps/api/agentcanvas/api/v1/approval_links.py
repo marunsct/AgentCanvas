@@ -20,7 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.api.audit import note, payload_hash
-from agentcanvas.api.deps import RANK, CurrentUser, get_session, get_settings_dep
+from agentcanvas.api.deps import CurrentUser, get_session, get_settings_dep
 from agentcanvas.api.v1.runs import _not_your_own, _thread, _thread_target, runner
 from agentcanvas.db import rls
 from agentcanvas.db.models import (
@@ -36,7 +36,7 @@ from agentcanvas.db.models import (
 from agentcanvas.errors import Conflict, Forbidden, NotFound
 from agentcanvas.runtime.runner import Runner
 from agentcanvas.runtime.types import ResumeSpec
-from agentcanvas.services import approval_links, approvers, mfa, networks, offboarding, project_access
+from agentcanvas.services import approval_links, approvers, mfa, networks, offboarding, project_access, roles
 from agentcanvas.settings import Settings
 
 public_router = APIRouter(prefix="/approval-links", tags=["inbox"])
@@ -154,22 +154,26 @@ async def decide_by_link(
         raise Conflict(approvers.EXPIRED)
     if task.status != "pending":
         raise Conflict(f"this item was already {task.status}")
-    member_role = await session.scalar(
-        select(Membership.role).where(
-            Membership.org_id == org_id,
-            Membership.user_id == uid,
-            Membership.accepted.is_(True),
-            Membership.suspended.is_(False),
+    member = (
+        await session.execute(
+            select(Membership.role, Membership.custom_role).where(
+                Membership.org_id == org_id,
+                Membership.user_id == uid,
+                Membership.accepted.is_(True),
+                Membership.suspended.is_(False),
+            )
         )
-    )
-    if member_role is None:
+    ).first()
+    if member is None:
         raise Forbidden("this link was sent to someone who is no longer a member of the organisation")
+    member_role, custom_role = member
     closed = await offboarding.closed(session, org_id)
     if closed is not None:
         raise offboarding.refusal(closed)
-    access = await project_access.load(session, org_id, uid, member_role)
+    defs = await roles.definitions(session, org_id)  # custom roles of the member and their project bindings
+    access = await project_access.load(session, org_id, uid, member_role, custom_role=custom_role, defs=defs)
     role = access.role_in(found.project.id)
-    if role is None or RANK.get(role, -1) < RANK["reviewer"]:
+    if role is None or "inbox.decide" not in (access.permissions_in(found.project.id) or ()):
         raise Forbidden("your role in this project cannot decide: it needs 'reviewer' or above")
     user = CurrentUser(id=uid, org_id=org_id, role=role, email=found.email or "", memberships={org_id: member_role})
     request.state.user = user  # the audit log's actor: the person the link was sent to

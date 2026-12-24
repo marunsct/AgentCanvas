@@ -118,7 +118,7 @@ class AppUser(Base):
 class Membership(Base):
     __tablename__ = "membership"
     __table_args__ = (
-        CheckConstraint("role IN ('admin','builder','reviewer','viewer')", name="membership_role"),
+        CheckConstraint("role IN ('admin','builder','reviewer','viewer','user')", name="membership_role"),
         Index("membership_user_idx", "user_id"),  # a person's memberships, read on every signed-in request
     )
     org_id: Mapped[str] = mapped_column(ForeignKey("organization.id", ondelete="CASCADE"), primary_key=True)
@@ -130,6 +130,8 @@ class Membership(Base):
     # SCIM (G-13): `active: false` suspends the membership without deleting it; the provider's own id for the person
     suspended: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
     scim_external_id: Mapped[str | None] = mapped_column(Text)
+    # a custom or ready-made role on top of `role`, its base (SEC-4, `security/permissions.py`); NULL: `role` itself
+    custom_role: Mapped[str | None] = mapped_column(Text)
 
 
 class Project(Base):
@@ -154,7 +156,7 @@ class ProjectMember(Base):
 
     __tablename__ = "project_member"
     __table_args__ = (
-        CheckConstraint("role IN ('admin','builder','reviewer','viewer')", name="project_member_role"),
+        CheckConstraint("role IN ('admin','builder','reviewer','viewer','user')", name="project_member_role"),
         CheckConstraint("(user_id IS NULL) <> (group_id IS NULL)", name="project_member_principal"),
         UniqueConstraint("project_id", "user_id", name="project_member_user"),
         UniqueConstraint("project_id", "group_id", name="project_member_group"),
@@ -166,8 +168,34 @@ class ProjectMember(Base):
     user_id: Mapped[str | None] = mapped_column(ForeignKey("app_user.id", ondelete="CASCADE"))
     group_id: Mapped[str | None] = mapped_column(ForeignKey("scim_group.id", ondelete="CASCADE"))
     role: Mapped[str] = mapped_column(Text)
+    custom_role: Mapped[str | None] = mapped_column(Text)  # a custom or ready-made role on top of `role` (SEC-4)
     created_by: Mapped[str | None] = mapped_column(Text)  # who added it (a user id)
     created_at: Mapped[datetime] = _now()
+
+
+class OrgRole(Base):
+    """An organisation's own role (SEC-4, Settings > Organisation > Roles): a built-in base role (its rank wherever
+    roles are compared), plus the permissions it grants, minus those it denies (`security/permissions.py`). Members
+    and project bindings name it by `key` in `custom_role`, beside the base in `role`."""
+
+    __tablename__ = "org_role"
+    __table_args__ = (
+        CheckConstraint("base IN ('admin','builder','reviewer','viewer','user')", name="org_role_base"),
+        UniqueConstraint("org_id", "key", name="org_role_key"),
+    )
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    org_id: Mapped[str] = mapped_column(ForeignKey("organization.id", ondelete="CASCADE"))
+    key: Mapped[str] = mapped_column(Text)
+    name: Mapped[str] = mapped_column(Text)
+    description: Mapped[str] = mapped_column(Text, server_default=text("''"), default="")
+    base: Mapped[str] = mapped_column(Text)
+    grants: Mapped[list[Any]] = mapped_column(Json, server_default=text("'[]'"), default=list)
+    denies: Mapped[list[Any]] = mapped_column(Json, server_default=text("'[]'"), default=list)
+    created_by: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = _now()
+    updated_at: Mapped[datetime] = mapped_column(
+        UtcDateTime(), server_default=text("CURRENT_TIMESTAMP"), onupdate=func.now(), nullable=False
+    )
 
 
 class WorkflowRow(Base):
@@ -1575,7 +1603,7 @@ class PersonalToken(Base):
 
     __tablename__ = "personal_token"
     __table_args__ = (
-        CheckConstraint("role IN ('admin','builder','reviewer','viewer')", name="personal_token_role"),
+        CheckConstraint("role IN ('admin','builder','reviewer','viewer','user')", name="personal_token_role"),
         Index("personal_token_owner_idx", "org_id", "user_id"),
     )
     id: Mapped[str] = mapped_column(String, primary_key=True)

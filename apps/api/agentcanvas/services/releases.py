@@ -564,12 +564,13 @@ class ReleaseService:
         return req
 
     @staticmethod
-    def why_not(req: ReleaseRequest, user_id: str, role: str | None) -> str | None:
-        """Why `user_id` (with `role` in the project) may not approve `req`, or None when they may."""
+    def why_not(req: ReleaseRequest, user_id: str, role: str | None, approves: bool = False) -> str | None:
+        """Why `user_id` (with `role` in the project) may not approve `req`, or None when they may. `approves`: their
+        custom role grants `deployment.approve` beyond its base (SEC-4), which counts like a role the rule names."""
         if req.status != "pending":
             return f"it is {req.status}"
         roles = ("admin", *req.approver_roles)
-        if role not in roles:
+        if role not in roles and not approves:
             return "only " + ", ".join(f"{r}s" for r in ROLES if r in roles) + " approve releases to " + req.environment
         if user_id == req.requested_by and not req.allow_self:
             return "you asked for this release: someone else approves it"
@@ -584,11 +585,12 @@ class ReleaseService:
         role: str | None,
         comment: str = "",
         recheck: Callable[[ReleaseRequest, WorkflowVersion], Awaitable[Checked]] | None = None,
+        approves: bool = False,
     ) -> tuple[ReleaseRequest, Deployment | None, str | None]:
         """Add `user_id`'s approval; the last one needed releases the pinned version (after `recheck`, the quick
         checks). Returns the request, and the deployment and its new key once released."""
         req = await self._pending(req_id)
-        if (why := self.why_not(req, user_id, role)) is not None:
+        if (why := self.why_not(req, user_id, role, approves)) is not None:
             raise Forbidden(f"you cannot approve this release: {why}")
         _, live = await live_of(self.s, req.workflow_id, req.environment)
         if (live.id if live else None) != req.live_version_id:
@@ -623,10 +625,12 @@ class ReleaseService:
         await self.s.refresh(req)
         return req, dep, key
 
-    async def reject(self, req_id: str, user_id: str, role: str | None, comment: str = "") -> ReleaseRequest:
+    async def reject(
+        self, req_id: str, user_id: str, role: str | None, comment: str = "", approves: bool = False
+    ) -> ReleaseRequest:
         """An approver turns the release down: it does not go live."""
         req = await self._pending(req_id)
-        if role not in ("admin", *req.approver_roles):
+        if role not in ("admin", *req.approver_roles) and not approves:
             raise Forbidden("you cannot reject this release: you are not one of its approvers")
         req.status, req.decided_by, req.decided_at, req.decision_comment = (
             "rejected", user_id, datetime.now(UTC), comment[:500] or None,
@@ -726,13 +730,15 @@ async def request_out(
     role: str | None,
     project: Project | None = None,
     known: dict[str, str] | None = None,
+    approves: bool = False,
 ) -> ReleaseRequestOut:
-    """`req` as the caller (`user_id`, with `role` in its project) sees it; `known`: emails looked up already."""
+    """`req` as the caller (`user_id`, with `role` in its project) sees it; `known`: emails looked up already;
+    `approves`: their custom role grants approving (`ReleaseService.why_not`)."""
     project = project or await s.get(Project, wf.project_id)
     approvals = list(req.approvals or [])
     people = {req.requested_by or "", *(str(a.get("user_id")) for a in approvals)}
     found = known if known is not None and people <= set(known) else await emails(s, people)
-    why = ReleaseService.why_not(req, user_id, role)
+    why = ReleaseService.why_not(req, user_id, role, approves)
     return ReleaseRequestOut(
         id=req.id, workflow_id=wf.id, workflow_name=wf.name, project_id=wf.project_id,
         project_name=project.name if project else "", version_id=version.id, semver=version.semver,
@@ -746,7 +752,7 @@ async def request_out(
         evidence=Evidence.model_validate(req.evidence), decided_by=req.decided_by, decided_at=req.decided_at,
         decision_comment=req.decision_comment, deployment_id=req.deployment_id, expires_at=req.expires_at,
         created_at=req.created_at, may_approve=why is None, why_not=why,
-        may_reject=req.status == "pending" and role in ("admin", *(req.approver_roles or [])),
+        may_reject=req.status == "pending" and (approves or role in ("admin", *(req.approver_roles or []))),
         may_withdraw=req.status == "pending" and (user_id == req.requested_by or role == "admin"),
     )  # fmt: skip
 

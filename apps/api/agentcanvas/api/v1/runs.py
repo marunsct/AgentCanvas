@@ -24,7 +24,7 @@ from sqlalchemy.orm import defer
 
 from agentcanvas.adapters.spi import ThreadStateAbility, require, supports
 from agentcanvas.api.audit import note, payload_hash
-from agentcanvas.api.deps import RANK, CurrentUser, current_user, get_session, get_settings_dep, project_access
+from agentcanvas.api.deps import CurrentUser, current_user, get_session, get_settings_dep, project_access
 from agentcanvas.db.models import (
     Deployment,
     InterruptTask,
@@ -737,7 +737,7 @@ async def resume_thread(
     r: Runner = Depends(runner),
     user: CurrentUser = Depends(current_user),
 ) -> Response:
-    if (body.pins or body.mocks or body.dry_run) and RANK.get(user.role, -1) < RANK["builder"]:
+    if (body.pins or body.mocks or body.dry_run) and not user.can("workflow.edit"):
         # reviewers answer what the run asks; pins and scripted replies would let them drive its tools
         raise Forbidden(f"your role '{user.role}' can resume but not with debug pins, mocks or dry runs")
     t = await _thread(session, thread_id)
@@ -972,7 +972,7 @@ async def inbox(
         if me is None:
             return None
         role = access.role_in(project_id) or "viewer"
-        if RANK.get(role, -1) < RANK["reviewer"]:
+        if "inbox.decide" not in (access.permissions_in(project_id) or ()):
             return "your role cannot decide"
         if not own_ok and (x.requested_by or started_by) == user.id:
             return "your organisation does not let you approve or answer a run you started"

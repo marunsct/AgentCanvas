@@ -191,6 +191,7 @@ CHILD_PARAMS = {
     "session_id": "an editor tab of {wf_id} (G-4): only the caller's own rows of that workflow are removed",
     "checkpoint_id": "a checkpoint read from {thread_id}'s own saved state",
     "member_id": "a project member looked up within {project_id} (E-10)",
+    "role_key": "a custom role looked up within the caller's organisation (SEC-4)",
 }
 
 

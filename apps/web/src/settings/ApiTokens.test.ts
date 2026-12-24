@@ -3,9 +3,10 @@ import { expiryChoices, tokenRoles, tokenState } from "./ApiTokens";
 
 describe("API tokens", () => {
   it("offers roles up to the person's own", () => {
-    expect(tokenRoles("viewer")).toEqual(["viewer"]);
-    expect(tokenRoles("builder")).toEqual(["viewer", "reviewer", "builder"]);
-    expect(tokenRoles("admin")).toHaveLength(4);
+    expect(tokenRoles("user")).toEqual(["user"]);
+    expect(tokenRoles("viewer")).toEqual(["user", "viewer"]);
+    expect(tokenRoles("builder")).toEqual(["user", "viewer", "reviewer", "builder"]);
+    expect(tokenRoles("admin")).toHaveLength(5);
   });
 
   it("tells active, expired and revoked tokens apart", () => {
