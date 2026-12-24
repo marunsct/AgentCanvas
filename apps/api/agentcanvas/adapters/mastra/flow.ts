@@ -12,6 +12,8 @@
  * AgentCanvas (in a Node.js worker) and in exports. Node.js 22.18+ runs it as it is (types are stripped).
  */
 
+import { randomUUID } from "node:crypto";
+
 import { parse as parseCel } from "@marcbachmann/cel-js";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import nunjucks from "nunjucks";
@@ -269,6 +271,7 @@ export type Paused = {
   native: string | null; // the asking step's own Mastra state
   next_round?: string[]; // steps the round's finished steps lead to
   arrived?: Record<string, string[]>; // "wait for all" step -> branches in since it ran
+  root?: string; // names the run its steps that act belong to (a workflow without any has none)
 };
 
 /** LangGraph's `add_messages` on JSON messages: a message whose `id` is already there replaces it, a
@@ -315,6 +318,12 @@ export type Host = {
     Promise<Record<string, any>[]>;
   /** A code step: Python, or JavaScript (a `.mjs` file) with `language` "javascript". */
   script(importPath: string, state: State, language?: string): Promise<Update>;
+  /** A step that acts (`type`, e.g. "action.email"); `task` is the same when the step runs again after a failed
+   * continuation, so the host never sends the same thing twice. */
+  action(nodeId: string, name: string, type: string, config: Record<string, any>, state: State, task: string):
+    Promise<Update>;
+  /** A host that only shows what steps that act would send. */
+  preview?: boolean;
   /** Aborted when the run is cancelled (model calls stop with it). */
   signal?: AbortSignal;
 };
@@ -339,6 +348,10 @@ export async function* run(flow: Flow, host: Host, runClass: RunClass, opts: { i
   let values: State, frontier: string[], done: Set<string>, steps: number, rounds: Rounds;
   const answers = new Map<string, any>();
   const native = new Map<string, string>();
+  // names this run for its steps that act, which are never repeated under it; one begun by a host that only previews
+  // says so, and stays a preview when it is continued
+  let root = Object.values(flow.steps).some((s) => s.type.startsWith("action."))
+    ? (host.preview ? "preview-" : "") + randomUUID().replaceAll("-", "") : undefined;
   try {
     if (opts.resume) {
       const [paused, answer] = opts.resume;
@@ -346,6 +359,7 @@ export async function* run(flow: Flow, host: Host, runClass: RunClass, opts: { i
       frontier = [...paused.frontier];
       done = new Set(paused.done);
       steps = paused.steps;
+      if (root !== undefined) root = paused.root ?? paused.interrupt_id;
       answers.set(paused.node_id, answer);
       if (paused.native) native.set(paused.node_id, paused.native);
       rounds = new Rounds([...paused.next_round ?? []], Object.fromEntries(Object.entries(paused.arrived ?? {})
@@ -359,7 +373,7 @@ export async function* run(flow: Flow, host: Host, runClass: RunClass, opts: { i
       steps = 0;
     }
     yield* loop(flow, host, runClass, values, frontier, done, steps, answers, native, opts.runId ?? "run",
-      rounds);
+      rounds, root);
   } catch (exc) {
     if (exc instanceof StopRun) {
       yield { type: "RUN_ERROR", code: exc.code, message: exc.message };
@@ -372,7 +386,7 @@ export async function* run(flow: Flow, host: Host, runClass: RunClass, opts: { i
 
 async function* loop(flow: Flow, host: Host, runClass: RunClass, values: State, frontier: string[],
   done: Set<string>, steps: number, answers: Map<string, any>, native: Map<string, string>,
-  runId: string, rounds: Rounds): AsyncGenerator<Event> {
+  runId: string, rounds: Rounds, root?: string): AsyncGenerator<Event> {
   const limit = flow.recursionLimit ?? 25;
   while ((frontier = rounds.ready(flow, frontier)).length) {
     steps += 1;
@@ -388,6 +402,7 @@ async function* loop(flow: Flow, host: Host, runClass: RunClass, values: State, 
       const started = performance.now();
       const ctx = new runClass(flow, host, nodeId, step.name, answers.has(nodeId) ? answers.get(nodeId) : MISSING,
         native.get(nodeId) ?? null);
+      ctx.task = `${root}:${steps}`;
       let update: Update;
       try {
         update = step.disabled || !step.run ? {} : (await step.run(values, ctx)) ?? {};
@@ -399,7 +414,7 @@ async function* loop(flow: Flow, host: Host, runClass: RunClass, values: State, 
             frontier: [nodeId, ...frontier.slice(i + 1)], done: [...done].sort(), payload: exc.payload,
             interrupt_id: info.id, steps: steps - 1, native: exc.native, next_round: next,
             arrived: Object.fromEntries(Object.entries(rounds.arrived).filter(([, v]) => v.size)
-              .map(([k, v]) => [k, [...v].sort()])) };
+              .map(([k, v]) => [k, [...v].sort()])), ...(root === undefined ? {} : { root }) };
           yield { type: "STEP_FINISHED", stepName: step.name, canvas_node_id: nodeId, status: "interrupted",
             task_id: nodeId, duration_ms: ms(started) };
           yield { type: "CUSTOM", name: "ac.interrupt", value: info };
@@ -496,6 +511,7 @@ export class Run {
   name: string;
   answer: any;
   native: string | null;
+  task = ""; // which run of the step this is: the same when it runs again after a failed continuation
 
   constructor(flow: Flow, host: Host, nodeId: string, name: string, answer: any = MISSING,
     native: string | null = null) {
@@ -567,6 +583,13 @@ export class Run {
 
   async script(importPath: string, state: State, language: string = "python"): Promise<Update> {
     return { ...((await this.host.script(importPath, copy(state), language)) ?? {}) };
+  }
+
+  // ---- acting ----
+  /** Send an e-mail, make a web request, post a message or add a row, as `config` says with the run's fields. Where
+   * the flow runs does it, once: previewed in a test, refused past the run's limits. */
+  async action(type: string, config: Record<string, any>, state: State): Promise<Update> {
+    return { ...((await this.host.action(this.nodeId, this.name, type, config, copy(state), this.task)) ?? {}) };
   }
 
   // ---- answers ----

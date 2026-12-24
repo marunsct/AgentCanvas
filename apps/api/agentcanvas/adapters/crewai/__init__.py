@@ -33,6 +33,7 @@ from typing import Any, ClassVar
 
 from agentcanvas.adapters import toolguard
 from agentcanvas.adapters.crewai import codegen
+from agentcanvas.adapters.flowactions import FlowActions
 from agentcanvas.adapters.langchain import nodes as ac
 from agentcanvas.adapters.langchain.bridge import model_bridge
 from agentcanvas.adapters.langchain.events import UsageTracker, node_index
@@ -179,7 +180,7 @@ class CrewAIAdapter:
                 await paused_runs.store().drop(spec.thread_id)
                 request["input"] = spec.input
             usage = UsageTracker(node_index(wf))
-            host = ServerHost(wf, resources, await model_bridge(), usage, self)
+            host = ServerHost(wf, resources, await model_bridge(), usage, self, FlowActions(wf, resources, spec))
             worker = self.worker(python)
         except Exception as exc:  # noqa: BLE001 - every failure reaches the UI as RUN_ERROR
             yield {"type": "RUN_ERROR", "code": "error", "message": f"{type(exc).__name__}: {exc}"}
@@ -194,6 +195,8 @@ class CrewAIAdapter:
                         yield {"type": "CUSTOM", "name": "ac.model_reply", "value": reply}
                     for io in usage.drain_tool_io():
                         yield {"type": "CUSTOM", "name": "ac.tool_io", "value": io}
+                    for made in host.actions.drain():
+                        yield made
                     paused = ev.pop("paused", None)
                     if paused is not None:
                         await paused_runs.save(spec.thread_id, paused)
@@ -227,8 +230,10 @@ class ServerHost:
     """What a flow's steps get from the server: canvas models through the bridge (a key per step), canvas tools,
     the project's knowledge bases and workspace code."""
 
-    def __init__(self, wf: Workflow, resources: ac.Resources, bridge: Any, usage: UsageTracker, adapter: Any):
+    def __init__(self, wf: Workflow, resources: ac.Resources, bridge: Any, usage: UsageTracker, adapter: Any,
+                 actions: FlowActions):  # fmt: skip
         self.wf, self.resources, self.bridge, self.usage, self.adapter = wf, resources, bridge, usage, adapter
+        self.actions = actions
         self._stack = ExitStack()
         self._tools: dict[tuple[str, str], Any] = {}
 
@@ -288,6 +293,8 @@ class ServerHost:
         if op == "script":
             language = "javascript" if args.get("language") == "javascript" else "python"
             return await self.adapter.script(self.resources, args["import_path"], language)(args["state"])
+        if op == "action":  # a step that acts: the worker names the step, its settings are the server's own
+            return await self.actions.run(args["node"], args["task"], args["state"])
         raise ValueError(f"unknown request '{op}'")
 
 

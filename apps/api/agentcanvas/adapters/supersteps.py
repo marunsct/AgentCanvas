@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
+import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import asdict, dataclass, field
 from typing import Any, Protocol
@@ -53,6 +54,13 @@ class Host(Protocol):
     ) -> list[dict[str, Any]]: ...
 
     async def script(self, import_path: str, state: dict[str, Any]) -> dict[str, Any]: ...
+
+    async def action(
+        self, node_id: str, name: str, type_: str, config: dict[str, Any], state: dict[str, Any], *, task: str
+    ) -> dict[str, Any]:
+        """Run a step that acts (`type_`, e.g. "action.email"); `task` is the same when the step runs again after a
+        failed continuation, so the host never sends the same thing twice."""
+        ...
 
 
 class Interrupted(Exception):
@@ -97,6 +105,11 @@ class Flow:
     outputs: list[str]
     recursion_limit: int = 25
 
+    @property
+    def acts(self) -> bool:
+        """Whether a step sends something (an e-mail, a request, a message, a row)."""
+        return any(s.type.startswith("action.") for s in self.steps.values())
+
     def following(self, node_id: str, values: dict[str, Any]) -> list[str]:
         nxt = self.start if node_id == "START" else self.next.get(node_id, [])
         if isinstance(nxt, dict):
@@ -131,9 +144,13 @@ class Paused:
     native: str | None = None  # the asking step's own framework state
     next_round: list[str] = field(default_factory=list)  # steps the round's finished steps lead to
     arrived: dict[str, list[str]] = field(default_factory=dict)  # "wait for all" step -> branches in since it ran
+    root: str | None = None  # names the run its steps that act belong to (a workflow without any has none)
 
     def to_json(self) -> str:
-        return json.dumps(asdict(self), default=str)
+        doc = asdict(self)
+        if self.root is None:  # nothing that acts: the pause stays readable by an earlier version
+            del doc["root"]
+        return json.dumps(doc, default=str)
 
     @classmethod
     def from_json(cls, text: str) -> Paused:
@@ -177,6 +194,12 @@ def reduce(reducer: str, old: Any, new: Any) -> Any:
     return new
 
 
+def new_root(host: Any) -> str:
+    """A name for a run whose steps act: they are never repeated under it. One begun by a host that only previews
+    says so, and stays a preview when it is continued."""
+    return ("preview-" if getattr(host, "preview", False) else "") + uuid.uuid4().hex
+
+
 def interrupt_kind(payload: dict[str, Any]) -> str:
     if "action_requests" in payload:
         return "tool_approval"
@@ -202,14 +225,18 @@ async def run(
         answers = {paused.node_id: answer}
         native = {paused.node_id: paused.native} if paused.native else {}
         rounds = _Rounds(list(paused.next_round), {k: set(v) for k, v in paused.arrived.items()}, resumed=True)
+        root = paused.root or (paused.interrupt_id if flow.acts else None)
     else:
         values = {k: copy(default) for k, (_, default) in flow.channels.items()}
         values.update(copy(input or {}))
         rounds = _Rounds([], {})
         frontier = [n for n in rounds.lead(flow, "START", values) if n != "END"]
         done, steps, answers, native = set(), 0, {}, {}
+        root = new_root(host) if flow.acts else None
     try:
-        async for ev in _loop(flow, host, run_class, values, frontier, done, steps, answers, native, run_id, rounds):
+        async for ev in _loop(
+            flow, host, run_class, values, frontier, done, steps, answers, native, run_id, rounds, root
+        ):
             yield ev
     except StopRun as exc:
         yield {"type": "RUN_ERROR", "code": exc.code, "message": str(exc)}
@@ -229,6 +256,7 @@ async def _loop(
     native: dict[str, str],
     run_id: str,
     rounds: _Rounds,
+    root: str | None = None,
 ) -> AsyncIterator[dict[str, Any]]:
     while frontier := rounds.ready(flow, frontier):
         steps += 1
@@ -245,7 +273,7 @@ async def _loop(
         for node_id in frontier:
             step = flow.steps[node_id]
             yield {"type": "STEP_STARTED", "stepName": step.name, "canvas_node_id": node_id, "task_id": node_id}
-        outcomes = await _round(flow, host, run_class, values, frontier, answers, native)
+        outcomes = await _round(flow, host, run_class, values, frontier, answers, native, f"{root}:{steps}")
         asking: tuple[str, Interrupted] | None = None  # the first step that asks a person
         again: list[str] = []  # steps after it that did not finish: they run again once it is answered
         for node_id, (update, error, took) in zip(frontier, outcomes, strict=True):
@@ -292,7 +320,7 @@ async def _loop(
                 values=copy(values), node_id=node_id, frontier=[node_id, *again],
                 done=sorted(done), payload=intr.payload, interrupt_id=info["id"], steps=steps - 1,
                 native=intr.native, next_round=following,
-                arrived={k: sorted(v) for k, v in rounds.arrived.items() if v},
+                arrived={k: sorted(v) for k, v in rounds.arrived.items() if v}, root=root,
             )  # fmt: skip
             yield {"type": "CUSTOM", "name": "ac.interrupt", "value": info}
             yield {
@@ -315,6 +343,7 @@ async def _round(
     frontier: list[str],
     answers: dict[str, Any],
     native: dict[str, str],
+    task: str = "",
 ) -> list[tuple[dict[str, Any] | None, BaseException | None, int]]:
     """Run one round's steps at the same time, each on its own copy of `values`. Per step, in frontier order: its
     update, the error that ended it (an `Interrupted` is a person being asked) and how long it took in ms."""
@@ -323,6 +352,7 @@ async def _round(
         step = flow.steps[node_id]
         started = time.perf_counter()
         ctx = run_class(flow, host, node_id, step.name, answers.get(node_id, MISSING), native.get(node_id))
+        ctx.task = task
         try:
             update = {} if step.disabled or step.run is None else await step.run(copy(values), ctx)
         except Exception as exc:  # noqa: BLE001 - reported by the caller in frontier order
@@ -333,8 +363,8 @@ async def _round(
     try:
         return list(await asyncio.gather(*tasks))
     finally:
-        for task in tasks:
-            task.cancel()  # a cancelled run (client gone) stops its steps
+        for running in tasks:
+            running.cancel()  # a cancelled run (client gone) stops its steps
 
 
 @dataclass
@@ -390,6 +420,7 @@ class Run:
     ):
         self.flow, self.host, self.node_id, self.name = flow, host, node_id, name
         self._answer, self._native = answer, native
+        self.task = ""  # which run of the step this is: the same when it runs again after a failed continuation
 
     def tool_request(self, calls: list[tuple[str, dict[str, Any]]], native: str) -> Interrupted:
         """The pause for tool calls that wait for a person's approval (name and arguments of each)."""
@@ -453,6 +484,13 @@ class Run:
 
     async def script(self, import_path: str, state: dict[str, Any]) -> dict[str, Any]:
         return dict(await self.host.script(import_path, copy(state)) or {})
+
+    # ---- acting ----
+    async def action(self, type_: str, config: dict[str, Any], state: dict[str, Any]) -> dict[str, Any]:
+        """Send an e-mail, make a web request, post a message or add a row, as `config` says with the run's fields.
+        Where the flow runs does it, once: previewed in a test, refused past the run's limits."""
+        done = await self.host.action(self.node_id, self.name, type_, config, copy(state), task=self.task)
+        return dict(done or {})
 
     # ---- answers ----
     def reply(self, agent: str, answer: Any, *, output: str, structured: bool) -> dict[str, Any]:
