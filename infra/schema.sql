@@ -1050,6 +1050,8 @@ CREATE TABLE public.membership (
     suspended boolean DEFAULT false NOT NULL,
     scim_external_id text,
     custom_role text,
+    support_until timestamp with time zone,
+    support_reason text,
     CONSTRAINT membership_role CHECK ((role = ANY (ARRAY['admin'::text, 'builder'::text, 'reviewer'::text, 'viewer'::text, 'user'::text])))
 );
 
@@ -1222,7 +1224,8 @@ ALTER TABLE ONLY public.org_export FORCE ROW LEVEL SECURITY;
 CREATE TABLE public.org_export_part (
     export_id character varying NOT NULL,
     seq integer NOT NULL,
-    data bytea NOT NULL
+    data bytea,
+    blob_key text
 );
 
 ALTER TABLE ONLY public.org_export_part FORCE ROW LEVEL SECURITY;
@@ -1339,7 +1342,10 @@ CREATE TABLE public.organization (
     delete_after timestamp with time zone,
     deletion_requested_by text,
     purge_lease_until timestamp with time zone,
-    deleted_at timestamp with time zone
+    deleted_at timestamp with time zone,
+    operator_suspended_at timestamp with time zone,
+    operator_suspended_by text,
+    operator_suspend_reason text
 );
 
 --
@@ -1773,13 +1779,14 @@ CREATE TABLE public.stored_file (
     media_type text NOT NULL,
     size integer NOT NULL,
     sha256 text NOT NULL,
-    data bytea NOT NULL,
+    data bytea,
     source text DEFAULT 'upload'::text NOT NULL,
     deployment_id character varying,
     visitor_hash text,
     created_by text,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    last_used_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+    last_used_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    blob_key text
 );
 
 ALTER TABLE ONLY public.stored_file FORCE ROW LEVEL SECURITY;
