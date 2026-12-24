@@ -82,7 +82,7 @@ with api.api_run_stream("dep_…", {"input": {"question": "Summarise ticket 1042
             print(ev["delta"], end="", flush=True)
         elif ev["type"] in ("RUN_FINISHED", "RUN_ERROR"):
             break
-result = api.api_run_get(stream.run_id, "dep_…")   # the run's result, as runs/wait gives it
+result = api.api_run_get("dep_…", stream.run_id)   # the run's result, as runs/wait gives it
 ```
 
 ```ts
@@ -91,7 +91,7 @@ for await (const event of stream) {
   const ev = event.json<{ type: string; delta?: string }>();
   if (ev.type === "TEXT_MESSAGE_CONTENT") process.stdout.write(ev.delta ?? "");
 }
-const result = await api.apiRunGet(stream.runId!, "dep_…");
+const result = await api.apiRunGet("dep_…", stream.runId!);
 ```
 
 When a safety block or an [organisation guard](accounts.md#organisation-guards) checks the answer, the stream
@@ -108,7 +108,7 @@ A run that may take more than 5 minutes, or wait in the run queue, is started wi
 import time
 
 started = api.api_run_start("dep_…", {"input": {"report": "Q4"}})
-while (result := api.api_run_get(started["run_id"], "dep_…"))["status"] == "running":
+while (result := api.api_run_get("dep_…", started["run_id"]))["status"] == "running":
     time.sleep(5)
 print(result["status"], result.get("output"))
 ```

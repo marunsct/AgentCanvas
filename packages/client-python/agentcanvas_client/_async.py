@@ -215,13 +215,13 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("POST", "/v1/deployments/{dep_id}/end-users/export", path={"dep_id": dep_id}, json=body, hold=900, timeout=timeout)
 
-    async def api_feedback(self, run_id: str, dep_id: str, body: m.FeedbackIn, *, timeout: float | None = None) -> None:
+    async def api_feedback(self, dep_id: str, run_id: str, body: m.FeedbackIn, *, timeout: float | None = None) -> None:
         r"""Api Feedback (`POST /v1/deployments/{dep_id}/runs/{run_id}/feedback`).
 
         Your end user's thumbs up or down on a run's answer (a later rating replaces the earlier one). A thumbs-down
         puts the run in the annotation queues that ask for them.
         """
-        return await self._request("POST", "/v1/deployments/{dep_id}/runs/{run_id}/feedback", path={"run_id": run_id, "dep_id": dep_id}, json=body, timeout=timeout)
+        return await self._request("POST", "/v1/deployments/{dep_id}/runs/{run_id}/feedback", path={"dep_id": dep_id, "run_id": run_id}, json=body, timeout=timeout)
 
     async def api_resume(self, dep_id: str, thread_id: str, body: m.ApiResumeIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.ApiResult:
         r"""Api Resume (`POST /v1/deployments/{dep_id}/threads/{thread_id}/resume`).
@@ -233,21 +233,21 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("POST", "/v1/deployments/{dep_id}/threads/{thread_id}/resume", path={"dep_id": dep_id, "thread_id": thread_id}, json=body, keyed=True, idempotency_key=idempotency_key, hold=330, timeout=timeout)
 
-    async def api_run_cancel(self, run_id: str, dep_id: str, *, timeout: float | None = None) -> m.CancelOut:
+    async def api_run_cancel(self, dep_id: str, run_id: str, *, timeout: float | None = None) -> m.CancelOut:
         r"""Api Run Cancel (`POST /v1/deployments/{dep_id}/runs/{run_id}/cancel`).
 
         Stop a run of this deployment, wherever it runs. A run that already ended answers `cancelled: false`.
         """
-        return await self._request("POST", "/v1/deployments/{dep_id}/runs/{run_id}/cancel", path={"run_id": run_id, "dep_id": dep_id}, timeout=timeout)
+        return await self._request("POST", "/v1/deployments/{dep_id}/runs/{run_id}/cancel", path={"dep_id": dep_id, "run_id": run_id}, timeout=timeout)
 
-    async def api_run_get(self, run_id: str, dep_id: str, *, timeout: float | None = None) -> m.ApiResult:
+    async def api_run_get(self, dep_id: str, run_id: str, *, timeout: float | None = None) -> m.ApiResult:
         r"""Api Run Get (`GET /v1/deployments/{dep_id}/runs/{run_id}`).
 
         A run of this deployment: `running` while it works (or waits for a run slot), then its output, the pauses it
         waits for, or its error. Any server answers; a run another deployment made (or, signed in, another person) is not
         found.
         """
-        return await self._request("GET", "/v1/deployments/{dep_id}/runs/{run_id}", path={"run_id": run_id, "dep_id": dep_id}, timeout=timeout)
+        return await self._request("GET", "/v1/deployments/{dep_id}/runs/{run_id}", path={"dep_id": dep_id, "run_id": run_id}, timeout=timeout)
 
     async def api_run_start(self, dep_id: str, body: m.ApiRunIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.ApiResult:
         r"""Api Run Start (`POST /v1/deployments/{dep_id}/runs`).
@@ -944,9 +944,9 @@ class AsyncOperations(AsyncBase):
         r"""Delete Experiment (`DELETE /v1/experiments/{exp_id}`)."""
         return await self._request("DELETE", "/v1/experiments/{exp_id}", path={"exp_id": exp_id}, timeout=timeout)
 
-    async def delete_file(self, path: str, project_id: str, *, timeout: float | None = None) -> None:
+    async def delete_file(self, project_id: str, path: str, *, timeout: float | None = None) -> None:
         r"""Delete File (`DELETE /v1/projects/{project_id}/files/{path}`)."""
-        return await self._request("DELETE", "/v1/projects/{project_id}/files/{path}", path={"path": path, "project_id": project_id}, timeout=timeout)
+        return await self._request("DELETE", "/v1/projects/{project_id}/files/{path}", path={"project_id": project_id, "path": path}, timeout=timeout)
 
     async def delete_gallery_item(self, gallery_item_id: str, *, timeout: float | None = None) -> None:
         r"""Delete Gallery Item (`DELETE /v1/org/gallery/{gallery_item_id}`).

@@ -6,6 +6,7 @@ from __future__ import annotations
 import copy
 import importlib.util
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -70,6 +71,32 @@ def test_every_operation_is_a_method_and_every_model_a_type(doc):
     for name in gen.type_names(doc["components"]["schemas"]).values():
         assert f"class {name}(TypedDict)" in models or f"\n{name} = " in models, name
         assert f"export interface {name} " in schema or f"export type {name} = " in schema, name
+
+
+def test_path_arguments_come_in_the_order_of_the_address(doc):
+    """Over the whole document, in both clients: the arguments are strings, so a swap would be a silent 404."""
+    files = gen.render(doc)
+    texts = {
+        "python": files[gen.PY_DIR / "agentcanvas_client" / "_sync.py"],
+        "python async": files[gen.PY_DIR / "agentcanvas_client" / "_async.py"],
+        "typescript": files[gen.TS_DIR / "src" / "client.ts"],
+    }
+    checked = 0
+    for o in gen.operations(doc):
+        wire = re.findall(r"{(\w+)}", o.path)
+        assert [p.wire for p in o.where("path")] == wire, f"{o.method} {o.path}"
+        if len(wire) < 2:
+            continue
+        for client, text in texts.items():
+            ts = client == "typescript"
+            name = gen.camel(o.name) if ts else o.name
+            head = re.search(rf"^  {name}\((.*)$" if ts else rf"^    (?:async )?def {name}\(self, (.*)$", text, re.M)
+            assert head, (client, name)
+            want = [gen.camel(gen.py_ident(w).rstrip("_")) if ts else gen.py_ident(w) for w in wire]
+            got = [a.split(":")[0].strip() for a in head[1].split(",")[: len(wire)]]
+            assert got == want, f"{client}: {name}({', '.join(got)}) for {o.path}"
+            checked += 1
+    assert checked > 100
 
 
 def test_module_qualified_models_get_plain_names(doc):

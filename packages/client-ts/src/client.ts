@@ -258,8 +258,8 @@ export class AgentCanvasClient extends BaseClient {
    * Your end user's thumbs up or down on a run's answer (a later rating replaces the earlier one). A thumbs-down
    * puts the run in the annotation queues that ask for them.
    */
-  apiFeedback(runId: string, depId: string, body: S.FeedbackIn, options: CallOptions = {}): Promise<null> {
-    return this.request("POST", "/v1/deployments/{dep_id}/runs/{run_id}/feedback", { ...options, path: { run_id: runId, dep_id: depId }, body, bodyKind: "json" });
+  apiFeedback(depId: string, runId: string, body: S.FeedbackIn, options: CallOptions = {}): Promise<null> {
+    return this.request("POST", "/v1/deployments/{dep_id}/runs/{run_id}/feedback", { ...options, path: { dep_id: depId, run_id: runId }, body, bodyKind: "json" });
   }
 
   /**
@@ -279,8 +279,8 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Stop a run of this deployment, wherever it runs. A run that already ended answers `cancelled: false`.
    */
-  apiRunCancel(runId: string, depId: string, options: CallOptions = {}): Promise<S.CancelOut> {
-    return this.request("POST", "/v1/deployments/{dep_id}/runs/{run_id}/cancel", { ...options, path: { run_id: runId, dep_id: depId } });
+  apiRunCancel(depId: string, runId: string, options: CallOptions = {}): Promise<S.CancelOut> {
+    return this.request("POST", "/v1/deployments/{dep_id}/runs/{run_id}/cancel", { ...options, path: { dep_id: depId, run_id: runId } });
   }
 
   /**
@@ -290,8 +290,8 @@ export class AgentCanvasClient extends BaseClient {
    * waits for, or its error. Any server answers; a run another deployment made (or, signed in, another person) is not
    * found.
    */
-  apiRunGet(runId: string, depId: string, options: CallOptions = {}): Promise<S.ApiResult> {
-    return this.request("GET", "/v1/deployments/{dep_id}/runs/{run_id}", { ...options, path: { run_id: runId, dep_id: depId } });
+  apiRunGet(depId: string, runId: string, options: CallOptions = {}): Promise<S.ApiResult> {
+    return this.request("GET", "/v1/deployments/{dep_id}/runs/{run_id}", { ...options, path: { dep_id: depId, run_id: runId } });
   }
 
   /**
@@ -1158,8 +1158,8 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /** Delete File (`DELETE /v1/projects/{project_id}/files/{path}`). */
-  deleteFile(path: string, projectId: string, options: CallOptions = {}): Promise<null> {
-    return this.request("DELETE", "/v1/projects/{project_id}/files/{path}", { ...options, path: { path: path, project_id: projectId } });
+  deleteFile(projectId: string, path: string, options: CallOptions = {}): Promise<null> {
+    return this.request("DELETE", "/v1/projects/{project_id}/files/{path}", { ...options, path: { project_id: projectId, path: path } });
   }
 
   /**

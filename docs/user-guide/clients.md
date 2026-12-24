@@ -57,7 +57,7 @@ with Client("https://agentcanvas.example.com/api", token="act_…") as api:
 
 - A method is named after its endpoint on the server (`get_workflow`, `publish`, `api_run_wait`); the
   [API reference](api-reference/index.md) names it under each endpoint. Path parameters come first, in the order
-  the endpoint lists them, then the body; query and header parameters are keywords (`limit=`, `if_match=`).
+  of the address, then the body; query and header parameters are keywords (`limit=`, `if_match=`).
 - Bodies are plain dicts, typed as TypedDicts in `agentcanvas_client.models` (`models.WorkflowOut`): your editor
   completes them, and fields a later server adds arrive in the dict too.
 - `org_id="org_…"` acts in another of your organisations.

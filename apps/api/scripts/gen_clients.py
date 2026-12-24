@@ -379,6 +379,10 @@ def operations(doc: dict[str, Any]) -> list[Operation]:
                 for p in op.get("parameters", [])
                 if p["in"] in ("path", "query") or (p["in"] == "header" and p["name"].lower() not in CLIENT_HEADERS)
             ]  # fmt: skip
+            # path arguments in the address's order, whatever order the route function declares them in: both are
+            # strings, so a swap would be a silent 404
+            in_url = re.findall(r"{(\w+)}", path)
+            params.sort(key=lambda p: in_url.index(p.wire) if p.loc == "path" else len(in_url))
             o = Operation(
                 method, path, name, (op.get("tags") or ["other"])[0], op.get("summary", ""),
                 (op.get("description") or "").strip(), bool(op.get("deprecated")), params,
