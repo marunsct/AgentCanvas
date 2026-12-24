@@ -241,6 +241,9 @@ class WorkflowVersion(Base):
     layout: Mapped[dict[str, Any]]
     ir_hash: Mapped[str] = mapped_column(Text)
     workspace_commit: Mapped[str | None] = mapped_column(Text)
+    # its runs load the workspace's files of `workspace_commit` (workspace/versions.py). False for versions saved
+    # before that existed: they run the project's code as it is now, until published again. Never inferred
+    code_pinned: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
     message: Mapped[str] = mapped_column(Text, server_default=text("''"), default="")
     # the Copilot proposals accepted since the version before: [{summary, accepted_by, accepted_at, changes}]
     copilot_changes: Mapped[list[Any]] = mapped_column(Json, server_default=text("'[]'"), default=list)

@@ -19,7 +19,7 @@ from agentcanvas.api.v1.workflows import WorkflowOut, _out, service
 from agentcanvas.api.v1.workspace import _off_loop
 from agentcanvas.db.models import TestCase, Thread, WorkflowVersion
 from agentcanvas.db.repositories import RECORDED_RUN, WorkflowRepo
-from agentcanvas.errors import Conflict, InvalidInput, NotFound, WorkflowHasErrors
+from agentcanvas.errors import Conflict, InvalidInput, NotFound, Unavailable, WorkflowHasErrors
 from agentcanvas.ir.contract import Contract, ContractChange, breaking_changes, contract
 from agentcanvas.ir.diff import WorkflowDiff
 from agentcanvas.ir.models import Workflow
@@ -30,7 +30,7 @@ from agentcanvas.services.testcases import CaseResult, Expect, TestCaseService
 from agentcanvas.services.versions import Bump, VersionService
 from agentcanvas.services.workflows import WorkflowService
 from agentcanvas.validation.policies import CODES as POLICY_CODES
-from agentcanvas.workspace import remote
+from agentcanvas.workspace import remote, versions
 
 router = APIRouter(tags=["versions"])
 
@@ -55,6 +55,11 @@ class VersionOut(BaseModel):
     message: str
     ir_hash: str
     workspace_commit: str | None
+    code_pinned: bool = Field(
+        False,
+        description="its runs load the workspace code it was made with (`workspace_commit`); false for versions saved "
+        "before that existed: they run the project's code as it is now, until the workflow is published again",
+    )
     created_by: str | None
     created_at: datetime
     copilot_changes: list[CopilotChange] = Field(
@@ -78,9 +83,17 @@ def _version(v: WorkflowVersion) -> VersionOut:
 
 
 async def workspace_commit(request: Request, session: AsyncSession, wf_id: str) -> str | None:
+    """The commit that holds the project's code as it is now, for a version to keep: its runs load that code. None
+    only for a workflow that uses none, on a server where the workspace has no history (no git)."""
     row = await WorkflowRepo(session).require(wf_id)
     ws = request.app.state.projects.workspace(row.project_id)
-    return await _off_loop(ws, ws.head)  # in turn with saves: never a commit half made
+    commit = await _off_loop(ws, ws.snapshot, first=True)  # in turn with saves: never a commit half made
+    if commit is None and versions.uses_code(row.draft_ir):
+        raise Unavailable(
+            "the workspace's code could not be saved with this version, so its runs could not load it: check that git "
+            "is installed on the server and the workspaces folder can be written"
+        )
+    return commit
 
 
 @router.post("/workflows/{wf_id}/versions", response_model=VersionOut, status_code=201)

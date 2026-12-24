@@ -89,16 +89,16 @@ async def workspace(project_id: str, request: Request, session: AsyncSession = D
     return request.app.state.projects.workspace(project_id)
 
 
-async def _off_loop(ws: Workspace, fn: Any) -> Any:
+async def _off_loop(ws: Workspace, fn: Any, *, first: bool = False) -> Any:
     """A workspace change (git add and commit) in a worker thread, one at a time per workspace, across replicas
     too (`workspace.locks`): it used to run on the event loop and stall every stream and request of this server
     while git and ruff ran. With AGENTCANVAS_WORKSPACE_STORAGE=object the change is made on the newest commit and
-    published to the blob store before the lock is let go (`workspace.remote`)."""
+    published to the blob store before the lock is let go (`workspace.remote`; `first`: `WorkspaceSync.change`)."""
     from agentcanvas.services import projects
 
     async with locks.held(ws.root, getattr(projects.CURRENT, "db", None)):
         if (sync := remote.current()) is not None:
-            return await sync.change(ws.root.name, lambda: _guard(fn))
+            return await sync.change(ws.root.name, lambda: _guard(fn), first=first)
         return await asyncio.to_thread(_guard, fn)
 
 

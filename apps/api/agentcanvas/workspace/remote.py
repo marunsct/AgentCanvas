@@ -179,9 +179,10 @@ class WorkspaceSync:
             raise Unavailable(f"the workspace cannot be read from the blob store: {exc}") from exc
 
     # ----------------------------------------------------------------------------------------- changes ----
-    async def change(self, project_id: str, fn: Callable[[], T]) -> T:
+    async def change(self, project_id: str, fn: Callable[[], T], *, first: bool = False) -> T:
         """Under the workspace's lock: catch up, make the change (`fn`, in a worker thread) and, when it committed,
-        publish it. A change that cannot be published is undone and refused."""
+        publish it. A change that cannot be published is undone and refused. `first`: publish a workspace nobody
+        published yet although nothing changed (a version names its commit, and other servers must find it)."""
         published = await self.catch_up(project_id)
         root = self.root(project_id)
         before = await asyncio.to_thread(local_head, root)
@@ -189,7 +190,7 @@ class WorkspaceSync:
             return await asyncio.to_thread(fn)
         finally:  # what a failing change committed before it failed is kept, as on a volume
             after = await asyncio.to_thread(local_head, root)
-            if after is not None and after != before:
+            if after is not None and (after != before or (first and published is None)):
                 await self._publish(project_id, root, after, published, before)
 
     async def _publish(self, project_id: str, root: Path, head: str, published: str | None, before: str | None) -> None:
