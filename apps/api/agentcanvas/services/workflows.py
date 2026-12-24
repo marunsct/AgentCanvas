@@ -480,17 +480,17 @@ class WorkflowService:
         project = await self.projects.require(project_id)
         wf_id = wf_id or new_id("wf")
         if template or doc is not None:
-            doc = doc if doc is not None else list_templates(self.settings).get(str(template))
-            if doc is None:
+            given = doc if doc is not None else list_templates(self.settings).get(str(template))
+            if given is None:
                 raise NotFound(f"template '{template}' not found")
-            sample = template_gallery(doc).get(SAMPLE_INPUT)
-            doc = without_gallery(doc)
+            sample = template_gallery(given).get(SAMPLE_INPUT)
+            made: dict[str, Any] = without_gallery(given)
             if isinstance(sample, dict) and sample:  # the Run panel starts from it, not from empty fields
-                doc["metadata"] = {**(doc.get("metadata") or {}), SAMPLE_INPUT: sample}
+                made["metadata"] = {**(made.get("metadata") or {}), SAMPLE_INPUT: sample}
             default = (project.settings or {}).get("default_model")
             if default:
-                doc = with_default_model(doc, default)
-            wf = Workflow.model_validate({**doc, "id": wf_id, "name": name or doc["name"]})
+                made = with_default_model(made, default)
+            wf = Workflow.model_validate({**made, "id": wf_id, "name": name or made["name"]})
         else:
             wf = Workflow(id=wf_id, name=name)
         ir = wf.model_dump(mode="json")
