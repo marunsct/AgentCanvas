@@ -473,6 +473,85 @@ class DeploymentApp(Base):
     )
 
 
+class ChannelBinding(Base):
+    """A deployment people talk to from a chat app (HELP-5a): a Slack app whose events and button presses come to
+    `/v1/channels/slack/{id}/…` (services/channels.py). `secret_enc` holds the bot token and the signing secret,
+    encrypted with the organisation's data key; `config` what is not secret (the workspace and the bot's user
+    Slack said the token is for, whether approvals may be decided in Slack). One per deployment and kind."""
+
+    __tablename__ = "channel_binding"
+    __table_args__ = (
+        CheckConstraint("kind IN ('slack','teams')", name="channel_binding_kind"),
+        CheckConstraint("status IN ('new','ready','error')", name="channel_binding_status"),
+        UniqueConstraint("deployment_id", "kind", name="channel_binding_once"),
+    )
+    id: Mapped[str] = mapped_column(String, primary_key=True)  # chb_<ulid>: in the addresses Slack calls
+    deployment_id: Mapped[str] = mapped_column(ForeignKey("deployment.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(Text, server_default=text("'slack'"), default="slack")
+    enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"), default=True)
+    # new: waits for its token and secret; ready: Slack accepted the token; error: it did not (`last_error`)
+    status: Mapped[str] = mapped_column(Text, server_default=text("'new'"), default="new")
+    config: Mapped[dict[str, Any]] = mapped_column(Json, server_default=text("'{}'"), default=dict)
+    secret_enc: Mapped[bytes | None] = mapped_column(LargeBinary)
+    last_error: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = _now()
+    updated_at: Mapped[datetime] = mapped_column(
+        UtcDateTime(), server_default=text("CURRENT_TIMESTAMP"), onupdate=func.now(), nullable=False
+    )
+
+
+class ChannelThread(Base):
+    """A chat app's thread as one of the deployment's conversations (HELP-5a): a Slack thread (its workspace,
+    channel and first message) and the AgentCanvas thread its messages continue. Deleted with the conversation."""
+
+    __tablename__ = "channel_thread"
+    __table_args__ = (
+        UniqueConstraint("binding_id", "external_key", name="channel_thread_once"),
+        Index("channel_thread_thread_idx", "thread_id"),  # a run's reply finds its Slack thread; deleting a thread
+    )
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    binding_id: Mapped[str] = mapped_column(ForeignKey("channel_binding.id", ondelete="CASCADE"))
+    external_key: Mapped[str] = mapped_column(Text)  # slack: "<team>:<channel>:<thread ts>"
+    thread_id: Mapped[str] = mapped_column(ForeignKey("thread.id", ondelete="CASCADE"))
+    channel: Mapped[str] = mapped_column(Text)  # where replies go (a Slack channel id)
+    thread_ts: Mapped[str] = mapped_column(Text)  # the thread replies go in
+    started_by: Mapped[str] = mapped_column(Text)  # the Slack user who started it (approving one's own runs)
+    noticed: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)  # AI notice shown
+    created_at: Mapped[datetime] = _now()
+
+
+class ChannelReply(Base):
+    """One message to post to a chat app (HELP-5a), an outbox (services/outbox.py): a run's answer, a question it
+    asks or an approval with its buttons, rendered and encrypted with the organisation's data key by the server the
+    run ended on, then sent at least once by whichever server claims it."""
+
+    __tablename__ = "channel_reply"
+    __table_args__ = (
+        CheckConstraint("status IN ('pending','delivered','failed')", name="channel_reply_status"),
+        Index(
+            "channel_reply_due_idx",
+            "next_at",
+            postgresql_where=text("status = 'pending'"),
+            sqlite_where=text("status = 'pending'"),
+        ),
+        Index("channel_reply_binding_idx", "binding_id"),
+        Index("channel_reply_org_idx", "org_id"),  # deleting an organisation
+    )
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    org_id: Mapped[str] = mapped_column(ForeignKey("organization.id", ondelete="CASCADE"))
+    binding_id: Mapped[str] = mapped_column(ForeignKey("channel_binding.id", ondelete="CASCADE"))
+    run_id: Mapped[str | None] = mapped_column(String)  # no foreign key: retention deletes runs
+    message: Mapped[bytes] = mapped_column(LargeBinary)  # encrypted JSON: where (channel, thread, ts) and what
+    status: Mapped[str] = mapped_column(Text, server_default=text("'pending'"), default="pending")
+    attempts: Mapped[int] = mapped_column(SmallInteger, server_default=text("0"), default=0)
+    next_at: Mapped[datetime] = _now()
+    last_status: Mapped[int | None] = mapped_column(Integer)
+    last_error: Mapped[str | None] = mapped_column(Text)
+    delivered_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
+    created_at: Mapped[datetime] = _now()
+
+
 class StoredFile(Base):
     """A file a person attached to a run (G-5): uploaded in the Run tab, through a share link, or sent inline to the
     API. Runs carry a reference (`agentcanvas/ir/files.py`), never the bytes; the bytes are read from here when a
