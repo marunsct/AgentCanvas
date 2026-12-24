@@ -10,8 +10,8 @@ import { toast } from "../ui/dialog";
 type Value = number | boolean | string | string[] | null;
 type Own = Record<string, Value>;
 
-/** `kind`: how the server's value limits the organisation's. */
-const ROWS: { key: string; label: string; env: string; unit?: string; kind: "switch" | "lower" | "longer" | "any" | "within" | "level" | "atleast" }[] = [
+/** `kind`: how the server's value limits the organisation's. The operator console labels its ceilings with them. */
+export const ROWS: { key: string; label: string; env: string; unit?: string; kind: "switch" | "lower" | "longer" | "any" | "within" | "level" | "atleast" }[] = [
   { key: "allow_local_mcp", label: "Local MCP servers", env: "AGENTCANVAS_ALLOW_LOCAL_MCP", kind: "switch" },
   { key: "approve_own_runs", label: "Approving your own runs", env: "AGENTCANVAS_APPROVE_OWN_RUNS", kind: "switch" },
   { key: "rate_limit_per_deployment", label: "Calls per deployment", env: "AGENTCANVAS_RATE_LIMIT_PER_DEPLOYMENT", unit: "a minute", kind: "lower" },
@@ -47,12 +47,14 @@ const LEVELS: Record<string, { value: string; label: string }[]> = {
   ],
 };
 
-const shown = (key: string, v: Value | undefined) =>
+/** A limit as words: "600 a minute", "no limit", "allowed"... */
+export const shown = (key: string, v: Value | undefined) =>
   typeof v === "string" ? (LEVELS[key]?.find((l) => l.value === v)?.label ?? v)
     : Array.isArray(v) ? (v.length ? v.join(", ") : "any domain")
     : typeof v === "boolean" ? (v ? "allowed" : "not allowed")
     : key.endsWith("_days") ? (v === 0 ? (key === "max_token_days" ? "no limit" : key === "rotation_reminder_days" ? "no reminders" : "forever") : `${v} days`)
-    : v === 0 ? "no limit" : key === "max_concurrent_runs" ? `${v} at once`
+    : v === 0 ? "no limit" : key.startsWith("max_cost_usd_") ? `${v} USD a ${key.endsWith("_day") ? "day" : "month"}`
+    : key === "max_concurrent_runs" ? `${v} at once`
     : key === "max_run_seconds" ? `${v} seconds a run` : key === "max_actions_per_run" ? `${v} a run`
     : key === "session_idle_minutes" ? `${v} minutes` : key === "session_max_hours" ? `${v} hours` : `${v} a minute`;
 

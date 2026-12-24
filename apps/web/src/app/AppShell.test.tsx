@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isRunOnly, useMe, type Me } from "../api/session";
@@ -46,5 +46,18 @@ describe("the app bar for someone who only runs apps (HELP-6)", () => {
     expect(screen.getByTestId("apps-link")).toBeTruthy();
     expect(screen.getByTestId("workflows-link")).toBeTruthy();
     expect(screen.getByTestId("project-switcher")).toBeTruthy();
+  });
+});
+
+describe("the operator console's link (OPS-7b)", () => {
+  it("is in the person's menu for the service's operators only, whatever their role", () => {
+    for (const [who, shown] of [[{ ...me("admin"), operator: false }, false], [{ ...me("user", ["apps.use"]), operator: true }, true]] as const) {
+      useMe.setState({ me: who, loaded: true });
+      shell();
+      fireEvent.click(screen.getByTestId("me"));
+      expect(Boolean(screen.queryByTestId("operator-link"))).toBe(shown);
+      if (shown) expect(screen.getByTestId("operator-link").getAttribute("href")).toBe("/operator");
+      cleanup();
+    }
   });
 });

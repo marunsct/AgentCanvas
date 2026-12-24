@@ -27,6 +27,8 @@ export default defineConfig({
         AGENTCANVAS_ADAPTERS: "langchain,echo,openai_agents,crewai,google_adk,pydantic_ai,agno,microsoft_agent_framework,strands,llamaindex,mastra", // S20-S36
         DATABASE_URL: "sqlite+aiosqlite:///./.e2e/agentcanvas.db",
         AGENTCANVAS_WORKSPACES_DIR: "./.e2e/workspaces",
+        // the development admin is an operator of the service, for the operator console's journey (operator.spec.ts)
+        AGENTCANVAS_OPERATOR_EMAILS: '["dev@localhost"]',
         // in CI the API's warnings reach the job log (a `loop.blocked` line names what held the server); its
         // per-request info lines would drown them
         ...(process.env.CI ? { AGENTCANVAS_LOG_LEVEL: "warning" } : {}),
