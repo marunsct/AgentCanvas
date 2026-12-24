@@ -57,7 +57,7 @@ class RecipeQuestion(BaseModel):
     label: str
     help: str = ""
     required: bool = True
-    default: Any = None
+    default: str | None = None
     placeholder: str = ""
     long: bool = Field(default=False, description="text: several lines")
     max_length: int = Field(default=200, ge=1, le=4000)

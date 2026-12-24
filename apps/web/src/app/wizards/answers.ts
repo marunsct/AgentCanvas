@@ -21,8 +21,7 @@ export function initial(questions: RecipeQuestion[], email: string): Answers {
     const d = q.default;
     if (q.kind === "timezone") out[q.id] = typeof d === "string" && d !== "UTC" ? d : browserZone();
     else if (q.kind === "emails" && q.id === "alert_to" && email) out[q.id] = email;
-    else if (Array.isArray(d)) out[q.id] = d.join(", ");
-    else if (d != null) out[q.id] = String(d);
+    else if (d != null) out[q.id] = d;
     else if (q.kind === "choice" && q.options?.length) out[q.id] = q.options[0].value;
     else out[q.id] = "";
   }
