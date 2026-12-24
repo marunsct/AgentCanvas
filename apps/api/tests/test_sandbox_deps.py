@@ -416,3 +416,29 @@ def test_the_server_says_when_packages_cannot_be_installed():
     assert "settings.dependencies_not_installed" in events(sandbox_dependencies="any", script_execution="subprocess")
     assert "settings.dependencies_without_index" in events(sandbox_dependencies="any", script_execution="remote")
     assert not {e for e in events(sandbox_dependencies="off") if e.startswith("settings.dependencies")}
+
+
+def test_the_workspace_says_what_the_sandbox_will_not_install(tmp_path):
+    def codes(**kw) -> list[str]:
+        args = {"setting": "any", "mode": "remote", "index": "https://pypi.org/simple"} | kw
+        return [p["code"] for p in deps.check(tmp_path, **args)]
+
+    (tmp_path / "requirements.txt").write_text("requests>=2\n")
+    assert codes(setting="off") == []  # only for exports: nothing to say
+    assert codes() == ["E087"]
+    (tmp_path / "requirements.txt").write_text("requests==2.32.3\n")
+    assert codes() == []
+    assert codes(mode="subprocess") == ["E088"] and codes(index="") == ["E088"]
+    assert codes(require_hashes=True) == ["E087"]
+    assert codes(setting="allowlist", allowed=["numpy"]) == ["E089"]
+    assert codes(setting="allowlist", allowed=["requests"]) == []
+
+
+async def test_the_editor_lints_requirements_txt(app, api_client):
+    app.state.settings.sandbox_dependencies = "allowlist"
+    app.state.settings.sandbox_package_index = "https://pypi.org/simple"
+    saved = await api_client.put("/v1/projects/prj_default/files/requirements.txt", json={"content": "x==1\n-r y\n"})
+    assert [d["code"] for d in saved.json()["diagnostics"]] == ["E087"]
+    await api_client.put("/v1/projects/prj_default/files/requirements.txt", json={"content": "x==1\n"})
+    problems = (await api_client.get("/v1/projects/prj_default/workspace/catalog")).json()["problems"]
+    assert [p["code"] for p in problems if p.get("path") == "requirements.txt"] == ["E088", "E089"]  # inprocess

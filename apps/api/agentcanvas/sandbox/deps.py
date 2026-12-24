@@ -148,6 +148,49 @@ def read(root: Path) -> list[Requirement]:
     return parse(path.read_text(errors="replace"))
 
 
+def check(
+    root: Path, *, setting: str, mode: str, index: str, require_hashes: bool = False,
+    allowed: list[str] | None = None,
+) -> list[dict[str, str]]:  # fmt: skip
+    """Workspace problems of `requirements.txt` while the server installs packages (`setting` not "off"): E087 a
+    line the sandbox does not take (or no hash where the server needs them), E088 this server cannot install them
+    (its script execution mode, no index), E089 a package the organisation does not approve (`allowed`, with
+    `setting` "allowlist"). With the setting off the file only goes into exports, so nothing is said."""
+    if setting == "off" or not (root / REQUIREMENTS_FILE).is_file():
+        return []
+    try:
+        found = read(root)
+    except DepsError as exc:
+        return [{"path": REQUIREMENTS_FILE, "code": "E087", "message": f"{exc}; code that runs with it is refused"}]
+    if not found:
+        return []
+    out = []
+    if require_hashes and not all(r.hashes for r in found):
+        out.append({
+            "path": REQUIREMENTS_FILE, "code": "E087",
+            "message": "this server installs only packages with their --hash=sha256:... (uv pip compile "
+            "--generate-hashes writes them)",
+        })  # fmt: skip
+    if mode not in ("docker", "remote"):
+        out.append({
+            "path": REQUIREMENTS_FILE, "code": "E088",
+            "message": f"script execution '{mode}' does not install packages, so code that runs with this file is "
+            "refused: the server needs docker or remote",
+        })  # fmt: skip
+    elif not index:
+        out.append({
+            "path": REQUIREMENTS_FILE, "code": "E088",
+            "message": "this server names no package index to install from (AGENTCANVAS_SANDBOX_PACKAGE_INDEX)",
+        })  # fmt: skip
+    if setting == "allowlist" and allowed is not None:
+        out += [
+            {"path": REQUIREMENTS_FILE, "code": "E089",
+             "message": f"'{p}' is not one of the organisation's approved Python packages (Settings > Policies)"}
+            for p in not_allowed(found, allowed)
+        ]  # fmt: skip
+    return out
+
+
 def not_allowed(requirements: Iterable[Requirement], allowed: Iterable[str]) -> list[str]:
     """`name==version` of each requirement the allow-list does not name. Entries: `name` (any version) or
     `name==version`; an empty list allows nothing."""
