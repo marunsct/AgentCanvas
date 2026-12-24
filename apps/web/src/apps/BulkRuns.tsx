@@ -1,4 +1,4 @@
-/** Run an app for every row of a CSV file (HELP-7): upload it, say which column fills which field, start it, follow
+/** Run an app for every row of a CSV file or Excel sheet (HELP-7): upload it, say which column fills which field, start it, follow
  * it, stop it and download its results. The person's own bulk runs only. */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -10,7 +10,7 @@ import { msg, rich, useT } from "../i18n";
 import { Badge, type Tone } from "../ui/Badge";
 import { errorText } from "../ui/QueryStatus";
 import { ago, exact } from "../ui/time";
-import { cancelBatch, chosen, downloadResults, previewBatch, progress, startBatch } from "./batches";
+import { cancelBatch, chosen, downloadResults, kindOf, previewBatch, progress, startBatch } from "./batches";
 import { asText, cellText } from "./shape";
 
 // labels are message keys
@@ -22,6 +22,8 @@ const ROW: Record<string, string> = {
   queued: msg("bulk.row.queued"), running: msg("bulk.row.running"), waiting: msg("bulk.row.waiting"), success: msg("bulk.row.success"),
   error: msg("bulk.row.error"), cancelled: msg("bulk.row.cancelled"),
 };
+
+const ACCEPT = ".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 export function BulkRuns({ appId, onOpen }: { appId: string; onOpen: (runId: string) => void }) {
   const t = useT();
@@ -39,11 +41,12 @@ export function BulkRuns({ appId, onOpen }: { appId: string; onOpen: (runId: str
   const [error, setError] = useState<string | null>(null);
   const [key, setKey] = useState(() => crypto.randomUUID());
 
-  const pick = async (f: File | null) => {
-    setFile(f); setPreview(null); setError(null);
+  const pick = async (f: File | null, sheet?: string) => {
+    setFile(f); setError(null);
+    if (!sheet) setPreview(null);
     if (!f) return;
     try {
-      const p = await previewBatch(appId, f);
+      const p = await previewBatch(appId, f, sheet);
       setPreview(p); setMapping(p.mapping ?? {}); setKey(crypto.randomUUID());
     } catch (e) { setError(errorText(e)); }
   };
@@ -52,7 +55,7 @@ export function BulkRuns({ appId, onOpen }: { appId: string; onOpen: (runId: str
     if (!file) return;
     setBusy(true); setError(null);
     try {
-      await startBatch(appId, file, chosen(mapping), key);
+      await startBatch(appId, file, chosen(mapping), key, preview?.sheet);
       setFile(null); setPreview(null);
       void qc.invalidateQueries({ queryKey: ["app-batches", appId] });
     } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
@@ -63,11 +66,19 @@ export function BulkRuns({ appId, onOpen }: { appId: string; onOpen: (runId: str
     <section className="app-bulk" aria-label={t("bulk.label")} data-testid="app-bulk">
       <h3>{t("bulk.title")}</h3>
       <p className="muted small">{t("bulk.help")}</p>
-      <input type="file" accept=".csv,text/csv" aria-label={t("bulk.file")} data-testid="bulk-file"
+      <input type="file" accept={ACCEPT} aria-label={t("bulk.file")} data-testid="bulk-file"
         onChange={(e) => void pick(e.target.files?.[0] ?? null)} />
       {preview && (
         <div className="app-bulk-map" data-testid="bulk-mapping">
           <p className="small">{rich("bulk.rowsIn", { n: preview.rows, file: <b>{file?.name}</b> })}</p>
+          {(preview.sheets?.length ?? 0) > 1 && (
+            <p className="small">
+              <label htmlFor="bulk-sheet">{t("bulk.sheet")}</label>{" "}
+              <select id="bulk-sheet" value={preview.sheet ?? ""} onChange={(e) => void pick(file, e.target.value)}>
+                {preview.sheets!.map((s) => <option key={s} value={s}>{s}</option>)}
+              </select>
+            </p>
+          )}
           <table>
             <thead><tr><th>{t("bulk.field")}</th><th>{t("bulk.column")}</th></tr></thead>
             <tbody>
@@ -108,6 +119,8 @@ function Batch({ appId, b, onOpen, onChanged }: { appId: string; b: BatchOut; on
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const p = progress(b);
+  const kind = kindOf(b.name); // back as the kind of file it came as, or as the other one
+  const other = kind === "csv" ? "xlsx" : "csv";
   const canDecide = useCan("reviewer"); // else the Inbox is not theirs to open
   const state = STATE[b.status] ?? { label: b.status, tone: "neutral" as Tone };
   const act = async (fn: () => Promise<unknown>) => {
@@ -133,7 +146,8 @@ function Batch({ appId, b, onOpen, onChanged }: { appId: string; b: BatchOut; on
       {b.note && <p className="warn-text small" role="status">{b.note}</p>}
       <div className="row gap">
         {b.status === "running" && <button type="button" className="small" onClick={() => void act(() => cancelBatch(appId, b.id))}>{t("bulk.stop")}</button>}
-        <button type="button" className="small" onClick={() => void act(() => downloadResults(appId, b))}>{t("bulk.download")}</button>
+        <button type="button" className="small" onClick={() => void act(() => downloadResults(appId, b, kind))}>{t("bulk.download")}</button>
+        <button type="button" className="link small" onClick={() => void act(() => downloadResults(appId, b, other))}>{other === "xlsx" ? t("bulk.asExcel") : t("bulk.asCsv")}</button>
         <button type="button" className="link small" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? t("bulk.hideRows") : t("bulk.showRows")}</button>
       </div>
       {error && <p className="error-text small" role="alert">{error}</p>}

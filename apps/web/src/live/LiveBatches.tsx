@@ -5,7 +5,7 @@ import { useState } from "react";
 import { apiDownload, apiFetch } from "../api/client";
 import type { BatchOut, BatchPage } from "../api/generated";
 import { PROJECT_ID } from "../api/queries";
-import { progress, resultsName } from "../apps/batches";
+import { kindOf, progress, resultsName } from "../apps/batches";
 import { Badge } from "../ui/Badge";
 import { errorText } from "../ui/QueryStatus";
 import { ago, exact } from "../ui/time";
@@ -53,7 +53,7 @@ function LiveBatch({ b, onChanged }: { b: BatchOut; onChanged: () => void }) {
         {b.status === "running" && (
           <button type="button" className="small" onClick={() => void act(() => apiFetch(`${path}/cancel`, { method: "POST" }))}>Stop</button>
         )}
-        <button type="button" className="small" onClick={() => void act(() => apiDownload(`${path}/results`, resultsName(b.name)))}>Download results</button>
+        <button type="button" className="small" onClick={() => void act(() => apiDownload(`${path}/results?format=${kindOf(b.name)}`, resultsName(b.name, kindOf(b.name))))}>Download results</button>
       </div>
       {error && <p className="error-text small" role="alert">{error}</p>}
     </li>

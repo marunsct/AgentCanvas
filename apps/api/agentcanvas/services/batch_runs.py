@@ -1,10 +1,11 @@
 """Bulk runs (HELP-7): a spreadsheet of inputs run through an app, one run a row.
 
-A member opens an app (HELP-6), uploads a CSV file and says which column fills which of the form's fields (columns
-named like a field fill it by themselves). Every row becomes the input of one run of the app's deployment, started
-the way the app starts one (`Runner.start`, origin `app`, the member as its end user `app:<deployment>:<user>`), so
-the organisation's policies and holds, the deployment's guards and limits, and each end user's limits hold for every
-row (AIQ-01, AIQ-09). The file itself is not kept: each row's input is, beside the row, until the batch is deleted.
+A member opens an app (HELP-6), uploads a CSV file or an Excel workbook (`services/workbooks.py`) and says which
+column fills which of the form's fields (columns named like a field fill it by themselves). Every row becomes the
+input of one run of the app's deployment, started the way the app starts one (`Runner.start`, origin `app`, the member
+as its end user `app:<deployment>:<user>`), so the organisation's policies and holds, the deployment's guards and
+limits, and each end user's limits hold for every row (AIQ-01, AIQ-09). The file itself is not kept: each row's input
+is, beside the row, until the batch is deleted.
 
 The batch job (`BatchJob`) starts the rows, at most `concurrency` of a batch at once (a person may pick fewer than the
 server's AGENTCANVAS_BATCH_CONCURRENCY), so one long file does not take every run slot of the organisation. It runs
@@ -29,8 +30,8 @@ import csv
 import io
 import json
 import re
-from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable, Iterator
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -49,7 +50,7 @@ from agentcanvas.ir.files import file_refs
 from agentcanvas.ir.models import Workflow
 from agentcanvas.log import get_logger
 from agentcanvas.security import run_content
-from agentcanvas.services import rollout
+from agentcanvas.services import rollout, workbooks
 from agentcanvas.services.apps import end_user, form_shape, pinned, result_of
 from agentcanvas.services.experiments import context_for
 from agentcanvas.services.run_hold import RunsHeld
@@ -78,6 +79,20 @@ _FORMULA = re.compile(r"^[=+\-@\t\r]")
 class Sheet:
     columns: list[str]
     rows: list[dict[str, str]]
+    sheets: list[str] = field(default_factory=list)  # a workbook's, by name
+    sheet: str | None = None  # the one read
+
+
+def read_table(data: bytes, max_rows: int, sheet: str | None = None) -> Sheet:
+    """The columns and rows of an uploaded file, a CSV file or an Excel workbook as its content says (`sheet`: which of
+    the workbook's, else its first)."""
+    if not workbooks.is_workbook(data):
+        return read_csv(data, max_rows)
+    rows, sheets, read = workbooks.read(data, sheet, max_rows)
+    if not rows:
+        raise InvalidInput(f"the sheet '{read}' is empty: its first row names the columns, each next row is one run")
+    table = _table(iter(rows), max_rows)
+    return Sheet(table.columns, table.rows, sheets=sheets, sheet=read)
 
 
 def read_csv(data: bytes, max_rows: int) -> Sheet:
@@ -89,27 +104,30 @@ def read_csv(data: bytes, max_rows: int) -> Sheet:
     except UnicodeDecodeError:
         text = data.decode("cp1252", errors="replace")
     if "\x00" in text:
-        raise InvalidInput("this is not a CSV file: save the spreadsheet as CSV and upload that")
+        raise InvalidInput("this is not a CSV file: save the spreadsheet as CSV or .xlsx and upload that")
     first = text.split("\n", 1)[0]
     delimiter = max(DELIMITERS, key=first.count) if any(d in first for d in DELIMITERS) else ","
     csv.field_size_limit(max(csv.field_size_limit(), len(text) + 1))  # only ever raised (the limit is global)
     try:
-        reader = csv.reader(io.StringIO(text, newline=""), delimiter=delimiter)
-        header = next(reader, None)
-        if not header or not any(c.strip() for c in header):
-            raise InvalidInput("the file is empty: its first row names the columns, each next row is one run")
-        columns = [c.strip() for c in header]
-        if dup := sorted({c for c in columns if c and columns.count(c) > 1}):
-            raise InvalidInput(f"two columns are named {', '.join(repr(c) for c in dup)}: rename one")
-        rows: list[dict[str, str]] = []
-        for cells in reader:
-            if not any(c.strip() for c in cells):
-                continue
-            if len(rows) >= max_rows:
-                raise InvalidInput(f"the file has more than {max_rows} rows: split it into smaller files")
-            rows.append({c: (cells[i] if i < len(cells) else "") for i, c in enumerate(columns) if c})
+        return _table(csv.reader(io.StringIO(text, newline=""), delimiter=delimiter), max_rows)
     except csv.Error as exc:
         raise InvalidInput(f"this is not a CSV file: {exc}") from None
+
+
+def _table(lines: Iterator[list[str]], max_rows: int) -> Sheet:
+    header = next(lines, None)
+    if not header or not any(c.strip() for c in header):
+        raise InvalidInput("the file is empty: its first row names the columns, each next row is one run")
+    columns = [c.strip() for c in header]
+    if dup := sorted({c for c in columns if c and columns.count(c) > 1}):
+        raise InvalidInput(f"two columns are named {', '.join(repr(c) for c in dup)}: rename one")
+    rows: list[dict[str, str]] = []
+    for cells in lines:
+        if not any(c.strip() for c in cells):
+            continue
+        if len(rows) >= max_rows:
+            raise InvalidInput(f"the file has more than {max_rows} rows: split it into smaller files")
+        rows.append({c: (cells[i] if i < len(cells) else "") for i, c in enumerate(columns) if c})
     if not rows:
         raise InvalidInput("the file has no rows under its first row (which names the columns)")
     return Sheet(columns=[c for c in columns if c], rows=rows)
@@ -158,17 +176,17 @@ def inputs(wf: Workflow, sheet: Sheet, mapping: dict[str, str]) -> list[dict[str
     problems: list[str] = []
     for n, row in enumerate(sheet.rows, start=1):
         given: dict[str, Any] = {}
-        for field, column in mapping.items():
+        for name, column in mapping.items():
             cell = row.get(column, "")
             if cell == "":
                 continue
             if len(cell) > MAX_CELL:
                 problems.append(f"row {n}: '{column}' is longer than {MAX_CELL} characters")
                 continue
-            value = _coerce(cell, schemas.get(field, {}))
-            if errors := list(Draft202012Validator(schemas.get(field, {})).iter_errors(value)):
-                problems.append(f"row {n}: '{column}' ({field}): {errors[0].message}")
-            given[field] = value
+            value = _coerce(cell, schemas.get(name, {}))
+            if errors := list(Draft202012Validator(schemas.get(name, {})).iter_errors(value)):
+                problems.append(f"row {n}: '{column}' ({name}): {errors[0].message}")
+            given[name] = value
         if not given:
             problems.append(f"row {n}: every mapped cell is empty")
         out.append(given)
@@ -185,12 +203,15 @@ class BatchPreview(BaseModel):
     sample: list[dict[str, str]] = Field(description="its first rows, as read")
     fields: list[str] = Field(description="the app's form fields a column may fill")
     mapping: dict[str, str] = Field(description="field -> column: the columns named like a field")
+    sheets: list[str] = Field(default_factory=list, description="an Excel workbook's sheets, by name")
+    sheet: str | None = Field(default=None, description="the sheet these rows are from (its first, or the one named)")
 
 
 def preview(wf: Workflow, sheet: Sheet) -> BatchPreview:
     return BatchPreview(
         columns=sheet.columns, rows=len(sheet.rows), sample=sheet.rows[:MAX_PREVIEW],
         fields=[f.name for f in form_shape(wf).fields], mapping=suggest(wf, sheet.columns),
+        sheets=sheet.sheets, sheet=sheet.sheet,
     )  # fmt: skip
 
 
@@ -287,21 +308,23 @@ async def in_flight(s: AsyncSession, batch_id: str) -> int:
 
 
 # --------------------------------------------------------------------------------- the results ----
-def _cell(value: Any) -> str:
+def _text(value: Any) -> str:
     if value is None:
-        text = ""
-    elif refs := file_refs(value):
-        text = ", ".join(str(r.get("name") or r.get("id")) for r in refs)
-    elif isinstance(value, str):
-        text = value
-    else:
-        text = json.dumps(value, ensure_ascii=False, default=str)
+        return ""
+    if refs := file_refs(value):
+        return ", ".join(str(r.get("name") or r.get("id")) for r in refs)
+    return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str)
+
+
+def _cell(value: Any) -> str:
+    """A value in a CSV file: one a spreadsheet would run as a formula is written as text."""
+    text = _text(value)
     return "'" + text if _FORMULA.match(text) else text
 
 
-def results_csv(wf: Workflow, layout: list[Any] | None, batch_rows: list[Row], fields: list[str]) -> str:
-    """The results file: each row's number, state, input fields, the result's fields (as the app shows them) and
-    what went wrong. A cell a spreadsheet would run as a formula is written as text."""
+def results_table(wf: Workflow, layout: list[Any] | None, batch_rows: list[Row], fields: list[str]) -> list[list[Any]]:
+    """The results file's lines: each row's number, state, input fields, the result's fields (as the app shows them)
+    and what went wrong, under a header. A number or yes/no is itself, anything else text."""
     labels: list[tuple[str, str]] = []
     for r in batch_rows:  # the result's fields, in the app's order, as the rows have them
         for item in result_of(wf, layout, r.output):
@@ -309,16 +332,30 @@ def results_csv(wf: Workflow, layout: list[Any] | None, batch_rows: list[Row], f
                 labels.append((item.field, item.label))
     if not labels:
         labels = [(i.field, i.label) for i in result_of(wf, layout, dict.fromkeys(contract(wf).output, ""))]
-    buf = io.StringIO()
-    w = csv.writer(buf, lineterminator="\r\n")
-    w.writerow(["row", "status", *fields, *(label for _, label in labels), "error"])
+
+    def own(value: Any) -> Any:
+        return value if isinstance(value, bool | int | float) else _text(value)
+
+    lines: list[list[Any]] = [["row", "status", *fields, *(label for _, label in labels), "error"]]
     for r in batch_rows:
         shown = {i.field: i.value for i in result_of(wf, layout, r.output)} if r.output else {}
-        w.writerow([
-            r.position, WORDS[r.state], *(_cell(r.input.get(f)) for f in fields),
-            *(_cell(shown.get(f)) for f, _ in labels), _cell(r.error),
-        ])  # fmt: skip
+        lines.append([r.position, WORDS[r.state], *(own(r.input.get(f)) for f in fields),
+                      *(own(shown.get(f)) for f, _ in labels), own(r.error)])  # fmt: skip
+    return lines
+
+
+def results_csv(lines: list[list[Any]]) -> str:
+    """The results as CSV."""
+    buf = io.StringIO()
+    w = csv.writer(buf, lineterminator="\r\n")
+    for line in lines:
+        w.writerow([_cell(v) for v in line])
     return buf.getvalue()
+
+
+def results_xlsx(lines: list[list[Any]]) -> bytes:
+    """The results as an Excel workbook."""
+    return workbooks.write(lines, "Results")
 
 
 # -------------------------------------------------------------------------------- the requests ----
