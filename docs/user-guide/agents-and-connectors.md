@@ -359,6 +359,13 @@ Besides MCP servers, AgentCanvas ships its own connectors for common business ap
 | [Salesforce](connectors/salesforce.md) | query (SOQL), read, create and update records, list an object's fields | new record |
 | [ServiceNow](connectors/servicenow.md) | find, read, open and update incidents, comment, add work notes, search articles | new incident |
 | [Zendesk](connectors/zendesk.md) | search, read, create and update tickets, reply or add notes | new ticket |
+| [Notion](connectors/notion.md) | search, read pages and their content, query databases, create pages and items, add text | |
+| [Confluence](connectors/confluence.md) | search (CQL), read, create and update pages, comment; a knowledge source | new page |
+| [Linear](connectors/linear.md) | create, search, read and update issues, comment, list teams and states | new issue |
+| [Asana](connectors/asana.md) | create, list, read, update and complete tasks, comment, list projects | new task |
+| [Stripe](connectors/stripe.md) | find, read, create and update customers, list payments and invoices | new customer, successful payment |
+| [Google Calendar](connectors/google_calendar.md) | list, create, update, move and delete events, find busy times | new event |
+| [Twilio](connectors/twilio.md) | send SMS and WhatsApp messages, list and read messages | |
 
 Each one is a description of the app's API that AgentCanvas reads: it knows how to sign in, which hosts it may call,
 and what each action sends. Each app's page says how to make the OAuth app at the provider, which scopes it asks for
@@ -370,9 +377,9 @@ and the redirect address to register ([all of them](connectors/index.md)).
 1. Switch it on. Nobody in the organisation can use it before that.
 2. Fill in its settings, if it has any (a subdomain, for example). A setting must match the form the app expects,
    because it can be part of an address.
-3. For an app that signs in with OAuth (all but Airtable), make an OAuth app at the provider, register the redirect
-   address shown on the page, and enter its client id and client secret. The secret is stored encrypted and never
-   shown again. These credentials are used for this app only: another app at the same sign-in server needs them
+3. For an app that signs in with OAuth (all but Airtable, Stripe and Twilio), make an OAuth app at the provider,
+   register the redirect address shown on the page, and enter its client id and client secret. The secret is stored
+   encrypted and never shown again. These credentials are used for this app only: another app at the same sign-in server needs them
    entered for it too.
 
 **People then connect their own account** on the same page: **Connect** signs in at the app (OAuth), or you paste an
@@ -419,6 +426,35 @@ What AgentCanvas does to keep connectors safe:
 The operator can switch business connectors off for the whole server with `AGENTCANVAS_CONNECTORS_ENABLED=false`,
 and set how long one request may take with `AGENTCANVAS_CONNECTOR_HTTP_TIMEOUT_S`
 ([server settings](server-settings.md)).
+
+### Your own connector from an OpenAPI document
+
+An admin can turn any web API with an OpenAPI document (3.0 or 3.1, JSON or YAML) into the organisation's own
+connector: `POST /v1/org/connectors/from-openapi` with an `id` and either the `document` or the `url` it is published
+at. Each operation becomes an action (a GET reads, anything else changes something), the document's security scheme
+the sign-in (a bearer token or API key, HTTP Basic, or OAuth's authorization code flow), and its https server the one
+host the connector may call.
+
+```bash
+curl -X POST https://canvas.example.com/api/v1/org/connectors/from-openapi \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"id": "petstore", "url": "https://petstore.example.com/openapi.json", "operations": ["listPets", "createPet"]}'
+```
+
+- The new connector starts **switched off**. The answer lists its actions, what was carried over differently
+  (`warnings`) and which operations were left out and why (`skipped`: a file upload, a cookie, a path it cannot
+  send). Review them in **Settings › Connectors**, then switch it on as any other.
+- A document with more than 60 operations needs `operations`, the operationIds to keep. `server` gives the API's
+  address when the document's is wrong or missing; `test` names the GET operation that checks a connection (by
+  default the first that needs no input). Importing again with `"replace": true` replaces it, switched off again.
+- Nothing in the document runs: references to other documents are not followed, and its text is never read as a
+  template. Its requests go through the same pinned client as AgentCanvas's own connectors, to its one host.
+- `DELETE /v1/org/connectors/{id}` removes it with every connection to it.
+
+For now, an organisation's own connector is connected, tested and tried in **Settings › Connectors** and through the
+API (`POST /v1/connectors/{id}/actions/{action}/try`); Business app blocks on the canvas list AgentCanvas's own
+connectors only. Writing a connector for AgentCanvas itself is in the
+[connector authoring guide](../developer/connector-authoring.md).
 
 ## Send traces to your observability tool
 
