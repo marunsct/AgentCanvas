@@ -106,8 +106,11 @@ class VersionService:
             )
             self.s.add(version)
             data = {"version_id": version.id, "semver": version.semver, "created_by": created_by}
-            await outbound.emit_for_workflow(self.s, wf_id, "version.created", data)
             try:
+                # the semver is taken at this flush, not at the commit: the event's own queries would otherwise
+                # flush it first and the race below would escape as a 409
+                await self.s.flush()
+                await outbound.emit_for_workflow(self.s, wf_id, "version.created", data)
                 await self.s.commit()
             except IntegrityError:  # another snapshot took this semver first
                 await self.s.rollback()
