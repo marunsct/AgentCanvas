@@ -27,7 +27,7 @@ Behind the picture is a real project for **LangGraph** (with LangChain and Deep 
 - **One picture, ten frameworks.** Try the same workflow on LangGraph, CrewAI or Pydantic AI before you commit.
   AgentCanvas says what does not carry over: business app steps, MCP and web API tools, subflows, memory and time
   travel are LangGraph only ([what each framework can do](docs/user-guide/frameworks.md#what-each-framework-can-do)).
-- **Works in your apps.** 22 [business connectors](docs/user-guide/connectors/index.md) with 153 actions, 40 checked
+- **Works in your apps.** 22 [business connectors](docs/user-guide/connectors/index.md) with 150 actions, 40 checked
   MCP servers, your own connector from an OpenAPI document, and any MCP server or web API.
 - **Answers from your documents.** Knowledge bases with citations, kept in step with Google Drive, SharePoint,
   Confluence or S3 ([knowledge](docs/user-guide/knowledge.md)).
