@@ -57,8 +57,9 @@ SUBAGENTS: list[dict[str, Any]] = [
         "guide, the block catalog and the project. Give it the question.",
         "system_prompt": "You answer one question about AgentCanvas from its guide (search_guide), its blocks "
         "(find_blocks, get_block), its templates (get_template), models (list_models), the project's secret names "
-        "(list_secrets) and knowledge bases (list_knowledge_bases), and what an export holds and lacks "
-        "(export_plan). Answer briefly and name the guide page or the block you used.",
+        "(list_secrets) and knowledge bases (list_knowledge_bases), what an export holds and lacks "
+        "(export_plan) and what is left before the workflow goes live (go_live_check). Answer briefly and name "
+        "the guide page or the block you used.",
         "tools": [
             "search_guide",
             "find_blocks",
@@ -68,6 +69,7 @@ SUBAGENTS: list[dict[str, Any]] = [
             "list_secrets",
             "list_knowledge_bases",
             "export_plan",
+            "go_live_check",
             "read_skill",
         ],
     },

@@ -184,3 +184,37 @@ async def test_a_viewer_reads_the_checklist_but_fixes_nothing(app, api_client, h
     assert (await api_client.post(f"/v1/workflows/{wf}/go-live/trigger/fix")).status_code == 403
     as_role("admin")
     assert (await api_client.post(f"/v1/workflows/{wf}/go-live/model/fix")).status_code == 404
+
+
+async def test_the_copilot_reads_the_checklist(app, api_client, health):
+    """Ask mode's `go_live_check` gets the same list as the Publish drawer (and nothing to change)."""
+    import json
+
+    from langchain_core.messages import AIMessage
+
+    from agentcanvas.adapters.langchain.testing import DemoResources, ToolFakeModel
+    from agentcanvas.copilot.tools import READ_ONLY, ToolContext, run_tool
+
+    assert "go_live_check" in READ_ONLY
+    wf = await _wizard(api_client)
+    seen: list = []
+
+    class Recording(ToolFakeModel):
+        def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+            seen.append([str(m.content) for m in messages if m.type == "tool"])
+            return super()._generate(messages, stop, run_manager, **kwargs)
+
+    replies = [
+        AIMessage(content="", tool_calls=[{"name": "go_live_check", "args": {}, "id": "c_1"}]),
+        AIMessage(content="Publish it and turn its form on."),
+    ]
+    app.state.resources_factory = lambda thread_id, w: DemoResources(
+        overrides={"copilot": Recording(messages=iter(replies), disable_streaming=True)}
+    )
+    r = await api_client.post(f"/v1/workflows/{wf}/copilot/messages", json={"text": "can it go live?", "mode": "ask"})
+    assert r.status_code == 200, r.text
+    read = json.loads(next(x for x in seen[-1] if "checks" in x))
+    assert read["ok"] and {c["id"] for c in read["checks"]} >= {"model", "published", "trigger"}
+    assert read["checks"] == (await _go_live(api_client, wf))["checks"]
+    ctx = ToolContext(None, None, {}, None)  # type: ignore[arg-type] - no project here (the eval harness)
+    assert not (await run_tool(ctx, "go_live_check", {}, ["go_live_check"]))["ok"]

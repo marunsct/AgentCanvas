@@ -57,6 +57,7 @@ class Proposal:
 
 
 KnowledgeLister = Callable[[], Awaitable[list[dict[str, Any]]]]
+GoLiveReader = Callable[[], Awaitable[dict[str, Any]]]  # the saved draft's Go-live checklist (services/go_live.py)
 
 
 @dataclass
@@ -76,6 +77,7 @@ class ToolContext:
     workspace: Workspace | None = None  # the project's code: read here, changed only through an accepted proposal
     carried: dict[str, Any] | None = None  # the open proposal this turn started from: its id and what it added
     knowledge: KnowledgeLister | None = None  # the project's knowledge bases: names, counts, model; never contents
+    go_live: GoLiveReader | None = None  # what is left before the workflow goes live (HELP-8)
     test_runs: int = 0  # run_test and reproduce_run calls this turn (each runs the workflow): see MAX_TEST_RUNS
     result_limit: int = MAX_RESULT  # characters of one tool result: less for a model with a small context window
 
@@ -534,6 +536,18 @@ async def list_knowledge_bases(ctx: ToolContext, args: dict[str, Any]) -> dict[s
     }  # fmt: skip
 
 
+async def go_live_check(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
+    """The Go-live checklist of the saved draft: each check's status, why and fix (HELP-8)."""
+    if ctx.go_live is None:
+        return {"ok": False, "error": "the Go-live checklist is not available here"}
+    out = await ctx.go_live()
+    return {
+        "ok": True, **out,
+        "note": "the checklist reads the saved draft, not your pending proposal; the person does each fix in the "
+        "Publish drawer's Go-live list (one click for the triggers, failure alerts and a test from the last good run)",
+    }  # fmt: skip
+
+
 EXPORT_GAPS = ("P009", "P010", "P011")  # the validator's warnings about what an export keeps
 
 
@@ -845,6 +859,15 @@ TOOLS: dict[str, Tool] = {
             "(needs reindexing); and which ones the workflow searches.",
             {"type": "object", "properties": {}},
             list_knowledge_bases,
+        ),
+        Tool(
+            "go_live_check",
+            "What is left before this workflow does its job on its own: does its model answer, do its connections "
+            "work, did a sample run work, has it a saved test, an approval before AI text goes out, a spending "
+            "limit, failure alerts, is it published, shared where people ask, and does something start it. Each "
+            "check has a status (ok, todo, warn, skip), why, and a fix.",
+            {"type": "object", "properties": {}},
+            go_live_check,
         ),
         Tool(
             "export_plan",
