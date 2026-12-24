@@ -87,8 +87,9 @@ def _backend(core: Any, private: bool = False) -> Any:
     return PublicOnly()
 
 
-def _transport(httpx_module: Any, core: Any, private: bool = False) -> Any:
-    transport = httpx_module.AsyncHTTPTransport()
+def _transport(httpx_module: Any, core: Any, private: bool = False, verify: Any = True) -> Any:
+    """`verify`: an `ssl.SSLContext` of the caller's (a server's own CA, e.g. VAULT_CACERT) or True."""
+    transport = httpx_module.AsyncHTTPTransport(verify=verify)
     ssl_context = getattr(transport._pool, "_ssl_context", None)  # keep the transport's certificate checks
     transport._pool = core.AsyncConnectionPool(ssl_context=ssl_context, network_backend=_backend(core, private))
     return transport

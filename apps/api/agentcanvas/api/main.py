@@ -54,7 +54,7 @@ from agentcanvas.runtime.paused import DatabasePaused, DatabaseReplies, MemoryPa
 from agentcanvas.runtime.runner import Runner, StartCheck
 from agentcanvas.security.auth import check_auth_settings
 from agentcanvas.security.kms import Keyring
-from agentcanvas.services import audit_sink, dispatch, knowledge_rerank, oauth, routing, run_hold
+from agentcanvas.services import audit_sink, dispatch, knowledge_rerank, oauth, routing, run_hold, secret_refs
 from agentcanvas.services import projects as projects_module
 from agentcanvas.services.actions import ActionService
 from agentcanvas.services.callbacks import CallbackJob
@@ -268,9 +268,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             nesting.install(settings.secret_key)  # runs' A2A and MCP calls name the run (one org's nested runs)
             # decrypted at startup, reloaded when another instance changed them (each project's secrets_version)
             projects_ = app.state.projects
+            # SEC-7b: secrets read from a secret manager (references the server allows), kept for a TTL
+            app.state.secret_refs = secret_refs.Resolver(
+                settings.secret_refs, settings.secret_ref_ttl_s, public_only=hosted
+            )
             app.state.secrets = SecretCache(
                 db, lambda: app.state.keyring, projects_.secrets, environments=projects_.environment_secrets,
-                variables=projects_.variables, on_change=projects_.values_changed,
+                variables=projects_.variables, on_change=projects_.values_changed, refs=app.state.secret_refs,
             )  # fmt: skip
             masking.provider = app.state.secrets.masked  # traces: each secret and its encoded forms (S-9)
             masking.install_langsmith()
@@ -462,7 +466,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # F-11: each project's weekly run digest, made once by whichever server claims it
             app.state.digests = DigestJob(
                 db, settings.digest_interval_s, lambda project_id: app.state.projects.secrets.get(project_id, {}),
-                app.state.notifier,
+                app.state.notifier, settings,
             )  # fmt: skip
             app.state.notifier.rounds.append(app.state.digests.deliver)  # sent through the approval channels
             app.state.notifier.rounds.append(ReleaseAnnouncer(app.state.notifier))  # releases waiting for approval
