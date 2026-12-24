@@ -12,7 +12,7 @@ export function useNewItems(items: Waits[] | undefined, page = "/inbox"): void {
   const { pathname } = useLocation();
   const seen = useRef<Set<string> | null>(null);
   useEffect(() => {
-    if (!items) return;
+    if (!Array.isArray(items)) return; // not loaded, or a proxy's page instead of the list: the bar stays up
     const before = seen.current;
     const mine = items.filter((i) => i.kind !== "timer" && i.may_decide === true);
     seen.current = new Set([...(before ?? []), ...items.map((i) => i.id)]);
