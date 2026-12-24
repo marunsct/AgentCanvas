@@ -408,3 +408,24 @@ async def test_an_old_sample_is_not_shown(app, api_client):
     assert await app.state.retention.expire_trigger_samples(datetime.now(UTC)) == 1
     async with app.state.db.sessionmaker() as s:
         assert (await s.get(Trigger, trig["id"])).sample_enc is None
+
+
+def test_multipart_forms_are_read_and_their_files_described():
+    """HELP-4: a multipart form (a Mailgun route with attachments, a form tool's upload) is read: its text fields as a
+    form's, its files described (their bytes are for the triggers that take files), and Mailgun signs its fields."""
+    key, ts, token = "key-mailgun", str(int(NOW)), "b" * 50
+    sig = hmac.new(key.encode(), (ts + token).encode(), hashlib.sha256).hexdigest()
+    png = b"\x89PNG\r\n\x1a\n\r\n--x\r\n" + bytes(range(256))
+    parts = [("timestamp", ts), ("token", token), ("signature", sig), ("subject", "Grüße"), ("tag", "a"), ("tag", "b")]
+    body = b"".join(f'--zz\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode() for k, v in parts)
+    body += b'--zz\r\nContent-Disposition: form-data; name="attachment-1"; filename="a.png"\r\n'
+    body += b"Content-Type: image/png\r\n\r\n" + png + b"\r\n--zz--\r\n"
+    headers = {"content-type": "multipart/form-data; boundary=zz"}
+    d = wa.Delivery(body, headers)
+    assert wa.parse_body(d)["subject"] == "Grüße" and wa.parse_body(d)["tag"] == ["a", "b"]
+    assert wa.parse_body(d)["attachment-1"] == {"filename": "a.png", "content_type": "image/png", "size": len(png)}
+    assert d.files()[0].data == png  # the bytes as sent, line breaks and all
+    assert check("mailgun", key, body, headers) == token
+    assert refused("mailgun", "another key", body, headers)
+    with pytest.raises(ValueError):
+        wa.parse_body(wa.Delivery(b"--zz--\r\n", {"content-type": "multipart/mixed; boundary=zz"}))
