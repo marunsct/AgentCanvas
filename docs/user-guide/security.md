@@ -337,11 +337,30 @@ backups but stored apart from them: without them the secrets and checkpoints in 
 
 ## Compliance
 
-AgentCanvas holds no certification or attestation of its own (SOC 2, ISO 27001 or similar), and no data
-processing agreement with the maintainers applies, since no data reaches them. Your installation runs under your
+AgentCanvas holds no certification or attestation of its own: no SOC 2 report, no ISO/IEC 27001 or 42001
+certificate, no HIPAA attestation, and no independent penetration test has been published. No data processing
+agreement with the maintainers applies, since no data reaches them. Your installation runs under your
 organisation's controls: the database, network, backups, access to the servers and the agreements with the model
-providers you choose are yours. This page, the [Operations reference](operations.md) and the audit log are the
-evidence AgentCanvas provides for your own assessments (GDPR, SOC 2, ISO 27001).
+providers you choose are yours.
+
+The [trust pack](../trust/index.md) is the evidence AgentCanvas provides for your own assessments:
+
+- **Control mappings**: how the built-in controls support [SOC 2](../trust/soc2.md),
+  [ISO/IEC 27001](../trust/iso27001.md), [ISO/IEC 42001](../trust/iso42001.md) and the
+  [HIPAA Security Rule](../trust/hipaa.md), each control with the code and the test that show it, and the command
+  or call that gives evidence from your installation.
+- **[Shared responsibility](../trust/shared-responsibility.md)**: what the software does, what you do, and what the
+  maintainers do.
+- **[A security questionnaire](../trust/caiq-lite.md)** answered by Cloud Controls Matrix domain, and the
+  **[cryptography and FIPS 140 statement](../trust/crypto.md)**.
+- **[The hardening checklist](../trust/hardening.md)**, which `python -m agentcanvas.doctor --security` checks on a
+  running server, naming the setting that closes each gap.
+- **[Penetration test readiness](../trust/pen-test.md)** (scope, test accounts, the threat model) and templates for
+  a [business associate agreement](../trust/templates/baa.md) and a
+  [sub-processor list](../trust/templates/sub-processors.md).
+
+With them, this page, the [Operations reference](operations.md) and the audit log are what your assessment (GDPR,
+SOC 2, ISO/IEC 27001, ISO/IEC 42001, HIPAA) can rely on.
 
 AgentCanvas is source-available under the Business Source License 1.1: free for development and evaluation by
 anyone, free in production for individuals and for non-profits and education, and under a commercial licence for

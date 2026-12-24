@@ -8,7 +8,7 @@ boundaries below needs a decision in [decisions.md](../decisions.md) and a test 
 
 | Asset | Where it lives |
 |---|---|
-| Provider and tool keys (project secrets) | `secret` table, Fernet-encrypted with a per-organisation data key wrapped by the KMS master key (`security/kms.py`); decrypted into `SecretCache` in each API process |
+| Provider and tool keys (project secrets) | `secret` table, encrypted (AES-256-GCM; Fernet for values written before) with a per-organisation data key wrapped by the KMS master key or the organisation's own key (`security/kms.py`); decrypted into `SecretCache` in each API process |
 | Conversations, runs, recordings, knowledge, memory | Postgres, every tenant table under row-level security (`migrations/…rls…`), the API connecting as a role without `BYPASSRLS` |
 | Workspace code | a git repository per project under `workspaces_dir` |
 | Deployment keys, share tokens, personal tokens | stored as SHA-256 hashes, compared with `hmac.compare_digest` |
