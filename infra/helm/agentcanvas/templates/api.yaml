@@ -7,7 +7,9 @@ metadata:
     {{- include "agentcanvas.labels" . | nindent 4 }}
     app.kubernetes.io/component: api
 spec:
-  {{- if not .Values.api.autoscaling.enabled }}
+  {{- if .Values.restore.enabled }}
+  replicas: 0   # restore.enabled: nothing writes while the restore Job replaces the data (restore-job.yaml)
+  {{- else if not .Values.api.autoscaling.enabled }}
   replicas: {{ .Values.api.replicas }}   # with autoscaling the HorizontalPodAutoscaler sets it (hpa.yaml)
   {{- end }}
   selector:

@@ -1,10 +1,11 @@
-{{- /* A nightly pg_dump of the database (as the owner: MIGRATE_DATABASE_URL, else DATABASE_URL) and an archive of the
-workspaces volume into a volume of its own, the newest backup.keep kept, each with a manifest like
-infra/scripts/backup.sh writes. Off by default: with managed Postgres rely on its point-in-time recovery first; this is
-the portable second copy. Restore with pg_restore and tar as docs/user-guide/operations.md describes. */}}
+{{- /* A nightly backup (OPS-6): pg_dump of the database (as the owner: MIGRATE_DATABASE_URL, else DATABASE_URL), the
+workspaces (the volume's folders, or with workspaces.storage object each project's bundle) and a manifest with each
+file's sha256 and the ids of the keys a restore needs (never the keys), by python -m agentcanvas.ops.backup, into
+backup.target: pvc, a volume of its own, or s3, a bucket. The newest backup.keep are kept. Off by default: with managed
+Postgres rely on its point-in-time recovery first; this is the portable second copy. Restore with restore.enabled
+(restore-job.yaml) or as docs/user-guide/disaster-recovery.md describes. */}}
 {{- if .Values.backup.enabled }}
 {{- $name := include "agentcanvas.fullname" . }}
-{{- $workspaces := .Values.workspaces.persistence.enabled }}
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -15,6 +16,7 @@ metadata:
 spec:
   schedule: {{ .Values.backup.schedule | quote }}
   concurrencyPolicy: Forbid
+  suspend: {{ .Values.restore.enabled }}   # no backup of half-restored data
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 3
   jobTemplate:
@@ -27,84 +29,14 @@ spec:
             {{- include "agentcanvas.labels" . | nindent 12 }}
             app.kubernetes.io/component: backup
         spec:
-          restartPolicy: Never
-          automountServiceAccountToken: false
-          enableServiceLinks: false   # no <SERVICE>_PORT variables (see api.yaml)
-          {{- with .Values.imagePullSecrets }}
-          imagePullSecrets: {{ toYaml . | nindent 12 }}
-          {{- end }}
-          securityContext:
-            {{- include "agentcanvas.podSecurity" . | nindent 12 }}
-            runAsUser: 10001
-            runAsGroup: 10001
-            fsGroup: 10001
-            fsGroupChangePolicy: OnRootMismatch
-          containers:
-            - name: backup
-              image: {{ .Values.backup.image | quote }}
-              env:
-                - { name: KEEP, value: {{ .Values.backup.keep | quote }} }
-                - { name: VERSION, value: {{ .Chart.AppVersion | quote }} }
-                - { name: HOME, value: /tmp }
-              envFrom:
-                - secretRef:
-                    name: {{ include "agentcanvas.secret" . }}
-                {{- with .Values.secrets.migrateExistingSecret }}
-                - secretRef:
-                    name: {{ . }}   # the owner's MIGRATE_DATABASE_URL: every table, whatever the API's role may read
-                {{- end }}
-              command:
-                - sh
-                - -c
-                - |
-                  set -eu
-                  url=$(printf '%s' "${MIGRATE_DATABASE_URL:-$DATABASE_URL}" | sed -E 's#^postgres(ql)?\+[a-z0-9]+:#postgresql:#')
-                  base=/backups/agentcanvas-$(date -u +%Y%m%dT%H%M%SZ)
-                  pg_dump --format=custom --dbname="$url" -f "$base.dump.part"
-                  mv "$base.dump.part" "$base.dump"
-                  revision=$(psql "$url" -tAc "SELECT version_num FROM alembic_version" | head -n 1)
-                  files="\"${base##*/}.dump\": {\"bytes\": $(wc -c < "$base.dump"), \"sha256\": \"$(sha256sum "$base.dump" | cut -d' ' -f1)\"}"
-                  if [ -d /data/workspaces ]; then
-                    tar -C /data/workspaces -czf "$base.workspaces.tar.gz" .
-                    w="$base.workspaces.tar.gz"
-                    files="$files,
-                      \"${w##*/}\": {\"bytes\": $(wc -c < "$w"), \"sha256\": \"$(sha256sum "$w" | cut -d' ' -f1)\"}"
-                  fi
-                  # one file a line, as backup.sh writes it: restore.sh reads the sha256 of each by its line
-                  printf '{\n  "created": "%s",\n  "version": "%s",\n  "alembic_revision": "%s",\n  "files": {\n    %s\n  }\n}\n' \
-                    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$VERSION" "$revision" "$files" > "$base.manifest.json"
-                  ls -1t /backups/agentcanvas-*.dump | tail -n +$((KEEP + 1)) | while read -r old; do
-                    rm -f "$old" "${old%.dump}.workspaces.tar.gz" "${old%.dump}.manifest.json"
-                  done
-                  echo "backed up to $base.dump (database revision $revision)"
-              resources:
-                {{- toYaml .Values.backup.resources | nindent 16 }}
-              securityContext:
-                {{- include "agentcanvas.containerSecurity" . | nindent 16 }}
-                readOnlyRootFilesystem: true
-              volumeMounts:
-                - { name: backups, mountPath: /backups }
-                - { name: tmp, mountPath: /tmp }
-                {{- if $workspaces }}
-                - { name: workspaces, mountPath: /data/workspaces, readOnly: true }
-                {{- end }}
-          volumes:
-            - name: tmp
-              emptyDir: { sizeLimit: 64Mi }
-            - name: backups
-              persistentVolumeClaim:
-                claimName: {{ .Values.backup.persistence.existingClaim | default (printf "%s-backups" $name) }}
-            {{- if $workspaces }}
-            - name: workspaces
-              persistentVolumeClaim:
-                claimName: {{ .Values.workspaces.persistence.existingClaim | default (printf "%s-workspaces" $name) }}
-            {{- end }}
-{{- if not .Values.backup.persistence.existingClaim }}
+          {{- include "agentcanvas.backupPod" (dict "root" . "label" "") | nindent 10 }}
+{{- end }}
+{{- if and (or .Values.backup.enabled .Values.migrations.preDump) (eq (include "agentcanvas.backupTarget" .) "pvc") (not .Values.backup.persistence.existingClaim) }}
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: {{ $name }}-backups
+  name: {{ include "agentcanvas.fullname" . }}-backups
   labels:
     {{- include "agentcanvas.labels" . | nindent 4 }}
     app.kubernetes.io/component: backup
@@ -118,5 +50,4 @@ spec:
   resources:
     requests:
       storage: {{ .Values.backup.persistence.size }}
-{{- end }}
 {{- end }}

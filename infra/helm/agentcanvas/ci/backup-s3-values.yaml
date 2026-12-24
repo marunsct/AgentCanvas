@@ -1,0 +1,13 @@
+# On top of test-values.yaml: nightly backups into a bucket of their own (the address and credentials of blobStore.s3,
+# here a service account's role), a backup before every upgrade's migrations, and object workspaces (their bundles
+# are backed up from the bucket).
+blobStore:
+  kind: s3
+  s3: { endpoint: "https://s3.eu-west-1.amazonaws.com", bucket: agentcanvas-ci, region: eu-west-1 }
+workspaces: { storage: object }
+backup: { enabled: true, target: s3, s3: { bucket: agentcanvas-ci-backups, prefix: nightly }, keep: 30 }
+migrations: { preDump: true }
+api:
+  serviceAccount:
+    create: true
+    annotations: { eks.amazonaws.com/role-arn: "arn:aws:iam::123456789012:role/agentcanvas" }

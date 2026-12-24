@@ -11,7 +11,9 @@ metadata:
     {{- include "agentcanvas.labels" . | nindent 4 }}
     app.kubernetes.io/component: worker
 spec:
-  {{- if not (or .Values.worker.autoscaling.enabled .Values.worker.keda.enabled) }}
+  {{- if .Values.restore.enabled }}
+  replicas: 0   # restore.enabled: see api.yaml
+  {{- else if not (or .Values.worker.autoscaling.enabled .Values.worker.keda.enabled) }}
   replicas: {{ .Values.worker.replicas }}   # with autoscaling the HorizontalPodAutoscaler (or KEDA) sets it
   {{- end }}
   selector:
@@ -101,7 +103,9 @@ spec:
       affinity: {{ toYaml . | nindent 8 }}
       {{- end }}
 {{- $scale := .Values.worker.autoscaling }}
-{{- if .Values.worker.keda.enabled }}
+{{- if .Values.restore.enabled }}
+{{- /* no autoscaler while a restore runs: it would start workers */}}
+{{- else if .Values.worker.keda.enabled }}
 ---
 # KEDA scales the workers on the runs waiting for one (agentcanvas_run_queue_depth, the same figure on every worker:
 # max) and the runs going (agentcanvas_runs_active), runsPerWorker each, between minReplicas and maxReplicas; it makes

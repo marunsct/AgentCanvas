@@ -1,7 +1,7 @@
 {{- /* The API's replicas follow its CPU (and, with a metrics adapter, the runs in flight per pod). Off by default: the
 Deployment then keeps api.replicas. */}}
 {{- with .Values.api.autoscaling }}
-{{- if .enabled }}
+{{- if and .enabled (not $.Values.restore.enabled) }}
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:

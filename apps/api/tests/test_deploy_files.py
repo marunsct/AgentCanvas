@@ -1010,11 +1010,17 @@ def test_the_chart_can_scale_the_api_watch_it_with_the_operator_and_back_it_up()
     job = find(docs, "CronJob", "-backup")
     assert job is not None
     pod = job["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+    (dump,) = pod["initContainers"]
     (container,) = pod["containers"]
-    assert [s["secretRef"]["name"] for s in container["envFrom"]][-1] == "owner"  # the owner dumps every table
+    for c in (dump, container):  # the owner dumps every table
+        assert [s["secretRef"]["name"] for s in c["envFrom"]][-1] == "owner"
     assert {m["mountPath"]: m.get("readOnly", False) for m in container["volumeMounts"]}["/data/workspaces"] is True
-    script = container["command"][2]
-    assert "pg_dump --format=custom" in script and "manifest.json" in script and "sha256sum" in script
+    script = dump["command"][2]
+    assert "pg_dump --format=custom --enable-row-security" in script and "/work/db.dump" in script
     done = subprocess.run(["sh", "-n", "-c", script], capture_output=True, text=True, check=False)
     assert done.returncode == 0, done.stderr
+    # the API image adds the workspaces and the manifest (sha256, key ids) and keeps backup.keep (OPS-6)
+    assert container["command"] == ["python", "-m", "agentcanvas.ops.backup", "--dump", "/work/db.dump"]
+    env = {e["name"]: e.get("value") for e in container["env"]}
+    assert env["AGENTCANVAS_BACKUP_TARGET"] == "fs" and env["AGENTCANVAS_BACKUP_DIR"] == "/backups"
     assert find(docs, "PersistentVolumeClaim", "-backups")

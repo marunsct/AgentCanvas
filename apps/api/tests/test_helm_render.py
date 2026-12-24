@@ -280,3 +280,70 @@ def test_object_workspaces_need_no_shared_volume():
     assert done.returncode != 0 and "blobStore.kind=s3" in done.stderr
     done = template(CI_VALUES, sets=("blobStore.kind=s3",))
     assert done.returncode != 0 and "blobStore.s3.endpoint" in done.stderr
+
+
+def _pod(doc: dict[str, Any]) -> dict[str, Any]:
+    spec = doc["spec"]["jobTemplate"]["spec"] if doc["kind"] == "CronJob" else doc["spec"]
+    return spec["template"]["spec"]
+
+
+@needs_helm
+def test_backups_go_to_a_bucket_and_one_is_made_before_each_upgrades_migrations():
+    """OPS-6: backup.target s3 sends the nightly backup (and with migrations.preDump a pre-upgrade one, a hook before
+    the migration's) to a bucket; no backup volume then. pg_dump runs in the Postgres image, the rest in the API's."""
+    docs = docs_of(CI_VALUES, CHART / "ci" / "backup-s3-values.yaml")
+    assert not find(docs, "PersistentVolumeClaim", "-backups")
+    nightly, before = find(docs, "CronJob", "-backup"), find(docs, "Job", "-predump-1")
+    migrate = find(docs, "Job", "-migrate-1")
+    assert nightly and before and migrate
+    hook = before["metadata"]["annotations"]
+    assert hook["helm.sh/hook"] == "pre-upgrade"
+    assert int(hook["helm.sh/hook-weight"]) < int(migrate["metadata"]["annotations"]["helm.sh/hook-weight"])
+    for doc, label in ((nightly, []), (before, ["--label", "pre-upgrade"])):
+        pod = _pod(doc)
+        (container,) = pod["containers"]
+        assert container["command"] == ["python", "-m", "agentcanvas.ops.backup", "--dump", "/work/db.dump", *label]
+        env = {e["name"]: e.get("value") for e in container["env"]}
+        assert (
+            env["AGENTCANVAS_BACKUP_TARGET"] == "s3" and env["AGENTCANVAS_BACKUP_S3_BUCKET"] == "agentcanvas-ci-backups"
+        )
+        assert env["AGENTCANVAS_BACKUP_S3_PREFIX"] == "nightly" and env["AGENTCANVAS_BACKUP_KEEP"] == "30"
+        assert env["AGENTCANVAS_WORKSPACE_STORAGE"] == "object"  # the bundles come from the bucket: no volume
+        assert "/data/workspaces" not in {m["mountPath"] for m in container["volumeMounts"]}
+        assert pod["serviceAccountName"].endswith("-api")  # the bucket through the API's role (IRSA)
+    done = template(CI_VALUES, sets=("backup.enabled=true", "backup.target=s3"))
+    assert done.returncode != 0 and "blobStore.s3.endpoint" in done.stderr
+
+
+@needs_helm
+def test_a_restore_stops_the_api_and_workers_then_checks_restores_and_migrates():
+    docs = docs_of(CI_VALUES, CHART / "ci" / "restore-values.yaml")
+    for suffix in ("-api", "-worker"):
+        deployment = find(docs, "Deployment", suffix)
+        assert deployment and deployment["spec"]["replicas"] == 0, suffix
+    assert not [d for d in docs if d["kind"] == "HorizontalPodAutoscaler"]  # it would start them again
+    cron = find(docs, "CronJob", "-backup")
+    assert cron and cron["spec"]["suspend"] is True
+    job = find(docs, "Job", "-restore-1")
+    assert job and job["metadata"]["annotations"]["helm.sh/hook"] == "post-install,post-upgrade"
+    assert job["spec"]["backoffLimit"] == 0
+    pod = _pod(job)
+    fetch, database = pod["initContainers"]
+    assert fetch["command"][:6] == [
+        "python", "-m", "agentcanvas.ops.restore", "fetch", "--from", "agentcanvas-20261224T031700Z-pre-upgrade",
+    ]  # fmt: skip
+    script = database["command"][2]
+    assert "pg_stat_activity" in script and "pg_restore --clean --if-exists --no-owner" in script
+    assert "--single-transaction" in script and "grep -v ' EXTENSION '" in script
+    done = subprocess.run(["sh", "-n", "-c", script], capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stderr
+    (finish,) = pod["containers"]
+    steps = finish["command"][2]
+    assert steps.index("agentcanvas.db.migrate") < steps.index("agentcanvas.db.app_role") < steps.index("workspaces")
+    assert {"name": "workspaces", "mountPath": "/data/workspaces"} in finish["volumeMounts"]
+    for c in (fetch, database, finish):
+        assert [s["secretRef"]["name"] for s in c["envFrom"]][-1] == "agentcanvas-migrate"
+    off = docs_of(CI_VALUES)
+    assert not find(off, "Job", "-restore-1") and find(off, "Deployment", "-api")["spec"]["replicas"] == 2  # type: ignore[index]
+    done = template(CI_VALUES, sets=("restore.enabled=true", "restore.from=yesterday"))
+    assert done.returncode != 0 and "restore.from" in done.stderr
