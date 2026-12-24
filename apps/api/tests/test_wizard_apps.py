@@ -223,7 +223,7 @@ def test_an_example_of_a_number_finds_others_like_it(example, finds, misses):
 def test_an_example_cannot_carry_code(bad):
     q = recipes.recipe("support_inbox").question("reference_example")
     assert q is not None
-    with pytest.raises(InvalidInput):
+    with pytest.raises(recipes._Wrong):
         recipes._one(q, bad, recipes.Project())
 
 

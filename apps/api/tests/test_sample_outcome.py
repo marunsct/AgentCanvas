@@ -41,6 +41,9 @@ async def test_each_wizards_sample_says_what_it_would_do(app, api_client, smtp_s
         assert out["waits_for"] and ("email" if key == "support_inbox" else "message") in kinds
     elif key == "form_submissions":
         assert not out["waits_for"] and "row" in kinds
+    elif key in ("folder_digest", "ticket_drafts"):  # through a business app: approved first, or an internal note
+        assert bool(out["waits_for"]) == (key == "folder_digest") and kinds == ["connector"]
+        assert out["sends"][0]["summary"]
     else:
         assert not kinds and out["answer"]
     async with app.state.db.sessionmaker() as s:

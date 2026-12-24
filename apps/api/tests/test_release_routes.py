@@ -112,6 +112,7 @@ async def test_the_copilot_proposes_changes_to_the_draft_and_has_no_tool_that_re
     # here once someone has looked at what it can reach
     assert {n for n, t in TOOLS.items() if t.writes} <= {
         "propose_changes", "propose_tests", "propose_file", "save_note", "set_brief", "run_test", "reproduce_run",
+        "propose_triggers",  # made switched off when accepted; switching one on asks for its environment (N1)
     }  # fmt: skip
     assert not [n for n in TOOLS if re.search(r"publish|promote|deploy|release|rollback|approve|gate", n)]
 

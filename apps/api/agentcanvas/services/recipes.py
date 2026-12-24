@@ -363,7 +363,7 @@ def _item(q: RecipeQuestion, v: Any) -> dict[str, Any]:
     if isinstance(v, str) and len(fields) == 1:
         v = {fields[0]: v}
     if not isinstance(v, dict) or not set(v) <= {*fields, "label"} or not all(isinstance(x, str) for x in v.values()):
-        raise InvalidInput(f"{q.label}: choose one, or type {' and '.join(fields)}")
+        raise _Wrong("item", fields=", ".join(f.replace("_", " ") for f in fields))
     given = {k: x.strip() for k, x in v.items()}
     m = builtin()[q.connector or ""]
     act = m.action(q.owner or "") or m.trigger(q.owner or "")
@@ -377,7 +377,7 @@ def _item(q: RecipeQuestion, v: Any) -> dict[str, Any]:
             or any(k in x for k in MARKERS)
             or (pattern and not re.search(pattern, x))
         ):
-            raise InvalidInput(f"{q.label}: choose one, or type its {name.replace('_', ' ')}")
+            raise _Wrong("item", fields=name.replace("_", " "))
     label = given.get("label", "")[:200]
     return {k: given[k] for k in fields} | {"text": label if label and not any(k in label for k in MARKERS) else "it"}
 
@@ -387,7 +387,7 @@ def _example(q: RecipeQuestion, v: Any) -> dict[str, str]:
     number may have grown by two digits. It goes into a script's text: letters, digits and -#/_.: only."""
     text = _text(q, v)
     if not EXAMPLE.fullmatch(text) or not any(c.isdigit() for c in text):
-        raise InvalidInput(f"{q.label}: one real example with a number in it, such as AB-123456")
+        raise _Wrong("example")
     shape = ""
     for run in re.finditer(r"[A-Z]+|[a-z]+|\d+|.", text):
         s = run.group(0)
