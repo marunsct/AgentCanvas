@@ -103,6 +103,15 @@ async def page_locale(request: Any, project_id: str | None) -> str:
     return resolve(org.default_locale, request.headers.get("accept-language"))
 
 
+READER = "x-agentcanvas-locale"  # the language the web app shows, sent with its requests unless it is English
+
+
+def reader(request: Any) -> str:
+    """The language the asking page shows, for sentences made on the way (a refusal, a warning): what the web app says
+    it is (`READER`). Every other client gets English, whatever its Accept-Language: scripts read these texts."""
+    return supported(request.headers.get(READER)) or DEFAULT
+
+
 async def for_person(session: Any, settings: Any, user_id: str, org_id: str, accept_language: str | None = None) -> str:
     """A signed-in person's language: their own choice (preferences.locale), else their organisation's."""
     from sqlalchemy import select
@@ -265,10 +274,47 @@ def _parsed(locale: str, key: str) -> tuple[list[Part], str]:
     return parse(src), locale
 
 
-def t(key: str, locale: str | None = DEFAULT, **values: Any) -> str:
+def t(key: str, /, locale: str | None = DEFAULT, **values: Any) -> str:
     """The message `key` in `locale` (English when it lacks one), with `values` in its placeholders."""
     parts, used = _parsed(supported(locale) or DEFAULT, key)
     return _render(parts, values, used)
+
+
+class Said(str):
+    """A sentence in English that remembers which message it is, so that whoever shows it to a person can say it in
+    their language (`tell`): the code that finds out what is wrong rarely knows who reads it. Anywhere else (a log, a
+    stored error, an API client's test) it is the English text, as before."""
+
+    key: str
+    values: dict[str, Any]
+    capital: bool = False
+
+
+def said(key: str, /, **values: Any) -> Said:
+    """The message `key` in English, still translatable. A value may be such a message too."""
+    out = Said(t(key, DEFAULT, **values))
+    out.key, out.values = key, values
+    return out
+
+
+def tell(text: str, locale: str | None) -> str:
+    """`text` in `locale` when it is a message that knows its key; anything else as it is."""
+    if not isinstance(text, Said):
+        return text
+    if (supported(locale) or DEFAULT) == DEFAULT:
+        return str(text)
+    own = t(text.key, locale, **{k: tell(v, locale) if isinstance(v, str) else v for k, v in text.values.items()})
+    return own[:1].upper() + own[1:] if text.capital else own
+
+
+def capital(text: str) -> str:
+    """`text` with a capital first letter, translatable if it was."""
+    big = text[:1].upper() + text[1:]
+    if not isinstance(text, Said):
+        return big
+    out = Said(big)
+    out.key, out.values, out.capital = text.key, text.values, True
+    return out
 
 
 def when(dt: datetime, locale: str | None = DEFAULT) -> str:

@@ -27,6 +27,7 @@ from agentcanvas.db.models import (
 )
 from agentcanvas.db.repositories import PolicyRepo, ProjectRepo, WorkflowRepo
 from agentcanvas.errors import Conflict, InvalidInput, NotFound
+from agentcanvas.i18n import said
 from agentcanvas.ids import new_id
 from agentcanvas.ir.canonical import ir_hash
 from agentcanvas.ir.commands import Command, CommandError, apply_batch
@@ -151,8 +152,8 @@ def missing_keys(doc: Any, secrets: dict[str, str]) -> list[tuple[dict[str, Any]
 
 def missing_key_text(name: str, model: str, key: str, backup: bool) -> str:
     if backup:
-        return f"'{name}': backup model '{model}' needs {key}, which is not set here, so runs leave it out"
-    return f"'{name}': model '{model}' needs {key}, which is not set here, so its calls will fail"
+        return said("model.warn.backupKey", name=name, model=model, key=key)
+    return said("model.warn.key", name=name, model=model, key=key)
 
 
 GALLERY = "gallery"  # a template's `metadata.gallery`: category, tags, difficulty, sample_input (S23)

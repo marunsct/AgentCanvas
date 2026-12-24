@@ -187,7 +187,7 @@ async def apply_recipe(
         raise
     states = await app_states.states(session, project.org_id, recipes.apps_of(r, answers), project_id=project_id)
     waiting = [
-        WaitingApp(connector=a.connector, title=a.title, problem=a.problem, detail=a.why)
+        WaitingApp(connector=a.connector, title=a.title, problem=a.problem, detail=i18n.tell(a.why, locale))
         for a in states.values() if a.problem is not None
     ]  # fmt: skip
     ask = await app_states.who_to_ask(session, project.org_id) if waiting else []

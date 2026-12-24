@@ -14,6 +14,7 @@ from sqlalchemy.exc import TimeoutError as NoConnection
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from structlog.contextvars import get_contextvars
 
+from agentcanvas import i18n
 from agentcanvas.errors import DomainError
 from agentcanvas.log import get_logger
 
@@ -58,9 +59,10 @@ def no_connection(exc: Exception) -> JSONResponse | None:
 
 def install_problem_handlers(app: FastAPI) -> None:
     @app.exception_handler(DomainError)
-    async def _domain(_: Request, exc: DomainError) -> JSONResponse:
+    async def _domain(request: Request, exc: DomainError) -> JSONResponse:
         extra = {k: v for k, v in exc.extra.items() if k != "challenge"}
-        resp = problem(exc.status, exc.title, exc.detail, exc.type_, **extra)
+        # a refusal that knows its message is told in the language of the page that asked (P6); others are English
+        resp = problem(exc.status, exc.title, i18n.tell(exc.detail, i18n.reader(request)), exc.type_, **extra)
         if (challenge := exc.extra.get("challenge")) is not None:  # what a 401 asks for (WWW-Authenticate)
             resp.headers["WWW-Authenticate"] = challenge
         if (retry := exc.extra.get("retry_after")) is not None:

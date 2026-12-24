@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agentcanvas import connectors
+from agentcanvas import connectors, i18n
 from agentcanvas.api import idempotency, paging
 from agentcanvas.api.audit import note
 from agentcanvas.api.deps import CurrentUser, current_user, get_session, project_access
@@ -168,7 +168,11 @@ def _builder(request: Request) -> bool:
 
 async def _more(s: TriggerService, t: Trigger, request: Request) -> dict[str, Any]:
     """What a trigger's row needs read from elsewhere: a mailbox's address, a form's link, its own warnings."""
-    out: dict[str, Any] = {"warnings": await s.warnings(t.workflow_id) + await s.trigger_warnings(t)}
+    out: dict[str, Any] = {
+        "warnings": [
+            i18n.tell(w, i18n.reader(request)) for w in [*await s.warnings(t.workflow_id), *await s.trigger_warnings(t)]
+        ]
+    }
     if t.deployment_id:
         out["environment"] = await s.s.scalar(select(Deployment.environment).where(Deployment.id == t.deployment_id))
     if t.kind == "email" and t.config.get("connection_id"):
@@ -290,15 +294,16 @@ def _served(found: list[draft_triggers.Served]) -> list[ServedOut]:
 
 
 @router.get("/workflows/{wf_id}/trigger-rule", response_model=TriggerRuleOut)
-async def trigger_rule(wf_id: str, session: AsyncSession = Depends(get_session)) -> TriggerRuleOut:
+async def trigger_rule(wf_id: str, request: Request, session: AsyncSession = Depends(get_session)) -> TriggerRuleOut:
     """Whether a trigger of this workflow may run its draft, and the environments one can be bound to."""
     row = await session.get(WorkflowRow, wf_id)
     if row is None:
         raise NotFound(f"workflow '{wf_id}' not found")
     r = await draft_triggers.rule(session, row.project_id, wf_id)
     return TriggerRuleOut(
-        draft_triggers=r.level, needs_environment=r.needs_environment, why=r.why, environments=_served(r.environments)
-    )
+        draft_triggers=r.level, needs_environment=r.needs_environment, environments=_served(r.environments),
+        why=i18n.tell(r.why, i18n.reader(request)) if r.why else None,
+    )  # fmt: skip
 
 
 @router.get("/org/draft-triggers", response_model=list[DraftTriggerOut])

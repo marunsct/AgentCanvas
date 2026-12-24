@@ -203,3 +203,31 @@ async def test_an_organisation_in_german_gets_german_approval_mail_and_link_page
     # the reader's browser does not matter unless the organisation says auto
     again = await api.post("/v1/approval-links/inspect", json={"token": approve}, headers={"Accept-Language": "en"})
     assert again.json()["locale"] == "de"
+
+
+def test_a_sentence_that_knows_its_message_is_told_in_another_language():
+    """What finds out what is wrong rarely knows who reads it: `said` is the English text everywhere, and `tell`
+    says it in the reader's language, the messages inside it too (P1, P6)."""
+    why = i18n.said("draftRule.and", a=i18n.said("draftRule.noNew"), b=i18n.said("draftRule.gate", environment="prod"))
+    assert why == "your organisation lets no new trigger run a draft; prod has a release gate in this project"
+    assert i18n.tell(why, "en") == why and i18n.tell("plain", "de") == "plain"
+    german = i18n.tell(why, "de")
+    assert "keinen neuen Auslöser" in german and "Freigabeprüfung" in german and "release" not in german
+    big = i18n.capital(i18n.said("draftRule.noNew"))
+    assert big.startswith("Your organisation") and i18n.tell(big, "de").startswith("Ihre Organisation")
+
+
+async def test_a_refusal_speaks_the_language_of_the_page_that_asked(api_client):
+    """The web app names its language; every other client gets the English text it always got (P6)."""
+    wf = (await api_client.post("/v1/projects/prj_default/workflows", json={"name": "w"})).json()["id"]
+
+    async def refused(**headers: str) -> dict:
+        r = await api_client.post(f"/v1/workflows/{wf}/go-live/trigger/fix", headers=headers)
+        assert r.status_code == 422, r.text
+        return r.json()
+
+    assert (await refused())["detail"] == "its triggers are on already"
+    assert (await refused(**{"accept-language": "de"}))["detail"] == "its triggers are on already"  # a script's
+    german = await refused(**{"x-agentcanvas-locale": "de"})
+    assert german["detail"] == "die Auslöser sind bereits eingeschaltet"
+    assert german["type"] == "https://agentcanvas.dev/errors/invalid"  # what a client goes by stays

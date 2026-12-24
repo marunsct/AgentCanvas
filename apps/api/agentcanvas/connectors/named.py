@@ -34,6 +34,7 @@ from agentcanvas.db.models import (
     WorkflowVersion,
 )
 from agentcanvas.errors import Conflict, DomainError, InvalidInput, NotFound
+from agentcanvas.i18n import capital, said
 from agentcanvas.ids import new_id
 from agentcanvas.services import oauth
 
@@ -43,7 +44,6 @@ if TYPE_CHECKING:
 DEFAULT = "Default"  # the name of an organisation's first (or, before names, only) connection to an app
 # how a connection is named: an address (support@acme.com) is fine, a template or a control character is not
 NAME = re.compile(r"^[^\s{}<>\x00-\x1f\x7f](?:[^{}<>\x00-\x1f\x7f]{0,98}[^\s{}<>\x00-\x1f\x7f])?$")
-WHERE = "Settings > Connectors"
 PREFIX = "connector:"  # as `auth.PREFIX`, which imports this module
 
 
@@ -121,30 +121,32 @@ def choose(
     `any_environment`: a draft being edited, which may be published to any environment: another environment's own
     counts when there is no closer one."""
     if not every:
-        return Problem("missing", f"{title} has no service connection: an admin connects it in {WHERE}")
+        return Problem("missing", said("named.missing", title=title))
     wanted = [c for c in every if c.name == name] if name else every
     if not wanted:
         names = ", ".join(dict.fromkeys(f"'{c.name}'" for c in every if c.allows(project_id)))
-        return Problem("unknown", f"there is no {title} connection named '{name}'"
-                       + (f" (this project has {names})" if names else "")
-                       + f": pick another, or an admin adds it in {WHERE}")  # fmt: skip
-    which = f"the {title} connection '{name}'" if name else f"any of the organisation's {title} connections"
+        key = "named.unknownHas" if names else "named.unknown"
+        return Problem("unknown", said(key, title=title, name=name, **({"names": names} if names else {})))
     allowed = [c for c in wanted if c.allows(project_id)]
     if not allowed:
-        return Problem("project", f"this project may not use {which}: an admin allows it in {WHERE}")
+        gone = said("named.projectOne", title=title, name=name) if name else said("named.projectAny", title=title)
+        return Problem("project", gone)
     here = [c for c in allowed if c.environment is None or c.environment == environment]
     if not here and any_environment:
         here = allowed
     if not here:
         there = ", ".join(sorted({c.environment or "" for c in allowed}))
-        return Problem("environment", f"{which.replace('any of ', '')} {'is' if name else 'are'} only for {there}, "
-                       f"not {environment or 'for drafts'}: an admin adds one for it in {WHERE}")  # fmt: skip
+        where = environment or said("named.drafts")
+        elsewhere = (
+            said("named.environmentOne", title=title, name=name, there=there, here=where) if name
+            else said("named.environmentAny", title=title, there=there, here=where)
+        )  # fmt: skip
+        return Problem("environment", elsewhere)
     if not name:
         names = [c.name for c in here if c.is_default] or list(dict.fromkeys(c.name for c in here))
         if len(set(names)) > 1:
             listed = ", ".join(f"'{n}'" for n in names)
-            return Problem("choose", f"this project can use several {title} connections ({listed}) and none is the "
-                           "default: choose one")  # fmt: skip
+            return Problem("choose", said("named.choose", title=title, listed=listed))
         here = [c for c in here if c.name == names[0]]
     return next((c for c in here if c.environment == environment), None) or here[0]
 
@@ -157,7 +159,7 @@ async def resolve(
     every = await load(s, org_id, [connector_id])
     got = choose(every, title, name, project_id=project_id, environment=environment)
     if isinstance(got, Problem):
-        raise oauth.ConnectionRequired(got.text[:1].upper() + got.text[1:])
+        raise oauth.ConnectionRequired(capital(got.text))
     return got
 
 
