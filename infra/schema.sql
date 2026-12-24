@@ -966,6 +966,26 @@ CREATE TABLE public.experiment_result (
 ALTER TABLE ONLY public.experiment_result FORCE ROW LEVEL SECURITY;
 
 --
+-- Name: gallery_item; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.gallery_item (
+    id character varying NOT NULL,
+    org_id character varying NOT NULL,
+    name text NOT NULL,
+    version text NOT NULL,
+    meta jsonb DEFAULT '{}'::jsonb NOT NULL,
+    size bigint NOT NULL,
+    sha256 text NOT NULL,
+    data bytea,
+    blob_key text,
+    created_by text,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+ALTER TABLE ONLY public.gallery_item FORCE ROW LEVEL SECURITY;
+
+--
 -- Name: git_link; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2829,6 +2849,20 @@ ALTER TABLE ONLY public.experiment_result
 
 ALTER TABLE ONLY public.experiment_result
     ADD CONSTRAINT experiment_result_pkey PRIMARY KEY (id);
+
+--
+-- Name: gallery_item gallery_item_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.gallery_item
+    ADD CONSTRAINT gallery_item_pkey PRIMARY KEY (id);
+
+--
+-- Name: gallery_item gallery_item_version; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.gallery_item
+    ADD CONSTRAINT gallery_item_version UNIQUE (org_id, name, version);
 
 --
 -- Name: git_link git_link_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -4856,6 +4890,13 @@ ALTER TABLE ONLY public.experiment
     ADD CONSTRAINT experiment_workflow_id_fkey FOREIGN KEY (workflow_id) REFERENCES public.workflow(id) ON DELETE CASCADE;
 
 --
+-- Name: gallery_item gallery_item_org_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.gallery_item
+    ADD CONSTRAINT gallery_item_org_id_fkey FOREIGN KEY (org_id) REFERENCES public.organization(id) ON DELETE CASCADE;
+
+--
 -- Name: git_link git_link_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5964,6 +6005,12 @@ CREATE POLICY agentcanvas_tenant ON public.experiment_result USING (((current_se
   WHERE ((p.id)::text = (experiment_result.experiment_id)::text)))));
 
 --
+-- Name: gallery_item agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY agentcanvas_tenant ON public.gallery_item USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR ((org_id)::text = current_setting('matura.tenant_id'::text, true))));
+
+--
 -- Name: git_link agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -6602,6 +6649,12 @@ ALTER TABLE public.experiment ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.experiment_result ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: gallery_item; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.gallery_item ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: git_link; Type: ROW SECURITY; Schema: public; Owner: -
