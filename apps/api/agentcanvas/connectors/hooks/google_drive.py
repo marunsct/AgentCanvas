@@ -1,5 +1,6 @@
 """Google Drive: `upload_file` sends one multipart/related request (the file's details as JSON, then its content), as
-Drive's upload endpoint takes it."""
+Drive's upload endpoint takes it. A knowledge source's listing marks the Google Docs, Sheets and Slides files with
+the format they are exported in (`export`): they have no bytes of their own, so the fetch asks for that export."""
 
 from __future__ import annotations
 
@@ -12,6 +13,13 @@ from agentcanvas.connectors.executor import Raw
 from agentcanvas.errors import InvalidInput
 
 BUILT = {"upload_file"}
+SHAPED: set[str] = set()  # no action's answer is reshaped: only a knowledge source's listing
+# Google's own formats, as the text a knowledge base reads (Docs keep their headings as Markdown)
+EXPORTS = {
+    "application/vnd.google-apps.document": "text/markdown",
+    "application/vnd.google-apps.spreadsheet": "text/csv",
+    "application/vnd.google-apps.presentation": "text/plain",
+}
 GOOGLE = {"text/csv": "application/vnd.google-apps.spreadsheet"}  # what a converted upload becomes; else a Doc
 _NAME = re.compile(r"^[^\x00-\x1f\x7f]{1,255}$")
 
@@ -42,3 +50,11 @@ def upload(args: dict[str, Any]) -> Raw:
 
 def build_body(action: str, args: dict[str, Any], body: Any) -> Any:
     return upload(args) if action == "upload_file" else body
+
+
+def shape(kind: str, name: str, body: Any) -> Any:
+    if kind == "knowledge" and name == "changes" and isinstance(body, dict) and isinstance(body.get("files"), list):
+        for f in body["files"]:
+            if isinstance(f, dict) and (export := EXPORTS.get(str(f.get("mimeType")))):
+                f["export"] = export
+    return body

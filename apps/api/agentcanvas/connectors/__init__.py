@@ -19,6 +19,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
+from jsonschema import Draft202012Validator
 from sqlalchemy import select
 
 from agentcanvas.connectors import auth, hooks
@@ -42,8 +43,8 @@ from agentcanvas.services import oauth
 from agentcanvas.validation import allow_lists
 
 __all__ = [
-    "ConnectorError", "ConnectorOff", "RateLimited", "Runtime", "acting_as", "browse", "execute", "fetch_item",
-    "install", "knowledge_list", "manifest_for", "poll", "preview", "test_connection",
+    "ConnectorError", "ConnectorOff", "RateLimited", "Runtime", "acting_as", "browse", "check_config", "execute",
+    "fetch_item", "install", "knowledge_list", "manifest_for", "poll", "preview", "test_connection",
 ]  # fmt: skip
 
 
@@ -235,62 +236,96 @@ def _knowledge(manifest: Manifest) -> Any:
     return manifest.knowledge
 
 
-async def browse(
-    connector_id: str, config: dict[str, Any] | None = None, *, identity: str = "service"
-) -> list[dict[str, Any]]:
-    """The folders (sites, spaces) a knowledge source can sync, under `config` (e.g. `{"path": ...}`)."""
+def check_config(manifest: Manifest, config: dict[str, Any]) -> dict[str, Any]:
+    """A knowledge source's settings, checked against the connector's `config_schema`."""
+    k = _knowledge(manifest)
+    if not isinstance(config, dict):
+        raise InvalidInput(f"{manifest.title}: a knowledge source's settings are an object")
+    error = next(iter(Draft202012Validator(k.config_schema).iter_errors(config)), None)
+    if error is not None:
+        where = ".".join(str(p) for p in error.absolute_path)
+        raise InvalidInput(f"{manifest.title}: {where + ': ' if where else ''}{error.message[:300]}")
+    return config
+
+
+async def browse(connector_id: str, path: str | None = None, *, identity: str = "service") -> list[dict[str, Any]]:
+    """The folders (sites, spaces) a knowledge source can follow, inside the folder `path` (None: the top level), as
+    `{id, name}` each."""
     org_id, _ = oauth.whom()
     manifest, params = await setup(org_id, connector_id)
     k = _knowledge(manifest)
     if k.browse is None:
         return []
+    if path is not None and not re.fullmatch(k.browse_path_pattern, path):
+        raise InvalidInput(f"{manifest.title}: '{path[:100]}' is not a folder id")
     cred = await credential(manifest, identity)
     rt = _runtime()
     async with opened(manifest, params, cred, public_only=rt.public_only, timeout=rt.timeout) as calls:
-        body = calls.parse(await calls.send(calls.build(k.browse, calls.names(args=config or {})), retry_503=True))
+        spec = calls.build(k.browse, calls.names(args={"path": path} if path else {}))
+        body = calls.shaped("knowledge", "browse", calls.parse(await calls.send(spec, retry_503=True)))
     found = pick(body, k.browse_items_path)
-    return [i for i in found if isinstance(i, dict)] if isinstance(found, list) else []
+    out = []
+    for i in found if isinstance(found, list) else []:
+        ident, name = pick(i, k.browse_id_path), pick(i, k.browse_title_path)
+        if isinstance(i, dict) and ident is not None:
+            out.append({"id": str(ident), "name": str(name if name is not None else ident)[:300]})
+    return out
 
 
 async def knowledge_list(
     connector_id: str, config: dict[str, Any], cursor: Any = None, *, identity: str = "service"
 ) -> tuple[list[dict[str, Any]], Any]:
-    """One page of a knowledge source's items changed since `cursor`: `{id, rev, title, deleted, data}` each, and the
+    """One page of what a knowledge source holds: `{id, rev, title, deleted, size, mime, url, data}` each, and the
     cursor of the next page (None: the last one)."""
     org_id, _ = oauth.whom()
     manifest, params = await setup(org_id, connector_id)
     k = _knowledge(manifest)
+    config = check_config(manifest, config)
     cred = await credential(manifest, identity)
     rt = _runtime()
     async with opened(manifest, params, cred, public_only=rt.public_only, timeout=rt.timeout) as calls:
         names = calls.names(args=config, cursor=cursor)
         body = calls.parse(await calls.send(calls.build(k.changes.request, names), retry_503=True))
+        body = calls.shaped("knowledge", "changes", body)
     found = pick(body, k.changes.items_path)
     if not isinstance(found, list):
         raise ConnectorError(f"{manifest.title}'s answer has no list of items where expected")
-    items = [
-        {
-            "id": str(pick(i, k.changes.id_path)), "rev": str(pick(i, k.changes.rev_path)),
-            "title": pick(i, k.changes.title_path) if k.changes.title_path else None,
-            "deleted": bool(pick(i, k.changes.deleted_path)) if k.changes.deleted_path else False, "data": i,
-        }
-        for i in found if isinstance(i, dict) and pick(i, k.changes.id_path) is not None
-    ]  # fmt: skip
-    nxt = pick(body, k.changes.next_cursor_path) if k.changes.next_cursor_path else None
+    c = k.changes
+
+    def field(item: dict[str, Any], path: str | None) -> Any:
+        return pick(item, path) if path else None
+
+    items = []
+    for i in found:
+        if not isinstance(i, dict) or pick(i, c.id_path) is None:
+            continue
+        size = field(i, c.size_path)
+        try:
+            size = int(size) if size is not None else None
+        except (TypeError, ValueError):
+            size = None
+        items.append({
+            "id": str(pick(i, c.id_path)), "rev": str(pick(i, c.rev_path)), "title": field(i, c.title_path),
+            "deleted": bool(field(i, c.deleted_path)), "size": size, "mime": field(i, c.mime_path),
+            "url": field(i, c.url_path), "data": i,
+        })  # fmt: skip
+    nxt = pick(body, c.next_cursor_path) if c.next_cursor_path else None
     return items, nxt or None
 
 
 async def fetch_item(
-    connector_id: str, config: dict[str, Any], item: dict[str, Any], *, identity: str = "service"
-) -> tuple[bytes, str, str]:
-    """A knowledge item's content: (bytes, content type, kind: bytes, text or html) for `services/knowledge.extract`."""
+    connector_id: str, config: dict[str, Any], item: dict[str, Any], *, identity: str = "service",
+    max_bytes: int | None = None,
+) -> tuple[bytes, str, str]:  # fmt: skip
+    """A knowledge item's content: (bytes, content type, kind: bytes, text or html) for `services/knowledge.extract`.
+    An answer over `max_bytes` (else the executor's `MAX_BYTES`) is refused."""
     org_id, _ = oauth.whom()
     manifest, params = await setup(org_id, connector_id)
     k = _knowledge(manifest)
     cred = await credential(manifest, identity)
     rt = _runtime()
     async with opened(manifest, params, cred, public_only=rt.public_only, timeout=rt.timeout) as calls:
-        ans = await calls.fetch(k.fetch, config, item)
+        ans = await calls.fetch(k.fetch, config, item, max_bytes)
     return ans.content, ans.headers.get("content-type", "application/octet-stream"), k.fetch.kind
 
 

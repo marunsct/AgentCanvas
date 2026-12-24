@@ -255,6 +255,10 @@ class Trigger(_Strict):
 
 
 class KnowledgeList(_Strict):
+    """Everything a source holds now (its `args` are the source's settings), a page at a time: the next page is asked
+    for with `cursor` (the answer's `next_cursor_path`). An item no longer listed was deleted; so is one whose
+    `deleted_path` is true."""
+
     request: Request
     items_path: str | None = Field(None, pattern=PATH)
     id_path: str = Field(pattern=PATH)
@@ -262,6 +266,9 @@ class KnowledgeList(_Strict):
     title_path: str | None = Field(None, pattern=PATH)
     deleted_path: str | None = Field(None, pattern=PATH, description="true when the item was deleted")
     next_cursor_path: str | None = Field(None, pattern=PATH)
+    size_path: str | None = Field(None, pattern=PATH, description="its size in bytes: a file over the cap is not fetched")
+    mime_path: str | None = Field(None, pattern=PATH, description="its media type")
+    url_path: str | None = Field(None, pattern=PATH, description="where people open it (search results cite it)")
 
 
 class KnowledgeFetch(_Strict):
@@ -269,13 +276,49 @@ class KnowledgeFetch(_Strict):
     kind: Literal["bytes", "text", "html"] = "bytes"
 
 
+class KnowledgeFolders(_Strict):
+    """Items that are folders: not fetched, but listed in turn (with the source's settings and `arg` set to the
+    folder's id), so a source follows a folder and the folders inside it."""
+
+    path: str = Field(pattern=PATH, description="the item field that tells a folder (Drive's mimeType)")
+    equals: str = Field(description="its value for a folder")
+    arg: str = Field(pattern=NAME, description="the setting the folder's id is listed with")
+
+
 class Knowledge(_Strict):
-    browse: Request | None = None
+    config_schema: dict[str, Any] = Field(
+        default_factory=lambda: {"type": "object", "properties": {}},
+        description="a knowledge source's settings (the folder it follows), checked before they are saved",
+    )
+    browse: Request | None = Field(None, description="the folders under `args.path` (None: the top), to pick one")
     browse_items_path: str | None = Field(None, pattern=PATH)
-    changes: KnowledgeList = Field(description="what changed since a cursor (a delta, or modified-since)")
+    browse_id_path: str = Field("id", pattern=PATH)
+    browse_title_path: str = Field("name", pattern=PATH)
+    browse_path_pattern: str = Field(r"^[A-Za-z0-9_-]{1,200}$", description="what a folder id looks like")
+    changes: KnowledgeList = Field(description="what the source holds now, a page at a time")
     fetch: KnowledgeFetch
+    folders: KnowledgeFolders | None = None
     permissions: Request | None = None
     scopes: list[str] = Field(default_factory=list)
+
+    @field_validator("config_schema")
+    @classmethod
+    def _schema(cls, v: dict[str, Any]) -> dict[str, Any]:
+        if v.get("type") != "object":
+            raise ValueError("a knowledge source's config_schema is an object schema")
+        try:
+            Draft202012Validator.check_schema(v)
+        except SchemaError as exc:
+            raise ValueError(f"config_schema is not a valid JSON Schema: {exc.message}") from None
+        return v
+
+    @field_validator("browse_path_pattern")
+    @classmethod
+    def _anchored(cls, v: str) -> str:
+        if not (v.startswith("^") and v.endswith("$")):
+            raise ValueError("browse_path_pattern is anchored (^...$)")
+        re.compile(v)
+        return v
 
 
 class Manifest(_Strict):
