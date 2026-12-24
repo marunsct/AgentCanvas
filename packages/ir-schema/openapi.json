@@ -7007,6 +7007,12 @@
             "title": "Files",
             "type": "integer"
           },
+          "held": {
+            "default": 0,
+            "description": "conversations and files kept because a legal hold covers them (SEC-6a)",
+            "title": "Held",
+            "type": "integer"
+          },
           "memories": {
             "description": "long-term memories deleted",
             "title": "Memories",
@@ -7047,6 +7053,12 @@
             "default": 0,
             "description": "files they attached, deleted (with `conversations: true`)",
             "title": "Files",
+            "type": "integer"
+          },
+          "held": {
+            "default": 0,
+            "description": "conversations and files kept because a legal hold covers them (SEC-6a)",
+            "title": "Held",
             "type": "integer"
           },
           "memories": {
@@ -12921,6 +12933,176 @@
         "title": "LayoutUpdate",
         "type": "object"
       },
+      "LegalHoldIn": {
+        "properties": {
+          "reason": {
+            "description": "the matter, for the audit log and whoever reads the list",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          },
+          "scope": {
+            "description": "org: everything in the organisation; project, workflow, deployment: what it holds; user: a member's (or a former member's) data; end_user: a deployment end user's, by the `user_id` the deployment API was sent, in every deployment",
+            "enum": [
+              "org",
+              "project",
+              "workflow",
+              "deployment",
+              "user",
+              "end_user"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "target_id": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what is held: its id (none for the organisation)",
+            "title": "Target Id"
+          }
+        },
+        "required": [
+          "scope",
+          "reason"
+        ],
+        "title": "LegalHoldIn",
+        "type": "object"
+      },
+      "LegalHoldOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "release_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release Reason"
+          },
+          "released_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Released At"
+          },
+          "released_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Released By"
+          },
+          "scope": {
+            "enum": [
+              "org",
+              "project",
+              "workflow",
+              "deployment",
+              "user",
+              "end_user"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "target_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Id"
+          }
+        },
+        "required": [
+          "id",
+          "scope",
+          "target_id",
+          "reason",
+          "created_by",
+          "created_at",
+          "released_at",
+          "released_by",
+          "release_reason"
+        ],
+        "title": "LegalHoldOut",
+        "type": "object"
+      },
+      "LegalHoldPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LegalHoldOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "LegalHoldPage",
+        "type": "object"
+      },
       "LinkDecision": {
         "properties": {
           "reason": {
@@ -17186,6 +17368,23 @@
             "description": "false: nobody approves or answers an Inbox item of a run they started",
             "title": "Approve Own Runs"
           },
+          "audit_reads": {
+            "anyOf": [
+              {
+                "enum": [
+                  "off",
+                  "sensitive",
+                  "all"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "which reads the audit log records: sensitive = run details and traces, conversation state, downloads, exports, the audit log, tokens and secret names; all = every read; not less than the server's",
+            "title": "Audit Reads"
+          },
           "audit_retention_days": {
             "anyOf": [
               {
@@ -21087,6 +21286,22 @@
         "title": "RegistrySettingsIn",
         "type": "object"
       },
+      "ReleaseIn": {
+        "properties": {
+          "reason": {
+            "description": "why the hold ends (the matter closed, say), for the audit log",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "ReleaseIn",
+        "type": "object"
+      },
       "ReleaseOut": {
         "properties": {
           "commit": {
@@ -21998,7 +22213,7 @@
               "minLength": 1,
               "type": "string"
             },
-            "maxItems": 25,
+            "maxItems": 26,
             "title": "Denies",
             "type": "array"
           },
@@ -22020,7 +22235,7 @@
               "minLength": 1,
               "type": "string"
             },
-            "maxItems": 25,
+            "maxItems": 26,
             "title": "Grants",
             "type": "array"
           },
@@ -22059,7 +22274,7 @@
               "minLength": 1,
               "type": "string"
             },
-            "maxItems": 25,
+            "maxItems": 26,
             "title": "Denies",
             "type": "array"
           },
@@ -22075,7 +22290,7 @@
               "minLength": 1,
               "type": "string"
             },
-            "maxItems": 25,
+            "maxItems": 26,
             "title": "Grants",
             "type": "array"
           },
@@ -25012,7 +25227,7 @@
                   "maxLength": 40,
                   "type": "string"
                 },
-                "maxItems": 25,
+                "maxItems": 26,
                 "type": "array"
               },
               {
@@ -25375,7 +25590,7 @@
                   "maxLength": 40,
                   "type": "string"
                 },
-                "maxItems": 25,
+                "maxItems": 26,
                 "type": "array"
               },
               {
@@ -29582,7 +29797,7 @@
                   "maxLength": 40,
                   "type": "string"
                 },
-                "maxItems": 25,
+                "maxItems": 26,
                 "type": "array"
               },
               {
@@ -29741,7 +29956,7 @@
                   "maxLength": 40,
                   "type": "string"
                 },
-                "maxItems": 26,
+                "maxItems": 27,
                 "type": "array"
               },
               {
@@ -52352,6 +52567,277 @@
         ]
       }
     },
+    "/v1/org/legal-holds": {
+      "get": {
+        "description": "The organisation's legal holds in force (with `released`, those released before too), newest first.",
+        "operationId": "list_legal_holds_v1_org_legal_holds_get",
+        "parameters": [
+          {
+            "description": "also the holds released before",
+            "in": "query",
+            "name": "released",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "also the holds released before",
+              "title": "Released",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegalHoldPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Legal Holds",
+        "tags": [
+          "organisation"
+        ]
+      },
+      "post": {
+        "description": "Place a legal hold: from now on retention, data-subject erasure and deletions leave what it covers alone, until\nit is released. Holding the organisation (or anything in it) also keeps the organisation from being deleted, and\nstops a deletion already scheduled. Audited with its reason.",
+        "operationId": "create_legal_hold_v1_org_legal_holds_post",
+        "parameters": [
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LegalHoldIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegalHoldOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Legal Hold",
+        "tags": [
+          "organisation"
+        ]
+      }
+    },
+    "/v1/org/legal-holds/{legal_hold_id}/release": {
+      "post": {
+        "description": "Release a legal hold: what only it kept follows retention again, and may be erased or deleted. Releasing one\nalready released changes nothing. Audited with its reason.",
+        "operationId": "release_legal_hold_v1_org_legal_holds__legal_hold_id__release_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "legal_hold_id",
+            "required": true,
+            "schema": {
+              "title": "Legal Hold Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReleaseIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegalHoldOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Release Legal Hold",
+        "tags": [
+          "organisation"
+        ]
+      }
+    },
     "/v1/org/members": {
       "get": {
         "description": "The organisation's members; a page at a time with `limit` and `cursor` (`X-Next-Cursor`, `Link`).",
@@ -56954,7 +57440,7 @@
     },
     "/v1/projects/{project_id}": {
       "delete": {
-        "description": "Delete a project with everything in it: workflows and their versions, deployments (their endpoints stop\nanswering), runs, datasets, knowledge, secrets and the workspace's code. An organisation keeps at least one\nproject (409 for the last one). Admins only.",
+        "description": "Delete a project with everything in it: workflows and their versions, deployments (their endpoints stop\nanswering), runs, datasets, knowledge, secrets and the workspace's code. An organisation keeps at least one\nproject (409 for the last one), and none a legal hold keeps (409). Admins only.",
         "operationId": "delete_project_v1_projects__project_id__delete",
         "parameters": [
           {
@@ -65660,7 +66146,7 @@
     },
     "/v1/threads/{thread_id}": {
       "delete": {
-        "description": "Delete a conversation. Its run, if one is going, is stopped first: it writes its last checkpoint and status as\nit stops, and deleting under it would leave that state behind. A run on another replica is asked to stop through\nits row and stops at that replica's next heartbeat; this waits for it, or answers 409 if it did not stop.",
+        "description": "Delete a conversation. Its run, if one is going, is stopped first: it writes its last checkpoint and status as\nit stops, and deleting under it would leave that state behind. A run on another replica is asked to stop through\nits row and stops at that replica's next heartbeat; this waits for it, or answers 409 if it did not stop. A\nconversation a legal hold keeps is not deleted (409).",
         "operationId": "delete_thread_v1_threads__thread_id__delete",
         "parameters": [
           {
@@ -67129,7 +67615,7 @@
     },
     "/v1/workflows/{wf_id}": {
       "delete": {
-        "description": "Delete a workflow with its versions, deployments and conversations, the conversations' saved state too.",
+        "description": "Delete a workflow with its versions, deployments and conversations, the conversations' saved state too; not\none a legal hold keeps (409).",
         "operationId": "delete_workflow_v1_workflows__wf_id__delete",
         "parameters": [
           {
