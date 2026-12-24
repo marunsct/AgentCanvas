@@ -1,0 +1,109 @@
+# Projects as code
+
+A project can be kept as a folder of files: its workflows, their tests, triggers, datasets, evaluators and release
+gates, its variables and the names of its secrets. You keep the folder in Git, review changes in pull requests, and
+apply them to a project, on this server or another one. AgentCanvas first shows a **plan**, item by item, of what
+applying the files would change. Applying does exactly that plan, nothing else.
+
+Secret values never go into the files. Neither do a webhook's secret, a form's link or any token.
+
+## The files
+
+Download a project's manifest with `GET /v1/projects/{id}/manifest` (a zip), or `?format=json` for the files as
+`{"files": {"path": "text"}}`.
+
+| File | What it holds |
+| --- | --- |
+| `agentcanvas.yaml` | the project's name, the organisation's environments, variables, the names of secrets, deployment pins |
+| `workflows/<folder>/workflow.ir.json` | the workflow's draft, as the [Git round trip](export.md#git-round-trip-a-pull-request-for-every-change) writes it |
+| `workflows/<folder>/layout.json` | where its steps sit on the canvas |
+| `workflows/<folder>/tests.json` | its saved test cases |
+| `workflows/<folder>/triggers.yaml` | its schedules, webhooks, e-mail and form triggers |
+| `workflows/<folder>/gate.yaml` | its release gates, by environment |
+| `workflows/<folder>/datasets.yaml` and `datasets/<file>.jsonl` | its datasets: name and description, and the examples, one per line |
+| `workflows/<folder>/evaluators/<file>.yaml` | its evaluators |
+| `workflows/<folder>/online/<environment>.yaml` | the online evaluators of its deployment in that environment |
+| `org/policies.yaml` | the organisation's policies: only in the download of someone who manages them |
+
+Everything is named, never numbered by id, so the same files apply to another project. A workflow's folder is its
+name in lower case with dashes (`Support bot` is `support-bot`; a second workflow of the same name is
+`support-bot-2`). A trigger has a name too (`cron`, `webhook`, `webhook-prod`... or one you give it).
+
+A short `agentcanvas.yaml`:
+
+```yaml
+format: 1
+project:
+  name: Support
+variables:
+  CRM_URL:
+    '*': https://crm.example.com          # every environment
+    prod: https://crm.example.com/live    # prod's own value
+secrets:
+  CRM_TOKEN: ['*', prod]                  # names only: the values stay on the server
+deployments:
+  support-bot:
+    prod: 1.4.0
+```
+
+A trigger in `triggers.yaml`:
+
+```yaml
+- name: weekday-morning
+  kind: cron
+  enabled: true
+  config:
+    schedule: 0 9 * * 1-5
+    timezone: Europe/Berlin
+```
+
+Files the server does not read (a `README.md`, say) are left alone; the plan lists any other file it does not know.
+A workspace's code (scripts, custom blocks) is not in the manifest: it lives in the project's own Git workspace
+([Workspace](workspace.md)).
+
+## Plan
+
+Send the files to `POST /v1/projects/{id}/manifest/plan`, as `{"files": {...}}` or as the zip in base64
+(`{"archive": "..."}`). The answer lists every item with what applying would do (`create`, `update`, `delete` or
+`none`) and, for a change, what differs (`diff`). A plan changes nothing: anyone who may read the project may plan.
+
+Some items say `skipped`, with why apply leaves them:
+
+- **A secret** the files name but the project does not have: *needs secret*. Set its value in **Settings > Secrets**.
+  Apply never sets or deletes a secret.
+- **A deployment pin** that differs from what is live: publish or promote that version through the release flow
+  ([Environments and promotion](publish.md#environments-and-promotion)). Apply never changes what is live, so the
+  environment's release rules, gates and approvals still decide.
+- **A trigger or an online evaluator for an environment** where the workflow has no deployment yet: publish there
+  first, then apply again.
+- **Something the files leave out**: kept, unless you apply with `prune`.
+
+The plan also has a `plan_hash`.
+
+## Apply
+
+Send the same files with the plan's hash to `POST /v1/projects/{id}/manifest/apply`
+(`{"files": {...}, "plan_hash": "...", "prune": false}`). AgentCanvas plans again and refuses (409) when the plan is
+no longer the one you reviewed, for example because someone changed the project meanwhile. Plan again and review it.
+
+- Without `prune`, nothing is deleted. With `prune`, what the files leave out is deleted (secrets never, and the
+  organisation's policies only when `org/policies.yaml` is in the files).
+- Each change needs its own permission: changing a release gate or a policy needs an admin, datasets and evaluators
+  need **Manage evaluation**, and so on ([Organisations, roles and policies](accounts.md)). Without one, apply
+  refuses (403) before it changes anything. A viewer may plan, never apply.
+- A trigger is changed in place when it can be (a webhook's mapping, a schedule switched off), so its address and
+  secret stay. A change it cannot take (another way of signing in, another environment) makes a new trigger; the
+  plan says *replaced*. A new webhook's secret and address are not in apply's answer: it says *needs secret*, and
+  you see them in the trigger's settings (**Rotate**).
+- A release gate measures with the latest version of its dataset when apply saves it.
+- Apply stops at the first failure. The error names what was already done; plan again to see what is left.
+- Apply takes an `Idempotency-Key` ([API reference](api.md)): a retried request is done once.
+
+## A new project from a manifest
+
+`POST /v1/projects/import` with `{"files": {...}, "name": "Support (staging server)"}` makes a project and creates
+everything in the files (the name defaults to `project.name`). The answer lists what was made and what was skipped
+(secrets to set, versions to publish). When something fails, the new project is deleted again.
+
+Deployments are not created: publish the workflows in the new project, then apply the same files again to add the
+triggers and online evaluators that wait for a deployment.

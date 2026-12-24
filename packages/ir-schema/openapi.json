@@ -12503,6 +12503,336 @@
         "title": "LogoutOut",
         "type": "object"
       },
+      "ManifestApplyIn": {
+        "properties": {
+          "archive": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "or the manifest's zip, base64",
+            "title": "Archive"
+          },
+          "files": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "path -> text, as in the downloaded manifest",
+            "title": "Files"
+          },
+          "plan_hash": {
+            "description": "the hash of the plan that was reviewed",
+            "maxLength": 64,
+            "minLength": 64,
+            "title": "Plan Hash",
+            "type": "string"
+          },
+          "prune": {
+            "default": false,
+            "description": "also delete what the files leave out (secrets never)",
+            "title": "Prune",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "plan_hash"
+        ],
+        "title": "ManifestApplyIn",
+        "type": "object"
+      },
+      "ManifestApplyOut": {
+        "properties": {
+          "applied": {
+            "items": {
+              "$ref": "#/components/schemas/ManifestItemOut"
+            },
+            "title": "Applied",
+            "type": "array"
+          },
+          "plan_hash": {
+            "title": "Plan Hash",
+            "type": "string"
+          },
+          "skipped": {
+            "description": "what the plan said apply leaves, and why",
+            "items": {
+              "$ref": "#/components/schemas/ManifestItemOut"
+            },
+            "title": "Skipped",
+            "type": "array"
+          }
+        },
+        "required": [
+          "plan_hash",
+          "applied",
+          "skipped"
+        ],
+        "title": "ManifestApplyOut",
+        "type": "object"
+      },
+      "ManifestDiffOut": {
+        "properties": {
+          "after": {
+            "title": "After"
+          },
+          "before": {
+            "title": "Before"
+          },
+          "path": {
+            "description": "what changes, as a dotted path (nodes.<id>.config.prompt, value, \u2026)",
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "ManifestDiffOut",
+        "type": "object"
+      },
+      "ManifestImportIn": {
+        "properties": {
+          "archive": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "or the manifest's zip, base64",
+            "title": "Archive"
+          },
+          "files": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "path -> text, as in the downloaded manifest",
+            "title": "Files"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "default: the manifest's project name",
+            "title": "Name"
+          }
+        },
+        "title": "ManifestImportIn",
+        "type": "object"
+      },
+      "ManifestImportOut": {
+        "properties": {
+          "applied": {
+            "items": {
+              "$ref": "#/components/schemas/ManifestItemOut"
+            },
+            "title": "Applied",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "plan_hash": {
+            "title": "Plan Hash",
+            "type": "string"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "skipped": {
+            "description": "what the plan said apply leaves, and why",
+            "items": {
+              "$ref": "#/components/schemas/ManifestItemOut"
+            },
+            "title": "Skipped",
+            "type": "array"
+          }
+        },
+        "required": [
+          "plan_hash",
+          "applied",
+          "skipped",
+          "project_id",
+          "name"
+        ],
+        "title": "ManifestImportOut",
+        "type": "object"
+      },
+      "ManifestItemOut": {
+        "properties": {
+          "action": {
+            "enum": [
+              "create",
+              "update",
+              "delete",
+              "none"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "diff": {
+            "items": {
+              "$ref": "#/components/schemas/ManifestDiffOut"
+            },
+            "title": "Diff",
+            "type": "array"
+          },
+          "kind": {
+            "description": "variable, secret, workflow, evaluator, dataset, test_case, trigger, gate, online_evaluator, deployment or policy",
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "description": "its name: a workflow's folder, then the item's own (support-bot/exact-answer)",
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what to know about it, e.g. 'needs secret'",
+            "title": "Note"
+          },
+          "skipped": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why apply leaves it as it is (a secret's value, a release, \u2026)",
+            "title": "Skipped"
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "action"
+        ],
+        "title": "ManifestItemOut",
+        "type": "object"
+      },
+      "ManifestPlanIn": {
+        "properties": {
+          "archive": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "or the manifest's zip, base64",
+            "title": "Archive"
+          },
+          "files": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "path -> text, as in the downloaded manifest",
+            "title": "Files"
+          },
+          "prune": {
+            "default": false,
+            "description": "also delete what the files leave out (secrets never)",
+            "title": "Prune",
+            "type": "boolean"
+          }
+        },
+        "title": "ManifestPlanIn",
+        "type": "object"
+      },
+      "ManifestPlanOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ManifestItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "plan_hash": {
+            "description": "send it to apply: apply refuses (409) when the plan is no longer this one",
+            "title": "Plan Hash",
+            "type": "string"
+          },
+          "prune": {
+            "title": "Prune",
+            "type": "boolean"
+          },
+          "summary": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "items to create, update, delete, unchanged (none) and skipped",
+            "title": "Summary",
+            "type": "object"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "plan_hash",
+          "prune",
+          "items",
+          "summary"
+        ],
+        "title": "ManifestPlanOut",
+        "type": "object"
+      },
       "Mapping": {
         "description": "Which CSV column fills which field. Without one: columns named like an input field fill it,\n`reference.<channel>` columns the reference, a `split` column the split, and the rest go to metadata.",
         "properties": {
@@ -53488,6 +53818,115 @@
         ]
       }
     },
+    "/v1/projects/import": {
+      "post": {
+        "description": "A new project made from a manifest (409 when its name is taken). Everything apply would create is created;\nwhat apply leaves (secrets' values, releases) is listed in `skipped`. When something fails, the new project is\ndeleted again and the error says what.",
+        "operationId": "import_project_v1_projects_import_post",
+        "parameters": [
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          },
+          {
+            "description": "any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x20-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManifestImportIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManifestImportOut"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "Idempotency-Replayed": {
+                "description": "`true` when this is the kept answer to an earlier request with the same `Idempotency-Key`",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Import Project",
+        "tags": [
+          "projects as code"
+        ]
+      }
+    },
     "/v1/projects/{project_id}": {
       "delete": {
         "description": "Delete a project with everything in it: workflows and their versions, deployments (their endpoints stop\nanswering), runs, datasets, knowledge, secrets and the workspace's code. An organisation keeps at least one\nproject (409 for the last one). Admins only.",
@@ -55600,6 +56039,316 @@
         "summary": "Project Live",
         "tags": [
           "projects"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/manifest": {
+      "get": {
+        "description": "The project as files: agentcanvas.yaml (variables, secret names, deployment pins), and per workflow its\ndraft, layout, tests, triggers, gates, datasets, evaluators and online evaluators; the organisation's policies\nfor those who manage them. Never a secret's value, a trigger's secret, token or address.",
+        "operationId": "get_manifest_v1_projects__project_id__manifest_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "zip (a download) or json ({files: {path: text}})",
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "zip",
+              "description": "zip (a download) or json ({files: {path: text}})",
+              "enum": [
+                "zip",
+                "json"
+              ],
+              "title": "Format",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "files": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "title": "Files",
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "files"
+                  ],
+                  "title": "ManifestFilesOut",
+                  "type": "object"
+                }
+              },
+              "application/zip": {}
+            },
+            "description": "the manifest: a zip, or with ?format=json its files as path -> text"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Manifest",
+        "tags": [
+          "projects as code"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/manifest/apply": {
+      "post": {
+        "description": "Do what the plan with `plan_hash` said (409 when planning the same files now gives another plan: plan again\nand review it). Each change needs its own permission (gates and policies an admin's, datasets and evaluators\nevaluation's, \u2026): 403 before anything changes. Stops at the first failure, saying what was already done.",
+        "operationId": "apply_manifest_v1_projects__project_id__manifest_apply_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          },
+          {
+            "description": "any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x20-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManifestApplyIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManifestApplyOut"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "Idempotency-Replayed": {
+                "description": "`true` when this is the kept answer to an earlier request with the same `Idempotency-Key`",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Apply Manifest",
+        "tags": [
+          "projects as code"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/manifest/plan": {
+      "post": {
+        "description": "What applying these files would change, item by item, with what apply would leave and why. Changes nothing:\nanyone who may read the project may plan.",
+        "operationId": "plan_manifest_v1_projects__project_id__manifest_plan_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManifestPlanIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManifestPlanOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Plan Manifest",
+        "tags": [
+          "projects as code"
         ]
       }
     },
