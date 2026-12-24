@@ -277,8 +277,8 @@ async def export_member(
 ) -> JSONResponse:
     """A member's data in this organisation as JSON (GDPR Art. 15 and 20): their account, membership, API tokens
     (never the secret), app-connector sign-ins, Copilot chats, the conversations they started with each run's input,
-    answer and steps, their decisions, long-term memories, files and audit entries. Admins; audited. Also for
-    someone already removed who belongs nowhere else."""
+    answer and steps, their decisions, long-term memories, files, bulk runs with each row's input and audit entries.
+    Admins; audited. Also for someone already removed who belongs nowhere else."""
     from agentcanvas.services import data_subjects
 
     data = await data_subjects.export_member(

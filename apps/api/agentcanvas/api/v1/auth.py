@@ -188,7 +188,8 @@ async def export_me(
 ) -> JSONResponse:
     """Your own data as JSON (GDPR Art. 15 and 20): your account and memberships, and in this organisation your API
     tokens (never the secret), app-connector sign-ins, Copilot chats, the conversations you started with each run's
-    input, answer and steps, your decisions, long-term memories, files and audit entries. Audited."""
+    input, answer and steps, your decisions, long-term memories, files, bulk runs with each row's input and audit
+    entries. Audited."""
     from agentcanvas.api.audit import record_read
     from agentcanvas.api.v1.org import download
     from agentcanvas.services import data_subjects

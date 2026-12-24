@@ -366,3 +366,24 @@ async def test_erasing_a_member_deletes_their_batches_rows_and_all_unless_held(a
     async with app.state.db.sessionmaker() as s:
         assert await s.get(BatchRun, batch) is None
         assert (await s.scalars(select(BatchItem).where(BatchItem.batch_id == batch))).all() == []
+
+
+async def test_a_members_data_export_lists_their_bulk_runs_with_each_rows_input(app, api_client, member_app):
+    """FIX-2 (GDPR Art. 15, FIX-1 follow-up): erasure deletes a member's bulk runs, so their export shows them: the
+    batch and each row with its input (decrypted, as the member sent it), in the export they ask for themselves and
+    in the one an admin downloads; another member's batches stay out."""
+    r = await upload(api_client, member_app)
+    assert r.status_code == 201, r.text
+    batch = r.json()["id"]
+    mine = (await api_client.get("/v1/me/export")).json()
+    assert [b["id"] for b in mine["bulk_runs"]] == [batch]
+    got = mine["bulk_runs"][0]
+    assert (got["deployment_id"], got["name"], got["total"]) == (member_app, "people.csv", 3)
+    assert [(i["position"], i["input"]) for i in got["rows"]] == [
+        (1, {"who": "Ada"}), (2, {"who": "Bo"}), (3, {"who": "Cy"})
+    ]  # fmt: skip
+    app.dependency_overrides.pop(current_user, None)  # the admin answers the request
+    theirs = (await api_client.get("/v1/org/members/usr_u/export")).json()
+    assert theirs["bulk_runs"] == mine["bulk_runs"]
+    await _member(app, "usr_v", "v@example.com", "user")
+    assert (await api_client.get("/v1/org/members/usr_v/export")).json()["bulk_runs"] == []

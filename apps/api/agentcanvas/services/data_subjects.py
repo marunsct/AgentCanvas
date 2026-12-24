@@ -359,6 +359,35 @@ async def memories_in(runner: Any, org_id: str, namespaces: list[tuple[str, ...]
     return items
 
 
+async def bulk_runs_of(session: AsyncSession, org_id: str, user_id: str) -> list[dict[str, Any]]:
+    """A member's bulk runs of apps in the organisation (HELP-7), each with its rows and each row's input, read
+    through the ORM so a sealed input is opened (GDPR Art. 15: what erasure deletes, the export shows)."""
+    batches = (
+        await session.scalars(
+            select(BatchRun)
+            .where(BatchRun.org_id == org_id, BatchRun.created_by == user_id)
+            .order_by(BatchRun.created_at, BatchRun.id)
+        )
+    ).all()
+    out: list[dict[str, Any]] = []
+    for i in range(0, len(batches), 200):
+        page = batches[i : i + 200]
+        rows: dict[str, list[dict[str, Any]]] = {}
+        items = select(BatchItem).where(BatchItem.batch_id.in_([b.id for b in page]))
+        for it in (await session.scalars(items.order_by(BatchItem.batch_id, BatchItem.position))).all():
+            rows.setdefault(it.batch_id, []).append({
+                "position": it.position, "status": it.status, "input": it.input, "thread_id": it.thread_id,
+                "error": it.error, "started_at": _at(it.started_at),
+            })  # fmt: skip
+        out += [
+            {"id": b.id, "deployment_id": b.deployment_id, "name": b.name, "status": b.status, "total": b.total,
+             "mapping": b.mapping, "note": b.note, "created_at": _at(b.created_at), "ended_at": _at(b.ended_at),
+             "rows": rows.get(b.id, [])}
+            for b in page
+        ]  # fmt: skip
+    return out
+
+
 def _files(rows: Any) -> list[dict[str, Any]]:
     return [
         {"id": f.id, "name": f.name, "media_type": f.media_type, "size": f.size, "created_at": _at(f.created_at)}
@@ -452,6 +481,7 @@ async def export_member(
                        "decided_at": _at(d.decided_at)} for d in decisions],
         "memories": await memories_in(runner, org_id, await memory_namespaces(runner, org_id, user_id)),
         "files": _files(files),
+        "bulk_runs": await bulk_runs_of(session, org_id, user_id),
         "audit_log": [{"id": a.id, "created_at": _at(a.created_at), "action": a.action, "target": a.target,
                        "detail": a.detail, "ip": a.ip} for a in audit],
     }  # fmt: skip
