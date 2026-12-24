@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agentcanvas.api import paging
+from agentcanvas.api import idempotency, paging
 from agentcanvas.api.audit import note
 from agentcanvas.api.deps import CurrentUser, attachment, current_user, get_session
 from agentcanvas.db.models import Dataset, DatasetVersion
@@ -33,6 +33,7 @@ async def gated(
 
 
 router = APIRouter(tags=["datasets"], dependencies=[Depends(gated)])
+KEYED = [Depends(idempotency.for_user)]  # they add something, and answer 200
 
 
 def svc(session: AsyncSession = Depends(get_session)) -> DatasetService:
@@ -207,7 +208,7 @@ async def export_dataset(ds_id: str, version: int | None = None, s: DatasetServi
     )
 
 
-@router.post("/datasets/{ds_id}/examples", response_model=DatasetDetail)
+@router.post("/datasets/{ds_id}/examples", response_model=DatasetDetail, dependencies=KEYED)
 async def add_examples(
     ds_id: str, body: ExamplesIn, s: DatasetService = Depends(svc), user: CurrentUser = Depends(current_user)
 ) -> DatasetDetail:
@@ -215,7 +216,11 @@ async def add_examples(
     return await _detail(s, ds_id, v.number)
 
 
-@router.post("/datasets/{ds_id}/examples/from-test-cases", response_model=DatasetDetail)
+@router.post(
+    "/datasets/{ds_id}/examples/from-test-cases",
+    response_model=DatasetDetail,
+    dependencies=[Depends(idempotency.for_user)],
+)
 async def add_test_cases(
     ds_id: str, body: FromTestCasesIn, s: DatasetService = Depends(svc), user: CurrentUser = Depends(current_user)
 ) -> DatasetDetail:
@@ -223,7 +228,9 @@ async def add_test_cases(
     return await _detail(s, ds_id, v.number)
 
 
-@router.post("/datasets/{ds_id}/examples/from-runs", response_model=DatasetDetail)
+@router.post(
+    "/datasets/{ds_id}/examples/from-runs", response_model=DatasetDetail, dependencies=[Depends(idempotency.for_user)]
+)
 async def add_runs(
     ds_id: str, body: FromRunsIn, s: DatasetService = Depends(svc), user: CurrentUser = Depends(current_user)
 ) -> DatasetDetail:
@@ -231,7 +238,7 @@ async def add_runs(
     return await _detail(s, ds_id, v.number)
 
 
-@router.post("/datasets/{ds_id}/import", response_model=DatasetDetail)
+@router.post("/datasets/{ds_id}/import", response_model=DatasetDetail, dependencies=KEYED)
 async def import_examples(
     ds_id: str, body: ImportIn, s: DatasetService = Depends(svc), user: CurrentUser = Depends(current_user)
 ) -> DatasetDetail:

@@ -20,7 +20,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas import i18n
-from agentcanvas.api import idempotency
 from agentcanvas.api.audit import note
 from agentcanvas.api.confined import may_change
 from agentcanvas.api.deps import CurrentUser, current_user, get_session, get_settings_dep, org_permissions
@@ -114,7 +113,6 @@ async def _project_facts(session: AsyncSession, project_id: str) -> recipes.Proj
 
 @router.post(
     "/projects/{project_id}/recipes/{recipe_key}/apply", response_model=RecipeApplied, status_code=201,
-    dependencies=[Depends(idempotency.for_user)],
 )  # fmt: skip
 async def apply_recipe(
     project_id: str,

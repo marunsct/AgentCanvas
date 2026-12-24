@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agentcanvas.api import idempotency, paging
+from agentcanvas.api import paging
 from agentcanvas.api.audit import note
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.api.v1.deployments import checker, gate_failed
@@ -37,7 +37,6 @@ class AbortIn(BaseModel):
     "/deployments/{dep_id}/rollout",
     response_model=RolloutOut,
     status_code=201,
-    dependencies=[Depends(idempotency.for_user)],
 )
 async def start_rollout(
     dep_id: str,

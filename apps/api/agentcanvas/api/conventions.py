@@ -18,6 +18,7 @@ from datetime import UTC, date, datetime, time
 from email.utils import format_datetime
 from typing import Any
 
+from agentcanvas.api.idempotency import CREATED, PARAMETER
 from agentcanvas.api.paging import PAGE_HEADERS
 from agentcanvas.services.ratelimit import SEEN, tightest
 
@@ -112,6 +113,10 @@ def conventions_openapi(doc: dict[str, Any]) -> dict[str, Any]:
             params = op.get("parameters", [])
             query = {p["name"] for p in params if p.get("in") == "query"}
             header = {p["name"].lower() for p in params if p.get("in") == "header"}
+            if method == "post" and "x-org-id" in header and "idempotency-key" not in header:
+                if {str(c) for c in CREATED} & set(responses):  # what `idempotency.for_created` reads
+                    op["parameters"] = [*params, dict(PARAMETER)]
+                    header.add("idempotency-key")
             added: dict[str, Any] = {}
             if method == "get" and "cursor" in query and _array(responses.get("200")):
                 added |= PAGE_HEADERS

@@ -8,6 +8,7 @@ approval notifications (their token) and the sign-in configuration.
 
 from fastapi import APIRouter, Depends
 
+from agentcanvas.api import idempotency
 from agentcanvas.api.confined import environment_policy
 from agentcanvas.api.conventions import RATE_LIMITED
 from agentcanvas.api.deps import current_user, org_scope, role_policy
@@ -93,7 +94,13 @@ from agentcanvas.api.v1 import (
 )
 
 signed_in = APIRouter(
-    dependencies=[Depends(current_user), Depends(role_policy), Depends(org_scope), Depends(environment_policy)]
+    dependencies=[
+        Depends(current_user),
+        Depends(role_policy),
+        Depends(org_scope),
+        Depends(environment_policy),
+        Depends(idempotency.for_created),  # last: a key is claimed only for a request that may be made
+    ]
 )
 signed_in.include_router(auth.router)
 signed_in.include_router(catalog.router)

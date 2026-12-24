@@ -43,8 +43,8 @@ for await (const version of api.iterListVersions(wf.id, { query: { limit: 50 } }
   waits for that one's answer.
 - **Timeouts**: none unless you set `timeoutMs`, for the client (stretched for calls the server holds while it
   works, such as `apiRunWait` and `publish`) or on a call (taken as given).
-- **Idempotency keys**: every request that starts or releases something sends one (yours or a new UUID), the same
-  on each retry.
+- **Idempotency keys**: every request that creates, starts or releases something sends one (yours or a new UUID), the
+  same on each retry.
 - **Rate limits**: `api.rateLimit` is the last answer's `RateLimit-*` headers.
 - **Errors**: an error answer throws `ApiError` (`status`, `code`, `title`, `detail`, `errors`, `retryAfter`,
   `problem`).

@@ -1,4 +1,4 @@
-"""`Idempotency-Key` on the requests that start or release something (DEV-3, docs/user-guide/api.md#retries).
+"""`Idempotency-Key` on the requests that create, start or release something (DEV-3, docs/user-guide/api.md#retries).
 
 A client that sends a POST and loses the answer (a timeout, a dropped connection) cannot know whether it was done.
 With an `Idempotency-Key` header (any unique value up to 255 printable characters, a UUID say) it can send the same
@@ -11,16 +11,20 @@ request again: the server does it once, and a retry gets the first answer again,
 | seen with the same request, still being done  | 409 `idempotency-key-in-use`, `Retry-After: 1`               |
 | seen with another request (method, path, body) | 422 `idempotency-key-reused`                                |
 
-Keys belong to the caller: a person or service account (`user:<id>`), a deployment's key holders or one signed-in
+Keys belong to the caller: a person or service account (`user:<id>`, for an API token with its limits, so a narrower
+one never gets a wider one's answer), a deployment's key holders or one signed-in
 end user of it (`deployment:<id>:<who>`), a webhook (`hook:<id>`). Another caller's key never matches. An answer that
 is not a success (4xx, 5xx) is not kept: nothing was done, so the retry runs again. An answer is kept encrypted with
-the organisation's data key (it can hold a run's output, or a new deployment key); one over `MAX_KEPT_BYTES` is not
+the organisation's data key (it can hold a run's output, or a new key or token, which is shown once: a lost answer is
+when its retry needs it most, and only the same caller with the same request gets it, for a day; the audit log says it
+was `replayed`); one over `MAX_KEPT_BYTES` is not
 kept, and its retries answer 409. The server doing a request says so every `RENEW_EVERY` (a publish that runs test
 cases can take longer than `STALE`); one not heard of for `STALE` was lost with its server, and a retry takes it over.
 
-How it fits together: a route calls `begin` once it knows its caller (the `for_user` dependency does it for signed-in
-routes); `begin` claims the key or answers from what is kept. The `Idempotency` middleware then holds the route's
-answer until it is kept, so a retry that comes as soon as the answer arrives finds it.
+How it fits together: `for_created` runs on every signed-in route and takes the key of each POST that answers 201 or
+202, so a new one needs nothing; other signed-in routes ask for it with the `for_user` dependency; the public ones call
+`begin` once they know their caller. `begin` claims the key or answers from what is kept. The `Idempotency` middleware
+then holds the route's answer until it is kept, so a retry that comes as soon as the answer arrives finds it.
 """
 
 from __future__ import annotations
@@ -28,6 +32,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hashlib
+import json
 import re
 from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
@@ -39,7 +44,9 @@ from fastapi import Depends, FastAPI, Header, Request
 from fastapi.responses import Response
 from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
+from starlette.datastructures import UploadFile
 
+from agentcanvas.api.audit import note
 from agentcanvas.api.deps import CurrentUser, current_user
 from agentcanvas.db import rls
 from agentcanvas.db.models import IdempotencyKey
@@ -98,12 +105,23 @@ class _Served:
 _SERVED: ContextVar[_Served | None] = ContextVar("agentcanvas_idempotency", default=None)
 
 
+PATTERN = r"^[\x20-\x7e]+$"
+HELP = (
+    "any unique value (a UUID): a retry with the same key and request is done once, and answers "
+    "the first answer again (`Idempotency-Replayed: true`) for 24 hours"
+)
+# the header as the OpenAPI document declares it on the routes `for_created` covers: what `_key_header` declares
+PARAMETER: dict[str, Any] = {
+    "name": HEADER, "in": "header", "required": False, "description": HELP,
+    "schema": {
+        "anyOf": [{"type": "string", "minLength": 1, "maxLength": 255, "pattern": PATTERN}, {"type": "null"}],
+        "description": HELP, "title": HEADER,
+    },
+}  # fmt: skip
+
+
 def _key_header() -> Any:
-    return Header(
-        None, alias=HEADER, min_length=1, max_length=255, pattern=r"^[\x20-\x7e]+$",
-        description="any unique value (a UUID): a retry with the same key and request is done once, and answers "
-        "the first answer again (`Idempotency-Replayed: true`) for 24 hours",
-    )  # fmt: skip
+    return Header(None, alias=HEADER, min_length=1, max_length=255, pattern=PATTERN, description=HELP)
 
 
 def accepts_key(idempotency_key: str | None = _key_header()) -> None:
@@ -117,16 +135,33 @@ async def for_user(
 ) -> None:
     """A dependency for signed-in routes: the key belongs to the person or service account calling."""
     if idempotency_key is not None:
-        await begin(request, user.org_id, f"user:{user.id}")
+        await begin(request, user.org_id, caller_of(user))
 
 
-async def begin(
-    request: Request, org: str | Callable[[], Awaitable[str | None]], scope: str, parts: list[bytes] | None = None
-) -> None:
+def caller_of(user: CurrentUser) -> str:
+    """Whose key it is. A token's limits are part of it (what a route refuses a narrower token it must not get from
+    here), the token itself is not: a workload that renewed its token between two tries is the same caller."""
+    if user.token_id is None:
+        return f"user:{user.id}"
+    limits = (user.scopes, user.token_projects, user.token_environments)
+    held = json.dumps([user.token_role, *(sorted(x) if x is not None else None for x in limits)])
+    return f"user:{user.id}:token:{hashlib.sha256(held.encode()).hexdigest()[:16]}"
+
+
+CREATED = (201, 202)
+
+
+async def for_created(request: Request, user: CurrentUser = Depends(current_user)) -> None:
+    """Every signed-in POST that creates or starts something (it answers 201 or 202) takes a key. Runs last of the
+    signed-in routes' checks (api/v1/__init__.py); `conventions_openapi` declares the header where this reads it."""
+    if request.method == "POST" and getattr(request.scope.get("route"), "status_code", None) in CREATED:
+        await begin(request, user.org_id, caller_of(user))
+
+
+async def begin(request: Request, org: str | Callable[[], Awaitable[str | None]], scope: str) -> None:
     """Claim the request's `Idempotency-Key` for the caller `scope` in organisation `org` (or what finds it, called
     only when a key was sent). Raises `Replayed` with the kept answer, `KeyReused` (422) or `KeyInUse` (409). Nothing
-    without a key, or outside the app's middleware. `parts`: what tells the request apart in place of its body, for a
-    route that read its body already (a file upload's form: its stream is gone)."""
+    without a key, or outside the app's middleware."""
     key = request.headers.get(HEADER)
     served = _SERVED.get()
     if key is None or served is None or served.claim is not None:
@@ -136,18 +171,41 @@ async def begin(
     org_id = org if isinstance(org, str) else await org()
     if not org_id:
         return
-    digest = await fingerprint(request, parts)
+    digest = await fingerprint(request)
     store = store_of(request.app)
     served.claim = await store.claim(org_id, scope, key, digest)
     served.renewing = asyncio.create_task(store.keep_claimed(served.claim))
 
 
-async def fingerprint(request: Request, parts: list[bytes] | None = None) -> str:
+async def fingerprint(request: Request) -> str:
     h = hashlib.sha256()
-    body = [await request.body()] if parts is None else parts
+    body = await _sent(request)
     for part in (request.method.encode(), request.url.path.encode(), request.url.query.encode(), *body):
         h.update(len(part).to_bytes(8, "big") + part)
     return h.hexdigest()
+
+
+async def _sent(request: Request) -> list[bytes]:
+    """What the request sent: its body, or, when its form was read already (an upload), each field and file."""
+    try:
+        return [await request.body()]
+    except RuntimeError:  # the stream is gone: Starlette keeps the form it read
+        out = []
+        for name, value in (await request.form()).multi_items():
+            if isinstance(value, str):
+                out += [name.encode(), b"field", value.encode()]
+            else:
+                out += [name.encode(), b"file " + (value.filename or "").encode(), await _digest(value)]
+        return out
+
+
+async def _digest(upload: UploadFile) -> bytes:
+    h = hashlib.sha256()
+    await upload.seek(0)
+    while chunk := await upload.read(1024 * 1024):
+        h.update(chunk)
+    await upload.seek(0)  # the route reads it from the start
+    return h.digest()
 
 
 def store_of(app: Any) -> IdempotencyStore:
@@ -346,8 +404,9 @@ async def _keep(
 def install(app: FastAPI) -> None:
     """The middleware, and the answer a replay sends."""
 
-    async def _replayed(_: Request, exc: Exception) -> Response:
+    async def _replayed(request: Request, exc: Exception) -> Response:
         assert isinstance(exc, Replayed)
+        note(request, replayed=True)  # nothing was done again, but the answer (a new key, say) was given again
         return exc.response
 
     app.add_exception_handler(Replayed, _replayed)

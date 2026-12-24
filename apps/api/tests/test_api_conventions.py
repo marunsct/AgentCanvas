@@ -115,8 +115,14 @@ BARE_ARRAYS = set(SHORT) | {
     "/v1/memory/namespaces",
     "/v1/memory/items",
 }
-# the requests that start or release something take an Idempotency-Key
+# the requests that start or release something take an Idempotency-Key; so does every signed-in POST that answers 201 or
+# 202, with nothing to add here (api/idempotency.py for_created)
 KEYED = {
+    ("post", "/v1/datasets/{ds_id}/examples"),
+    ("post", "/v1/datasets/{ds_id}/examples/from-test-cases"),
+    ("post", "/v1/datasets/{ds_id}/examples/from-runs"),
+    ("post", "/v1/datasets/{ds_id}/import"),
+    ("post", "/v1/annotation-queues/{aq_id}/items"),
     ("post", "/v1/deployments/{dep_id}/runs"),
     ("post", "/v1/deployments/{dep_id}/runs/wait"),
     ("post", "/v1/deployments/{dep_id}/threads/{thread_id}/resume"),
@@ -202,12 +208,29 @@ def test_older_page_parameters_are_deprecated_not_gone(doc):
 
 def test_the_requests_that_start_or_release_take_an_idempotency_key(doc):
     ops = {(m, p): op for m, p, op in _ops(doc)}
-    for key in KEYED:
+    creating = {
+        key
+        for key, op in ops.items()
+        if key[0] == "post" and {"201", "202"} & set(op["responses"]) and "X-Org-Id" in str(op.get("parameters"))
+    }
+    assert len(creating) > 60, "the signed-in requests that create something"
+    for key in KEYED | creating:
         op = ops[key]
         headers = {p["name"] for p in op.get("parameters", []) if p.get("in") == "header"}
         assert "Idempotency-Key" in headers, key
         ok = [r for code, r in op["responses"].items() if code.startswith("2")]
         assert ok and all("Idempotency-Replayed" in r.get("headers", {}) for r in ok), key
+
+
+def test_the_document_and_the_server_agree_on_which_requests_take_a_key(doc):
+    """The header is declared by `conventions_openapi` and read by `for_created`: the same routes, the same schema as
+    where a route declares it itself."""
+    declared = {}
+    for method, path, op in _ops(doc):
+        for p in op.get("parameters", []):
+            if p["name"] == "Idempotency-Key":
+                declared[(method, path)] = p
+    assert declared[("post", "/v1/projects")] == declared[("post", "/v1/workflows/{wf_id}/publish")]
 
 
 def test_counted_calls_declare_429_and_the_rate_limit_headers(doc):

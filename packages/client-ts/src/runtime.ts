@@ -7,8 +7,8 @@
  * - retries: a request that was not done is sent again (a 429 after its `Retry-After`, a 409
  *   `idempotency-key-in-use`); a 502, 503 or 504, or a network failure, only when that is safe (GET, PUT, DELETE, or
  *   a request with an `Idempotency-Key`);
- * - idempotency keys: every request that starts or releases something carries one (the caller's or a new UUID), the
- *   same on each retry, so the server does it once;
+ * - idempotency keys: every request that creates, starts or releases something carries one (the caller's or a new
+ *   UUID), the same on each retry, so the server does it once;
  * - keys in use: a retry that finds the first request still being done waits for that one's answer (as long as the
  *   operation may take, at least 11 minutes; `retry.maxInUseMs` changes it);
  * - timeouts: none unless asked for (`timeoutMs`, the client's or the call's). The client's is stretched for an

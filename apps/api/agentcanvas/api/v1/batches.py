@@ -20,7 +20,6 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agentcanvas.api import idempotency
 from agentcanvas.api.audit import note
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.api.paging import check_cursor, cursor_query, int_cursor
@@ -151,9 +150,7 @@ async def preview_batch(
     return batch_runs.preview(f.wf, await _table(request, data, sheet))
 
 
-@router.post(
-    "/apps/{app_id}/batches", response_model=BatchOut, status_code=201, dependencies=[Depends(idempotency.accepts_key)]
-)
+@router.post("/apps/{app_id}/batches", response_model=BatchOut, status_code=201)
 async def start_batch(
     app_id: str,
     request: Request,
@@ -172,11 +169,6 @@ async def start_batch(
     f = await _open(request, session, user, app_id)
     _bulk_form(f)
     data = await read_upload(file, file_service(request, session))
-    # a retry with the same key and the same file, mapping and concurrency gets the first answer (DEV-3); the form
-    # was read already, so these tell the request apart instead of its body
-    parts = [data, (file.filename or "").encode(), (mapping or "").encode(), str(concurrency).encode()]
-    parts += [sheet.encode()] if sheet else []
-    await idempotency.begin(request, user.org_id, f"user:{user.id}", parts)
     table = await _table(request, data, sheet)
     chosen = _mapping(mapping, f.wf, table)
     values = batch_runs.inputs(f.wf, table, chosen)

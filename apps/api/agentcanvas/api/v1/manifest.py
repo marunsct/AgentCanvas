@@ -255,9 +255,7 @@ async def apply_manifest(
     return ManifestApplyOut(plan_hash=p.hash, applied=applied, skipped=_skipped(p))
 
 
-@router.post(
-    "/projects/import", response_model=ManifestImportOut, status_code=201, dependencies=[Depends(idempotency.for_user)]
-)
+@router.post("/projects/import", response_model=ManifestImportOut, status_code=201)
 async def import_project(
     body: ManifestImportIn,
     request: Request,

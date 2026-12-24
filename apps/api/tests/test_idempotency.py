@@ -206,3 +206,84 @@ async def test_expired_keys_are_swept(app, store):
     await store.sweep(now + idempotency.KEEP_FOR + timedelta(seconds=1))
     async with app.state.db.sessionmaker() as s:
         assert await s.scalar(select(func.count()).select_from(IdempotencyKey)) == 0
+
+
+# ------------------------------------------------------------------- everything signed in that creates something ----
+async def _count(app, model) -> int:
+    async with app.state.db.sessionmaker() as s:
+        return await s.scalar(select(func.count()).select_from(model)) or 0
+
+
+async def test_whatever_creates_something_is_done_once(app, api_client):
+    """Routes that say nothing about keys themselves: a project, a workflow, a trigger, an example (200), a file."""
+    wf = await make_greeter(api_client)
+    ds = (await api_client.post(f"/v1/workflows/{wf}/datasets", json={"name": "d"})).json()["id"]
+    kb = (await api_client.post(f"{P}/knowledge", json={"name": "k"})).json()["id"]
+    calls = [
+        ("/v1/projects", {"json": {"name": "Once"}}),
+        (f"{P}/workflows", {"json": {"name": "Once"}}),
+        (f"/v1/workflows/{wf}/triggers", {"json": {"kind": "webhook", "config": {}}}),
+        (f"/v1/workflows/{wf}/versions", {"json": {"message": "one"}}),
+        (f"/v1/datasets/{ds}/examples", {"json": {"examples": [{"input": {"who": "Ada"}}]}}),
+        (f"/v1/knowledge/{kb}/documents", {"files": {"files": ("a.txt", b"Hello there", "text/plain")}}),
+    ]
+    for n, (url, sent) in enumerate(calls):
+        key = {"Idempotency-Key": f"once-{n}"}
+        first = await api_client.post(url, headers=key, **sent)
+        assert first.status_code in (200, 201), (url, first.text)
+        again = await api_client.post(url, headers=key, **sent)
+        assert again.headers.get("idempotency-replayed") == "true", url
+        assert (again.status_code, again.json()) == (first.status_code, first.json()), url
+    names = [p["name"] for p in (await api_client.get("/v1/projects")).json()]
+    assert names.count("Once") == 1
+    assert len((await api_client.get(f"/v1/workflows/{wf}/triggers")).json()) == 1
+    assert len((await api_client.get(f"/v1/knowledge/{kb}/documents")).json()) == 1
+
+
+async def test_another_file_with_the_same_key_is_another_request(api_client):
+    kb = (await api_client.post(f"{P}/knowledge", json={"name": "k"})).json()["id"]
+    url, key = f"/v1/knowledge/{kb}/documents", {"Idempotency-Key": "file-1"}
+    one = await api_client.post(url, headers=key, files={"files": ("a.txt", b"Hello there", "text/plain")})
+    assert one.status_code == 201, one.text
+    for other in (("a.txt", b"Hello THERE", "text/plain"), ("b.txt", b"Hello there", "text/plain")):
+        r = await api_client.post(url, headers=key, files={"files": other})
+        assert r.status_code == 422 and r.json()["type"].endswith("/idempotency-key-reused"), r.text
+
+
+async def test_a_secret_shown_once_is_kept_encrypted_and_its_replay_is_in_the_audit_log(app, api_client):
+    dep, _ = await published(api_client)
+    shown = [
+        ("/v1/me/tokens", {"name": "ci", "role": "viewer"}, "token"),
+        (f"/v1/deployments/{dep}/keys", {"name": "ci"}, "api_key"),
+        ("/v1/org/webhooks", {"url": "https://hooks.example.com/x", "types": ["gate.failed"]}, "secret"),
+    ]
+    for url, body, field in shown:
+        key = {"Idempotency-Key": f"secret-{field}"}
+        first = await api_client.post(url, json=body, headers=key)
+        assert first.status_code == 201, first.text
+        again = await api_client.post(url, json=body, headers=key)
+        assert again.json()[field] == first.json()[field]  # a lost answer is not a lost key
+        async with app.state.db.sessionmaker() as s:
+            row = await s.scalar(select(IdempotencyKey).where(IdempotencyKey.key == f"secret-{field}"))
+            assert row is not None and first.json()[field].encode() not in row.body_enc
+            assert first.json()[field] not in json.dumps(row.headers)
+    log = (await api_client.get("/v1/org/audit")).json()
+    replays = [e["action"] for e in log if e["detail"].get("replayed")]
+    assert sorted(replays) == ["create_deployment_key", "create_token", "create_webhook"]
+
+
+async def test_a_narrower_token_does_not_get_a_wider_ones_answer(api_client):
+    """What a route refuses an API token (making another one), the kept answer of its owner does not give away."""
+    body, key = {"name": "mine", "role": "builder"}, {"Idempotency-Key": "shared-uuid"}
+    made = await api_client.post("/v1/me/tokens", json=body, headers=key)
+    assert made.status_code == 201
+    r = await api_client.post("/v1/me/tokens", json=body, headers={**bearer(made.json()["token"]), **key})
+    assert r.status_code == 403 and "idempotency-replayed" not in r.headers
+
+
+async def test_a_request_refused_by_its_role_claims_no_key(app, api_client):
+    token = (await api_client.post("/v1/me/tokens", json={"name": "v", "role": "viewer"})).json()["token"]
+    before = await _count(app, IdempotencyKey)
+    headers = {**bearer(token), "Idempotency-Key": "no"}
+    assert (await api_client.post("/v1/projects", json={"name": "x"}, headers=headers)).status_code == 403
+    assert await _count(app, IdempotencyKey) == before
