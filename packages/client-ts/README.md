@@ -1,0 +1,61 @@
+# @agentcanvas/client (TypeScript)
+
+A TypeScript client for the AgentCanvas API: one method per endpoint, with the types of every request and answer
+body. It is generated from `packages/ir-schema/openapi.json` by `apps/api/scripts/gen_clients.py` (`make clients`,
+which `make schema` runs), so each release's client matches that release's API. It has no dependencies: it needs
+`fetch`, `crypto.randomUUID` and web streams (Node.js 22.18+, Deno, Bun, browsers).
+
+Not on npm yet (the package is `private`): copy `packages/client-ts` from the release your server runs, or point
+your package manager at that folder. The sources are TypeScript that Node.js 22.18+ runs as is (type stripping);
+bundlers and `tsc` take them too (`allowImportingTsExtensions`).
+
+## Use
+
+```ts
+import { AgentCanvasClient, ApiError } from "@agentcanvas/client";
+
+const api = new AgentCanvasClient({ baseUrl: "https://agentcanvas.example.com/api", token: "act_…" });
+const wf = await api.getWorkflow("wf_1");
+for await (const version of api.iterListVersions(wf.id, { query: { limit: 50 } })) {
+  console.log(version.semver, version.message);
+}
+```
+
+- **Address and credentials.** `baseUrl` and `token` default to `AGENTCANVAS_URL` and `AGENTCANVAS_TOKEN` where
+  there is a `process.env`. `token` can be a function, asked before each request (a token that renews). `orgId`
+  sends `X-Org-Id`.
+- **Names.** A method is named after its endpoint's function on the server, in camelCase: `getWorkflow`,
+  `publish`, `apiRunWait`. Path parameters are arguments, the body comes next, and the last argument holds the
+  `query`, header parameters (`ifMatch`), `idempotencyKey`, `headers` and an AbortSignal (`signal`).
+- **Types.** Every body type is exported (`import type { WorkflowOut } from "@agentcanvas/client"`).
+
+## What it does for you
+
+- **Retries**: a `429` after its `Retry-After`, a `409` `idempotency-key-in-use`; a `502`, `503`, `504` or a
+  network failure only for a GET, PUT or DELETE or a request with an `Idempotency-Key`. `retry: { attempts,
+  backoffMs, maxBackoffMs, maxWaitMs }` changes it.
+- **Idempotency keys**: every request that starts or releases something sends one (yours or a new UUID), the same
+  on each retry.
+- **Rate limits**: `api.rateLimit` is the last answer's `RateLimit-*` headers.
+- **Errors**: an error answer throws `ApiError` (`status`, `code`, `title`, `detail`, `errors`, `retryAfter`,
+  `problem`).
+- **Pages**: each list that pages has an `iter…` method, an async generator over every item.
+- **Events**: streaming endpoints answer an `EventStream`, an async iterable of server-sent events:
+
+  ```ts
+  const stream = await api.apiRunStream("dep_1", { input: { question: "…" } });
+  for await (const event of stream) console.log(event.json());
+  ```
+
+  A run asked not to stream answers JSON instead, in `stream.result`.
+- **Anything else**: `api.request("GET", "/v1/…", { query })` and `api.stream(...)` call any route.
+
+## Working on it
+
+`src/client.ts`, `src/schema.ts` and `package.json` are generated: change the API (or
+`apps/api/scripts/gen_clients.py`) and run `make clients`. `src/runtime.ts` and `src/index.ts` are written by hand.
+The checks use the web app's TypeScript and Vitest (`cd apps/web && pnpm install` first):
+
+```bash
+cd apps/web && pnpm exec tsc -p ../../packages/client-ts && pnpm exec vitest run --root ../../packages/client-ts
+```

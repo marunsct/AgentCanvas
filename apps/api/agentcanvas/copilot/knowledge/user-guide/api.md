@@ -23,6 +23,45 @@ curl -H "Authorization: Bearer act_…" https://<your AgentCanvas>/api/v1/openap
 Open the file in any OpenAPI viewer (Swagger Editor, Redocly, Postman, Insomnia) or generate a client from it
 (openapi-generator, orval, openapi-typescript). Settings › You › About shows which release a server runs.
 
+## Client libraries
+
+The repository has a Python and a TypeScript client, generated from that document for each release: one method per
+endpoint, with the types of every body. They follow the conventions on this page for you: the token, retries with
+one `Idempotency-Key` per request, `Retry-After`, the `RateLimit-*` headers, problem documents as errors, page
+iterators and server-sent events.
+
+| Client | Where | Needs |
+|---|---|---|
+| Python, `agentcanvas_client` | `packages/client-python` | Python 3.11+ and httpx |
+| TypeScript, `@agentcanvas/client` | `packages/client-ts` | `fetch`: Node.js 22.18+, Deno, Bun or a browser |
+
+They are not on PyPI or npm yet: install from a checkout of the release you run
+(`pip install ./packages/client-python`), or copy the package into your project.
+
+```python
+from agentcanvas_client import ApiError, Client
+
+with Client("https://<your AgentCanvas>/api", token="act_…") as api:  # or AGENTCANVAS_URL, AGENTCANVAS_TOKEN
+    for version in api.iter_list_versions("wf_1", limit=50):  # every page
+        print(version["semver"], version["message"])
+    try:
+        result = api.api_run_wait("dep_1", {"input": {"question": "…"}})  # retried safely, with one key
+    except ApiError as e:
+        print(e.status, e.code, e.detail)  # the problem document
+```
+
+```ts
+import { AgentCanvasClient } from "@agentcanvas/client";
+
+const api = new AgentCanvasClient({ baseUrl: "https://<your AgentCanvas>/api", token: process.env.AGENTCANVAS_TOKEN });
+const stream = await api.apiRunStream("dep_1", { input: { question: "…" } });
+for await (const event of stream) console.log(event.json());
+```
+
+In CI, a job with its own identity token (GitHub Actions, a Kubernetes service account) needs no stored secret:
+`Client.from_workload_identity(service_account_id="sa_…", subject_token=…)` trades it for a one-hour service-account
+token ([Service accounts](accounts.md#service-accounts)). Each package's README has the rest.
+
 ## Addresses and sign-in
 
 - **Base address.** Through the web server (every production setup) the API is under `/api/`:

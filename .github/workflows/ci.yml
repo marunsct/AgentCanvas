@@ -32,6 +32,9 @@ jobs:
       - run: uv run pyright
       - run: uv run lint-imports
       - run: uv run python scripts/export_ir_schema.py && git diff --exit-code ../../packages/ir-schema agentcanvas/copilot/knowledge/user-guide
+      # the API clients, generated from that openapi.json (make clients): committed as generated, and type-checked
+      - run: uv run python scripts/gen_clients.py && git diff --exit-code ../../packages/client-python ../../packages/client-ts
+      - run: uv run ruff check ../../packages/client-python --config pyproject.toml && uv run pyright -p ../../packages/client-python
 
   api:
     runs-on: ubuntu-latest
@@ -160,6 +163,8 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test
+      - name: TypeScript API client (packages/client-ts), with this app's TypeScript and Vitest
+        run: pnpm exec tsc -p ../../packages/client-ts && pnpm exec vitest run --root ../../packages/client-ts
       - run: pnpm build
 
   audit:
