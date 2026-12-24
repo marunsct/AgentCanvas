@@ -103,6 +103,38 @@ and are masked as `***` in run events, traces and error messages, also when they
   provider's models automatically. See [Models and API keys](models.md).
 - In scripts and custom widgets: `from agentcanvas.sdk import secret` then `secret("NAME")`.
 
+### A value per environment
+
+A secret has a value for **every environment**, and may have its **own value in an environment**: pick **Only prod**
+(or another environment) beside the value. The table shows, for each name, the value for every environment and each
+environment's own. A deployment's runs, and the runs of its triggers, use their environment's own value where it has
+one, and the value for every environment otherwise. So prod can call your CRM with the production key while dev uses
+a test key, with the same `{"$secret": "CRM_TOKEN"}` in the workflow. Deleting an environment's own value makes its
+runs use the value for every environment again.
+
+The draft, and test runs in the editor, use the values for every environment. Someone who may publish can try the
+draft with an environment's values (`"environment": "staging"` when starting a run through the API), but only in an
+environment that takes the draft without approval: an environment whose release rule asks for approvals, or takes
+versions only by promotion, keeps its values for its deployments.
+
+Every value of every environment is masked in run events, conversations, traces and logs, whichever environment a
+run used.
+
+## Variables
+
+**Settings › Project › Variables** keeps plain settings that differ between environments, such as the address of
+your CRM, a region or an account number. It is a table: one row per variable, a column for every environment and one
+per environment. Type the value for every environment, and a value in an environment's column only where it needs
+its own; an empty cell uses the value for every environment. **Save** keeps the row's changes.
+
+- In widget settings, where a secret reference works (an HTTP tool's or app connector's headers, an app connector's
+  environment): `{"$var": "CRM_URL"}`.
+- Names are `UPPER_SNAKE_CASE`. Values are shown to everyone in the project and are not masked, so a name that says it
+  holds a key or a password (`…_KEY`, `…_TOKEN`, `…_SECRET`, `…_PASSWORD`) is refused: keep those as secrets.
+- Publishing checks that every variable a workflow uses has a value in the environment it goes to (see
+  [Publish](publish.md#publish)). An export reads each variable from its own environment variable of the same name
+  and lists it in `.env.example`.
+
 ## Sandbox
 
 Workspace code runs where the server is configured to run it (`AGENTCANVAS_SCRIPT_EXECUTION`): in the API process

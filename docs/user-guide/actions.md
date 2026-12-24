@@ -175,6 +175,12 @@ last test went.
 A step names its connection by name. Renaming or deleting a connection makes the steps that name it fail the check
 **E131** until they are changed.
 
+A connection is for **every environment**, or for **one environment only** (**Environment** in the form, chosen when
+you add it). A deployment's runs use their environment's own connection of a name where there is one, and the one for
+every environment otherwise: add *Alerts* for every environment pointing at a test channel, and *Alerts* only for
+prod pointing at the real one, and the same Post message step posts to the right place in each. The draft uses the
+connections for every environment. Publishing checks the connections of the environment it goes to.
+
 ## Check before you send AI-written text
 
 When a step that acts sends a field an AI step wrote, with no **Ask for approval** step between them, the workflow
