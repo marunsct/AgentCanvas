@@ -138,11 +138,31 @@ def test_the_release_workflow_publishes_only_from_a_tag_and_signs_what_it_publis
     assert "scripts/release.py notes" in yaml.safe_dump(jobs["github-release"])
 
 
+def test_the_release_attaches_the_clients_and_the_command_line_and_publishes_them_to_no_registry():
+    jobs = _workflow("release.yml")["jobs"]
+    steps = jobs["packages"]["steps"]
+    assert "if" not in jobs["packages"]  # a dry run builds them too
+    assert any(s.get("run") == "scripts/build-packages.sh --out dist/packages" for s in steps)
+    attested = next(s for s in steps if "attest-build-provenance" in s.get("uses", ""))
+    assert attested["with"]["subject-path"] == "dist/packages/*"
+    assert attested["if"] == "needs.check.outputs.publish == 'true'"
+    kept = next(s for s in steps if "upload-artifact" in s.get("uses", ""))["with"]["name"]
+    release_job = jobs["github-release"]
+    download = next(s for s in release_job["steps"] if "download-artifact" in s.get("uses", ""))
+    assert kept in download["with"]["pattern"].strip("{}").split(",") and "packages" in release_job["needs"]
+    everything = (ROOT / ".github/workflows/release.yml").read_text() + (ROOT / "scripts/build-packages.sh").read_text()
+    for publishing in ("npm publish", "uv publish", "twine", "pypi-publish"):
+        assert publishing not in everything, publishing
+    names = release.notes(ROOT, version := release.current(ROOT))
+    for file in (f"agentcanvas_client-{version}", f"agentcanvas_cli-{version}", f"agentcanvas-client-{version}.tgz"):
+        assert file in names, file
+
+
 def test_pull_requests_run_the_release_dry_run_and_lint_the_workflows():
     job = _workflow("ci.yml")["jobs"]["release-dry-run"]
     assert any(s.get("run") == "scripts/ci-release.sh" for s in job["steps"])
     script = (ROOT / "scripts" / "ci-release.sh").read_text()
-    for needed in ("release.py check", "release.py notes", "airgap-bundle.sh", "--dry-run", "actionlint"):
+    for needed in ("release.py check", "release.py notes", "airgap-bundle.sh", "build-packages.sh", "actionlint"):
         assert needed in script, needed
     assert "s_release() { scripts/ci-release.sh; }" in (ROOT / "scripts" / "ci-local.sh").read_text()
 

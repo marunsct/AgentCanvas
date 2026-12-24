@@ -60,7 +60,7 @@ List Workflows
 |---|---|---|---|---|
 | `project_id` | path | string | yes |  |
 | `limit` | query | integer |  |  |
-| `cursor` | query | string or null |  |  |
+| `cursor` | query | string or null |  | where the page starts: the previous page's next cursor (opaque) |
 
 | Answer | Meaning | Body |
 |---|---|---|
@@ -73,10 +73,12 @@ An empty workflow, or one from a template with what the template brings beside i
 
 - **Sign-in:** permission `workflow.edit` (built-in roles from builder up)
 - **Clients:** Python `create_workflow`, TypeScript `createWorkflow`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `project_id` | path | string | yes |  |
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`CreateWorkflow`](schemas.md#createworkflow)
 
@@ -87,7 +89,7 @@ An empty workflow, or one from a template with what the template brings beside i
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`WorkflowOut`](schemas.md#workflowout) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`WorkflowOut`](schemas.md#workflowout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `POST /v1/projects/{project_id}/workflows/agent-spec` { #import_agent_spec }
@@ -96,10 +98,12 @@ A new workflow from an Open Agent Spec flow or agent.
 
 - **Sign-in:** permission `workflow.edit` (built-in roles from builder up)
 - **Clients:** Python `import_agent_spec`, TypeScript `importAgentSpec`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `project_id` | path | string | yes |  |
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`AgentSpecImport`](schemas.md#agentspecimport)
 
@@ -110,7 +114,7 @@ A new workflow from an Open Agent Spec flow or agent.
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`AgentSpecImported`](schemas.md#agentspecimported) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`AgentSpecImported`](schemas.md#agentspecimported) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `POST /v1/projects/{project_id}/workflows/import` { #import_file }
@@ -121,10 +125,12 @@ switched off.
 
 - **Sign-in:** permission `workflow.edit` (built-in roles from builder up)
 - **Clients:** Python `import_file`, TypeScript `importFile`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `project_id` | path | string | yes |  |
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`ImportFile`](schemas.md#importfile)
 
@@ -136,7 +142,7 @@ switched off.
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`Imported`](schemas.md#imported) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`Imported`](schemas.md#imported) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `GET /v1/workflows/{wf_id}` { #get_workflow }
@@ -387,10 +393,12 @@ A copy of the draft and its layout in the same project (not its versions, runs o
 
 - **Sign-in:** permission `workflow.edit` (built-in roles from builder up)
 - **Clients:** Python `duplicate_workflow`, TypeScript `duplicateWorkflow`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `wf_id` | path | string | yes |  |
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`DuplicateIn`](schemas.md#duplicatein)
 
@@ -400,7 +408,7 @@ A copy of the draft and its layout in the same project (not its versions, runs o
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`WorkflowOut`](schemas.md#workflowout) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`WorkflowOut`](schemas.md#workflowout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `PUT /v1/workflows/{wf_id}/layout` { #set_layout }

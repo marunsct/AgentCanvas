@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agentcanvas.api import idempotency, paging
+from agentcanvas.api import paging
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.db.models import Deployment, EvalAlert, Evaluator, OnlineEvaluator, Run, RunScore
 from agentcanvas.db.repositories import LIGHT_RUN
@@ -241,7 +241,6 @@ class BackfillOut(BaseModel):
     "/deployments/{dep_id}/scores/backfill",
     response_model=BackfillOut,
     status_code=202,
-    dependencies=[Depends(idempotency.for_user)],
 )
 async def backfill_scores(
     dep_id: str, body: BackfillIn, request: Request, session: AsyncSession = Depends(get_session)

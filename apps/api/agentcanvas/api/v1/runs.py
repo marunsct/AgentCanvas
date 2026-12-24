@@ -27,6 +27,7 @@ from agentcanvas import i18n
 from agentcanvas.adapters.spi import ThreadStateAbility, require, supports
 from agentcanvas.api import paging
 from agentcanvas.api.audit import note, payload_hash, record_one
+from agentcanvas.api.confined import may_change
 from agentcanvas.api.deps import (
     CurrentUser,
     current_user,
@@ -137,6 +138,7 @@ async def _run_as(session: AsyncSession, user: CurrentUser, environment: str | N
     environment = await require_environment(session, user.org_id, environment)
     if environment is None:
         return None
+    may_change(user, environment)  # a token confined to other environments could not publish the draft here either
     if "deployment.publish" not in (user.permissions or frozenset()):
         raise Forbidden(f"running as {environment} needs the permission to publish ('deployment.publish')")
     rule = await ReleaseService(session).rule(user.org_id, environment)
@@ -647,7 +649,7 @@ async def list_threads(
             .where(Thread.id == cursor, Project.org_id == user.org_id, seen)
         )
         if known is None:
-            raise InvalidInput(f"unknown cursor '{cursor}'")
+            raise paging.unknown(cursor)
         # compared in SQL, not through a bound value: SQLite keeps CURRENT_TIMESTAMP as text a datetime never equals
         after = select(Thread.created_at).where(Thread.id == cursor).scalar_subquery()
         q = q.where(or_(Thread.created_at < after, and_(Thread.created_at == after, Thread.id < cursor)))
@@ -767,7 +769,13 @@ async def thread_history(
     async with _code(r, wf, target):
         res = r.resources(thread_id, wf)
         with own.using(await own.of_workflow(session, wf)):
-            found = await _travel(r, wf).history(wf, thread_id, res, limit + 1, include_values, before=pages.cursor)
+            travel = _travel(r, wf)
+            if (
+                pages.cursor
+                and (await travel.get_state(wf, thread_id, res, pages.cursor)).checkpoint_id != pages.cursor
+            ):
+                raise paging.unknown(pages.cursor)
+            found = await travel.history(wf, thread_id, res, limit + 1, include_values, before=pages.cursor)
     items = pages.page(found, lambda c: c.checkpoint_id)
     out = [{k: v for k, v in c.__dict__.items() if include_values or k != "values"} for c in items]
     return hide_secrets(out, _secrets(res))

@@ -202,10 +202,12 @@ downtime: make a new one, move the callers to it, then revoke the old one.
 
 - **Sign-in:** permission `deployment.manage` (built-in roles from builder up)
 - **Clients:** Python `create_deployment_key`, TypeScript `createDeploymentKey`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `dep_id` | path | string | yes |  |
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`KeyIn`](schemas.md#keyin)
 
@@ -216,7 +218,7 @@ downtime: make a new one, move the callers to it, then revoke the old one.
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`KeyCreated`](schemas.md#keycreated) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`KeyCreated`](schemas.md#keycreated) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `DELETE /v1/deployments/{dep_id}/keys/{key_id}` { #revoke_deployment_key }

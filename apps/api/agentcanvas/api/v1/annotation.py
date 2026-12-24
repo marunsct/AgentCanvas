@@ -12,7 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agentcanvas.api import paging
+from agentcanvas.api import idempotency, paging
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.api.v1.online import ScoreOut, score_out
 from agentcanvas.db.models import (
@@ -32,6 +32,7 @@ from agentcanvas.services import annotation, gates, run_archive
 from agentcanvas.services.datasets import DatasetService, Example
 
 router = APIRouter(tags=["annotation queues"])
+KEYED = [Depends(idempotency.for_user)]  # they add something, and answer 200
 
 
 class Criterion(BaseModel):
@@ -286,7 +287,9 @@ async def _items_out(s: AsyncSession, items: Sequence[AnnotationItem], me: str) 
     return [_item_out(i, reviewers.get(i.id, []), me) for i in items]
 
 
-@router.post("/annotation-queues/{aq_id}/items", response_model=list[ItemOut])
+@router.post(
+    "/annotation-queues/{aq_id}/items", response_model=list[ItemOut], dependencies=[Depends(idempotency.for_user)]
+)
 async def add_items(
     aq_id: str, body: ItemsIn, s: AsyncSession = Depends(get_session), user: CurrentUser = Depends(current_user)
 ) -> list[ItemOut]:

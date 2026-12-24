@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import shutil
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
@@ -16,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.api import idempotency
 from agentcanvas.api.audit import note
+from agentcanvas.api.confined import may_change
 from agentcanvas.api.deps import (
     CurrentUser,
     attachment,
@@ -92,6 +94,10 @@ class ManifestImportOut(ManifestApplyOut):
     name: str
 
 
+class ManifestImportPlanOut(ManifestPlanOut):
+    name: str | None = Field(None, description="the manifest's project name, what import uses when it is given none")
+
+
 class ManifestFilesOut(BaseModel):
     files: dict[str, str]
 
@@ -165,6 +171,7 @@ async def _ctx(
         org_can=org_can,
         hooks=hooks,
         workspace=ws,
+        may_change=None if in_org else partial(may_change, user),  # a new project serves nothing yet
         org_admin=user.org_role == "admin",
     )
     return await manifest.load(ctx)
@@ -252,9 +259,31 @@ async def apply_manifest(
     return ManifestApplyOut(plan_hash=p.hash, applied=applied, skipped=_skipped(p))
 
 
-@router.post(
-    "/projects/import", response_model=ManifestImportOut, status_code=201, dependencies=[Depends(idempotency.for_user)]
-)
+async def _plan_new(request: Request, session: AsyncSession, user: CurrentUser, files: manifest.Files) -> manifest.Plan:
+    """The files against a project that does not exist yet: it has nothing but the organisation's policies."""
+    org_perms = await org_permissions(request, session, user)
+    ctx = manifest.Ctx(
+        session, user.org_id, "", user.id, permissions.within(user.org_role, user.scopes),
+        can=lambda p: p in org_perms, org_can=lambda p: user.token_projects is None and p in org_perms,
+        org_admin=user.org_role == "admin",
+    )  # fmt: skip
+    return await manifest.plan(await manifest.load(ctx), files)
+
+
+@router.post("/projects/import/plan", response_model=ManifestImportPlanOut)
+async def plan_import(
+    body: ManifestFilesIn,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    user: CurrentUser = Depends(current_user),
+) -> ManifestImportPlanOut:
+    """What a new project made from these files would hold, item by item, with what import would leave and why (a
+    secret's value, a release). Makes nothing."""
+    p = await _plan_new(request, session, user, manifest.from_upload(body.files, body.archive))
+    return ManifestImportPlanOut(**_plan_out(p).model_dump(), name=p.project_name)
+
+
+@router.post("/projects/import", response_model=ManifestImportOut, status_code=201)
 async def import_project(
     body: ManifestImportIn,
     request: Request,
@@ -267,8 +296,7 @@ async def import_project(
     what apply leaves (secrets' values, releases) is listed in `skipped`. When something fails, the new project is
     deleted again and the error says what."""
     files = manifest.from_upload(body.files, body.archive)
-    probe = manifest.Ctx(session, user.org_id, "", user.id, user.org_role, lambda _: False, lambda _: False)
-    name = (body.name or (await manifest.plan(await manifest.load(probe), files)).project_name or "").strip()
+    name = (body.name or (await _plan_new(request, session, user, files)).project_name or "").strip()
     if not name:
         raise InvalidInput(f"name the project: `name`, or project.name in {manifest.ROOT}")
     project = await ProjectRepo(session).create(user.org_id, name[:100])

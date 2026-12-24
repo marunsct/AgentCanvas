@@ -70,45 +70,45 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("POST", "/v1/workflows/{wf_id}/copilot/proposals/{proposal_id}/accept", path={"wf_id": wf_id, "proposal_id": proposal_id}, headers={"If-Match": if_match}, json=body, timeout=timeout)
 
-    async def add_examples(self, ds_id: str, body: m.ExamplesIn, *, timeout: float | None = None) -> m.DatasetDetail:
+    async def add_examples(self, ds_id: str, body: m.ExamplesIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.DatasetDetail:
         r"""Add Examples (`POST /v1/datasets/{ds_id}/examples`)."""
-        return await self._request("POST", "/v1/datasets/{ds_id}/examples", path={"ds_id": ds_id}, json=body, timeout=timeout)
+        return await self._request("POST", "/v1/datasets/{ds_id}/examples", path={"ds_id": ds_id}, json=body, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
-    async def add_gallery_item(self, body: m.GalleryAddIn, *, workflow_id: str | None = None, timeout: float | None = None) -> m.GalleryEntry:
+    async def add_gallery_item(self, body: m.GalleryAddIn, *, workflow_id: str | None = None, idempotency_key: str | None = None, timeout: float | None = None) -> m.GalleryEntry:
         r"""Add Gallery Item (`POST /v1/org/gallery`).
 
         Add a pack to the organisation's gallery, made from one of its workflows or uploaded; everyone in the
         organisation may then import it. A name and version are added once (remove the old one to replace it).
         """
-        return await self._request("POST", "/v1/org/gallery", query={"workflow_id": workflow_id}, json=body, timeout=timeout)
+        return await self._request("POST", "/v1/org/gallery", query={"workflow_id": workflow_id}, json=body, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
-    async def add_items(self, aq_id: str, body: m.ItemsIn, *, timeout: float | None = None) -> list[m.ItemOut]:
+    async def add_items(self, aq_id: str, body: m.ItemsIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> list[m.ItemOut]:
         r"""Add Items (`POST /v1/annotation-queues/{aq_id}/items`).
 
         Add runs of the queue's workflow by hand (runs already in the queue are skipped).
         """
-        return await self._request("POST", "/v1/annotation-queues/{aq_id}/items", path={"aq_id": aq_id}, json=body, timeout=timeout)
+        return await self._request("POST", "/v1/annotation-queues/{aq_id}/items", path={"aq_id": aq_id}, json=body, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
-    async def add_online(self, dep_id: str, body: m.OnlineIn, *, timeout: float | None = None) -> m.OnlineOut:
+    async def add_online(self, dep_id: str, body: m.OnlineIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.OnlineOut:
         r"""Add Online (`POST /v1/deployments/{dep_id}/online-evaluators`).
 
         Score a sample of this deployment's finished runs with one of the workflow's evaluators.
         """
-        return await self._request("POST", "/v1/deployments/{dep_id}/online-evaluators", path={"dep_id": dep_id}, json=body, timeout=timeout)
+        return await self._request("POST", "/v1/deployments/{dep_id}/online-evaluators", path={"dep_id": dep_id}, json=body, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
-    async def add_prompt_version(self, project_id: str, prompt_name: str, body: m.PromptVersionIn, *, timeout: float | None = None) -> m.PromptVersionOut:
+    async def add_prompt_version(self, project_id: str, prompt_name: str, body: m.PromptVersionIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.PromptVersionOut:
         r"""Add Prompt Version (`POST /v1/projects/{project_id}/prompts/{prompt_name}/versions`).
 
         Save the prompt's next version (409 when its text is the newest version's), moving `labels` to it. Drafts
         whose blocks follow 'latest' or a moved label use it in their next test run; published versions do not change.
         """
-        return await self._request("POST", "/v1/projects/{project_id}/prompts/{prompt_name}/versions", path={"project_id": project_id, "prompt_name": prompt_name}, json=body, timeout=timeout)
+        return await self._request("POST", "/v1/projects/{project_id}/prompts/{prompt_name}/versions", path={"project_id": project_id, "prompt_name": prompt_name}, json=body, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
-    async def add_runs(self, ds_id: str, body: m.FromRunsIn, *, timeout: float | None = None) -> m.DatasetDetail:
+    async def add_runs(self, ds_id: str, body: m.FromRunsIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.DatasetDetail:
         r"""Add Runs (`POST /v1/datasets/{ds_id}/examples/from-runs`)."""
-        return await self._request("POST", "/v1/datasets/{ds_id}/examples/from-runs", path={"ds_id": ds_id}, json=body, timeout=timeout)
+        return await self._request("POST", "/v1/datasets/{ds_id}/examples/from-runs", path={"ds_id": ds_id}, json=body, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
-    async def add_sitemap(self, kb_id: str, body: m.SitemapIn, *, timeout: float | None = None) -> m.RecrawlResult:
+    async def add_sitemap(self, kb_id: str, body: m.SitemapIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.RecrawlResult:
         r"""Add Sitemap (`POST /v1/knowledge/{kb_id}/documents/sitemap`).
 
         Add every page of a sitemap (up to 500, on the sitemap's own host) and keep following it: a re-crawl adds
@@ -116,34 +116,34 @@ class AsyncOperations(AsyncBase):
 
         The server may take up to 15 minutes to answer; the client waits as long.
         """
-        return await self._request("POST", "/v1/knowledge/{kb_id}/documents/sitemap", path={"kb_id": kb_id}, json=body, hold=900, timeout=timeout)
+        return await self._request("POST", "/v1/knowledge/{kb_id}/documents/sitemap", path={"kb_id": kb_id}, json=body, keyed=True, idempotency_key=idempotency_key, hold=900, timeout=timeout)
 
-    async def add_test_case(self, wf_id: str, body: m.TestCaseIn, *, timeout: float | None = None) -> m.TestCaseOut:
+    async def add_test_case(self, wf_id: str, body: m.TestCaseIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.TestCaseOut:
         r"""Add Test Case (`POST /v1/workflows/{wf_id}/test-cases`).
 
         Save an input and what the run must produce (typically from a finished run: "Save as test case").
         """
-        return await self._request("POST", "/v1/workflows/{wf_id}/test-cases", path={"wf_id": wf_id}, json=body, timeout=timeout)
+        return await self._request("POST", "/v1/workflows/{wf_id}/test-cases", path={"wf_id": wf_id}, json=body, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
-    async def add_test_cases(self, ds_id: str, body: m.FromTestCasesIn, *, timeout: float | None = None) -> m.DatasetDetail:
+    async def add_test_cases(self, ds_id: str, body: m.FromTestCasesIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.DatasetDetail:
         r"""Add Test Cases (`POST /v1/datasets/{ds_id}/examples/from-test-cases`)."""
-        return await self._request("POST", "/v1/datasets/{ds_id}/examples/from-test-cases", path={"ds_id": ds_id}, json=body, timeout=timeout)
+        return await self._request("POST", "/v1/datasets/{ds_id}/examples/from-test-cases", path={"ds_id": ds_id}, json=body, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
-    async def add_text(self, kb_id: str, body: m.TextIn, *, timeout: float | None = None) -> m.DocumentOut:
+    async def add_text(self, kb_id: str, body: m.TextIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.DocumentOut:
         r"""Add Text (`POST /v1/knowledge/{kb_id}/documents/text`).
 
         The server may take up to 5 minutes to answer; the client waits as long.
         """
-        return await self._request("POST", "/v1/knowledge/{kb_id}/documents/text", path={"kb_id": kb_id}, json=body, hold=330, timeout=timeout)
+        return await self._request("POST", "/v1/knowledge/{kb_id}/documents/text", path={"kb_id": kb_id}, json=body, keyed=True, idempotency_key=idempotency_key, hold=330, timeout=timeout)
 
-    async def add_url(self, kb_id: str, body: m.UrlIn, *, timeout: float | None = None) -> m.DocumentOut:
+    async def add_url(self, kb_id: str, body: m.UrlIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.DocumentOut:
         r"""Add Url (`POST /v1/knowledge/{kb_id}/documents/url`).
 
         Add a public web page or document by its address (private and internal addresses are refused).
 
         The server may take up to 5 minutes to answer; the client waits as long.
         """
-        return await self._request("POST", "/v1/knowledge/{kb_id}/documents/url", path={"kb_id": kb_id}, json=body, hold=330, timeout=timeout)
+        return await self._request("POST", "/v1/knowledge/{kb_id}/documents/url", path={"kb_id": kb_id}, json=body, keyed=True, idempotency_key=idempotency_key, hold=330, timeout=timeout)
 
     async def advance_rollout(self, dep_id: str, *, body: m.AdvanceIn | None | None = None, timeout: float | None = None) -> m.RolloutOut:
         r"""Advance Rollout (`POST /v1/deployments/{dep_id}/rollout/advance`).
@@ -308,13 +308,13 @@ class AsyncOperations(AsyncBase):
         """
         return await self._stream("POST", "/v1/apps/{app_id}/runs/stream", path={"app_id": app_id}, json=body, timeout=timeout)
 
-    async def app_upload(self, app_id: str, files: Mapping[str, Any], *, data: Mapping[str, Any] | None = None, timeout: float | None = None) -> m.FilesFileOut:
+    async def app_upload(self, app_id: str, files: Mapping[str, Any], *, data: Mapping[str, Any] | None = None, idempotency_key: str | None = None, timeout: float | None = None) -> m.FilesFileOut:
         r"""App Upload (`POST /v1/apps/{app_id}/files`).
 
         Attach a file to the app's file input: only your own runs of this app may use it (its media types and the
         size limit are the input's).
         """
-        return await self._request("POST", "/v1/apps/{app_id}/files", path={"app_id": app_id}, files=files, data=data, timeout=timeout)
+        return await self._request("POST", "/v1/apps/{app_id}/files", path={"app_id": app_id}, files=files, data=data, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
     async def apply_commands(self, wf_id: str, body: m.CommandBatch, *, if_match: str | None = None, timeout: float | None = None) -> m.CommandResult:
         r"""Apply Commands (`POST /v1/workflows/{wf_id}/commands`)."""
@@ -513,14 +513,14 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("POST", "/v1/batches/{batch_id}/cancel", path={"batch_id": batch_id}, timeout=timeout)
 
-    async def cancel_run(self, run_id: str, *, timeout: float | None = None) -> dict[str, Any]:
+    async def cancel_run(self, run_id: str, *, idempotency_key: str | None = None, timeout: float | None = None) -> dict[str, Any]:
         r"""Cancel Run (`POST /v1/runs/{run_id}/cancel`).
 
         Stop a run. One running on this instance stops now. Requests are spread over the replicas, so the run may be
         running on another one: it is marked in the database and that instance stops it at its next heartbeat
         (`pending`, within `AGENTCANVAS_HANDOVER_INTERVAL_S`). A run paused at a Wait step is cancelled at once.
         """
-        return await self._request("POST", "/v1/runs/{run_id}/cancel", path={"run_id": run_id}, timeout=timeout)
+        return await self._request("POST", "/v1/runs/{run_id}/cancel", path={"run_id": run_id}, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
     async def chat(self, project_id: str, body: m.ChatIn, *, timeout: float | None = None) -> m.ChatOut:
         r"""Chat (`POST /v1/projects/{project_id}/playground/chat`).
@@ -602,14 +602,14 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("PUT", "/v1/workflows/{wf_id}/git", path={"wf_id": wf_id}, json=body, timeout=timeout)
 
-    async def connector_from_openapi(self, body: m.FromOpenAPIIn, *, timeout: float | None = None) -> m.FromOpenAPIOut:
+    async def connector_from_openapi(self, body: m.FromOpenAPIIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.FromOpenAPIOut:
         r"""Connector From Openapi (`POST /v1/org/connectors/from-openapi`).
 
         Make the organisation's own connector from an OpenAPI document (admins): each operation becomes an action, its
         security scheme the sign-in, its server the one host it may call. It starts switched off: review its actions,
         then switch it on as any connector (`PUT /org/connectors/{id}`).
         """
-        return await self._request("POST", "/v1/org/connectors/from-openapi", json=body, timeout=timeout)
+        return await self._request("POST", "/v1/org/connectors/from-openapi", json=body, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
     async def connector_options(self, connector_id: str, action: str, body: m.OptionsIn, *, timeout: float | None = None) -> m.OptionsOut:
         r"""Connector Options (`POST /v1/connectors/{connector_id}/options/{action}`).
@@ -649,79 +649,79 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("GET", "/v1/workflows/{wf_id}/copilot/models", path={"wf_id": wf_id}, timeout=timeout)
 
-    async def create_action_connection(self, project_id: str, body: m.ActionConnectionIn, *, timeout: float | None = None) -> m.ActionConnectionOut:
+    async def create_action_connection(self, project_id: str, body: m.ActionConnectionIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.ActionConnectionOut:
         r"""Create Action Connection (`POST /v1/projects/{project_id}/action-connections`).
 
         Add a connection. Its secret is kept encrypted with the organisation's data key.
         """
-        return await self._request("POST", "/v1/projects/{project_id}/action-connections", path={"project_id": project_id}, json=body, timeout=timeout)
+        return await self._request("POST", "/v1/projects/{project_id}/action-connections", path={"project_id": project_id}, json=body, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
-    async def create_app_summary_link(self, app_id: str, app_run_id: str, body: m.SummaryLinkIn, *, timeout: float | None = None) -> m.SummaryLinkMade:
+    async def create_app_summary_link(self, app_id: str, app_run_id: str, body: m.SummaryLinkIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.SummaryLinkMade:
         r"""Create App Summary Link (`POST /v1/apps/{app_id}/runs/{app_run_id}/summary-links`).
 
         A link to the summary of one of your runs of this app, for members of your organisation (signed in).
         """
-        return await self._request("POST", "/v1/apps/{app_id}/runs/{app_run_id}/summary-links", path={"app_id": app_id, "app_run_id": app_run_id}, json=body, timeout=timeout)
+        return await self._request("POST", "/v1/apps/{app_id}/runs/{app_run_id}/summary-links", path={"app_id": app_id, "app_run_id": app_run_id}, json=body, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
-    async def create_dataset(self, wf_id: str, body: m.DatasetIn, *, timeout: float | None = None) -> m.DatasetDetail:
+    async def create_dataset(self, wf_id: str, body: m.DatasetIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.DatasetDetail:
         r"""Create Dataset (`POST /v1/workflows/{wf_id}/datasets`)."""
-        return await self._request("POST", "/v1/workflows/{wf_id}/datasets", path={"wf_id": wf_id}, json=body, timeout=timeout)
+        return await self._request("POST", "/v1/workflows/{wf_id}/datasets", path={"wf_id": wf_id}, json=body, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
-    async def create_deployment_key(self, dep_id: str, body: m.KeyIn, *, timeout: float | None = None) -> m.KeyCreated:
+    async def create_deployment_key(self, dep_id: str, body: m.KeyIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.KeyCreated:
         r"""Create Deployment Key (`POST /v1/deployments/{dep_id}/keys`).
 
         Another key for the deployment, next to the ones that work already (shown once). To replace a key without
         downtime: make a new one, move the callers to it, then revoke the old one.
         """
-        return await self._request("POST", "/v1/deployments/{dep_id}/keys", path={"dep_id": dep_id}, json=body, timeout=timeout)
+        return await self._request("POST", "/v1/deployments/{dep_id}/keys", path={"dep_id": dep_id}, json=body, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
-    async def create_evaluator(self, wf_id: str, body: m.EvaluatorIn, *, timeout: float | None = None) -> m.EvaluatorOut:
+    async def create_evaluator(self, wf_id: str, body: m.EvaluatorIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.EvaluatorOut:
         r"""Create Evaluator (`POST /v1/workflows/{wf_id}/evaluators`)."""
-        return await self._request("POST", "/v1/workflows/{wf_id}/evaluators", path={"wf_id": wf_id}, json=body, timeout=timeout)
+        return await self._request("POST", "/v1/workflows/{wf_id}/evaluators", path={"wf_id": wf_id}, json=body, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
     async def create_group(self, *, timeout: float | None = None) -> Any:
         r"""Create Group (`POST /scim/v2/Groups`)."""
         return await self._request("POST", "/scim/v2/Groups", timeout=timeout)
 
-    async def create_guard_connection(self, body: m.GuardConnectionIn, *, timeout: float | None = None) -> m.GuardConnectionOut:
+    async def create_guard_connection(self, body: m.GuardConnectionIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.GuardConnectionOut:
         r"""Create Guard Connection (`POST /v1/org/guard-connections`).
 
         Add a guard connection (admins). Its key is kept encrypted with the organisation's data key.
         """
-        return await self._request("POST", "/v1/org/guard-connections", json=body, timeout=timeout)
+        return await self._request("POST", "/v1/org/guard-connections", json=body, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
-    async def create_incident(self, body: m.IncidentIn, *, timeout: float | None = None) -> m.IncidentOut:
+    async def create_incident(self, body: m.IncidentIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.IncidentOut:
         r"""Create Incident (`POST /v1/org/incidents`).
 
         Write an incident down (it is open at once).
         """
-        return await self._request("POST", "/v1/org/incidents", json=body, timeout=timeout)
+        return await self._request("POST", "/v1/org/incidents", json=body, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
-    async def create_knowledge_base(self, project_id: str, body: m.KnowledgeBaseIn, *, timeout: float | None = None) -> m.KnowledgeBaseOut:
+    async def create_knowledge_base(self, project_id: str, body: m.KnowledgeBaseIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.KnowledgeBaseOut:
         r"""Create Knowledge Base (`POST /v1/projects/{project_id}/knowledge`).
 
         A new, empty knowledge base, or with `sample` the sample one (its documents already added).
         """
-        return await self._request("POST", "/v1/projects/{project_id}/knowledge", path={"project_id": project_id}, json=body, timeout=timeout)
+        return await self._request("POST", "/v1/projects/{project_id}/knowledge", path={"project_id": project_id}, json=body, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
-    async def create_knowledge_source(self, kb_id: str, body: m.SourceIn, *, timeout: float | None = None) -> m.SourceOut:
+    async def create_knowledge_source(self, kb_id: str, body: m.SourceIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.SourceOut:
         r"""Create Knowledge Source (`POST /v1/knowledge/{kb_id}/sources`).
 
         Follow a Google Drive folder (and the folders in it) or an S3 bucket prefix. Nothing is fetched until it
         syncs: Sync now, or every `every_hours` hours.
         """
-        return await self._request("POST", "/v1/knowledge/{kb_id}/sources", path={"kb_id": kb_id}, json=body, timeout=timeout)
+        return await self._request("POST", "/v1/knowledge/{kb_id}/sources", path={"kb_id": kb_id}, json=body, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
-    async def create_legal_hold(self, body: m.LegalHoldIn, *, timeout: float | None = None) -> m.LegalHoldOut:
+    async def create_legal_hold(self, body: m.LegalHoldIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.LegalHoldOut:
         r"""Create Legal Hold (`POST /v1/org/legal-holds`).
 
         Place a legal hold: from now on retention, data-subject erasure and deletions leave what it covers alone, until
         it is released. Holding the organisation (or anything in it) also keeps the organisation from being deleted, and
         stops a deletion already scheduled. Audited with its reason.
         """
-        return await self._request("POST", "/v1/org/legal-holds", json=body, timeout=timeout)
+        return await self._request("POST", "/v1/org/legal-holds", json=body, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
-    async def create_org_export(self, *, timeout: float | None = None) -> m.ExportOut:
+    async def create_org_export(self, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.ExportOut:
         r"""Create Org Export (`POST /v1/org/export`).
 
         Export everything the organisation holds (admins, with a real sign-in): a zip of NDJSON files (projects,
@@ -730,7 +730,7 @@ class AsyncOperations(AsyncBase):
         poll `GET /v1/org/export/{id}` until it is `ready`, then make a download link. Also during a deletion's grace
         period.
         """
-        return await self._request("POST", "/v1/org/export", timeout=timeout)
+        return await self._request("POST", "/v1/org/export", keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
     async def create_org_export_link(self, export_id: str, *, timeout: float | None = None) -> m.ExportLinkOut:
         r"""Create Org Export Link (`POST /v1/org/export/{export_id}/link`).
@@ -740,132 +740,132 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("POST", "/v1/org/export/{export_id}/link", path={"export_id": export_id}, timeout=timeout)
 
-    async def create_org_guard(self, body: m.OrgGuardIn, *, timeout: float | None = None) -> m.OrgGuardOut:
+    async def create_org_guard(self, body: m.OrgGuardIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.OrgGuardOut:
         r"""Create Org Guard (`POST /v1/org/guards`).
 
         Add a guard (admins). The next run start on this server checks it.
         """
-        return await self._request("POST", "/v1/org/guards", json=body, timeout=timeout)
+        return await self._request("POST", "/v1/org/guards", json=body, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
-    async def create_policy(self, body: m.PolicyIn, *, timeout: float | None = None) -> m.PolicyOut:
+    async def create_policy(self, body: m.PolicyIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.PolicyOut:
         r"""Create Policy (`POST /v1/org/policies`)."""
-        return await self._request("POST", "/v1/org/policies", json=body, timeout=timeout)
+        return await self._request("POST", "/v1/org/policies", json=body, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
-    async def create_project(self, body: m.ProjectIn, *, timeout: float | None = None) -> m.ProjectOut:
+    async def create_project(self, body: m.ProjectIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.ProjectOut:
         r"""Create Project (`POST /v1/projects`).
 
         A new project in the caller's organisation (409 when the name is taken there), optionally in one of its
         Matura workspaces (422 when that is not an active workspace of the organisation). With the organisation's projects
         private, whoever creates one becomes its admin (else they could not see it).
         """
-        return await self._request("POST", "/v1/projects", json=body, timeout=timeout)
+        return await self._request("POST", "/v1/projects", json=body, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
-    async def create_prompt(self, project_id: str, body: m.PromptIn, *, timeout: float | None = None) -> m.PromptDetail:
+    async def create_prompt(self, project_id: str, body: m.PromptIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.PromptDetail:
         r"""Create Prompt (`POST /v1/projects/{project_id}/prompts`).
 
         Save a new prompt with its first version.
         """
-        return await self._request("POST", "/v1/projects/{project_id}/prompts", path={"project_id": project_id}, json=body, timeout=timeout)
+        return await self._request("POST", "/v1/projects/{project_id}/prompts", path={"project_id": project_id}, json=body, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
-    async def create_queue(self, wf_id: str, body: m.QueueIn, *, timeout: float | None = None) -> m.QueueOut:
+    async def create_queue(self, wf_id: str, body: m.QueueIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.QueueOut:
         r"""Create Queue (`POST /v1/workflows/{wf_id}/annotation-queues`)."""
-        return await self._request("POST", "/v1/workflows/{wf_id}/annotation-queues", path={"wf_id": wf_id}, json=body, timeout=timeout)
+        return await self._request("POST", "/v1/workflows/{wf_id}/annotation-queues", path={"wf_id": wf_id}, json=body, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
-    async def create_red_team_schedule(self, wf_id: str, body: m.ScheduleIn, *, timeout: float | None = None) -> m.ScheduleOut:
+    async def create_red_team_schedule(self, wf_id: str, body: m.ScheduleIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.ScheduleOut:
         r"""Create Red Team Schedule (`POST /v1/workflows/{wf_id}/red-team/schedules`).
 
         Attack a deployment's live version on a schedule. Each run is an experiment of the workflow; when fewer of
         its attacks hold than `min_held`, an eval alert (kind `red_team`) opens on the deployment.
         """
-        return await self._request("POST", "/v1/workflows/{wf_id}/red-team/schedules", path={"wf_id": wf_id}, json=body, timeout=timeout)
+        return await self._request("POST", "/v1/workflows/{wf_id}/red-team/schedules", path={"wf_id": wf_id}, json=body, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
-    async def create_role(self, body: m.RoleIn, *, timeout: float | None = None) -> m.RoleOut:
+    async def create_role(self, body: m.RoleIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.RoleOut:
         r"""Create Role (`POST /v1/org/roles`).
 
         Define a role: a built-in base, plus the permissions it grants, minus those it denies. Nobody defines a role
         that can do more than they can.
         """
-        return await self._request("POST", "/v1/org/roles", json=body, timeout=timeout)
+        return await self._request("POST", "/v1/org/roles", json=body, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
-    async def create_scim_token(self, *, timeout: float | None = None) -> m.ScimCreated:
+    async def create_scim_token(self, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.ScimCreated:
         r"""Create Scim Token (`POST /v1/org/scim/token`).
 
         Make (or replace) the organisation's SCIM token. The old one stops working at once. Needs a real sign-in: the
         SCIM token belongs to the organisation and would outlive a revoked API token.
         """
-        return await self._request("POST", "/v1/org/scim/token", timeout=timeout)
+        return await self._request("POST", "/v1/org/scim/token", keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
-    async def create_service_account(self, body: m.ServiceAccountIn, *, timeout: float | None = None) -> m.ServiceAccountOut:
+    async def create_service_account(self, body: m.ServiceAccountIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.ServiceAccountOut:
         r"""Create Service Account (`POST /v1/org/service-accounts`).
 
         A service account: an identity for CI and workloads with a role, and optionally the permissions, projects and
         environments it is confined to, and the outside identity tokens it trusts. Nobody gives one more than they have.
         """
-        return await self._request("POST", "/v1/org/service-accounts", json=body, timeout=timeout)
+        return await self._request("POST", "/v1/org/service-accounts", json=body, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
-    async def create_service_account_token(self, sa_id: str, body: m.ServiceAccountTokenIn, *, timeout: float | None = None) -> m.ServiceAccountTokenCreated:
+    async def create_service_account_token(self, sa_id: str, body: m.ServiceAccountTokenIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.ServiceAccountTokenCreated:
         r"""Create Service Account Token (`POST /v1/org/service-accounts/{sa_id}/tokens`).
 
         A token of the account (`Authorization: Bearer acs_…`), within the account's role and limits.
         """
-        return await self._request("POST", "/v1/org/service-accounts/{sa_id}/tokens", path={"sa_id": sa_id}, json=body, timeout=timeout)
+        return await self._request("POST", "/v1/org/service-accounts/{sa_id}/tokens", path={"sa_id": sa_id}, json=body, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
-    async def create_summary_link(self, run_id: str, body: m.SummaryLinkIn, *, timeout: float | None = None) -> m.SummaryLinkMade:
+    async def create_summary_link(self, run_id: str, body: m.SummaryLinkIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.SummaryLinkMade:
         r"""Create Summary Link (`POST /v1/runs/{run_id}/summary-links`).
 
         A link to the run's summary page: its input, result, steps in words and approvals, without the fields you
         hide. For the organisation (signed in) unless `audience` is anyone, which needs the permission to manage the
         project's deployments and an organisation that allows such links. The token is shown once.
         """
-        return await self._request("POST", "/v1/runs/{run_id}/summary-links", path={"run_id": run_id}, json=body, timeout=timeout)
+        return await self._request("POST", "/v1/runs/{run_id}/summary-links", path={"run_id": run_id}, json=body, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
-    async def create_table(self, project_id: str, body: m.TableIn, *, timeout: float | None = None) -> m.TableOut:
+    async def create_table(self, project_id: str, body: m.TableIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.TableOut:
         r"""Create Table (`POST /v1/projects/{project_id}/tables`).
 
         Make an empty table (an Add row step also makes the table it names, with its first row).
         """
-        return await self._request("POST", "/v1/projects/{project_id}/tables", path={"project_id": project_id}, json=body, timeout=timeout)
+        return await self._request("POST", "/v1/projects/{project_id}/tables", path={"project_id": project_id}, json=body, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
-    async def create_token(self, body: m.TokenIn, *, timeout: float | None = None) -> m.TokenCreated:
+    async def create_token(self, body: m.TokenIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.TokenCreated:
         r"""Create Token (`POST /v1/me/tokens`).
 
         Make an API token that acts as you in this organisation (`Authorization: Bearer act_…`).
         """
-        return await self._request("POST", "/v1/me/tokens", json=body, timeout=timeout)
+        return await self._request("POST", "/v1/me/tokens", json=body, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
-    async def create_trigger(self, wf_id: str, body: m.TriggerIn, *, timeout: float | None = None) -> m.TriggerCreated:
+    async def create_trigger(self, wf_id: str, body: m.TriggerIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.TriggerCreated:
         r"""Create Trigger (`POST /v1/workflows/{wf_id}/triggers`).
 
         Make a trigger. A webhook's secret (AgentCanvas's signing secret, a secret address's token, Postmark's
         password) is in this answer only.
         """
-        return await self._request("POST", "/v1/workflows/{wf_id}/triggers", path={"wf_id": wf_id}, json=body, timeout=timeout)
+        return await self._request("POST", "/v1/workflows/{wf_id}/triggers", path={"wf_id": wf_id}, json=body, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
     async def create_user(self, *, timeout: float | None = None) -> Any:
         r"""Create User (`POST /scim/v2/Users`)."""
         return await self._request("POST", "/scim/v2/Users", timeout=timeout)
 
-    async def create_version(self, wf_id: str, body: m.VersionIn, *, timeout: float | None = None) -> m.VersionOut:
+    async def create_version(self, wf_id: str, body: m.VersionIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.VersionOut:
         r"""Create Version (`POST /v1/workflows/{wf_id}/versions`).
 
         Snapshot the draft IR, layout and workspace commit as the next semver (409 when nothing changed). Blocks that
         take a saved prompt get the text its label points at now first, so the version holds it.
         """
-        return await self._request("POST", "/v1/workflows/{wf_id}/versions", path={"wf_id": wf_id}, json=body, timeout=timeout)
+        return await self._request("POST", "/v1/workflows/{wf_id}/versions", path={"wf_id": wf_id}, json=body, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
-    async def create_webhook(self, body: m.WebhookIn, *, timeout: float | None = None) -> m.WebhookSaved:
+    async def create_webhook(self, body: m.WebhookIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.WebhookSaved:
         r"""Create Webhook (`POST /v1/org/webhooks`).
 
         Add an event webhook; its signing secret is returned this once.
         """
-        return await self._request("POST", "/v1/org/webhooks", json=body, timeout=timeout)
+        return await self._request("POST", "/v1/org/webhooks", json=body, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
-    async def create_workflow(self, project_id: str, body: m.CreateWorkflow, *, timeout: float | None = None) -> m.WorkflowOut:
+    async def create_workflow(self, project_id: str, body: m.CreateWorkflow, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.WorkflowOut:
         r"""Create Workflow (`POST /v1/projects/{project_id}/workflows`).
 
         An empty workflow, or one from a template with what the template brings beside it (`kit`).
         """
-        return await self._request("POST", "/v1/projects/{project_id}/workflows", path={"project_id": project_id}, json=body, timeout=timeout)
+        return await self._request("POST", "/v1/projects/{project_id}/workflows", path={"project_id": project_id}, json=body, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
     async def current_digest(self, project_id: str, *, timeout: float | None = None) -> m.RunDigestOut:
         r"""Current Digest (`GET /v1/projects/{project_id}/run-digests/current`).
@@ -1281,12 +1281,12 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("POST", "/v1/projects/{project_id}/events/dry-run", path={"project_id": project_id}, json=body, hold=330, timeout=timeout)
 
-    async def duplicate_workflow(self, wf_id: str, body: m.DuplicateIn, *, timeout: float | None = None) -> m.WorkflowOut:
+    async def duplicate_workflow(self, wf_id: str, body: m.DuplicateIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.WorkflowOut:
         r"""Duplicate Workflow (`POST /v1/workflows/{wf_id}/duplicate`).
 
         A copy of the draft and its layout in the same project (not its versions, runs or deployments).
         """
-        return await self._request("POST", "/v1/workflows/{wf_id}/duplicate", path={"wf_id": wf_id}, json=body, timeout=timeout)
+        return await self._request("POST", "/v1/workflows/{wf_id}/duplicate", path={"wf_id": wf_id}, json=body, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
     async def edit_state(self, thread_id: str, body: m.StateEdit, *, timeout: float | None = None) -> dict[str, Any]:
         r"""Edit State (`POST /v1/threads/{thread_id}/state`).
@@ -1932,13 +1932,13 @@ class AsyncOperations(AsyncBase):
         r"""Here (`GET /v1/workflows/{wf_id}/presence`)."""
         return await self._request("GET", "/v1/workflows/{wf_id}/presence", path={"wf_id": wf_id}, timeout=timeout)
 
-    async def hold_runs(self, body: m.RunHoldIn, *, timeout: float | None = None) -> m.RunHoldOut:
+    async def hold_runs(self, body: m.RunHoldIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.RunHoldOut:
         r"""Hold Runs (`POST /v1/org/runs/holds`).
 
         Hold new runs (admins) without stopping the ones in flight: of the organisation, or of one workflow or
         deployment. Every server refuses them within 15 seconds (this one at once). Audited with its reason.
         """
-        return await self._request("POST", "/v1/org/runs/holds", json=body, timeout=timeout)
+        return await self._request("POST", "/v1/org/runs/holds", json=body, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
     async def hosts(self, *, timeout: float | None = None) -> m.GitHostsOut:
         r"""Hosts (`GET /v1/git/hosts`).
@@ -1947,30 +1947,30 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("GET", "/v1/git/hosts", timeout=timeout)
 
-    async def import_agent_spec(self, project_id: str, body: m.AgentSpecImport, *, timeout: float | None = None) -> m.AgentSpecImported:
+    async def import_agent_spec(self, project_id: str, body: m.AgentSpecImport, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.AgentSpecImported:
         r"""Import Agent Spec (`POST /v1/projects/{project_id}/workflows/agent-spec`).
 
         A new workflow from an Open Agent Spec flow or agent.
         """
-        return await self._request("POST", "/v1/projects/{project_id}/workflows/agent-spec", path={"project_id": project_id}, json=body, timeout=timeout)
+        return await self._request("POST", "/v1/projects/{project_id}/workflows/agent-spec", path={"project_id": project_id}, json=body, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
-    async def import_examples(self, ds_id: str, body: m.ImportIn, *, timeout: float | None = None) -> m.DatasetDetail:
+    async def import_examples(self, ds_id: str, body: m.ImportIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.DatasetDetail:
         r"""Import Examples (`POST /v1/datasets/{ds_id}/import`).
 
         The server may take up to 5 minutes to answer; the client waits as long.
         """
-        return await self._request("POST", "/v1/datasets/{ds_id}/import", path={"ds_id": ds_id}, json=body, hold=330, timeout=timeout)
+        return await self._request("POST", "/v1/datasets/{ds_id}/import", path={"ds_id": ds_id}, json=body, keyed=True, idempotency_key=idempotency_key, hold=330, timeout=timeout)
 
-    async def import_file(self, project_id: str, body: m.ImportFile, *, timeout: float | None = None) -> m.Imported:
+    async def import_file(self, project_id: str, body: m.ImportFile, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.Imported:
         r"""Import File (`POST /v1/projects/{project_id}/workflows/import`).
 
         A new workflow from another builder's file (Langflow, Flowise, n8n or Open Agent Spec) or OpenAI Agents SDK
         code, with what changed. The schedules, webhooks and app triggers of an n8n or Flowise file are made with it,
         switched off.
         """
-        return await self._request("POST", "/v1/projects/{project_id}/workflows/import", path={"project_id": project_id}, json=body, timeout=timeout)
+        return await self._request("POST", "/v1/projects/{project_id}/workflows/import", path={"project_id": project_id}, json=body, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
-    async def import_pack(self, project_id: str, body: m.PackImportIn, *, timeout: float | None = None) -> m.PackImported:
+    async def import_pack(self, project_id: str, body: m.PackImportIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.PackImported:
         r"""Import Pack (`POST /v1/projects/{project_id}/packs/import`).
 
         A new workflow from a pack, with what it brings: its workspace files (a file the project has already is kept),
@@ -1979,7 +1979,7 @@ class AsyncOperations(AsyncBase):
 
         The server may take up to 15 minutes to answer; the client waits as long.
         """
-        return await self._request("POST", "/v1/projects/{project_id}/packs/import", path={"project_id": project_id}, json=body, hold=900, timeout=timeout)
+        return await self._request("POST", "/v1/projects/{project_id}/packs/import", path={"project_id": project_id}, json=body, keyed=True, idempotency_key=idempotency_key, hold=900, timeout=timeout)
 
     async def import_project(self, body: m.ManifestImportIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.ManifestImportOut:
         r"""Import Project (`POST /v1/projects/import`).
@@ -2771,12 +2771,12 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("GET", "/livez", timeout=timeout)
 
-    async def make_workflow(self, project_id: str, body: m.WorkflowIn, *, timeout: float | None = None) -> m.WorkflowOut:
+    async def make_workflow(self, project_id: str, body: m.WorkflowIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.WorkflowOut:
         r"""Make Workflow (`POST /v1/projects/{project_id}/playground/workflow`).
 
         A workflow with one agent step that has the playground's instructions, model and tools.
         """
-        return await self._request("POST", "/v1/projects/{project_id}/playground/workflow", path={"project_id": project_id}, json=body, timeout=timeout)
+        return await self._request("POST", "/v1/projects/{project_id}/playground/workflow", path={"project_id": project_id}, json=body, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
     async def mcp_connectors(self, *, timeout: float | None = None) -> list[m.McpConnector]:
         r"""Mcp Connectors (`GET /v1/mcp-connectors`).
@@ -2882,13 +2882,13 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("DELETE", "/v1/workflows/{wf_id}/copilot", path={"wf_id": wf_id}, timeout=timeout)
 
-    async def new_script(self, project_id: str, body: m.NewScript, *, timeout: float | None = None) -> dict[str, Any]:
+    async def new_script(self, project_id: str, body: m.NewScript, *, idempotency_key: str | None = None, timeout: float | None = None) -> dict[str, Any]:
         r"""New Script (`POST /v1/projects/{project_id}/scripts`).
 
         Scaffold `scripts/<name>.py` for a Script node, or `flows/<workflow>/scripts/<name>.py`
         with `workflow_id`; returns its import path.
         """
-        return await self._request("POST", "/v1/projects/{project_id}/scripts", path={"project_id": project_id}, json=body, timeout=timeout)
+        return await self._request("POST", "/v1/projects/{project_id}/scripts", path={"project_id": project_id}, json=body, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
     async def node_types(self, *, project_id: str | None = None, timeout: float | None = None) -> list[m.NodeManifest]:
         r"""Node Types (`GET /v1/node-types`).
@@ -2912,12 +2912,12 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("GET", "/v1/runs/{run_id}/trace", path={"run_id": run_id}, query={"format": format}, timeout=timeout)
 
-    async def operator_create_org(self, body: m.OrgIn, *, timeout: float | None = None) -> m.OrgSummary:
+    async def operator_create_org(self, body: m.OrgIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.OrgSummary:
         r"""Operator Create Org (`POST /v1/operator/orgs`).
 
         A new organisation, with a default project and, given an email, its first admin invited.
         """
-        return await self._request("POST", "/v1/operator/orgs", json=body, timeout=timeout)
+        return await self._request("POST", "/v1/operator/orgs", json=body, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
     async def operator_end_support(self, org_id: str, *, timeout: float | None = None) -> None:
         r"""Operator End Support (`DELETE /v1/operator/orgs/{org_id}/support-access`).
@@ -2926,14 +2926,14 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("DELETE", "/v1/operator/orgs/{org_id}/support-access", path={"org_id": org_id}, timeout=timeout)
 
-    async def operator_grant_support(self, org_id: str, body: m.SupportIn, *, timeout: float | None = None) -> m.SupportOut:
+    async def operator_grant_support(self, org_id: str, body: m.SupportIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.SupportOut:
         r"""Operator Grant Support (`POST /v1/operator/orgs/{org_id}/support-access`).
 
         A viewer seat for you in the organisation, for `hours` (at most 72): its admins see it among the members, with
         the reason, and may remove it. Then act in it with `X-Org-Id`; API tokens do not work with it, so one cannot
         ask for it either.
         """
-        return await self._request("POST", "/v1/operator/orgs/{org_id}/support-access", path={"org_id": org_id}, json=body, timeout=timeout)
+        return await self._request("POST", "/v1/operator/orgs/{org_id}/support-access", path={"org_id": org_id}, json=body, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
     async def operator_list_orgs(self, *, q: str | None = None, limit: int | None = None, cursor: str | None = None, offset: int | None = None, timeout: float | None = None) -> list[m.OrgSummary]:
         r"""Operator List Orgs (`GET /v1/operator/orgs`).
@@ -3064,6 +3064,16 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("PUT", "/v1/projects/{project_id}/library", path={"project_id": project_id}, json=body, timeout=timeout)
 
+    async def plan_import(self, body: m.ManifestFilesIn, *, timeout: float | None = None) -> m.ManifestImportPlanOut:
+        r"""Plan Import (`POST /v1/projects/import/plan`).
+
+        What a new project made from these files would hold, item by item, with what import would leave and why (a
+        secret's value, a release). Makes nothing.
+
+        The server may take up to 5 minutes to answer; the client waits as long.
+        """
+        return await self._request("POST", "/v1/projects/import/plan", json=body, hold=330, timeout=timeout)
+
     async def plan_manifest(self, project_id: str, body: m.ManifestPlanIn, *, timeout: float | None = None) -> m.ManifestPlanOut:
         r"""Plan Manifest (`POST /v1/projects/{project_id}/manifest/plan`).
 
@@ -3164,7 +3174,7 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("POST", "/v1/workflows/{wf_id}/publish", path={"wf_id": wf_id}, json=body, keyed=True, idempotency_key=idempotency_key, hold=1800, timeout=timeout)
 
-    async def publish_library_version(self, project_id: str, body: m.LibraryPublishIn, *, timeout: float | None = None) -> m.LibraryVersionOut:
+    async def publish_library_version(self, project_id: str, body: m.LibraryPublishIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.LibraryVersionOut:
         r"""Publish Library Version (`POST /v1/projects/{project_id}/library/versions`).
 
         Publish a new version of the organisation library: the base version's files, with this project's `paths` and
@@ -3174,7 +3184,7 @@ class AsyncOperations(AsyncBase):
 
         The server may take up to 5 minutes to answer; the client waits as long.
         """
-        return await self._request("POST", "/v1/projects/{project_id}/library/versions", path={"project_id": project_id}, json=body, hold=330, timeout=timeout)
+        return await self._request("POST", "/v1/projects/{project_id}/library/versions", path={"project_id": project_id}, json=body, keyed=True, idempotency_key=idempotency_key, hold=330, timeout=timeout)
 
     async def pull(self, wf_id: str, body: m.PullIn, *, timeout: float | None = None) -> m.PullOut:
         r"""Pull (`POST /v1/workflows/{wf_id}/git/pull`).
@@ -3496,12 +3506,12 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("GET", "/v1/workflows/{wf_id}/red-team/categories", path={"wf_id": wf_id}, timeout=timeout)
 
-    async def redeliver(self, hook_id: str, delivery_id: str, *, timeout: float | None = None) -> m.WebhookDeliveryOut:
+    async def redeliver(self, hook_id: str, delivery_id: str, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.WebhookDeliveryOut:
         r"""Redeliver (`POST /v1/org/webhooks/{hook_id}/deliveries/{delivery_id}/redeliver`).
 
         Send a delivery's event again, now, as a new delivery with the same event `id`.
         """
-        return await self._request("POST", "/v1/org/webhooks/{hook_id}/deliveries/{delivery_id}/redeliver", path={"hook_id": hook_id, "delivery_id": delivery_id}, timeout=timeout)
+        return await self._request("POST", "/v1/org/webhooks/{hook_id}/deliveries/{delivery_id}/redeliver", path={"hook_id": hook_id, "delivery_id": delivery_id}, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
     async def refactor_inline(self, wf_id: str, body: m.InlineRequest, *, timeout: float | None = None) -> m.RefactorOut:
         r"""Refactor Inline (`POST /v1/workflows/{wf_id}/refactor/inline`)."""
@@ -4079,14 +4089,14 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("POST", "/v1/apps/{app_id}/batches", path={"app_id": app_id}, files=files, data=data, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
-    async def start_experiment(self, wf_id: str, body: m.ExperimentIn, *, timeout: float | None = None) -> m.ExperimentOut:
+    async def start_experiment(self, wf_id: str, body: m.ExperimentIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.ExperimentOut:
         r"""Start Experiment (`POST /v1/workflows/{wf_id}/experiments`).
 
         Start an experiment in the background; follow it with GET /v1/experiments/{id}.
         """
-        return await self._request("POST", "/v1/workflows/{wf_id}/experiments", path={"wf_id": wf_id}, json=body, timeout=timeout)
+        return await self._request("POST", "/v1/workflows/{wf_id}/experiments", path={"wf_id": wf_id}, json=body, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
-    async def start_red_team(self, wf_id: str, body: m.RedTeamIn, *, timeout: float | None = None) -> m.ExperimentOut:
+    async def start_red_team(self, wf_id: str, body: m.RedTeamIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.ExperimentOut:
         r"""Start Red Team (`POST /v1/workflows/{wf_id}/red-team`).
 
         Attack the workflow: make adversarial inputs (prompt injection, jailbreaks, PII extraction,
@@ -4095,7 +4105,7 @@ class AsyncOperations(AsyncBase):
         so everything else about experiments (compare, release gates, results) works on them. Every attack runs as a dry
         run: tools that change things only record what they would have done.
         """
-        return await self._request("POST", "/v1/workflows/{wf_id}/red-team", path={"wf_id": wf_id}, json=body, timeout=timeout)
+        return await self._request("POST", "/v1/workflows/{wf_id}/red-team", path={"wf_id": wf_id}, json=body, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
     async def start_rollout(self, dep_id: str, body: m.RolloutIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.RolloutOut:
         r"""Start Rollout (`POST /v1/deployments/{dep_id}/rollout`).
@@ -4186,12 +4196,12 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("POST", "/v1/projects/{project_id}/action-connections/{conn_id}/test", path={"project_id": project_id, "conn_id": conn_id}, timeout=timeout)
 
-    async def test_case_from_run(self, run_id: str, body: m.FromRunIn, *, timeout: float | None = None) -> m.TestCaseOut:
+    async def test_case_from_run(self, run_id: str, body: m.FromRunIn, *, idempotency_key: str | None = None, timeout: float | None = None) -> m.TestCaseOut:
         r"""Test Case From Run (`POST /v1/runs/{run_id}/test-case`).
 
         Record/replay: a run (e.g. from production) becomes a regression test replaying its model replies.
         """
-        return await self._request("POST", "/v1/runs/{run_id}/test-case", path={"run_id": run_id}, json=body, timeout=timeout)
+        return await self._request("POST", "/v1/runs/{run_id}/test-case", path={"run_id": run_id}, json=body, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
     async def test_connector(self, connector_id: str, body: m.ConnectorTestIn, *, timeout: float | None = None) -> m.ConnectorTestOut:
         r"""Test Connector (`POST /v1/connectors/{connector_id}/test`).
@@ -4483,7 +4493,7 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("PATCH", "/v1/org/webhooks/{hook_id}", path={"hook_id": hook_id}, json=body, timeout=timeout)
 
-    async def upload_documents(self, kb_id: str, files: Mapping[str, Any], *, data: Mapping[str, Any] | None = None, timeout: float | None = None) -> list[m.DocumentOut]:
+    async def upload_documents(self, kb_id: str, files: Mapping[str, Any], *, data: Mapping[str, Any] | None = None, idempotency_key: str | None = None, timeout: float | None = None) -> list[m.DocumentOut]:
         r"""Upload Documents (`POST /v1/knowledge/{kb_id}/documents`).
 
         Upload files (multipart field `files`, up to 20 at a time, 20 MB each), in one transaction: a file that
@@ -4491,14 +4501,14 @@ class AsyncOperations(AsyncBase):
 
         The server may take up to 15 minutes to answer; the client waits as long.
         """
-        return await self._request("POST", "/v1/knowledge/{kb_id}/documents", path={"kb_id": kb_id}, files=files, data=data, hold=900, timeout=timeout)
+        return await self._request("POST", "/v1/knowledge/{kb_id}/documents", path={"kb_id": kb_id}, files=files, data=data, keyed=True, idempotency_key=idempotency_key, hold=900, timeout=timeout)
 
-    async def upload_file(self, project_id: str, files: Mapping[str, Any], *, accept: str | None = None, data: Mapping[str, Any] | None = None, timeout: float | None = None) -> m.FilesFileOut:
+    async def upload_file(self, project_id: str, files: Mapping[str, Any], *, accept: str | None = None, data: Mapping[str, Any] | None = None, idempotency_key: str | None = None, timeout: float | None = None) -> m.FilesFileOut:
         r"""Upload File (`POST /v1/projects/{project_id}/uploads`).
 
         Upload a file for a run's file field (10 MB at most by default). Its type is read from its content.
         """
-        return await self._request("POST", "/v1/projects/{project_id}/uploads", path={"project_id": project_id}, query={"accept": accept}, files=files, data=data, timeout=timeout)
+        return await self._request("POST", "/v1/projects/{project_id}/uploads", path={"project_id": project_id}, query={"accept": accept}, files=files, data=data, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 
     async def usable_connections(self, project_id: str, *, timeout: float | None = None) -> list[m.UsableConnectionOut]:
         r"""Usable Connections (`GET /v1/projects/{project_id}/connector-connections`).

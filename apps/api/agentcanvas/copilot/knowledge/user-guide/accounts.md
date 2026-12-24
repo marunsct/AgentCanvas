@@ -216,8 +216,34 @@ curl -H "Authorization: Bearer act_…" https://<your AgentCanvas>/api/v1/projec
 - **Limit what it can do** narrows a token further: **Only these permissions** (some of what its role may, by
   [permission](#permissions-and-custom-roles)), **Only these projects** (it sees no other: they answer 404, as for someone not in them; it
   may still read the organisation's pages, but changes nothing outside its projects) and **Only these
-  environments** (it publishes, promotes, rolls back and takes down there only). The API takes the same as
-  `scopes`, `project_ids` and `environments` on `POST /v1/me/tokens`; `GET /v1/me` with the token shows them.
+  environments** (it changes only what those run, see [below](#tokens-for-some-environments)). The API takes the
+  same as `scopes`, `project_ids` and `environments` on `POST /v1/me/tokens`; `GET /v1/me` with the token shows them.
+
+### Tokens for some environments
+
+A token or service account limited to `staging` can change what staging runs, as far as its role allows, and nothing
+that reaches another environment, whatever its role:
+
+| It may, for its own environments | It may not (`403`) |
+|---|---|
+| publish, promote, roll back, take down, run a staged rollout, turn down or withdraw a release request | the same for another environment |
+| change a deployment's keys, callback secret, sign-in, limits, share link, app, channels and online evaluators | the same for another environment's deployment |
+| set and delete the environment's own secrets, variables and connections | another environment's, or the value for **every environment**: it reaches the others too |
+| add and change triggers that run what the environment serves (or a draft), release gates, the environment's release rule (with an admin's role) | another environment's; move a trigger or connection to another environment |
+| run a draft with the environment's values | with another environment's |
+
+It also may not change a setting that all environments of a project share (default models, spending caps, run limit,
+model setup, code limits, the library version, trace export) or of the organisation (settings, policies, guards,
+models, connectors, encryption key, stopping runs), nor delete a workflow or project that serves another environment.
+[Applying files](projects-as-code.md) follows the same rules: one item it may not change refuses the whole apply,
+before anything is changed.
+
+It can read what its role can read, and change what belongs to no environment: drafts, files, knowledge bases, tables,
+datasets and saved prompts. Knowledge and tables are shared with what is live: use **Only these permissions** to take
+those away.
+
+Before this rule, such a token was limited for releases only. A pipeline that sets a value for every environment, or
+another environment's, now needs a token for all the environments it changes, or one without that limit.
 
 ### Service accounts
 

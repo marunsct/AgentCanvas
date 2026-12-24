@@ -280,6 +280,9 @@ Left open by the work packages and not fixed by a later one. Each is a candidate
 - Packs: the screenshot is not shown.
 
 ### Developer platform
+- The client and command line packages carry AgentCanvas's own licence (BSL). Many companies avoid such a licence in a
+  client library: decide whether these packages get an open one before the first release publishes them.
+- Importing a project from the settings page takes a zip of up to 14 MB.
 - Environments: no page to run the draft as an environment;
   `$var` is not read in URL fields or in exports other than LangChain's, and no validator rule catches an unknown one;
   knowledge, digests, trace export and the Copilot's `list_secrets` read the all-environment value. Each environment

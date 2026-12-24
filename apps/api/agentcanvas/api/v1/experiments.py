@@ -300,7 +300,9 @@ async def list_experiments(
     """The workflow's experiments, newest first, a page at a time (the next page's cursor: `X-Next-Cursor`,
     `Link`)."""
     svc = ExperimentService(session)
-    found, next_cursor = paging.page(await svc.list(wf_id, limit + 1, cursor or before), limit, lambda e: e.id)
+    after = cursor or before
+    await paging.check_cursor(session, after, Experiment.id == after, Experiment.workflow_id == wf_id)
+    found, next_cursor = paging.page(await svc.list(wf_id, limit + 1, after), limit, lambda e: e.id)
     paging.next_link(request, response, next_cursor)
     return await _summarised(svc, found)
 

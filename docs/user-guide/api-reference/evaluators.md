@@ -150,10 +150,12 @@ Create Evaluator
 
 - **Sign-in:** permission `eval.manage` (built-in roles from builder up)
 - **Clients:** Python `create_evaluator`, TypeScript `createEvaluator`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `wf_id` | path | string | yes |  |
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`EvaluatorIn`](schemas.md#evaluatorin)
 
@@ -166,5 +168,5 @@ Create Evaluator
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`EvaluatorOut`](schemas.md#evaluatorout) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`EvaluatorOut`](schemas.md#evaluatorout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |

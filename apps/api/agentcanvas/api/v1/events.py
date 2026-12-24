@@ -15,7 +15,6 @@ from agentcanvas.api import idempotency, paging
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.db.models import EventLog
 from agentcanvas.db.repositories import ProjectRepo
-from agentcanvas.errors import InvalidInput
 
 router = APIRouter(prefix="/projects/{project_id}/events", tags=["events"])
 
@@ -91,7 +90,7 @@ async def event_log(
     if before:
         last = await session.get(EventLog, before)
         if last is None or last.project_id != project_id:  # another project's event is unknown here too
-            raise InvalidInput(f"unknown event '{before}'")
+            raise paging.unknown(before)
         # compared in SQL: SQLite keeps CURRENT_TIMESTAMP as text a bound datetime never equals
         at = select(EventLog.created_at).where(EventLog.id == before).scalar_subquery()
         q = q.where(or_(EventLog.created_at < at, and_(EventLog.created_at == at, EventLog.id < before)))

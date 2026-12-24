@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { answerDialog, expect, openMore, runnableWorkflow, test } from "./fixtures";
 
 // The app shell and Settings: make a project from the top bar's project menu, rename it in Settings › General,
@@ -196,4 +197,32 @@ test("an admin stops all runs from Settings, with a reason", async ({ page }) =>
   await answerDialog(page, "an agent is looping");
   await expect(page.getByText("Stopping 2 runs")).toBeVisible();
   expect(sent).toEqual({ reason: "an agent is looping" });
+});
+
+test("a project's files: download them, see what an import would change, and make a project from them", async ({ page }) => {
+  const stamp = Date.now();
+  await page.goto("/"); // a project of its own: the default one holds what other tests make
+  await page.getByTestId("project-switcher").click();
+  await page.getByTestId("new-project").click();
+  await answerDialog(page, `Files ${stamp}`);
+  await expect(page.getByTestId("project-name")).toHaveText(`Files ${stamp}`);
+  const all = (await (await page.request.get("/api/v1/projects")).json()) as { id: string; name: string }[];
+  const project = all.find((p) => p.name === `Files ${stamp}`)!.id;
+  expect((await page.request.post(`/api/v1/projects/${project}/workflows`, { data: { name: "Greeter" } })).ok()).toBeTruthy();
+  await page.goto("/settings/general");
+  const downloading = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download the files" }).click();
+  const zip = await (await downloading).path();
+
+  await page.getByTestId("project-files-input").setInputFiles({ name: "project.zip", mimeType: "application/zip", buffer: readFileSync(zip) });
+  const plan = page.getByTestId("project-files-plan");
+  await expect(plan.getByText("Nothing to change", { exact: false })).toBeVisible();
+  await expect(plan.getByRole("button", { name: "Import these changes" })).toBeDisabled();
+
+  await plan.getByRole("radio", { name: "As a new project" }).check();
+  await expect(plan.getByText("greeter", { exact: true })).toBeVisible();
+  await plan.getByLabel("Name of the new project").fill(`Copy ${stamp}`);
+  await plan.getByRole("button", { name: "Make the project" }).click();
+  await page.getByRole("button", { name: "Open the project" }).click();
+  await expect(page.getByTestId("project-name")).toHaveText(`Copy ${stamp}`);
 });

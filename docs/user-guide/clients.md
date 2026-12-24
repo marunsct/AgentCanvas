@@ -45,6 +45,10 @@ The file holds JavaScript modules and their type declarations, so plain Node.js,
 
 These need something that does not exist until the project's owner makes it:
 
+- **The release's files**: the GitHub release of `v1.2.3` holds each client, ready to install: for Python,
+  `pip install ./agentcanvas_client-1.2.3-py3-none-any.whl`; for TypeScript,
+  `npm install ./agentcanvas-client-1.2.3.tgz`. [Check them](releases.md#verify-a-release-before-you-install-it)
+  first.
 - **A release tag** (`v1.2.3`): once your server's release has one, write it in place of `<commit>` above.
 - **PyPI and npm**: once the packages are published there, `pip install agentcanvas-client==<version>` and
   `npm install @agentcanvas/client@<version>`. Until then nothing under these names comes
@@ -132,11 +136,12 @@ In a browser, never put a deployment key or an API token in the page's code: cal
 |---|---|---|
 | **Retries.** A `429` after its `Retry-After` and a `409` `idempotency-key-in-use`, always. A `502`, `503`, `504` or a lost connection only when a retry is safe: a GET, PUT or DELETE, or a request with an `Idempotency-Key` (Python also sends again any request whose connection never reached the server) | `retry=Retry(attempts=3, backoff=0.5, max_backoff=8, max_wait=60)`; `Retry(attempts=0)`: never | `retry: { attempts, backoffMs, maxBackoffMs, maxWaitMs }` |
 | **Timeouts.** An answer is waited for longer where the server works before it answers: a run waited for (`runs/wait`), test cases, a publish, a manifest applied ([below](#long-calls)) | 30 seconds otherwise: `Client(timeout=60)`; `timeout=` on any call | no limit unless you set one: `timeoutMs` for the client or on any call |
-| **Idempotency keys.** Every request that starts or releases something sends one, the same on each retry, so the server does it once ([Retries](api.md#retries)) | yours with `idempotency_key="…"`, or a new UUID | `idempotencyKey`, or a new UUID |
+| **Idempotency keys.** Every request that creates, starts or releases something sends one, the same on each retry, so the server does it once ([Retries](api.md#retries)) | yours with `idempotency_key="…"`, or a new UUID | `idempotencyKey`, or a new UUID |
 | **Rate limits.** The last answer's `RateLimit-*` headers | `api.rate_limit` | `api.rateLimit` |
 | **Errors.** An error answer raises with its [problem document](api.md#errors) | `ApiError`: `status`, `code`, `title`, `detail`, `errors`, `retry_after`, `problem` | `ApiError`: `status`, `code`, `type`, `title`, `detail`, `errors`, `retryAfter`, `problem` |
 | **Pages.** Each list that pages has a method that reads every page ([Pages](api.md#pages)) | `iter_list_…` | `iterList…`, an async generator |
 | **Events.** Streaming endpoints answer an event stream; each event has `event`, `data`, `id` and `json()` | `with api.api_run_stream(…) as stream: for event in stream` | `for await (const event of await api.apiRunStream(…))` |
+| **Webhooks.** An [event webhook](events.md) or a [run's callback](publish.md#be-called-back-when-a-run-ends): its JSON, once the signature and the time are checked | `verify_webhook(secret, body, headers)`; `WebhookError` | `await verifyWebhook(secret, body, headers)`; `WebhookError` |
 | **Anything else.** Any route, with the same credentials, retries and errors | `api.request("GET", "/v1/…", query={…})`, `api.stream(…)` | `api.request("GET", "/v1/…", { query })`, `api.stream(…)` |
 
 ### Long calls

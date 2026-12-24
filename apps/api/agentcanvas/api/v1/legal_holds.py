@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agentcanvas.api import paging
 from agentcanvas.api.audit import note
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
+from agentcanvas.db.models import LegalHold
 from agentcanvas.db.repositories import ScopeRepo
 from agentcanvas.errors import NotFound
 from agentcanvas.services import legal_holds
@@ -85,6 +86,7 @@ async def list_legal_holds(
     user: CurrentUser = Depends(current_user),
 ) -> LegalHoldPage:
     """The organisation's legal holds in force (with `released`, those released before too), newest first."""
+    await paging.check_cursor(session, cursor, LegalHold.id == cursor, LegalHold.org_id == user.org_id)
     rows = await legal_holds.list_holds(session, user.org_id, released=released, after=cursor, limit=limit + 1)
     kept, next_cursor = paging.page(rows, limit, lambda r: r.id)
     return LegalHoldPage(items=[_out(r) for r in kept], next_cursor=next_cursor)

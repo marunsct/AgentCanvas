@@ -17,12 +17,12 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, UploadFile
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agentcanvas.api import idempotency
 from agentcanvas.api.audit import note
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
-from agentcanvas.api.paging import cursor_query, int_cursor
+from agentcanvas.api.paging import check_cursor, cursor_query, int_cursor
 from agentcanvas.api.v1.apps import _open
 from agentcanvas.api.v1.deployments import count_call
 from agentcanvas.api.v1.files import file_service, read_upload
@@ -150,9 +150,7 @@ async def preview_batch(
     return batch_runs.preview(f.wf, await _table(request, data, sheet))
 
 
-@router.post(
-    "/apps/{app_id}/batches", response_model=BatchOut, status_code=201, dependencies=[Depends(idempotency.accepts_key)]
-)
+@router.post("/apps/{app_id}/batches", response_model=BatchOut, status_code=201)
 async def start_batch(
     app_id: str,
     request: Request,
@@ -171,11 +169,6 @@ async def start_batch(
     f = await _open(request, session, user, app_id)
     _bulk_form(f)
     data = await read_upload(file, file_service(request, session))
-    # a retry with the same key and the same file, mapping and concurrency gets the first answer (DEV-3); the form
-    # was read already, so these tell the request apart instead of its body
-    parts = [data, (file.filename or "").encode(), (mapping or "").encode(), str(concurrency).encode()]
-    parts += [sheet.encode()] if sheet else []
-    await idempotency.begin(request, user.org_id, f"user:{user.id}", parts)
     table = await _table(request, data, sheet)
     chosen = _mapping(mapping, f.wf, table)
     values = batch_runs.inputs(f.wf, table, chosen)
@@ -198,6 +191,8 @@ async def list_batches(
 ) -> BatchPage:
     """Your bulk runs of this app, newest first: nobody else's."""
     f = await _open(request, session, user, app_id)
+    mine = (BatchRun.deployment_id == f.dep.id, BatchRun.created_by == user.id)
+    await check_cursor(session, cursor, BatchRun.id == cursor, *mine)
     found, nxt = await BatchService(session).list(dep_id=f.dep.id, user_id=user.id, limit=limit, cursor=cursor)
     return BatchPage(items=[await _out(session, b, _title(f)) for b in found], next_cursor=nxt)
 
@@ -329,6 +324,9 @@ async def list_project_batches(
     session: AsyncSession = Depends(get_session),
 ) -> BatchPage:
     """Every bulk run of the project's apps, newest first: who started it, how far it is, why it waits."""
+    here = select(Deployment.id).join(WorkflowRow, WorkflowRow.id == Deployment.workflow_id)
+    here = here.where(WorkflowRow.project_id == project_id)
+    await check_cursor(session, cursor, BatchRun.id == cursor, BatchRun.deployment_id.in_(here))
     found, nxt = await BatchService(session).list(project_id=project_id, limit=limit, cursor=cursor)
     return BatchPage(items=[await _titled(session, b) for b in found], next_cursor=nxt)
 

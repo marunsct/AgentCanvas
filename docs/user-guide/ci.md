@@ -35,7 +35,9 @@ Without an identity token, make a token on the service account (`acs_…`, Creat
 secret store as `AGENTCANVAS_TOKEN`. Limit the account to the project, the permissions and the environments the
 pipeline needs: for these recipes `workspace.read`, `workflow.edit` and what the files change (applying each kind
 needs its own permission, [Projects as code](projects-as-code.md)), `eval.manage` (test cases and experiments) and
-`deployment.publish`, for the environments it publishes and promotes to.
+`deployment.publish`, for the environments it publishes and promotes to. An account limited to some environments
+cannot apply a file that sets a value for every environment, or another one's
+([Tokens for some environments](accounts.md#tokens-for-some-environments)).
 
 A token the server does not trust ends the command with exit code 3.
 

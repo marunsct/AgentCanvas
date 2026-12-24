@@ -74,8 +74,8 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /** Add Examples (`POST /v1/datasets/{ds_id}/examples`). */
-  addExamples(dsId: string, body: S.ExamplesIn, options: CallOptions = {}): Promise<S.DatasetDetail> {
-    return this.request("POST", "/v1/datasets/{ds_id}/examples", { ...options, path: { ds_id: dsId }, body, bodyKind: "json" });
+  addExamples(dsId: string, body: S.ExamplesIn, options: KeyedOptions = {}): Promise<S.DatasetDetail> {
+    return this.request("POST", "/v1/datasets/{ds_id}/examples", { ...options, path: { ds_id: dsId }, body, bodyKind: "json", keyed: true });
   }
 
   /**
@@ -84,8 +84,8 @@ export class AgentCanvasClient extends BaseClient {
    * Add a pack to the organisation's gallery, made from one of its workflows or uploaded; everyone in the
    * organisation may then import it. A name and version are added once (remove the old one to replace it).
    */
-  addGalleryItem(body: S.GalleryAddIn, options: CallOptions & { query?: { workflow_id?: string | null } } = {}): Promise<S.GalleryEntry> {
-    return this.request("POST", "/v1/org/gallery", { ...options, body, bodyKind: "json" });
+  addGalleryItem(body: S.GalleryAddIn, options: KeyedOptions & { query?: { workflow_id?: string | null } } = {}): Promise<S.GalleryEntry> {
+    return this.request("POST", "/v1/org/gallery", { ...options, body, bodyKind: "json", keyed: true });
   }
 
   /**
@@ -93,8 +93,8 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Add runs of the queue's workflow by hand (runs already in the queue are skipped).
    */
-  addItems(aqId: string, body: S.ItemsIn, options: CallOptions = {}): Promise<S.ItemOut[]> {
-    return this.request("POST", "/v1/annotation-queues/{aq_id}/items", { ...options, path: { aq_id: aqId }, body, bodyKind: "json" });
+  addItems(aqId: string, body: S.ItemsIn, options: KeyedOptions = {}): Promise<S.ItemOut[]> {
+    return this.request("POST", "/v1/annotation-queues/{aq_id}/items", { ...options, path: { aq_id: aqId }, body, bodyKind: "json", keyed: true });
   }
 
   /**
@@ -102,8 +102,8 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Score a sample of this deployment's finished runs with one of the workflow's evaluators.
    */
-  addOnline(depId: string, body: S.OnlineIn, options: CallOptions = {}): Promise<S.OnlineOut> {
-    return this.request("POST", "/v1/deployments/{dep_id}/online-evaluators", { ...options, path: { dep_id: depId }, body, bodyKind: "json" });
+  addOnline(depId: string, body: S.OnlineIn, options: KeyedOptions = {}): Promise<S.OnlineOut> {
+    return this.request("POST", "/v1/deployments/{dep_id}/online-evaluators", { ...options, path: { dep_id: depId }, body, bodyKind: "json", keyed: true });
   }
 
   /**
@@ -112,13 +112,13 @@ export class AgentCanvasClient extends BaseClient {
    * Save the prompt's next version (409 when its text is the newest version's), moving `labels` to it. Drafts
    * whose blocks follow 'latest' or a moved label use it in their next test run; published versions do not change.
    */
-  addPromptVersion(projectId: string, promptName: string, body: S.PromptVersionIn, options: CallOptions = {}): Promise<S.PromptVersionOut> {
-    return this.request("POST", "/v1/projects/{project_id}/prompts/{prompt_name}/versions", { ...options, path: { project_id: projectId, prompt_name: promptName }, body, bodyKind: "json" });
+  addPromptVersion(projectId: string, promptName: string, body: S.PromptVersionIn, options: KeyedOptions = {}): Promise<S.PromptVersionOut> {
+    return this.request("POST", "/v1/projects/{project_id}/prompts/{prompt_name}/versions", { ...options, path: { project_id: projectId, prompt_name: promptName }, body, bodyKind: "json", keyed: true });
   }
 
   /** Add Runs (`POST /v1/datasets/{ds_id}/examples/from-runs`). */
-  addRuns(dsId: string, body: S.FromRunsIn, options: CallOptions = {}): Promise<S.DatasetDetail> {
-    return this.request("POST", "/v1/datasets/{ds_id}/examples/from-runs", { ...options, path: { ds_id: dsId }, body, bodyKind: "json" });
+  addRuns(dsId: string, body: S.FromRunsIn, options: KeyedOptions = {}): Promise<S.DatasetDetail> {
+    return this.request("POST", "/v1/datasets/{ds_id}/examples/from-runs", { ...options, path: { ds_id: dsId }, body, bodyKind: "json", keyed: true });
   }
 
   /**
@@ -129,8 +129,8 @@ export class AgentCanvasClient extends BaseClient {
    *
    * The server may take up to 15 minutes to answer; the client waits as long.
    */
-  addSitemap(kbId: string, body: S.SitemapIn, options: CallOptions = {}): Promise<S.RecrawlResult> {
-    return this.request("POST", "/v1/knowledge/{kb_id}/documents/sitemap", { ...options, path: { kb_id: kbId }, body, bodyKind: "json", holdMs: 900000 });
+  addSitemap(kbId: string, body: S.SitemapIn, options: KeyedOptions = {}): Promise<S.RecrawlResult> {
+    return this.request("POST", "/v1/knowledge/{kb_id}/documents/sitemap", { ...options, path: { kb_id: kbId }, body, bodyKind: "json", keyed: true, holdMs: 900000 });
   }
 
   /**
@@ -138,13 +138,13 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Save an input and what the run must produce (typically from a finished run: "Save as test case").
    */
-  addTestCase(wfId: string, body: S.TestCaseIn, options: CallOptions = {}): Promise<S.TestCaseOut> {
-    return this.request("POST", "/v1/workflows/{wf_id}/test-cases", { ...options, path: { wf_id: wfId }, body, bodyKind: "json" });
+  addTestCase(wfId: string, body: S.TestCaseIn, options: KeyedOptions = {}): Promise<S.TestCaseOut> {
+    return this.request("POST", "/v1/workflows/{wf_id}/test-cases", { ...options, path: { wf_id: wfId }, body, bodyKind: "json", keyed: true });
   }
 
   /** Add Test Cases (`POST /v1/datasets/{ds_id}/examples/from-test-cases`). */
-  addTestCases(dsId: string, body: S.FromTestCasesIn, options: CallOptions = {}): Promise<S.DatasetDetail> {
-    return this.request("POST", "/v1/datasets/{ds_id}/examples/from-test-cases", { ...options, path: { ds_id: dsId }, body, bodyKind: "json" });
+  addTestCases(dsId: string, body: S.FromTestCasesIn, options: KeyedOptions = {}): Promise<S.DatasetDetail> {
+    return this.request("POST", "/v1/datasets/{ds_id}/examples/from-test-cases", { ...options, path: { ds_id: dsId }, body, bodyKind: "json", keyed: true });
   }
 
   /**
@@ -152,8 +152,8 @@ export class AgentCanvasClient extends BaseClient {
    *
    * The server may take up to 5 minutes to answer; the client waits as long.
    */
-  addText(kbId: string, body: S.TextIn, options: CallOptions = {}): Promise<S.DocumentOut> {
-    return this.request("POST", "/v1/knowledge/{kb_id}/documents/text", { ...options, path: { kb_id: kbId }, body, bodyKind: "json", holdMs: 330000 });
+  addText(kbId: string, body: S.TextIn, options: KeyedOptions = {}): Promise<S.DocumentOut> {
+    return this.request("POST", "/v1/knowledge/{kb_id}/documents/text", { ...options, path: { kb_id: kbId }, body, bodyKind: "json", keyed: true, holdMs: 330000 });
   }
 
   /**
@@ -163,8 +163,8 @@ export class AgentCanvasClient extends BaseClient {
    *
    * The server may take up to 5 minutes to answer; the client waits as long.
    */
-  addUrl(kbId: string, body: S.UrlIn, options: CallOptions = {}): Promise<S.DocumentOut> {
-    return this.request("POST", "/v1/knowledge/{kb_id}/documents/url", { ...options, path: { kb_id: kbId }, body, bodyKind: "json", holdMs: 330000 });
+  addUrl(kbId: string, body: S.UrlIn, options: KeyedOptions = {}): Promise<S.DocumentOut> {
+    return this.request("POST", "/v1/knowledge/{kb_id}/documents/url", { ...options, path: { kb_id: kbId }, body, bodyKind: "json", keyed: true, holdMs: 330000 });
   }
 
   /**
@@ -371,8 +371,8 @@ export class AgentCanvasClient extends BaseClient {
    * Attach a file to the app's file input: only your own runs of this app may use it (its media types and the
    * size limit are the input's).
    */
-  appUpload(appId: string, body: FormData, options: CallOptions = {}): Promise<S.FilesFileOut> {
-    return this.request("POST", "/v1/apps/{app_id}/files", { ...options, path: { app_id: appId }, body, bodyKind: "multipart" });
+  appUpload(appId: string, body: FormData, options: KeyedOptions = {}): Promise<S.FilesFileOut> {
+    return this.request("POST", "/v1/apps/{app_id}/files", { ...options, path: { app_id: appId }, body, bodyKind: "multipart", keyed: true });
   }
 
   /** Apply Commands (`POST /v1/workflows/{wf_id}/commands`). */
@@ -624,8 +624,8 @@ export class AgentCanvasClient extends BaseClient {
    * running on another one: it is marked in the database and that instance stops it at its next heartbeat
    * (`pending`, within `AGENTCANVAS_HANDOVER_INTERVAL_S`). A run paused at a Wait step is cancelled at once.
    */
-  cancelRun(runId: string, options: CallOptions = {}): Promise<{ [key: string]: unknown }> {
-    return this.request("POST", "/v1/runs/{run_id}/cancel", { ...options, path: { run_id: runId } });
+  cancelRun(runId: string, options: KeyedOptions = {}): Promise<{ [key: string]: unknown }> {
+    return this.request("POST", "/v1/runs/{run_id}/cancel", { ...options, path: { run_id: runId }, keyed: true });
   }
 
   /**
@@ -734,8 +734,8 @@ export class AgentCanvasClient extends BaseClient {
    * security scheme the sign-in, its server the one host it may call. It starts switched off: review its actions,
    * then switch it on as any connector (`PUT /org/connectors/{id}`).
    */
-  connectorFromOpenapi(body: S.FromOpenAPIIn, options: CallOptions = {}): Promise<S.FromOpenAPIOut> {
-    return this.request("POST", "/v1/org/connectors/from-openapi", { ...options, body, bodyKind: "json" });
+  connectorFromOpenapi(body: S.FromOpenAPIIn, options: KeyedOptions = {}): Promise<S.FromOpenAPIOut> {
+    return this.request("POST", "/v1/org/connectors/from-openapi", { ...options, body, bodyKind: "json", keyed: true });
   }
 
   /**
@@ -791,8 +791,8 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Add a connection. Its secret is kept encrypted with the organisation's data key.
    */
-  createActionConnection(projectId: string, body: S.ActionConnectionIn, options: CallOptions = {}): Promise<S.ActionConnectionOut> {
-    return this.request("POST", "/v1/projects/{project_id}/action-connections", { ...options, path: { project_id: projectId }, body, bodyKind: "json" });
+  createActionConnection(projectId: string, body: S.ActionConnectionIn, options: KeyedOptions = {}): Promise<S.ActionConnectionOut> {
+    return this.request("POST", "/v1/projects/{project_id}/action-connections", { ...options, path: { project_id: projectId }, body, bodyKind: "json", keyed: true });
   }
 
   /**
@@ -800,13 +800,13 @@ export class AgentCanvasClient extends BaseClient {
    *
    * A link to the summary of one of your runs of this app, for members of your organisation (signed in).
    */
-  createAppSummaryLink(appId: string, appRunId: string, body: S.SummaryLinkIn, options: CallOptions = {}): Promise<S.SummaryLinkMade> {
-    return this.request("POST", "/v1/apps/{app_id}/runs/{app_run_id}/summary-links", { ...options, path: { app_id: appId, app_run_id: appRunId }, body, bodyKind: "json" });
+  createAppSummaryLink(appId: string, appRunId: string, body: S.SummaryLinkIn, options: KeyedOptions = {}): Promise<S.SummaryLinkMade> {
+    return this.request("POST", "/v1/apps/{app_id}/runs/{app_run_id}/summary-links", { ...options, path: { app_id: appId, app_run_id: appRunId }, body, bodyKind: "json", keyed: true });
   }
 
   /** Create Dataset (`POST /v1/workflows/{wf_id}/datasets`). */
-  createDataset(wfId: string, body: S.DatasetIn, options: CallOptions = {}): Promise<S.DatasetDetail> {
-    return this.request("POST", "/v1/workflows/{wf_id}/datasets", { ...options, path: { wf_id: wfId }, body, bodyKind: "json" });
+  createDataset(wfId: string, body: S.DatasetIn, options: KeyedOptions = {}): Promise<S.DatasetDetail> {
+    return this.request("POST", "/v1/workflows/{wf_id}/datasets", { ...options, path: { wf_id: wfId }, body, bodyKind: "json", keyed: true });
   }
 
   /**
@@ -815,13 +815,13 @@ export class AgentCanvasClient extends BaseClient {
    * Another key for the deployment, next to the ones that work already (shown once). To replace a key without
    * downtime: make a new one, move the callers to it, then revoke the old one.
    */
-  createDeploymentKey(depId: string, body: S.KeyIn, options: CallOptions = {}): Promise<S.KeyCreated> {
-    return this.request("POST", "/v1/deployments/{dep_id}/keys", { ...options, path: { dep_id: depId }, body, bodyKind: "json" });
+  createDeploymentKey(depId: string, body: S.KeyIn, options: KeyedOptions = {}): Promise<S.KeyCreated> {
+    return this.request("POST", "/v1/deployments/{dep_id}/keys", { ...options, path: { dep_id: depId }, body, bodyKind: "json", keyed: true });
   }
 
   /** Create Evaluator (`POST /v1/workflows/{wf_id}/evaluators`). */
-  createEvaluator(wfId: string, body: S.EvaluatorIn, options: CallOptions = {}): Promise<S.EvaluatorOut> {
-    return this.request("POST", "/v1/workflows/{wf_id}/evaluators", { ...options, path: { wf_id: wfId }, body, bodyKind: "json" });
+  createEvaluator(wfId: string, body: S.EvaluatorIn, options: KeyedOptions = {}): Promise<S.EvaluatorOut> {
+    return this.request("POST", "/v1/workflows/{wf_id}/evaluators", { ...options, path: { wf_id: wfId }, body, bodyKind: "json", keyed: true });
   }
 
   /** Create Group (`POST /scim/v2/Groups`). */
@@ -834,8 +834,8 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Add a guard connection (admins). Its key is kept encrypted with the organisation's data key.
    */
-  createGuardConnection(body: S.GuardConnectionIn, options: CallOptions = {}): Promise<S.GuardConnectionOut> {
-    return this.request("POST", "/v1/org/guard-connections", { ...options, body, bodyKind: "json" });
+  createGuardConnection(body: S.GuardConnectionIn, options: KeyedOptions = {}): Promise<S.GuardConnectionOut> {
+    return this.request("POST", "/v1/org/guard-connections", { ...options, body, bodyKind: "json", keyed: true });
   }
 
   /**
@@ -843,8 +843,8 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Write an incident down (it is open at once).
    */
-  createIncident(body: S.IncidentIn, options: CallOptions = {}): Promise<S.IncidentOut> {
-    return this.request("POST", "/v1/org/incidents", { ...options, body, bodyKind: "json" });
+  createIncident(body: S.IncidentIn, options: KeyedOptions = {}): Promise<S.IncidentOut> {
+    return this.request("POST", "/v1/org/incidents", { ...options, body, bodyKind: "json", keyed: true });
   }
 
   /**
@@ -852,8 +852,8 @@ export class AgentCanvasClient extends BaseClient {
    *
    * A new, empty knowledge base, or with `sample` the sample one (its documents already added).
    */
-  createKnowledgeBase(projectId: string, body: S.KnowledgeBaseIn, options: CallOptions = {}): Promise<S.KnowledgeBaseOut> {
-    return this.request("POST", "/v1/projects/{project_id}/knowledge", { ...options, path: { project_id: projectId }, body, bodyKind: "json" });
+  createKnowledgeBase(projectId: string, body: S.KnowledgeBaseIn, options: KeyedOptions = {}): Promise<S.KnowledgeBaseOut> {
+    return this.request("POST", "/v1/projects/{project_id}/knowledge", { ...options, path: { project_id: projectId }, body, bodyKind: "json", keyed: true });
   }
 
   /**
@@ -862,8 +862,8 @@ export class AgentCanvasClient extends BaseClient {
    * Follow a Google Drive folder (and the folders in it) or an S3 bucket prefix. Nothing is fetched until it
    * syncs: Sync now, or every `every_hours` hours.
    */
-  createKnowledgeSource(kbId: string, body: S.SourceIn, options: CallOptions = {}): Promise<S.SourceOut> {
-    return this.request("POST", "/v1/knowledge/{kb_id}/sources", { ...options, path: { kb_id: kbId }, body, bodyKind: "json" });
+  createKnowledgeSource(kbId: string, body: S.SourceIn, options: KeyedOptions = {}): Promise<S.SourceOut> {
+    return this.request("POST", "/v1/knowledge/{kb_id}/sources", { ...options, path: { kb_id: kbId }, body, bodyKind: "json", keyed: true });
   }
 
   /**
@@ -873,8 +873,8 @@ export class AgentCanvasClient extends BaseClient {
    * it is released. Holding the organisation (or anything in it) also keeps the organisation from being deleted, and
    * stops a deletion already scheduled. Audited with its reason.
    */
-  createLegalHold(body: S.LegalHoldIn, options: CallOptions = {}): Promise<S.LegalHoldOut> {
-    return this.request("POST", "/v1/org/legal-holds", { ...options, body, bodyKind: "json" });
+  createLegalHold(body: S.LegalHoldIn, options: KeyedOptions = {}): Promise<S.LegalHoldOut> {
+    return this.request("POST", "/v1/org/legal-holds", { ...options, body, bodyKind: "json", keyed: true });
   }
 
   /**
@@ -886,8 +886,8 @@ export class AgentCanvasClient extends BaseClient {
    * poll `GET /v1/org/export/{id}` until it is `ready`, then make a download link. Also during a deletion's grace
    * period.
    */
-  createOrgExport(options: CallOptions = {}): Promise<S.ExportOut> {
-    return this.request("POST", "/v1/org/export", { ...options });
+  createOrgExport(options: KeyedOptions = {}): Promise<S.ExportOut> {
+    return this.request("POST", "/v1/org/export", { ...options, keyed: true });
   }
 
   /**
@@ -905,13 +905,13 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Add a guard (admins). The next run start on this server checks it.
    */
-  createOrgGuard(body: S.OrgGuardIn, options: CallOptions = {}): Promise<S.OrgGuardOut> {
-    return this.request("POST", "/v1/org/guards", { ...options, body, bodyKind: "json" });
+  createOrgGuard(body: S.OrgGuardIn, options: KeyedOptions = {}): Promise<S.OrgGuardOut> {
+    return this.request("POST", "/v1/org/guards", { ...options, body, bodyKind: "json", keyed: true });
   }
 
   /** Create Policy (`POST /v1/org/policies`). */
-  createPolicy(body: S.PolicyIn, options: CallOptions = {}): Promise<S.PolicyOut> {
-    return this.request("POST", "/v1/org/policies", { ...options, body, bodyKind: "json" });
+  createPolicy(body: S.PolicyIn, options: KeyedOptions = {}): Promise<S.PolicyOut> {
+    return this.request("POST", "/v1/org/policies", { ...options, body, bodyKind: "json", keyed: true });
   }
 
   /**
@@ -921,8 +921,8 @@ export class AgentCanvasClient extends BaseClient {
    * Matura workspaces (422 when that is not an active workspace of the organisation). With the organisation's projects
    * private, whoever creates one becomes its admin (else they could not see it).
    */
-  createProject(body: S.ProjectIn, options: CallOptions = {}): Promise<S.ProjectOut> {
-    return this.request("POST", "/v1/projects", { ...options, body, bodyKind: "json" });
+  createProject(body: S.ProjectIn, options: KeyedOptions = {}): Promise<S.ProjectOut> {
+    return this.request("POST", "/v1/projects", { ...options, body, bodyKind: "json", keyed: true });
   }
 
   /**
@@ -930,13 +930,13 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Save a new prompt with its first version.
    */
-  createPrompt(projectId: string, body: S.PromptIn, options: CallOptions = {}): Promise<S.PromptDetail> {
-    return this.request("POST", "/v1/projects/{project_id}/prompts", { ...options, path: { project_id: projectId }, body, bodyKind: "json" });
+  createPrompt(projectId: string, body: S.PromptIn, options: KeyedOptions = {}): Promise<S.PromptDetail> {
+    return this.request("POST", "/v1/projects/{project_id}/prompts", { ...options, path: { project_id: projectId }, body, bodyKind: "json", keyed: true });
   }
 
   /** Create Queue (`POST /v1/workflows/{wf_id}/annotation-queues`). */
-  createQueue(wfId: string, body: S.QueueIn, options: CallOptions = {}): Promise<S.QueueOut> {
-    return this.request("POST", "/v1/workflows/{wf_id}/annotation-queues", { ...options, path: { wf_id: wfId }, body, bodyKind: "json" });
+  createQueue(wfId: string, body: S.QueueIn, options: KeyedOptions = {}): Promise<S.QueueOut> {
+    return this.request("POST", "/v1/workflows/{wf_id}/annotation-queues", { ...options, path: { wf_id: wfId }, body, bodyKind: "json", keyed: true });
   }
 
   /**
@@ -945,8 +945,8 @@ export class AgentCanvasClient extends BaseClient {
    * Attack a deployment's live version on a schedule. Each run is an experiment of the workflow; when fewer of
    * its attacks hold than `min_held`, an eval alert (kind `red_team`) opens on the deployment.
    */
-  createRedTeamSchedule(wfId: string, body: S.ScheduleIn, options: CallOptions = {}): Promise<S.ScheduleOut> {
-    return this.request("POST", "/v1/workflows/{wf_id}/red-team/schedules", { ...options, path: { wf_id: wfId }, body, bodyKind: "json" });
+  createRedTeamSchedule(wfId: string, body: S.ScheduleIn, options: KeyedOptions = {}): Promise<S.ScheduleOut> {
+    return this.request("POST", "/v1/workflows/{wf_id}/red-team/schedules", { ...options, path: { wf_id: wfId }, body, bodyKind: "json", keyed: true });
   }
 
   /**
@@ -955,8 +955,8 @@ export class AgentCanvasClient extends BaseClient {
    * Define a role: a built-in base, plus the permissions it grants, minus those it denies. Nobody defines a role
    * that can do more than they can.
    */
-  createRole(body: S.RoleIn, options: CallOptions = {}): Promise<S.RoleOut> {
-    return this.request("POST", "/v1/org/roles", { ...options, body, bodyKind: "json" });
+  createRole(body: S.RoleIn, options: KeyedOptions = {}): Promise<S.RoleOut> {
+    return this.request("POST", "/v1/org/roles", { ...options, body, bodyKind: "json", keyed: true });
   }
 
   /**
@@ -965,8 +965,8 @@ export class AgentCanvasClient extends BaseClient {
    * Make (or replace) the organisation's SCIM token. The old one stops working at once. Needs a real sign-in: the
    * SCIM token belongs to the organisation and would outlive a revoked API token.
    */
-  createScimToken(options: CallOptions = {}): Promise<S.ScimCreated> {
-    return this.request("POST", "/v1/org/scim/token", { ...options });
+  createScimToken(options: KeyedOptions = {}): Promise<S.ScimCreated> {
+    return this.request("POST", "/v1/org/scim/token", { ...options, keyed: true });
   }
 
   /**
@@ -975,8 +975,8 @@ export class AgentCanvasClient extends BaseClient {
    * A service account: an identity for CI and workloads with a role, and optionally the permissions, projects and
    * environments it is confined to, and the outside identity tokens it trusts. Nobody gives one more than they have.
    */
-  createServiceAccount(body: S.ServiceAccountIn, options: CallOptions = {}): Promise<S.ServiceAccountOut> {
-    return this.request("POST", "/v1/org/service-accounts", { ...options, body, bodyKind: "json" });
+  createServiceAccount(body: S.ServiceAccountIn, options: KeyedOptions = {}): Promise<S.ServiceAccountOut> {
+    return this.request("POST", "/v1/org/service-accounts", { ...options, body, bodyKind: "json", keyed: true });
   }
 
   /**
@@ -984,8 +984,8 @@ export class AgentCanvasClient extends BaseClient {
    *
    * A token of the account (`Authorization: Bearer acs_…`), within the account's role and limits.
    */
-  createServiceAccountToken(saId: string, body: S.ServiceAccountTokenIn, options: CallOptions = {}): Promise<S.ServiceAccountTokenCreated> {
-    return this.request("POST", "/v1/org/service-accounts/{sa_id}/tokens", { ...options, path: { sa_id: saId }, body, bodyKind: "json" });
+  createServiceAccountToken(saId: string, body: S.ServiceAccountTokenIn, options: KeyedOptions = {}): Promise<S.ServiceAccountTokenCreated> {
+    return this.request("POST", "/v1/org/service-accounts/{sa_id}/tokens", { ...options, path: { sa_id: saId }, body, bodyKind: "json", keyed: true });
   }
 
   /**
@@ -995,8 +995,8 @@ export class AgentCanvasClient extends BaseClient {
    * hide. For the organisation (signed in) unless `audience` is anyone, which needs the permission to manage the
    * project's deployments and an organisation that allows such links. The token is shown once.
    */
-  createSummaryLink(runId: string, body: S.SummaryLinkIn, options: CallOptions = {}): Promise<S.SummaryLinkMade> {
-    return this.request("POST", "/v1/runs/{run_id}/summary-links", { ...options, path: { run_id: runId }, body, bodyKind: "json" });
+  createSummaryLink(runId: string, body: S.SummaryLinkIn, options: KeyedOptions = {}): Promise<S.SummaryLinkMade> {
+    return this.request("POST", "/v1/runs/{run_id}/summary-links", { ...options, path: { run_id: runId }, body, bodyKind: "json", keyed: true });
   }
 
   /**
@@ -1004,8 +1004,8 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Make an empty table (an Add row step also makes the table it names, with its first row).
    */
-  createTable(projectId: string, body: S.TableIn, options: CallOptions = {}): Promise<S.TableOut> {
-    return this.request("POST", "/v1/projects/{project_id}/tables", { ...options, path: { project_id: projectId }, body, bodyKind: "json" });
+  createTable(projectId: string, body: S.TableIn, options: KeyedOptions = {}): Promise<S.TableOut> {
+    return this.request("POST", "/v1/projects/{project_id}/tables", { ...options, path: { project_id: projectId }, body, bodyKind: "json", keyed: true });
   }
 
   /**
@@ -1013,8 +1013,8 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Make an API token that acts as you in this organisation (`Authorization: Bearer act_…`).
    */
-  createToken(body: S.TokenIn, options: CallOptions = {}): Promise<S.TokenCreated> {
-    return this.request("POST", "/v1/me/tokens", { ...options, body, bodyKind: "json" });
+  createToken(body: S.TokenIn, options: KeyedOptions = {}): Promise<S.TokenCreated> {
+    return this.request("POST", "/v1/me/tokens", { ...options, body, bodyKind: "json", keyed: true });
   }
 
   /**
@@ -1023,8 +1023,8 @@ export class AgentCanvasClient extends BaseClient {
    * Make a trigger. A webhook's secret (AgentCanvas's signing secret, a secret address's token, Postmark's
    * password) is in this answer only.
    */
-  createTrigger(wfId: string, body: S.TriggerIn, options: CallOptions = {}): Promise<S.TriggerCreated> {
-    return this.request("POST", "/v1/workflows/{wf_id}/triggers", { ...options, path: { wf_id: wfId }, body, bodyKind: "json" });
+  createTrigger(wfId: string, body: S.TriggerIn, options: KeyedOptions = {}): Promise<S.TriggerCreated> {
+    return this.request("POST", "/v1/workflows/{wf_id}/triggers", { ...options, path: { wf_id: wfId }, body, bodyKind: "json", keyed: true });
   }
 
   /** Create User (`POST /scim/v2/Users`). */
@@ -1038,8 +1038,8 @@ export class AgentCanvasClient extends BaseClient {
    * Snapshot the draft IR, layout and workspace commit as the next semver (409 when nothing changed). Blocks that
    * take a saved prompt get the text its label points at now first, so the version holds it.
    */
-  createVersion(wfId: string, body: S.VersionIn, options: CallOptions = {}): Promise<S.VersionOut> {
-    return this.request("POST", "/v1/workflows/{wf_id}/versions", { ...options, path: { wf_id: wfId }, body, bodyKind: "json" });
+  createVersion(wfId: string, body: S.VersionIn, options: KeyedOptions = {}): Promise<S.VersionOut> {
+    return this.request("POST", "/v1/workflows/{wf_id}/versions", { ...options, path: { wf_id: wfId }, body, bodyKind: "json", keyed: true });
   }
 
   /**
@@ -1047,8 +1047,8 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Add an event webhook; its signing secret is returned this once.
    */
-  createWebhook(body: S.WebhookIn, options: CallOptions = {}): Promise<S.WebhookSaved> {
-    return this.request("POST", "/v1/org/webhooks", { ...options, body, bodyKind: "json" });
+  createWebhook(body: S.WebhookIn, options: KeyedOptions = {}): Promise<S.WebhookSaved> {
+    return this.request("POST", "/v1/org/webhooks", { ...options, body, bodyKind: "json", keyed: true });
   }
 
   /**
@@ -1056,8 +1056,8 @@ export class AgentCanvasClient extends BaseClient {
    *
    * An empty workflow, or one from a template with what the template brings beside it (`kit`).
    */
-  createWorkflow(projectId: string, body: S.CreateWorkflow, options: CallOptions = {}): Promise<S.WorkflowOut> {
-    return this.request("POST", "/v1/projects/{project_id}/workflows", { ...options, path: { project_id: projectId }, body, bodyKind: "json" });
+  createWorkflow(projectId: string, body: S.CreateWorkflow, options: KeyedOptions = {}): Promise<S.WorkflowOut> {
+    return this.request("POST", "/v1/projects/{project_id}/workflows", { ...options, path: { project_id: projectId }, body, bodyKind: "json", keyed: true });
   }
 
   /**
@@ -1587,8 +1587,8 @@ export class AgentCanvasClient extends BaseClient {
    *
    * A copy of the draft and its layout in the same project (not its versions, runs or deployments).
    */
-  duplicateWorkflow(wfId: string, body: S.DuplicateIn, options: CallOptions = {}): Promise<S.WorkflowOut> {
-    return this.request("POST", "/v1/workflows/{wf_id}/duplicate", { ...options, path: { wf_id: wfId }, body, bodyKind: "json" });
+  duplicateWorkflow(wfId: string, body: S.DuplicateIn, options: KeyedOptions = {}): Promise<S.WorkflowOut> {
+    return this.request("POST", "/v1/workflows/{wf_id}/duplicate", { ...options, path: { wf_id: wfId }, body, bodyKind: "json", keyed: true });
   }
 
   /**
@@ -2405,8 +2405,8 @@ export class AgentCanvasClient extends BaseClient {
    * Hold new runs (admins) without stopping the ones in flight: of the organisation, or of one workflow or
    * deployment. Every server refuses them within 15 seconds (this one at once). Audited with its reason.
    */
-  holdRuns(body: S.RunHoldIn, options: CallOptions = {}): Promise<S.RunHoldOut> {
-    return this.request("POST", "/v1/org/runs/holds", { ...options, body, bodyKind: "json" });
+  holdRuns(body: S.RunHoldIn, options: KeyedOptions = {}): Promise<S.RunHoldOut> {
+    return this.request("POST", "/v1/org/runs/holds", { ...options, body, bodyKind: "json", keyed: true });
   }
 
   /**
@@ -2423,8 +2423,8 @@ export class AgentCanvasClient extends BaseClient {
    *
    * A new workflow from an Open Agent Spec flow or agent.
    */
-  importAgentSpec(projectId: string, body: S.AgentSpecImport, options: CallOptions = {}): Promise<S.AgentSpecImported> {
-    return this.request("POST", "/v1/projects/{project_id}/workflows/agent-spec", { ...options, path: { project_id: projectId }, body, bodyKind: "json" });
+  importAgentSpec(projectId: string, body: S.AgentSpecImport, options: KeyedOptions = {}): Promise<S.AgentSpecImported> {
+    return this.request("POST", "/v1/projects/{project_id}/workflows/agent-spec", { ...options, path: { project_id: projectId }, body, bodyKind: "json", keyed: true });
   }
 
   /**
@@ -2432,8 +2432,8 @@ export class AgentCanvasClient extends BaseClient {
    *
    * The server may take up to 5 minutes to answer; the client waits as long.
    */
-  importExamples(dsId: string, body: S.ImportIn, options: CallOptions = {}): Promise<S.DatasetDetail> {
-    return this.request("POST", "/v1/datasets/{ds_id}/import", { ...options, path: { ds_id: dsId }, body, bodyKind: "json", holdMs: 330000 });
+  importExamples(dsId: string, body: S.ImportIn, options: KeyedOptions = {}): Promise<S.DatasetDetail> {
+    return this.request("POST", "/v1/datasets/{ds_id}/import", { ...options, path: { ds_id: dsId }, body, bodyKind: "json", keyed: true, holdMs: 330000 });
   }
 
   /**
@@ -2443,8 +2443,8 @@ export class AgentCanvasClient extends BaseClient {
    * code, with what changed. The schedules, webhooks and app triggers of an n8n or Flowise file are made with it,
    * switched off.
    */
-  importFile(projectId: string, body: S.ImportFile, options: CallOptions = {}): Promise<S.Imported> {
-    return this.request("POST", "/v1/projects/{project_id}/workflows/import", { ...options, path: { project_id: projectId }, body, bodyKind: "json" });
+  importFile(projectId: string, body: S.ImportFile, options: KeyedOptions = {}): Promise<S.Imported> {
+    return this.request("POST", "/v1/projects/{project_id}/workflows/import", { ...options, path: { project_id: projectId }, body, bodyKind: "json", keyed: true });
   }
 
   /**
@@ -2456,8 +2456,8 @@ export class AgentCanvasClient extends BaseClient {
    *
    * The server may take up to 15 minutes to answer; the client waits as long.
    */
-  importPack(projectId: string, body: S.PackImportIn, options: CallOptions = {}): Promise<S.PackImported> {
-    return this.request("POST", "/v1/projects/{project_id}/packs/import", { ...options, path: { project_id: projectId }, body, bodyKind: "json", holdMs: 900000 });
+  importPack(projectId: string, body: S.PackImportIn, options: KeyedOptions = {}): Promise<S.PackImported> {
+    return this.request("POST", "/v1/projects/{project_id}/packs/import", { ...options, path: { project_id: projectId }, body, bodyKind: "json", keyed: true, holdMs: 900000 });
   }
 
   /**
@@ -3462,8 +3462,8 @@ export class AgentCanvasClient extends BaseClient {
    *
    * A workflow with one agent step that has the playground's instructions, model and tools.
    */
-  makeWorkflow(projectId: string, body: S.WorkflowIn, options: CallOptions = {}): Promise<S.WorkflowOut> {
-    return this.request("POST", "/v1/projects/{project_id}/playground/workflow", { ...options, path: { project_id: projectId }, body, bodyKind: "json" });
+  makeWorkflow(projectId: string, body: S.WorkflowIn, options: KeyedOptions = {}): Promise<S.WorkflowOut> {
+    return this.request("POST", "/v1/projects/{project_id}/playground/workflow", { ...options, path: { project_id: projectId }, body, bodyKind: "json", keyed: true });
   }
 
   /**
@@ -3603,8 +3603,8 @@ export class AgentCanvasClient extends BaseClient {
    * Scaffold `scripts/<name>.py` for a Script node, or `flows/<workflow>/scripts/<name>.py`
    * with `workflow_id`; returns its import path.
    */
-  newScript(projectId: string, body: S.NewScript, options: CallOptions = {}): Promise<{ [key: string]: unknown }> {
-    return this.request("POST", "/v1/projects/{project_id}/scripts", { ...options, path: { project_id: projectId }, body, bodyKind: "json" });
+  newScript(projectId: string, body: S.NewScript, options: KeyedOptions = {}): Promise<{ [key: string]: unknown }> {
+    return this.request("POST", "/v1/projects/{project_id}/scripts", { ...options, path: { project_id: projectId }, body, bodyKind: "json", keyed: true });
   }
 
   /**
@@ -3640,8 +3640,8 @@ export class AgentCanvasClient extends BaseClient {
    *
    * A new organisation, with a default project and, given an email, its first admin invited.
    */
-  operatorCreateOrg(body: S.OrgIn, options: CallOptions = {}): Promise<S.OrgSummary> {
-    return this.request("POST", "/v1/operator/orgs", { ...options, body, bodyKind: "json" });
+  operatorCreateOrg(body: S.OrgIn, options: KeyedOptions = {}): Promise<S.OrgSummary> {
+    return this.request("POST", "/v1/operator/orgs", { ...options, body, bodyKind: "json", keyed: true });
   }
 
   /**
@@ -3660,8 +3660,8 @@ export class AgentCanvasClient extends BaseClient {
    * the reason, and may remove it. Then act in it with `X-Org-Id`; API tokens do not work with it, so one cannot
    * ask for it either.
    */
-  operatorGrantSupport(orgId: string, body: S.SupportIn, options: CallOptions = {}): Promise<S.SupportOut> {
-    return this.request("POST", "/v1/operator/orgs/{org_id}/support-access", { ...options, path: { org_id: orgId }, body, bodyKind: "json" });
+  operatorGrantSupport(orgId: string, body: S.SupportIn, options: KeyedOptions = {}): Promise<S.SupportOut> {
+    return this.request("POST", "/v1/operator/orgs/{org_id}/support-access", { ...options, path: { org_id: orgId }, body, bodyKind: "json", keyed: true });
   }
 
   /**
@@ -3826,6 +3826,18 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /**
+   * Plan Import (`POST /v1/projects/import/plan`).
+   *
+   * What a new project made from these files would hold, item by item, with what import would leave and why (a
+   * secret's value, a release). Makes nothing.
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
+   */
+  planImport(body: S.ManifestFilesIn, options: CallOptions = {}): Promise<S.ManifestImportPlanOut> {
+    return this.request("POST", "/v1/projects/import/plan", { ...options, body, bodyKind: "json", holdMs: 330000 });
+  }
+
+  /**
    * Plan Manifest (`POST /v1/projects/{project_id}/manifest/plan`).
    *
    * What applying these files would change, item by item, with what apply would leave and why. Changes nothing:
@@ -3958,8 +3970,8 @@ export class AgentCanvasClient extends BaseClient {
    *
    * The server may take up to 5 minutes to answer; the client waits as long.
    */
-  publishLibraryVersion(projectId: string, body: S.LibraryPublishIn, options: CallOptions = {}): Promise<S.LibraryVersionOut> {
-    return this.request("POST", "/v1/projects/{project_id}/library/versions", { ...options, path: { project_id: projectId }, body, bodyKind: "json", holdMs: 330000 });
+  publishLibraryVersion(projectId: string, body: S.LibraryPublishIn, options: KeyedOptions = {}): Promise<S.LibraryVersionOut> {
+    return this.request("POST", "/v1/projects/{project_id}/library/versions", { ...options, path: { project_id: projectId }, body, bodyKind: "json", keyed: true, holdMs: 330000 });
   }
 
   /**
@@ -4363,8 +4375,8 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Send a delivery's event again, now, as a new delivery with the same event `id`.
    */
-  redeliver(hookId: string, deliveryId: string, options: CallOptions = {}): Promise<S.WebhookDeliveryOut> {
-    return this.request("POST", "/v1/org/webhooks/{hook_id}/deliveries/{delivery_id}/redeliver", { ...options, path: { hook_id: hookId, delivery_id: deliveryId } });
+  redeliver(hookId: string, deliveryId: string, options: KeyedOptions = {}): Promise<S.WebhookDeliveryOut> {
+    return this.request("POST", "/v1/org/webhooks/{hook_id}/deliveries/{delivery_id}/redeliver", { ...options, path: { hook_id: hookId, delivery_id: deliveryId }, keyed: true });
   }
 
   /** Refactor Inline (`POST /v1/workflows/{wf_id}/refactor/inline`). */
@@ -5091,8 +5103,8 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Start an experiment in the background; follow it with GET /v1/experiments/{id}.
    */
-  startExperiment(wfId: string, body: S.ExperimentIn, options: CallOptions = {}): Promise<S.ExperimentOut> {
-    return this.request("POST", "/v1/workflows/{wf_id}/experiments", { ...options, path: { wf_id: wfId }, body, bodyKind: "json" });
+  startExperiment(wfId: string, body: S.ExperimentIn, options: KeyedOptions = {}): Promise<S.ExperimentOut> {
+    return this.request("POST", "/v1/workflows/{wf_id}/experiments", { ...options, path: { wf_id: wfId }, body, bodyKind: "json", keyed: true });
   }
 
   /**
@@ -5104,8 +5116,8 @@ export class AgentCanvasClient extends BaseClient {
    * so everything else about experiments (compare, release gates, results) works on them. Every attack runs as a dry
    * run: tools that change things only record what they would have done.
    */
-  startRedTeam(wfId: string, body: S.RedTeamIn, options: CallOptions = {}): Promise<S.ExperimentOut> {
-    return this.request("POST", "/v1/workflows/{wf_id}/red-team", { ...options, path: { wf_id: wfId }, body, bodyKind: "json" });
+  startRedTeam(wfId: string, body: S.RedTeamIn, options: KeyedOptions = {}): Promise<S.ExperimentOut> {
+    return this.request("POST", "/v1/workflows/{wf_id}/red-team", { ...options, path: { wf_id: wfId }, body, bodyKind: "json", keyed: true });
   }
 
   /**
@@ -5222,8 +5234,8 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Record/replay: a run (e.g. from production) becomes a regression test replaying its model replies.
    */
-  testCaseFromRun(runId: string, body: S.FromRunIn, options: CallOptions = {}): Promise<S.TestCaseOut> {
-    return this.request("POST", "/v1/runs/{run_id}/test-case", { ...options, path: { run_id: runId }, body, bodyKind: "json" });
+  testCaseFromRun(runId: string, body: S.FromRunIn, options: KeyedOptions = {}): Promise<S.TestCaseOut> {
+    return this.request("POST", "/v1/runs/{run_id}/test-case", { ...options, path: { run_id: runId }, body, bodyKind: "json", keyed: true });
   }
 
   /**
@@ -5598,8 +5610,8 @@ export class AgentCanvasClient extends BaseClient {
    *
    * The server may take up to 15 minutes to answer; the client waits as long.
    */
-  uploadDocuments(kbId: string, body: FormData, options: CallOptions = {}): Promise<S.DocumentOut[]> {
-    return this.request("POST", "/v1/knowledge/{kb_id}/documents", { ...options, path: { kb_id: kbId }, body, bodyKind: "multipart", holdMs: 900000 });
+  uploadDocuments(kbId: string, body: FormData, options: KeyedOptions = {}): Promise<S.DocumentOut[]> {
+    return this.request("POST", "/v1/knowledge/{kb_id}/documents", { ...options, path: { kb_id: kbId }, body, bodyKind: "multipart", keyed: true, holdMs: 900000 });
   }
 
   /**
@@ -5607,8 +5619,8 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Upload a file for a run's file field (10 MB at most by default). Its type is read from its content.
    */
-  uploadFile(projectId: string, body: FormData, options: CallOptions & { query?: { accept?: string | null } } = {}): Promise<S.FilesFileOut> {
-    return this.request("POST", "/v1/projects/{project_id}/uploads", { ...options, path: { project_id: projectId }, body, bodyKind: "multipart" });
+  uploadFile(projectId: string, body: FormData, options: KeyedOptions & { query?: { accept?: string | null } } = {}): Promise<S.FilesFileOut> {
+    return this.request("POST", "/v1/projects/{project_id}/uploads", { ...options, path: { project_id: projectId }, body, bodyKind: "multipart", keyed: true });
   }
 
   /**

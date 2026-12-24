@@ -204,6 +204,12 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
   Connectors is **Business connectors** and My connections is **My app sign-ins**; their addresses are unchanged.
 - Choosing a Google Sheet from a list needs a new permission: connect Google Sheets again to get it. Connections made
   before keep working with typed ids.
+- An API token or service account limited to environments can change only what those environments run: secrets, variables,
+  connections, triggers and keys of another environment, and settings of the whole project or organisation, answer 403.
+  A pipeline that relied on more needs a wider token.
+- A cursor the server never gave (or whose row was deleted) answers 422 on every paged list. A reused `Idempotency-Key`
+  with another body answers 422 on creating calls too, where the key was ignored before; both clients now resend creating
+  calls after a 502, 503, 504 or a lost connection.
 - Compose gets a new volume, `versions`. Give the backup's bucket credentials `s3:AbortMultipartUpload` and
   `s3:ListBucketMultipartUploads` too, or parts of a failed upload stay in the bucket. The doctor now reports an error
   when a live version's code is missing.
@@ -521,6 +527,12 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
 - Send email, Post message, Add row and HTTP request run on all ten frameworks, on the server and in exported projects,
   with the same previews, limits, checks and send-once rule. Exported copies of a service share one record of what they
   sent (LangGraph's keeps it in memory). Business app steps still run on LangGraph only.
+- Every signed-in POST that creates or starts something takes an `Idempotency-Key`, and the clients send one: a repeated
+  call gives the first answer, kept encrypted for 24 hours.
+- `verify_webhook` (Python) and `verifyWebhook` (TypeScript) check the signature of event webhooks and callbacks.
+- A release carries the Python client, the command line and the TypeScript client as files with checksums and provenance.
+- Settings › Project: download a project as files, and import one after seeing what it changes
+  (`POST /v1/projects/import/plan`).
 
 #### Helpfulness and the web app
 - Action steps: Send email, HTTP request, Post message (Slack, Microsoft Teams or any webhook) and Add row (a project

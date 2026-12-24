@@ -19,7 +19,9 @@ agentcanvas --version
 
 From a checkout of that commit, `pip install ./packages/client-python ./packages/cli` does the same.
 
-Once your server's release has a tag (`v1.2.3`), write the tag in place of `<commit>`. `pip install agentcanvas-cli`
+Once your server's release has a tag (`v1.2.3`), write the tag in place of `<commit>`, or download the two wheels from
+the GitHub release, [check them](releases.md#verify-a-release-before-you-install-it) and install both in one command:
+`pip install ./agentcanvas_client-1.2.3-py3-none-any.whl ./agentcanvas_cli-1.2.3-py3-none-any.whl`. `pip install agentcanvas-cli`
 works only after the packages are published on PyPI; until then nothing under that name comes
 from this project: do not install it.
 

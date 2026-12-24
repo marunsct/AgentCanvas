@@ -157,10 +157,12 @@ Add runs of the queue's workflow by hand (runs already in the queue are skipped)
 
 - **Sign-in:** permission `annotations.review` (built-in roles from reviewer up)
 - **Clients:** Python `add_items`, TypeScript `addItems`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `aq_id` | path | string | yes |  |
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`ItemsIn`](schemas.md#itemsin)
 
@@ -170,7 +172,7 @@ Add runs of the queue's workflow by hand (runs already in the queue are skipped)
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | array of [`ItemOut`](schemas.md#itemout) |
+| `200` | Successful Response Headers: `Idempotency-Replayed`. | array of [`ItemOut`](schemas.md#itemout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `GET /v1/workflows/{wf_id}/annotation-queues` { #list_queues }
@@ -198,10 +200,12 @@ Create Queue
 
 - **Sign-in:** permission `eval.manage` (built-in roles from builder up)
 - **Clients:** Python `create_queue`, TypeScript `createQueue`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `wf_id` | path | string | yes |  |
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`QueueIn`](schemas.md#queuein)
 
@@ -215,5 +219,5 @@ Create Queue
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`QueueOut`](schemas.md#queueout) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`QueueOut`](schemas.md#queueout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |

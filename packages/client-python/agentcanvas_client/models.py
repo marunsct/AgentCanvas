@@ -3450,6 +3450,13 @@ class ManifestDiffOut(TypedDict):
     path: str
 
 
+class ManifestFilesIn(TypedDict):
+    #: or the manifest's zip, base64
+    archive: NotRequired[str | None]
+    #: path -> text, as in the downloaded manifest
+    files: NotRequired[dict[str, str] | None]
+
+
 class ManifestImportIn(TypedDict):
     #: or the manifest's zip, base64
     archive: NotRequired[str | None]
@@ -3466,6 +3473,18 @@ class ManifestImportOut(TypedDict):
     project_id: str
     #: what the plan said apply leaves, and why
     skipped: 'list[ManifestItemOut]'
+
+
+class ManifestImportPlanOut(TypedDict):
+    items: 'list[ManifestItemOut]'
+    #: the manifest's project name, what import uses when it is given none
+    name: NotRequired[str | None]
+    #: send it to apply: apply refuses (409) when the plan is no longer this one
+    plan_hash: str
+    prune: bool
+    #: items to create, update, delete, unchanged (none) and skipped
+    summary: dict[str, int]
+    warnings: NotRequired[list[str]]
 
 
 class ManifestItemOut(TypedDict):
@@ -8356,8 +8375,10 @@ __all__ = [
     "ManifestApplyIn",
     "ManifestApplyOut",
     "ManifestDiffOut",
+    "ManifestFilesIn",
     "ManifestImportIn",
     "ManifestImportOut",
+    "ManifestImportPlanOut",
     "ManifestItemOut",
     "ManifestPlanIn",
     "ManifestPlanOut",

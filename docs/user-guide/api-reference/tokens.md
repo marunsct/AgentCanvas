@@ -37,6 +37,11 @@ Make an API token that acts as you in this organisation (`Authorization: Bearer 
 
 - **Sign-in:** any signed-in person or token, for themselves
 - **Clients:** Python `create_token`, TypeScript `createToken`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`TokenIn`](schemas.md#tokenin)
 
@@ -51,7 +56,7 @@ Make an API token that acts as you in this organisation (`Authorization: Bearer 
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`TokenCreated`](schemas.md#tokencreated) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`TokenCreated`](schemas.md#tokencreated) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `DELETE /v1/me/tokens/{token_id}` { #revoke_my_token }

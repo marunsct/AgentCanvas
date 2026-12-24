@@ -47,6 +47,7 @@ ROUTINE = {
     # a project's tables (what Add row steps wrote): content, like datasets
     "create_table", "update_table", "delete_table", "clear_table_rows", "delete_table_row",
     "index_runs",
+    "plan_import",  # what a new project from a manifest would hold: reads only
     "plan_manifest",  # what applying a project's manifest would change: reads only
     # a project's saved prompts (AIQ-10): content, like workflows; published versions hold their own copy of the text
     "create_prompt", "update_prompt", "delete_prompt", "add_prompt_version", "set_prompt_label", "delete_prompt_label",

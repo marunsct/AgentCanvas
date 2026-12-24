@@ -50,10 +50,12 @@ organisation may then import it. A name and version are added once (remove the o
 
 - **Sign-in:** permission `policies.manage` (built-in roles from admin up)
 - **Clients:** Python `add_gallery_item`, TypeScript `addGalleryItem`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `workflow_id` | query | string or null |  | make the pack from this workflow (else send `archive`) |
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`GalleryAddIn`](schemas.md#galleryaddin)
 
@@ -64,7 +66,7 @@ organisation may then import it. A name and version are added once (remove the o
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`GalleryEntry`](schemas.md#galleryentry) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`GalleryEntry`](schemas.md#galleryentry) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `DELETE /v1/org/gallery/{gallery_item_id}` { #delete_gallery_item }
@@ -91,10 +93,12 @@ dataset, evaluators, saved tests and schedules (switched off). Nothing runs. A p
 
 - **Sign-in:** permission `workflow.edit` (built-in roles from builder up)
 - **Clients:** Python `import_pack`, TypeScript `importPack`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `project_id` | path | string | yes |  |
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`PackImportIn`](schemas.md#packimportin)
 
@@ -108,7 +112,7 @@ dataset, evaluators, saved tests and schedules (switched off). Nothing runs. A p
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`PackImported`](schemas.md#packimported) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`PackImported`](schemas.md#packimported) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `POST /v1/projects/{project_id}/packs/inspect` { #inspect_pack }

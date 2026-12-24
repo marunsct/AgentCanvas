@@ -49,6 +49,11 @@ private, whoever creates one becomes its admin (else they could not see it).
 
 - **Sign-in:** permission `workflow.edit` (built-in roles from builder up)
 - **Clients:** Python `create_project`, TypeScript `createProject`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`ProjectIn`](schemas.md#projectin)
 
@@ -59,7 +64,7 @@ private, whoever creates one becomes its admin (else they could not see it).
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`ProjectOut`](schemas.md#projectout) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`ProjectOut`](schemas.md#projectout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `PATCH /v1/projects/{project_id}` { #rename_project }

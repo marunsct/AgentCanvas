@@ -117,10 +117,12 @@ cannot be read or added (unreadable, the same text twice, too many chunks) adds 
 
 - **Sign-in:** permission `knowledge.manage` (built-in roles from builder up)
 - **Clients:** Python `upload_documents`, TypeScript `uploadDocuments`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `kb_id` | path | string | yes |  |
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`multipart/form-data`, required): [`BodyUploadDocumentsV1KnowledgeKbIdDocumentsPost`](schemas.md#bodyuploaddocumentsv1knowledgekbiddocumentspost)
 
@@ -130,7 +132,7 @@ cannot be read or added (unreadable, the same text twice, too many chunks) adds 
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | array of [`DocumentOut`](schemas.md#documentout) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | array of [`DocumentOut`](schemas.md#documentout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `POST /v1/knowledge/{kb_id}/documents/sitemap` { #add_sitemap }
@@ -140,10 +142,12 @@ its new pages and removes the ones that left it. Private and internal addresses 
 
 - **Sign-in:** permission `knowledge.manage` (built-in roles from builder up)
 - **Clients:** Python `add_sitemap`, TypeScript `addSitemap`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `kb_id` | path | string | yes |  |
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`SitemapIn`](schemas.md#sitemapin)
 
@@ -153,7 +157,7 @@ its new pages and removes the ones that left it. Private and internal addresses 
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`RecrawlResult`](schemas.md#recrawlresult) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`RecrawlResult`](schemas.md#recrawlresult) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `POST /v1/knowledge/{kb_id}/documents/text` { #add_text }
@@ -162,10 +166,12 @@ Add Text
 
 - **Sign-in:** permission `knowledge.manage` (built-in roles from builder up)
 - **Clients:** Python `add_text`, TypeScript `addText`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `kb_id` | path | string | yes |  |
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`TextIn`](schemas.md#textin)
 
@@ -176,7 +182,7 @@ Add Text
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`DocumentOut`](schemas.md#documentout) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`DocumentOut`](schemas.md#documentout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `POST /v1/knowledge/{kb_id}/documents/url` { #add_url }
@@ -185,10 +191,12 @@ Add a public web page or document by its address (private and internal addresses
 
 - **Sign-in:** permission `knowledge.manage` (built-in roles from builder up)
 - **Clients:** Python `add_url`, TypeScript `addUrl`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `kb_id` | path | string | yes |  |
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`UrlIn`](schemas.md#urlin)
 
@@ -198,7 +206,7 @@ Add a public web page or document by its address (private and internal addresses
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`DocumentOut`](schemas.md#documentout) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`DocumentOut`](schemas.md#documentout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `PATCH /v1/knowledge/{kb_id}/documents/{doc_id}` { #set_document_meta }
@@ -370,10 +378,12 @@ syncs: Sync now, or every `every_hours` hours.
 
 - **Sign-in:** permission `knowledge.manage` (built-in roles from builder up)
 - **Clients:** Python `create_knowledge_source`, TypeScript `createKnowledgeSource`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `kb_id` | path | string | yes |  |
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`SourceIn`](schemas.md#sourcein)
 
@@ -388,7 +398,7 @@ syncs: Sync now, or every `every_hours` hours.
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`SourceOut`](schemas.md#sourceout) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`SourceOut`](schemas.md#sourceout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `PATCH /v1/knowledge/{kb_id}/sources/{source_id}` { #update_knowledge_source }
@@ -514,10 +524,12 @@ A new, empty knowledge base, or with `sample` the sample one (its documents alre
 
 - **Sign-in:** permission `knowledge.manage` (built-in roles from builder up)
 - **Clients:** Python `create_knowledge_base`, TypeScript `createKnowledgeBase`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `project_id` | path | string | yes |  |
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`KnowledgeBaseIn`](schemas.md#knowledgebasein)
 
@@ -531,7 +543,7 @@ A new, empty knowledge base, or with `sample` the sample one (its documents alre
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`KnowledgeBaseOut`](schemas.md#knowledgebaseout) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`KnowledgeBaseOut`](schemas.md#knowledgebaseout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `GET /v1/projects/{project_id}/knowledge-defaults` { #get_knowledge_defaults }

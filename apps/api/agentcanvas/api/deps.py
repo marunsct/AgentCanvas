@@ -569,6 +569,7 @@ ROLE_EXCEPTIONS = {
     ("POST", "/workflows/{wf_id}/copilot/stop"): "viewer",  # stop your own answer, in either mode
     ("POST", "/projects/{project_id}/runs/ask"): "viewer",  # a question about runs everyone may read; changes nothing
     ("POST", "/projects/{project_id}/manifest/plan"): "viewer",  # what applying files would change; changes nothing
+    ("POST", "/projects/import/plan"): "viewer",  # what a new project from files would hold; makes nothing
     ("POST", "/projects/{project_id}/packs/inspect"): "viewer",  # what a pack holds (COMP-10); changes nothing
     ("DELETE", "/workflows/{wf_id}/copilot"): "viewer",  # anyone starts their own chat over
     ("POST", "/workflows/{wf_id}/copilot/threads/{conv_id}/open"): "viewer",  # their own conversations
@@ -675,13 +676,6 @@ async def role_policy(
 # what a token confined to some projects (SEC-5) may do where a request names none of them: read (the project list
 # and the organisation's pages show it only what it may see) and use the apps shared with it, never change anything
 CONFINED_OUTSIDE = frozenset({"workspace.read", "apps.use"})
-
-
-def may_release_to(user: CurrentUser, environment: str) -> None:
-    """A token confined to some environments (SEC-5) publishes, promotes, rolls back and takes down only there."""
-    if user.token_environments is not None and environment not in user.token_environments:
-        allowed = ", ".join(sorted(user.token_environments)) or "none"
-        raise Forbidden(f"this API token may release to {allowed} only, not '{environment}'")
 
 
 def refuse_token(user: CurrentUser, what: str) -> None:

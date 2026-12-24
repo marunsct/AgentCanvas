@@ -15,11 +15,13 @@ Upload a file for a run's file field (10 MB at most by default). Its type is rea
 
 - **Sign-in:** permission `run.start` (built-in roles from builder up)
 - **Clients:** Python `upload_file`, TypeScript `uploadFile`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `project_id` | path | string | yes |  |
 | `accept` | query | string or null |  | refuse other media types, e.g. image/* |
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`multipart/form-data`, required): [`BodyUploadFileV1ProjectsProjectIdUploadsPost`](schemas.md#bodyuploadfilev1projectsprojectiduploadspost)
 
@@ -29,7 +31,7 @@ Upload a file for a run's file field (10 MB at most by default). Its type is rea
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`FilesFileOut`](schemas.md#filesfileout) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`FilesFileOut`](schemas.md#filesfileout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `GET /v1/projects/{project_id}/uploads/{file_id}` { #download_file }

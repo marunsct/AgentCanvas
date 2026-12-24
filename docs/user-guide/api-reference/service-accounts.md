@@ -65,6 +65,11 @@ environments it is confined to, and the outside identity tokens it trusts. Nobod
 
 - **Sign-in:** permission `tokens.manage` (built-in roles from admin up)
 - **Clients:** Python `create_service_account`, TypeScript `createServiceAccount`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`ServiceAccountIn`](schemas.md#serviceaccountin)
 
@@ -80,7 +85,7 @@ environments it is confined to, and the outside identity tokens it trusts. Nobod
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`ServiceAccountOut`](schemas.md#serviceaccountout) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`ServiceAccountOut`](schemas.md#serviceaccountout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `GET /v1/org/service-accounts/{sa_id}` { #get_service_account }
@@ -169,10 +174,12 @@ A token of the account (`Authorization: Bearer acs_…`), within the account's r
 
 - **Sign-in:** permission `tokens.manage` (built-in roles from admin up)
 - **Clients:** Python `create_service_account_token`, TypeScript `createServiceAccountToken`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `sa_id` | path | string | yes |  |
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`ServiceAccountTokenIn`](schemas.md#serviceaccounttokenin)
 
@@ -187,7 +194,7 @@ A token of the account (`Authorization: Bearer acs_…`), within the account's r
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`ServiceAccountTokenCreated`](schemas.md#serviceaccounttokencreated) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`ServiceAccountTokenCreated`](schemas.md#serviceaccounttokencreated) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `DELETE /v1/org/service-accounts/{sa_id}/tokens/{token_id}` { #revoke_service_account_token }

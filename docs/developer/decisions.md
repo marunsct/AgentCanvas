@@ -17,6 +17,13 @@ worktrees and merged into `claude/enterprise-readiness`. One entry per judgment 
 small related calls are combined. What only you can do (OAuth app registrations, live checks, the pen test,
 certifications, prices) is in [owner-items-2026-12-24.md](owner-items-2026-12-24.md), with the known limits left open.
 
+### LAST-D: a repeated create gives back its secret, limits are part of who calls
+The kept answer of a creating call is replayed even when it shows a secret once, as a lost answer is when the caller needs
+it: encrypted with the organisation's key for 24 hours, only to the same caller with the same request, and audited as
+`replayed`. A token's limits are part of that caller, so a narrower token never gets a wider one's answer. A token limited
+to environments may still edit drafts, files, knowledge, tables, datasets and prompts. Reverse: `api/confined.py`, the
+idempotency dependency in `api/v1/__init__.py`.
+
 ### LAST-C: imported triggers start switched off, new write actions are opted into
 An imported trigger never runs before someone switches it on, and a webhook gets a new secret address. An app step with a
 missing setting stays an app step (E062) instead of a TODO. A write action added to a connector already in use carries

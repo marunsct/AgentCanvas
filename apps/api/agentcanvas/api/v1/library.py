@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.api.audit import note
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
-from agentcanvas.api.paging import cursor_query, page
+from agentcanvas.api.paging import check_cursor, cursor_query, page
 from agentcanvas.api.v1.workspace import _off_loop
 from agentcanvas.api.v1.workspace import workspace as project_workspace
 from agentcanvas.db.models import LibraryVersion
@@ -91,6 +91,7 @@ async def list_library_versions(
     user: CurrentUser = Depends(current_user),
 ) -> LibraryPage:
     """The organisation library's versions, newest first, with the blocks, tools and scripts each one offers."""
+    await check_cursor(session, cursor, LibraryVersion.id == cursor, LibraryVersion.org_id == user.org_id)
     rows = await LibraryService(session, user.org_id).page(limit, cursor)
     kept, nxt = page(rows, limit, lambda r: r.id)
     return LibraryPage(items=[_out(r) for r in kept], next_cursor=nxt)

@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas import connectors
 from agentcanvas.api.audit import note
+from agentcanvas.api.confined import may_change
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.api.v1.connections import AuthorizeOut
 from agentcanvas.connectors import auth, named, openapi
@@ -353,6 +354,11 @@ async def put_credentials(
     _service(user, body.service)
     m, _ = await connectors.setup(user.org_id, connector_id)
     about = await _about(session, user, connector_id, body)
+    if about is not None:  # the organisation's connection: a token confined to environments changes only theirs
+        named_one = about.connection_id and await named.service_row(
+            session, user.org_id, auth.resource_for(connector_id), about.connection_id
+        )
+        may_change(user, named_one.environment if named_one else about.environment)
     if m.auth.type == "api_key":
         if not body.api_key:
             raise InvalidInput(f"{m.title} takes an API key")
@@ -547,6 +553,9 @@ async def update_service_connection(
         raise Forbidden("only an admin manages the organisation's service connections")
     row = await named.service_row(session, user.org_id, auth.resource_for(connector_id), connection_id)
     given = body.model_fields_set
+    may_change(user, row.environment)  # what it is for now, and what it would be for
+    if "environment" in given:
+        may_change(user, body.environment)
     if body.all_projects and body.project_ids is not None:
         raise InvalidInput("give the projects that may use it, or all_projects, not both")
     if body.name is not None:
@@ -579,6 +588,7 @@ async def delete_service_connection(
     if user.org_role != "admin":
         raise Forbidden("only an admin manages the organisation's service connections")
     row = await named.service_row(session, user.org_id, auth.resource_for(connector_id), connection_id)
+    may_change(user, row.environment)
     note(request, target=f"connector={connector_id}", connection_id=row.id, name=row.name, environment=row.environment)
     await request.app.state.oauth.remove(session, row)
 

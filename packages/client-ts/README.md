@@ -43,8 +43,8 @@ for await (const version of api.iterListVersions(wf.id, { query: { limit: 50 } }
   waits for that one's answer.
 - **Timeouts**: none unless you set `timeoutMs`, for the client (stretched for calls the server holds while it
   works, such as `apiRunWait` and `publish`) or on a call (taken as given).
-- **Idempotency keys**: every request that starts or releases something sends one (yours or a new UUID), the same
-  on each retry.
+- **Idempotency keys**: every request that creates, starts or releases something sends one (yours or a new UUID), the
+  same on each retry.
 - **Rate limits**: `api.rateLimit` is the last answer's `RateLimit-*` headers.
 - **Errors**: an error answer throws `ApiError` (`status`, `code`, `title`, `detail`, `errors`, `retryAfter`,
   `problem`).
@@ -57,13 +57,22 @@ for await (const version of api.iterListVersions(wf.id, { query: { limit: 50 } }
   ```
 
   A run asked not to stream answers JSON instead, in `stream.result`.
+- **Webhooks and callbacks**: `verifyWebhook(secret, body, headers)` answers a delivery's JSON once its signature and
+  its time are checked, and throws `WebhookError` otherwise:
+
+  ```ts
+  const event = await verifyWebhook(process.env.AGENTCANVAS_WEBHOOK_SECRET, await request.text(), request.headers);
+  ```
+
+  `body` is the request's body as it arrived (`express.raw`, not `express.json`). A delivery can come twice: keep the
+  `id`s you have seen.
 - **Anything else**: `api.request("GET", "/v1/…", { query })` and `api.stream(...)` call any route.
 
 ## Working on it
 
 `src/client.ts`, `src/schema.ts` and `package.json` are generated: change the API (or
-`apps/api/scripts/gen_clients.py`) and run `make clients`. `src/runtime.ts`, `src/identity.ts` and `src/index.ts` are
-written by hand. `npm run build` (`tsc -p tsconfig.build.json`) writes `dist/`, which `npm pack` runs first;
+`apps/api/scripts/gen_clients.py`) and run `make clients`. `src/runtime.ts`, `src/identity.ts`, `src/webhooks.ts`
+and `src/index.ts` are written by hand. `npm run build` (`tsc -p tsconfig.build.json`) writes `dist/`, which `npm pack` runs first;
 `test/package.test.ts` packs it and installs it in a plain Node.js project.
 The checks use the web app's TypeScript and Vitest (`cd apps/web && pnpm install` first):
 

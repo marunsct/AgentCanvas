@@ -123,6 +123,7 @@ async def list_incidents(
     if deployment_id is not None:
         q = q.where(AiIncident.deployment_id == deployment_id)
     if cursor:
+        await paging.check_cursor(session, cursor, AiIncident.id == cursor, AiIncident.org_id == user.org_id)
         q = q.where(AiIncident.id < cursor)
     rows = (await session.scalars(q.order_by(AiIncident.id.desc()).limit(limit + 1))).all()
     found, next_cursor = paging.page(rows, limit, lambda r: r.id)

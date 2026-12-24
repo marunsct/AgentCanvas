@@ -720,7 +720,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.openapi = lambda: plain_openapi(app)  # type: ignore[method-assign]
     install_problem_handlers(app)
     observability.setup_tracing(app)
-    idempotency.install(app)  # Idempotency-Key on the requests that start or release something (DEV-3)
+    idempotency.install(app)  # Idempotency-Key on the requests that create, start or release something (DEV-3)
     app.add_middleware(ConventionHeaders)  # RateLimit-* after a counted request, Deprecation on a deprecated route
     app.add_middleware(BodyLimit)  # 413 for bodies over 20 MB, whoever reaches the API
     if settings.refuse_clients:

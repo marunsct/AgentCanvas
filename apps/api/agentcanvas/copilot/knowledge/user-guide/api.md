@@ -130,8 +130,8 @@ done
 
 ## Retries
 
-A call that starts or releases something can be retried safely: send an `Idempotency-Key` header, any unique value
-of up to 255 printable characters (a UUID). The server does the request once; a retry with the same key and the
+A call that creates, starts or releases something can be retried safely: send an `Idempotency-Key` header, any
+unique value of up to 255 printable characters (a UUID). The server does the request once; a retry with the same key and the
 same request (method, address and body) answers the first answer again, with the header
 `Idempotency-Replayed: true`. Answers are kept for 24 hours.
 
@@ -139,18 +139,23 @@ same request (method, address and body) answers the first answer again, with the
 |---|---|
 | `POST /v1/deployments/{dep_id}/runs`, `.../runs/wait`, `.../threads/{thread_id}/resume` | Start or resume a run of a deployment (not `.../runs/stream`: a stream cannot be answered twice) |
 | `POST /v1/hooks/{trigger_id}` and `/v1/hooks/{trigger_id}/{token}` | A webhook delivery (its signature is checked first, every time) |
+| Every signed-in `POST` that answers `201` or `202` | Create something (a project, a workflow, a trigger, a token, a deployment key, a document…) or start something (an experiment, an export) |
+| `POST /v1/datasets/{ds_id}/examples` (and `/from-test-cases`, `/from-runs`), `.../import`, `POST /v1/annotation-queues/{aq_id}/items` | Add examples, or runs to label |
 | `POST /v1/projects/{project_id}/events` | Send an event |
 | `POST /v1/workflows/{wf_id}/publish`, `.../promote`, `POST /v1/deployments/{dep_id}/rollback` | Release a version |
-| `POST /v1/deployments/{dep_id}/scores/backfill` | Queue a deployment's past runs to be scored by its online evaluators |
+| `POST /v1/projects/{project_id}/manifest/apply` | Apply a project's files |
 
+- The [API reference](api-reference/index.md) says which calls take the header; the others ignore it.
 - The same key with another request answers `422` (`idempotency-key-reused`): use a new key for a new request.
 - While the first request is still being done, a retry answers `409` (`idempotency-key-in-use`) with
   `Retry-After: 1`.
 - An answer that is not a success (a `4xx` or `5xx`) is not kept: nothing was done, so a retry runs again.
-- Keys belong to the caller: a person or service account, a deployment's key holders (or one person signed in to
-  it), a webhook. Nobody else's key matches yours.
-- The kept answer is stored encrypted with the organisation's key (it can hold a run's output, or a new deployment
-  key). An answer over 1 MB is not kept: a retry then answers `409`; read what the first request made by its id.
+- Keys belong to the caller: a person or service account (an API token's limits are part of who calls: a retry with
+  a renewed token of the same limits matches), a deployment's key holders (or one person signed in to it), a webhook.
+  Nobody else's key matches yours.
+- The kept answer is stored encrypted with the organisation's key: it can hold a run's output, or a token or key that
+  is shown once. A retry gets that token again, so a lost answer is not a lost key, and the audit log marks the
+  entry `replayed`. An answer over 1 MB is not kept: a retry then answers `409`; read what the first request made by its id.
 
 ```bash
 key=$(uuidgen)

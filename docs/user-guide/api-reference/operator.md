@@ -44,6 +44,11 @@ A new organisation, with a default project and, given an email, its first admin 
 
 - **Sign-in:** an operator of the service: an operator's own API token with the scope `operator`
 - **Clients:** Python `operator_create_org`, TypeScript `operatorCreateOrg`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`OrgIn`](schemas.md#orgin)
 
@@ -54,7 +59,7 @@ A new organisation, with a default project and, given an email, its first admin 
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`OrgSummary`](schemas.md#orgsummary) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`OrgSummary`](schemas.md#orgsummary) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `GET /v1/operator/orgs/{org_id}` { #operator_read_org }
@@ -132,10 +137,12 @@ ask for it either.
 
 - **Sign-in:** an operator of the service: an operator's own API token with the scope `operator`
 - **Clients:** Python `operator_grant_support`, TypeScript `operatorGrantSupport`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `org_id` | path | string | yes |  |
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`SupportIn`](schemas.md#supportin)
 
@@ -146,7 +153,7 @@ ask for it either.
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`SupportOut`](schemas.md#supportout) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`SupportOut`](schemas.md#supportout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `DELETE /v1/operator/orgs/{org_id}/support-access` { #operator_end_support }

@@ -11,6 +11,7 @@ approve) and answers the new list.
 
 from __future__ import annotations
 
+from functools import partial
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request, Response
@@ -19,8 +20,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas import i18n
-from agentcanvas.api import idempotency
 from agentcanvas.api.audit import note
+from agentcanvas.api.confined import may_change
 from agentcanvas.api.deps import CurrentUser, current_user, get_session, get_settings_dep, org_permissions
 from agentcanvas.api.v1.triggers import _shown
 from agentcanvas.api.v1.workflows import create_with_kit, undo_create
@@ -112,7 +113,6 @@ async def _project_facts(session: AsyncSession, project_id: str) -> recipes.Proj
 
 @router.post(
     "/projects/{project_id}/recipes/{recipe_key}/apply", response_model=RecipeApplied, status_code=201,
-    dependencies=[Depends(idempotency.for_user)],
 )  # fmt: skip
 async def apply_recipe(
     project_id: str,
@@ -267,7 +267,7 @@ async def fix_go_live(
         raise NotFound(f"the check '{check_id}' has no one-click fix")
     view = await _workflows(request, session, settings).get(wf_id)
     if check_id == "trigger":
-        changed = await go_live.turn_on_triggers(session, wf_id)
+        changed = await go_live.turn_on_triggers(session, wf_id, partial(may_change, user))
         note(request, check=check_id, triggers=changed)
     elif check_id == "alerts":
         email = await _email(session, user)

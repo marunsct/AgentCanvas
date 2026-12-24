@@ -477,7 +477,8 @@ and `deployment_id`:
   refused (`422`).
 - **Check the signature** before you trust a callback, exactly as for [incoming webhooks](#triggers):
   `X-AgentCanvas-Signature` is `sha256=` and the hex HMAC-SHA256, keyed with the callback secret, of the
-  `X-AgentCanvas-Timestamp` value, a `.` and the raw body. Refuse a timestamp more than 5 minutes old.
+  `X-AgentCanvas-Timestamp` value, a `.` and the raw body. Refuse a timestamp more than 5 minutes old. `verify_webhook` in the
+  [client libraries](clients.md) checks both.
 - **Only `https://` addresses** are accepted, never a link-local or cloud metadata address, and on the hosted
   edition only public ones (checked again on every delivery).
 - **At least once:** an answer other than `2xx` (or none within 10 seconds) is tried again after about 30 seconds,

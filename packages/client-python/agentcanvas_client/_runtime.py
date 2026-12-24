@@ -11,8 +11,8 @@ The API's conventions (docs/user-guide/api.md), done here once for every operati
 - **Timeouts.** An answer is waited for `timeout` seconds (the client's, 30 by default), longer for an operation the
   server holds while it works (a run waited for, test cases, a publish: the generator's HOLDS), and exactly as long
   as the call's own `timeout=` when it has one.
-- **Idempotency keys.** Every request that starts or releases something (a run, a publish, a promotion…) carries an
-  `Idempotency-Key`: the caller's, or a new UUID. Its retries carry the same key, so the server does it once; a retry
+- **Idempotency keys.** Every request that creates, starts or releases something (a project, a run, a publish…) carries
+  an `Idempotency-Key`: the caller's, or a new UUID. Its retries carry the same key, so the server does it once; a retry
   that finds the first request still being done waits for that one's answer.
 - **Rate limits.** `client.rate_limit` is the last answer's `RateLimit-Limit`, `-Remaining` and `-Reset`.
 - **Errors.** An error answer is an RFC 9457 problem document; it is raised as `ApiError`.

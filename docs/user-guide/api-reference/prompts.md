@@ -45,10 +45,12 @@ Save a new prompt with its first version.
 
 - **Sign-in:** permission `workflow.edit` (built-in roles from builder up)
 - **Clients:** Python `create_prompt`, TypeScript `createPrompt`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `project_id` | path | string | yes |  |
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`PromptIn`](schemas.md#promptin)
 
@@ -62,7 +64,7 @@ Save a new prompt with its first version.
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`PromptDetail`](schemas.md#promptdetail) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`PromptDetail`](schemas.md#promptdetail) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `GET /v1/projects/{project_id}/prompts/{prompt_name}` { #get_prompt }
@@ -228,11 +230,13 @@ whose blocks follow 'latest' or a moved label use it in their next test run; pub
 
 - **Sign-in:** permission `workflow.edit` (built-in roles from builder up)
 - **Clients:** Python `add_prompt_version`, TypeScript `addPromptVersion`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `project_id` | path | string | yes |  |
 | `prompt_name` | path | string | yes | the prompt's name, e.g. support-triage |
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`PromptVersionIn`](schemas.md#promptversionin)
 
@@ -244,7 +248,7 @@ whose blocks follow 'latest' or a moved label use it in their next test run; pub
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`PromptVersionOut`](schemas.md#promptversionout) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`PromptVersionOut`](schemas.md#promptversionout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `GET /v1/projects/{project_id}/prompts/{prompt_name}/versions/{version}` { #get_prompt_version }

@@ -191,6 +191,9 @@ def notes(root: Path, version: str) -> str:
         f"(linux/amd64, linux/arm64); Helm chart `oci://{REGISTRY}/charts/agentcanvas --version {version}`; the "
         f"air-gap bundle `agentcanvas-{version}-airgap.tar` (for linux/arm64 `-airgap-arm64.tar`) below."
         "\n\n"
+        "**Clients and command line** (files below, not on PyPI or npm; docs/user-guide/clients.md#from-a-release): "
+        f"`agentcanvas_client-{version}-py3-none-any.whl`, `agentcanvas_cli-{version}-py3-none-any.whl`, "
+        f"`agentcanvas-client-{version}.tgz`.\n\n"
         "**Verify** (docs/user-guide/releases.md): every image and the chart are signed with Sigstore (keyless, this "
         "repository's release workflow) and carry SLSA build provenance and a CycloneDX bill of materials:\n\n"
         "```bash\n"
@@ -198,7 +201,8 @@ def notes(root: Path, version: str) -> str:
         f"  --certificate-identity-regexp '^https://github.com/{REPOSITORY}/.github/workflows/release.yml@refs/tags/v' \\\n"
         "  --certificate-oidc-issuer https://token.actions.githubusercontent.com\n"
         f"gh attestation verify oci://{image} --repo {REPOSITORY}\n"
-        "sha256sum -c SHA256SUMS\n"
+        f"gh attestation verify agentcanvas_client-{version}-py3-none-any.whl --repo {REPOSITORY}\n"
+        "sha256sum -c SHA256SUMS --ignore-missing\n"
         "```\n"
     )
 

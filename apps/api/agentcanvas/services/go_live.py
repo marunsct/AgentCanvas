@@ -710,10 +710,11 @@ async def checklist(
 
 
 # ------------------------------------------------------------------------------------------------- fixes ---
-async def turn_on_triggers(s: AsyncSession, wf_id: str) -> int:
+async def turn_on_triggers(s: AsyncSession, wf_id: str, may_change: Callable[[str], None] | None = None) -> int:
     """The workflow's switched-off triggers on; those without a deployment run the newest published version from
     now on, when there is one (never the draft behind people's backs). While some that are on run the draft, those are
-    bound to the published version instead, and the rest left as they are."""
+    bound to the published version instead, and the rest left as they are. `may_change` refuses an environment the
+    caller's token is not for (api/confined.py), before anything changes."""
     deps = await _deployments(s, wf_id)
     target = next((d for d in deps if d.environment == "prod"), deps[0] if deps else None)
     every = (await s.scalars(select(Trigger).where(Trigger.workflow_id == wf_id))).all()
@@ -725,6 +726,10 @@ async def turn_on_triggers(s: AsyncSession, wf_id: str) -> int:
     if target is None and any(t.deployment_id is None for t in triggers):
         project_id = await s.scalar(select(WorkflowRow.project_id).where(WorkflowRow.id == wf_id))
         await draft_triggers.refuse_new(s, project_id or "", wf_id)
+    if may_change is not None:
+        runs = {t.deployment_id or (target.id if target else "") for t in triggers}
+        for environment in (await s.scalars(select(Deployment.environment).where(Deployment.id.in_(runs)))).all():
+            may_change(environment)
     for t in triggers:
         t.enabled = True
         if t.deployment_id is None and target is not None:

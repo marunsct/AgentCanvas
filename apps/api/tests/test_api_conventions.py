@@ -8,6 +8,7 @@ from datetime import UTC, date, datetime, timedelta
 import httpx
 import pytest
 from fastapi import FastAPI
+from test_annotation import RUBRIC
 from test_publish import bearer, make_greeter, set_greeting
 
 from agentcanvas.api.conventions import ConventionHeaders, deprecate
@@ -114,8 +115,14 @@ BARE_ARRAYS = set(SHORT) | {
     "/v1/memory/namespaces",
     "/v1/memory/items",
 }
-# the requests that start or release something take an Idempotency-Key
+# the requests that start or release something take an Idempotency-Key; so does every signed-in POST that answers 201 or
+# 202, with nothing to add here (api/idempotency.py for_created)
 KEYED = {
+    ("post", "/v1/datasets/{ds_id}/examples"),
+    ("post", "/v1/datasets/{ds_id}/examples/from-test-cases"),
+    ("post", "/v1/datasets/{ds_id}/examples/from-runs"),
+    ("post", "/v1/datasets/{ds_id}/import"),
+    ("post", "/v1/annotation-queues/{aq_id}/items"),
     ("post", "/v1/deployments/{dep_id}/runs"),
     ("post", "/v1/deployments/{dep_id}/runs/wait"),
     ("post", "/v1/deployments/{dep_id}/threads/{thread_id}/resume"),
@@ -132,6 +139,17 @@ KEYED = {
     ("post", "/v1/projects/{project_id}/recipes/{recipe_key}/apply"),  # a wizard's workflow and trigger (HELP-8)
     ("post", "/v1/deployments/{dep_id}/scores/backfill"),  # past runs queued to be scored (AIQ-08a)
 }
+
+
+def creating(doc) -> set[tuple[str, str]]:
+    """The signed-in POSTs that answer 201 or 202."""
+    return {
+        (m, p)
+        for m, p, op in _ops(doc)
+        if m == "post" and {"201", "202"} & set(op["responses"]) and "X-Org-Id" in str(op.get("parameters"))
+    }
+
+
 # the calls counted against a deployment's or a webhook's rate limit
 COUNTED_PREFIXES = ("/v1/deployments/{dep_id}/runs", "/v1/deployments/{dep_id}/threads", "/v1/hooks/")
 COUNTED = {
@@ -201,12 +219,24 @@ def test_older_page_parameters_are_deprecated_not_gone(doc):
 
 def test_the_requests_that_start_or_release_take_an_idempotency_key(doc):
     ops = {(m, p): op for m, p, op in _ops(doc)}
-    for key in KEYED:
+    assert len(creating(doc)) > 60, "the signed-in requests that create something"
+    for key in KEYED | creating(doc):
         op = ops[key]
         headers = {p["name"] for p in op.get("parameters", []) if p.get("in") == "header"}
         assert "Idempotency-Key" in headers, key
         ok = [r for code, r in op["responses"].items() if code.startswith("2")]
         assert ok and all("Idempotency-Replayed" in r.get("headers", {}) for r in ok), key
+
+
+def test_the_document_and_the_server_agree_on_which_requests_take_a_key(doc):
+    """The header is declared by `conventions_openapi` and read by `for_created`: the same routes, the same schema as
+    where a route declares it itself."""
+    declared = {}
+    for method, path, op in _ops(doc):
+        for p in op.get("parameters", []):
+            if p["name"] == "Idempotency-Key":
+                declared[(method, path)] = p
+    assert declared[("post", "/v1/projects")] == declared[("post", "/v1/workflows/{wf_id}/publish")]
 
 
 def test_counted_calls_declare_429_and_the_rate_limit_headers(doc):
@@ -405,3 +435,53 @@ async def test_a_deprecated_route_says_so_and_when_it_ends():
         assert "deprecation" not in (await c.get("/new")).headers
     op = app.openapi()["paths"]["/old"]["get"]
     assert op["deprecated"] is True and op["x-replaced-by"] == "GET /new" and op["x-sunset"] == "2027-07-01"
+
+
+# lists whose cursor is not the server's own, and why
+FOREIGN_CURSOR = {"/v1/mcp-registry": "the registry's own cursor, passed on",
+                  "/v1/operator/orgs": "the operators' own: it counts (paging.int_cursor)"}  # fmt: skip
+
+
+async def test_a_list_refuses_a_cursor_it_never_gave(app, api_client, doc):
+    """Every paged list, envelope or bare array: an unknown cursor is 422 (docs/user-guide/api.md), never a page from
+    somewhere else (DEV: the envelopes compared ids only)."""
+    wf = await make_greeter(api_client)
+
+    async def made(url: str, body: dict, code: int = 201) -> dict:
+        r = await api_client.post(url, json=body)
+        assert r.status_code == code, (url, r.text)
+        return r.json()
+
+    dep = (await made(f"/v1/workflows/{wf}/publish", {}, 200))["deployment"]["id"]
+    r = await api_client.put(f"/v1/deployments/{dep}/app", json={"enabled": True})
+    assert r.status_code == 200, r.text
+    run = {"input": {"who": "Ada"}, "thread_id": "th_cursor"}
+    assert (await api_client.post(f"/v1/workflows/{wf}/runs/stream", json=run)).status_code == 200
+    ds = (await made(f"/v1/workflows/{wf}/datasets", {"name": "d"}))["id"]
+    kb = (await made(f"{P}/knowledge", {"name": "cursors"}))["id"]
+    doc_id = (await made(f"/v1/knowledge/{kb}/documents/text", {"title": "a", "text": "Hello there"}))["id"]
+    await made(f"{P}/prompts", {"name": "tone", "text": "Be kind"})
+    aq = (await made(f"/v1/workflows/{wf}/annotation-queues", {"name": "q", "rubric": RUBRIC}))["id"]
+    hook = (await made("/v1/org/webhooks", {"url": "https://hooks.example.com/x", "types": ["gate.failed"]}))["id"]
+    sa = (await made("/v1/org/service-accounts", {"name": "ci", "role": "viewer"}))["id"]
+    evaluator = (await made(f"/v1/workflows/{wf}/evaluators", {"name": "exact", "kind": "exact", "config": {}}))["id"]
+    await made(f"/v1/datasets/{ds}/examples", {"examples": [{"input": {"who": "Ada"}}]}, 200)
+    exp = (await made(f"/v1/workflows/{wf}/experiments", {"dataset_id": ds, "evaluator_ids": [evaluator]}, 202))["id"]
+    csv = {"file": ("people.csv", b"who\nAda\n", "text/csv")}
+    batch = await api_client.post(f"/v1/apps/{dep}/batches", files=csv)
+    assert batch.status_code == 201, batch.text
+    ids = {
+        "project_id": "prj_default", "wf_id": wf, "dep_id": dep, "app_id": dep, "thread_id": "th_cursor", "ds_id": ds,
+        "kb_id": kb, "doc_id": doc_id, "prompt_name": "tone", "aq_id": aq, "hook_id": hook, "sa_id": sa,
+        "exp_id": exp, "app_batch_id": batch.json()["id"],
+    }  # fmt: skip
+    took = {}
+    for method, path, op in _ops(doc):
+        if method != "get" or "cursor" not in _query(op) or path in FOREIGN_CURSOR:
+            continue
+        needs = {p["name"] for p in op["parameters"] if p.get("in") == "query" and p.get("required")}
+        params = {"cursor": "zzz_unknown", "limit": 1} | {n: "user:x" for n in needs}
+        r = await api_client.get(path.format(**ids), params=params)
+        if r.status_code != 422 or "cursor" not in r.json()["detail"]:
+            took[path] = (r.status_code, r.text[:160])
+    assert not took, "\n".join(f"{k}: {v}" for k, v in took.items())

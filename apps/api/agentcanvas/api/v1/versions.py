@@ -142,7 +142,9 @@ async def list_versions(
 ) -> list[VersionOut]:
     """The workflow's versions, newest first; a page at a time with `limit` and `cursor` (the next page's cursor:
     `X-Next-Cursor`, `Link`)."""
-    found = await VersionService(session).list(wf_id, limit + 1 if limit else None, cursor or before)
+    after = cursor or before
+    await paging.check_cursor(session, after, WorkflowVersion.id == after, WorkflowVersion.workflow_id == wf_id)
+    found = await VersionService(session).list(wf_id, limit + 1 if limit else None, after)
     rows, next_cursor = paging.page(found, limit, lambda v: v.id)
     paging.next_link(request, response, next_cursor)
     return [_version(v) for v in rows]

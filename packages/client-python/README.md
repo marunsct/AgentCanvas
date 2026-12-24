@@ -45,7 +45,7 @@ with Client("https://agentcanvas.example.com/api", token="act_…") as api:
   (`api_run_wait`, `run_test_cases`, `publish`, `apply_manifest`…) are waited for as long as they may take, and
   `timeout=` on any call replaces both. A retry that finds the first request still being done waits for that one's
   answer (`Retry(max_in_use=…)`).
-- **Idempotency keys.** Every request that starts or releases something (`api_run_start`, `api_run_wait`,
+- **Idempotency keys.** Every request that creates, starts or releases something (`create_project`, `api_run_wait`,
   `publish`, `promote`, `rollback`, `send_event`, `apply_manifest`…) sends an `Idempotency-Key`: yours
   (`idempotency_key="…"`) or a new UUID, and the same one on each retry, so the server does it once.
 - **Rate limits.** `api.rate_limit` is the last answer's `RateLimit-Limit`, `-Remaining` and `-Reset`.
@@ -62,6 +62,16 @@ with Client("https://agentcanvas.example.com/api", token="act_…") as api:
   ```
 
   A run asked not to stream (`"stream": False`) answers JSON instead, in `stream.result`.
+- **Webhooks and callbacks.** `verify_webhook(secret, body, headers)` answers a delivery's JSON once its signature and
+  its time are checked, and raises `WebhookError` otherwise:
+
+  ```python
+  from agentcanvas_client import WebhookError, verify_webhook
+
+  event = verify_webhook(os.environ["AGENTCANVAS_WEBHOOK_SECRET"], request.body, request.headers)
+  ```
+
+  `body` is the request's body as it arrived. A delivery can come twice: keep the `id`s you have seen.
 - **Anything else.** `api.request("GET", "/v1/…", query={...})` and `api.stream(...)` call any route with the same
   credentials, retries and errors.
 

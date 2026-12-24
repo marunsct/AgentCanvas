@@ -7,13 +7,13 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agentcanvas.api import idempotency, paging
+from agentcanvas.api import paging
 from agentcanvas.api.audit import note
-from agentcanvas.api.deps import CurrentUser, current_user, get_session, may_release_to
+from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.api.v1.deployments import checker, gate_failed
 from agentcanvas.api.v1.workflows import service
 from agentcanvas.db.models import DeploymentRollout, ReleaseRequest, WorkflowVersion
-from agentcanvas.errors import Conflict, InvalidInput, NotFound
+from agentcanvas.errors import Conflict, NotFound
 from agentcanvas.ir.models import Workflow
 from agentcanvas.services import releases, rollout
 from agentcanvas.services.deployments import DeploymentService
@@ -37,7 +37,6 @@ class AbortIn(BaseModel):
     "/deployments/{dep_id}/rollout",
     response_model=RolloutOut,
     status_code=201,
-    dependencies=[Depends(idempotency.for_user)],
 )
 async def start_rollout(
     dep_id: str,
@@ -52,7 +51,6 @@ async def start_rollout(
     sees. The version is checked like a promotion (the environment's rule, policies, secrets, tests, release gate).
     Where the rule asks for approvals, the rollout waits (`status: pending`) for its release request to be approved."""
     dep = await DeploymentService(session).require(dep_id)
-    may_release_to(user, dep.environment)  # a token confined to some environments (SEC-5)
     if not dep.active:
         raise Conflict("this deployment is unpublished: publish it first")
     body.plan()  # refused before anything is checked
@@ -120,7 +118,7 @@ async def list_rollouts(
     if cursor:
         at = await session.get(DeploymentRollout, cursor)
         if at is None or at.deployment_id != dep_id:
-            raise InvalidInput("cursor: not one of this deployment's rollouts")
+            raise paging.unknown(cursor)
         older = (DeploymentRollout.created_at < at.created_at) | (
             (DeploymentRollout.created_at == at.created_at) & (DeploymentRollout.id < at.id)
         )
@@ -143,7 +141,6 @@ async def advance_rollout(
     approvers approved is released with their approvals)."""
     body = body or AdvanceIn()
     dep = await DeploymentService(session).require(dep_id)
-    may_release_to(user, dep.environment)
     ro = await rollout.rolling(session, dep.id)
     if ro is None:
         raise NotFound(f"{dep.environment} has no rollout in progress")
@@ -194,7 +191,6 @@ async def abort_rollout(
     rollout's release request is withdrawn with it."""
     body = body or AbortIn()
     dep = await DeploymentService(session).require(dep_id)
-    may_release_to(user, dep.environment)
     ro = await rollout.abort(session, dep, user.id, body.reason)
     note(request, rollout=ro.id, reason=body.reason)
     return await rollout.out(session, ro)
