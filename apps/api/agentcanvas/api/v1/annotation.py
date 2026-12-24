@@ -27,7 +27,7 @@ from agentcanvas.db.models import (
 from agentcanvas.db.repositories import RECORDED_RUN
 from agentcanvas.errors import Conflict, InvalidInput, NotFound
 from agentcanvas.ids import new_id
-from agentcanvas.services import annotation, gates
+from agentcanvas.services import annotation, gates, run_archive
 from agentcanvas.services.datasets import DatasetService, Example
 
 router = APIRouter(tags=["annotation queues"])
@@ -302,7 +302,7 @@ async def add_items(
 
 
 async def _detail(s: AsyncSession, item: AnnotationItem, me: str) -> ItemDetail:
-    run = await s.get(Run, item.run_id, options=RECORDED_RUN)
+    run = await run_archive.get_run(s, item.run_id, RECORDED_RUN)
     notes = (
         await s.scalars(select(Annotation).where(Annotation.item_id == item.id).order_by(Annotation.created_at))
     ).all()
@@ -345,7 +345,7 @@ async def annotate(
         if ds is None or ds.workflow_id != queue.workflow_id:
             raise NotFound(f"dataset '{body.add_to_dataset.dataset_id}' not found")
         await gates.guard(s, user.role, dataset_id=ds.id)
-        run = await s.get(Run, item.run_id, options=RECORDED_RUN)
+        run = await run_archive.get_run(s, item.run_id, RECORDED_RUN)
         if run is None or not run.recording or "input" not in run.recording:
             raise InvalidInput("this run has no recorded input to turn into an example")
         meta = {"run_id": item.run_id, "annotation_queue": queue.name, "reviewer": user.id}

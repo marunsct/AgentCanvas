@@ -45,9 +45,10 @@ from agentcanvas.runtime.runner import CANCELLED_BY_USER, RunHandle, Runner
 from agentcanvas.runtime.tracing import web_url
 from agentcanvas.runtime.trajectory import compact
 from agentcanvas.runtime.types import ResumeSpec, ThreadState, is_tool_recording
-from agentcanvas.services import approvers, dispatch, legal_holds, org_settings, timers
+from agentcanvas.services import approvers, dispatch, legal_holds, org_settings, run_archive, timers
 from agentcanvas.services.environments import require_environment
 from agentcanvas.services.explain import explain
+from agentcanvas.services.files import forget_deleted_blobs
 from agentcanvas.services.redeploy import thread_version
 from agentcanvas.services.releases import ReleaseService
 from agentcanvas.services.run_search import RunSearchResult, RunSearchService
@@ -787,6 +788,7 @@ async def thread_trajectory(
         wf = None
     q = select(Run).options(defer(Run.recording), defer(Run.context)).where(Run.thread_id == thread_id)
     runs = (await session.scalars(q.order_by(Run.started_at, Run.id))).all()
+    await run_archive.hydrate(runs)  # OPS-12: an old run's steps from the blob store
     out = []
     for i, run in enumerate(runs, 1):
         events = run.events
@@ -949,6 +951,7 @@ async def delete_thread(
         await session.commit()
 
     await retrying(session, rows, what="conversation delete")
+    await forget_deleted_blobs(session)  # its archived runs (OPS-12), now that the rows are gone
     return Response(status_code=204)
 
 

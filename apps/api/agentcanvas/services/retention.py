@@ -77,6 +77,7 @@ log = get_logger(__name__)
 DELETED = Counter("agentcanvas_threads_expired_total", "Conversations deleted by the retention job")
 EVENTS_DELETED = Counter("agentcanvas_events_expired_total", "Event-log rows deleted by the retention job")
 APPROVALS_EXPIRED = Counter("agentcanvas_approvals_expired_total", "Inbox items nobody decided in time")
+PRUNED = Counter("agentcanvas_checkpoints_pruned_total", "Conversations whose checkpoints were cut to the latest")
 BATCH = 500
 BUDGET_S = 300.0  # the most a tick spends deleting conversations; the rest is the next tick's
 BLOB_SWEEP_EVERY = timedelta(hours=24)  # how often each server deletes blobs no row names
@@ -182,6 +183,7 @@ class RetentionJob:
                 await self.runner.forget_thread(thread_id)  # checkpoints first: rows are the index
                 await delete_thread_rows(s, thread_id)
                 await s.commit()
+                await forget_deleted_blobs(s)  # its runs' archived content (OPS-12)
                 return True
 
             try:  # a deadlock's victim (something still writing under it) runs again, claim and all
@@ -239,8 +241,77 @@ class RetentionJob:
         await self.expire_trigger_samples(now)
         await self.expire_sessions(now)
         await self.expire_support(now)
+        await self.archive_runs(now)
+        await self.prune_checkpoints(now, [org_id for org_id, _ in orgs])
         await self.sweep_blobs(now)
         return deleted
+
+    async def archive_runs(self, now: datetime) -> int:
+        """OPS-12: move the events and recording of runs that ended AGENTCANVAS_RUN_ARCHIVE_DAYS ago to the blob store
+        (services/run_archive.py); nothing without a store."""
+        from agentcanvas.services import run_archive
+        from agentcanvas.storage import blob
+
+        store, days = blob.current(), self.server.run_archive_days
+        if days <= 0 or store is None:
+            return 0
+        try:
+            return await run_archive.archive_runs(self.db, store, now, days, BUDGET_S)
+        except Exception:
+            log.exception("retention.archive_failed")
+            return 0
+
+    async def prune_checkpoints(self, now: datetime, org_ids: list[str]) -> list[str]:
+        """OPS-12: a conversation inactive for AGENTCANVAS_CHECKPOINT_PRUNE_DAYS, with no run going or waiting for a
+        person, keeps only its latest checkpoint (it continues from there; its earlier states go). Each is claimed
+        like a deletion (a run starting on it waits, another replica skips it), and what a legal hold keeps is left
+        whole. Returns the conversations pruned."""
+        days = self.server.checkpoint_prune_days
+        if days <= 0:
+            return []
+        cutoff, until, pruned = now - timedelta(days=days), time.monotonic() + BUDGET_S, []
+        due = (*_expired(cutoff), or_(Thread.pruned_at.is_(None), Thread.pruned_at < Thread.updated_at))
+        for org_id in org_ids:
+            held = await self._held(org_id)
+            if held.org:
+                continue
+            free, after = (*due, *held.free_threads()), ""
+            while time.monotonic() < until:
+                batch = await self._expired(org_id, cutoff, after, free)
+                for thread_id in batch:
+                    if time.monotonic() >= until:
+                        break
+                    if await self._prune(thread_id, free, now):
+                        pruned.append(thread_id)
+                if len(batch) < BATCH:
+                    break
+                after = batch[-1]
+        if pruned:
+            PRUNED.inc(len(pruned))
+            log.info("retention.checkpoints_pruned", threads=len(pruned), days=days)
+        return pruned
+
+    async def _prune(self, thread_id: str, free: tuple[Any, ...], now: datetime) -> bool:
+        if thread_id in self.runner.active_by_thread:
+            return False
+        async with self.db.sessionmaker() as s:
+            claimed = await s.scalar(
+                select(Thread.id).where(Thread.id == thread_id, *free).with_for_update(skip_locked=True)
+            )
+            if claimed is None:
+                return False
+            try:
+                if thread_id not in await self.runner.prune_threads([thread_id]):
+                    return False  # its saver cannot (SQLite's: AGENTCANVAS_CHECKPOINT_PRUNE_DAYS warns at start)
+            except Exception:  # its saver refused (another writer meanwhile): the next tick tries again
+                log.warning("retention.prune_failed", thread_id=thread_id, exc_info=True)
+                return False
+            # pruned_at only: the conversation's own clock (updated_at, what retention counts from) stays as it was
+            await s.execute(
+                update(Thread).where(Thread.id == thread_id).values(pruned_at=now, updated_at=Thread.updated_at)
+            )
+            await s.commit()
+            return True
 
     async def expire_support(self, now: datetime) -> int:
         """Delete the service operator's support seats whose time is over (they stopped counting then already)."""

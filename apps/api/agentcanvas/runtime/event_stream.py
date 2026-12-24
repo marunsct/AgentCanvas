@@ -90,10 +90,17 @@ async def outcome(s: Any, run_id: str) -> tuple[Any, list[dict[str, Any]]]:
     """A run that ended as its row keeps it: (its row's figures, its steps and outcome as events), or (None, []) when
     the run is gone (its conversation was deleted)."""
     cols = (Run.id, Run.thread_id, Run.status, Run.error, Run.output, Run.interrupts, Run.events, Run.tokens_in,
-            Run.tokens_out, Run.cost_usd)  # fmt: skip
+            Run.tokens_out, Run.cost_usd, Run.archive_key)  # fmt: skip
     row = (await s.execute(select(*cols).where(Run.id == run_id))).first()  # some are deferred: named here
     if row is None:
         return None, []
+    if row.archive_key:  # OPS-12: its steps are in the blob store
+        from types import SimpleNamespace
+
+        from agentcanvas.services import run_archive
+
+        events, _ = await run_archive.load(row.archive_key)
+        row = SimpleNamespace(**{**row._asdict(), "events": events})
     interrupts = row.interrupts
     if row.status == "interrupted" and interrupts is None:  # not kept on the row (not a deployment's run)
         asked = select(InterruptTask).where(InterruptTask.run_id == row.id, InterruptTask.status == "pending")

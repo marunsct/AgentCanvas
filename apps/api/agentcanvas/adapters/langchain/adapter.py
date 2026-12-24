@@ -481,6 +481,20 @@ class LangChainAdapter:
     async def delete_thread(self, thread_id: str) -> None:
         await self._persist().checkpointer.adelete_thread(thread_id)
 
+    async def prune_threads(self, thread_ids: list[str]) -> list[str]:
+        """Keep only the latest checkpoint of each conversation (and namespace), with the writes and channel values it
+        needs (OPS-12, `checkpointer.aprune`); the conversations pruned. One the saver cannot prune that way (a delta
+        channel; SQLite's and the in-memory saver prune nothing) is left whole."""
+        checkpointer = self._persist().checkpointer
+        pruned = []
+        for thread_id in thread_ids:
+            try:
+                await checkpointer.aprune([thread_id], strategy="keep_latest")
+            except NotImplementedError:
+                continue
+            pruned.append(thread_id)
+        return pruned
+
 
 def _unplaced(exc: UnknownInterruptError) -> str:
     """Why LangGraph refused an answer (strict resume), in the words the Inbox uses."""

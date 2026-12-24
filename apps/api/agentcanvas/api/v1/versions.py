@@ -17,14 +17,14 @@ from agentcanvas.api.deps import CurrentUser, attachment, current_user, get_sess
 from agentcanvas.api.v1.runs import _context
 from agentcanvas.api.v1.workflows import WorkflowOut, _out, service
 from agentcanvas.api.v1.workspace import _off_loop
-from agentcanvas.db.models import Run, TestCase, Thread, WorkflowVersion
+from agentcanvas.db.models import TestCase, Thread, WorkflowVersion
 from agentcanvas.db.repositories import RECORDED_RUN, WorkflowRepo
 from agentcanvas.errors import Conflict, InvalidInput, NotFound, WorkflowHasErrors
 from agentcanvas.ir.contract import Contract, ContractChange, breaking_changes, contract
 from agentcanvas.ir.diff import WorkflowDiff
 from agentcanvas.ir.models import Workflow
 from agentcanvas.runtime.types import REPLAYABLE
-from agentcanvas.services import knowledge
+from agentcanvas.services import knowledge, run_archive
 from agentcanvas.services.projects import PROJECT_OF
 from agentcanvas.services.testcases import CaseResult, Expect, TestCaseService
 from agentcanvas.services.versions import Bump, VersionService
@@ -450,7 +450,7 @@ async def test_case_from_run(
     user: CurrentUser = Depends(current_user),
 ) -> TestCaseOut:
     """Record/replay (FR-X-13): a run (e.g. from production) becomes a regression test replaying its model replies."""
-    run = await session.get(Run, run_id, options=RECORDED_RUN)
+    run = await run_archive.get_run(session, run_id, RECORDED_RUN)
     if run is None:
         raise NotFound(f"run '{run_id}' not found")
     rec = run.recording

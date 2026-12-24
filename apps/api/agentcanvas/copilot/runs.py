@@ -23,6 +23,7 @@ from agentcanvas.db.repositories import LIGHT_RUN, RECORDED_RUN
 from agentcanvas.errors import InvalidInput
 from agentcanvas.ids import new_id
 from agentcanvas.ir.models import Workflow
+from agentcanvas.services import run_archive
 from agentcanvas.services.explain import explain
 from agentcanvas.services.run_search import RunFilters, when
 from agentcanvas.services.secrets import hide_secrets
@@ -124,7 +125,9 @@ class RunAccess:
                 .join(Thread, Thread.id == Run.thread_id)
                 .where(Run.id == run_id, Thread.workflow_id == self.workflow.id)
             )
-            return await s.scalar(q)
+            run = await s.scalar(q)
+            await run_archive.hydrate([run] if run else [])  # OPS-12
+            return run
 
     async def _ran(self, run: Run) -> Workflow:
         """What the run ran: a deployment's pinned version, else the draft."""

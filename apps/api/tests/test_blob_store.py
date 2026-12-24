@@ -270,12 +270,12 @@ async def test_the_sweep_deletes_blobs_no_row_names_after_a_grace_period(fs_app,
                 "gallery/org_gone/gal_gone"):  # fmt: skip
         os.utime(tmp_path / "blobs" / key, (old, old))
     swept = await rows.sweep_orphans(fs_app.state.db, store)
-    assert swept == {"files": 1, "exports": 1, "gallery": 1, "workspaces": 0}
+    assert swept == {"files": 1, "exports": 1, "gallery": 1, "runs": 0, "workspaces": 0}
     left = {b.key async for b in store.list("")}
     assert left == {f"files/prj_default/{ref['id']}", "files/prj_gone/fil_young"}
     # the retention job sweeps once a day
     swept = await fs_app.state.retention.sweep_blobs(datetime.now(UTC))
-    assert swept == {"files": 0, "exports": 0, "gallery": 0, "workspaces": 0}
+    assert swept == {"files": 0, "exports": 0, "gallery": 0, "runs": 0, "workspaces": 0}
     assert await fs_app.state.retention.sweep_blobs(datetime.now(UTC)) == {}
 
 

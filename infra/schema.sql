@@ -2011,6 +2011,8 @@ CREATE TABLE public.run (
     interrupts jsonb,
     trigger_id character varying,
     models jsonb,
+    archive_key text,
+    archived_at timestamp with time zone,
     CONSTRAINT run_mode CHECK ((mode = ANY (ARRAY['normal'::text, 'debug'::text]))),
     CONSTRAINT run_status CHECK ((status = ANY (ARRAY['running'::text, 'success'::text, 'interrupted'::text, 'error'::text, 'cancelled'::text])))
 );
@@ -2388,6 +2390,7 @@ CREATE TABLE public.thread (
     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     paused_state text,
     end_user text,
+    pruned_at timestamp with time zone,
     CONSTRAINT thread_status CHECK ((status = ANY (ARRAY['idle'::text, 'running'::text, 'interrupted'::text, 'error'::text])))
 );
 
@@ -4340,6 +4343,12 @@ CREATE INDEX release_request_status_idx ON public.release_request USING btree (s
 CREATE INDEX release_request_workflow_idx ON public.release_request USING btree (workflow_id, created_at);
 
 --
+-- Name: run_archive_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX run_archive_idx ON public.run USING btree (ended_at) WHERE ((archived_at IS NULL) AND (ended_at IS NOT NULL));
+
+--
 -- Name: run_callback_deployment_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -5845,6 +5854,7 @@ ALTER TABLE public.a2a_reply ENABLE ROW LEVEL SECURITY;
 CREATE POLICY agentcanvas_tenant ON public.a2a_reply USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR (EXISTS ( SELECT 1
    FROM public.thread p
   WHERE ((p.id)::text = (a2a_reply.thread_id)::text)))));
+
 --
 -- Name: ai_incident agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
 --

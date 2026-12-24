@@ -757,6 +757,8 @@ class Thread(Base):
     paused_state: Mapped[str | None] = mapped_column(SealedText)
     # the deployment API's end user ("api:<deployment>:<user_id>") who started it, when the caller named one
     end_user: Mapped[str | None] = mapped_column(Text)
+    # OPS-12: when its checkpoints were last cut to the latest one (AGENTCANVAS_CHECKPOINT_PRUNE_DAYS); NULL = never
+    pruned_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
 
 
 class Run(Base):
@@ -775,6 +777,13 @@ class Run(Base):
         ),
         Index("run_started_idx", "started_at"),  # the spending report's period
         Index("run_version_idx", "workflow_version_id"),  # deleting a version (SET NULL)
+        # OPS-12: the finished runs whose content is still in the row, oldest first (services/run_archive.py)
+        Index(
+            "run_archive_idx",
+            "ended_at",
+            postgresql_where=text("archived_at IS NULL AND ended_at IS NOT NULL"),
+            sqlite_where=text("archived_at IS NULL AND ended_at IS NOT NULL"),
+        ),
     )
     id: Mapped[str] = mapped_column(String, primary_key=True)
     thread_id: Mapped[str] = mapped_column(ForeignKey("thread.id", ondelete="CASCADE"))
@@ -834,6 +843,10 @@ class Run(Base):
     models: Mapped[list[Any] | None] = mapped_column(Json)
     started_at: Mapped[datetime] = _now()
     ended_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
+    # OPS-12: the blob of a finished run whose events and recording AGENTCANVAS_RUN_ARCHIVE_DAYS moved out of the row
+    # (services/run_archive.py; `events` and `recording` are NULL then, and `hydrate` reads them back)
+    archive_key: Mapped[str | None] = mapped_column(Text)
+    archived_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
 
 
 class RunEvent(Base):
