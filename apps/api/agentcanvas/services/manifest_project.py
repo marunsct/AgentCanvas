@@ -32,7 +32,7 @@ from agentcanvas.services import manifest as m
 from agentcanvas.services.manifest import ROOT, Ctx, Files, Item, Kind, canon, short
 from agentcanvas.workspace.store import LIBRARY_DIR, MAX_FILE_BYTES, SCAFFOLD, TEXT_SUFFIXES
 
-CONNECTIONS = "Settings > Connections"
+CONNECTIONS = "Settings > Mailboxes and webhooks"
 
 
 # ---- connections: names and settings, in agentcanvas.yaml

@@ -127,12 +127,12 @@ out is deleted (refused while a workflow's draft follows it).
 
 ### Connections
 
-`connections` in `agentcanvas.yaml` lists the project's connections (**Settings > Connections**) with their kind and
+`connections` in `agentcanvas.yaml` lists the project's connections (**Settings > Mailboxes and webhooks**) with their kind and
 settings. One that differs by environment is written like a variable: `'*'` for every environment, `prod` for prod's
 own.
 
 - A connection the project does not have is made without its secret. The plan says *needs secret* and which one: enter
-  it in **Settings > Connections**. The workflows and triggers that name the connection are applied all the same.
+  it in **Settings > Mailboxes and webhooks**. The workflows and triggers that name the connection are applied all the same.
 - A changed setting is applied and the secret stays, except when the change would send the secret somewhere new
   (another mail server, one more host for an API key). The plan then says `skipped`: change the host in **Settings >
   Connections** and enter the secret again.
