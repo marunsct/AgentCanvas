@@ -7,6 +7,7 @@ here is checked for its files only."""
 
 from __future__ import annotations
 
+import asyncio
 import csv
 import importlib
 import io
@@ -17,6 +18,7 @@ import subprocess
 import sys
 import threading
 import types
+import uuid
 import zipfile
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from itertools import pairwise
@@ -29,6 +31,8 @@ from agentcanvas import designs
 from agentcanvas.adapters import actionkit, create_adapter, deploykit
 from agentcanvas.adapters.crewai import crewai_python
 from agentcanvas.adapters.google_adk import adk_python
+from agentcanvas.adapters.langchain.actions import ActionError
+from agentcanvas.adapters.localactions import FlowActions
 from agentcanvas.adapters.mastra import mastra_dir, node
 from agentcanvas.ir.models import Workflow
 from agentcanvas.registry.adapters import all_manifests
@@ -279,3 +283,39 @@ def test_http_code_is_the_node_library_s_own():
     linted = subprocess.run([shutil.which("ruff") or "ruff", "check", "--isolated", "--select", "F821", "-"],
                             input=source, capture_output=True, text=True, check=False)  # fmt: skip
     assert linted.returncode == 0, linted.stdout
+
+
+# --------------------------------------------------------------------------------- where claims are kept ----
+POSTGRES = os.getenv("TEST_DATABASE_URL") or ""
+
+
+async def test_claims_outlive_the_process_as_files(tmp_path, monkeypatch):
+    env = {"RUNS_DIR": str(tmp_path)}
+    assert await FlowActions(env).claim("k" * 64, "r") is True
+    other = FlowActions(env)  # after a restart, or another copy with the same folder
+    assert await other.claim("k" * 64, "r") is False
+    await other.release("k" * 64)  # it certainly did not leave: a retry may send
+    assert await FlowActions(env).claim("k" * 64, "r") is True
+    old = tmp_path / "actions" / "old"
+    old.touch()
+    os.utime(old, (1, 1))
+    await FlowActions(env).claim("n" * 64, "r")
+    assert not old.exists() and (tmp_path / "actions" / ("k" * 64)).exists()
+
+
+async def test_an_unreachable_database_sends_nothing():
+    env = {"DATABASE_URL": "postgresql://nobody@127.0.0.1:1/none"}
+    gateway = FlowActions(env)
+    for _ in range(2):  # the second try is no "already sent"
+        with pytest.raises(ActionError, match="nothing was sent"):
+            await gateway.claim("k", "r")
+
+
+@pytest.mark.skipif(not POSTGRES.startswith("postgres"), reason="needs Postgres (TEST_DATABASE_URL)")
+async def test_copies_of_the_service_share_their_claims_in_postgres():
+    env = {"DATABASE_URL": POSTGRES.replace("+asyncpg", "").replace("+psycopg", "")}
+    key = uuid.uuid4().hex
+    first = await asyncio.gather(*(FlowActions(env).claim(key, "r") for _ in range(4)))
+    assert sorted(first) == [False, False, False, True]
+    await FlowActions(env).release(key)
+    assert await FlowActions(env).claim(key, "r") is True

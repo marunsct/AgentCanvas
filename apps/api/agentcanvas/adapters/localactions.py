@@ -53,25 +53,31 @@ class FlowActions(acts.LocalActions):
 
         try:
             async with await psycopg.AsyncConnection.connect(self._database, autocommit=True) as conn:
-                cur = await conn.execute(sql, args)  # type: ignore[arg-type]
+                cur = await conn.execute(sql, args or None)  # type: ignore[arg-type]
                 return await cur.fetchall() if cur.description else []
         except psycopg.Error as exc:  # whether it was sent before cannot be told: it is not sent
-            raise acts.ActionError(
-                f"the database is not reachable, so nothing was sent ({type(exc).__name__})"
-            ) from None
+            raise acts.ActionError(f"the database did not answer, so nothing was sent ({type(exc).__name__})") from None
 
     async def claim(self, key: str, run_id: str | None) -> bool:
         if not await super().claim(key, run_id):
             return False
-        if self._database:
-            if not self.swept:
-                await self._sql("CREATE TABLE IF NOT EXISTS agentcanvas_actions (key text PRIMARY KEY, claimed_at "
-                                "timestamptz NOT NULL DEFAULT now())")  # fmt: skip
-                await self._sql("DELETE FROM agentcanvas_actions WHERE claimed_at < now() - make_interval(days => %s)",
-                                KEEP_DAYS)  # fmt: skip
+        if not self._database:
+            return self._claim_file(key)
+        try:
+            if not self.swept:  # the lock: copies of the service that start together make the table once
+                await self._sql(
+                    "SELECT pg_advisory_xact_lock(7203141); CREATE TABLE IF NOT EXISTS agentcanvas_actions "
+                    "(key text PRIMARY KEY, claimed_at timestamptz NOT NULL DEFAULT now()); "
+                    f"DELETE FROM agentcanvas_actions WHERE claimed_at < now() - interval '{KEEP_DAYS} days'"
+                )
                 self.swept = True
-            return bool(await self._sql("INSERT INTO agentcanvas_actions (key) VALUES (%s) ON CONFLICT DO NOTHING "
-                                        "RETURNING key", key))  # fmt: skip
+            sql = "INSERT INTO agentcanvas_actions (key) VALUES (%s) ON CONFLICT DO NOTHING RETURNING key"
+            return bool(await self._sql(sql, key))
+        except acts.ActionError:
+            await super().release(key)  # nothing was sent: trying again may
+            raise
+
+    def _claim_file(self, key: str) -> bool:
         try:
             self._folder.mkdir(parents=True, exist_ok=True)
             self._sweep()
