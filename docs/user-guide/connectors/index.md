@@ -2,7 +2,9 @@
 
 AgentCanvas's own connectors for common business apps: each page says what the connector can do, which scopes it asks
 for, and how to make the app at the provider that people sign in through. How admins switch connectors on and people
-connect is in [Business connectors](../agents-and-connectors.md#business-connectors).
+connect is in [Business connectors](../agents-and-connectors.md#business-connectors). For an app that is not here, an
+admin can make [your organisation's own connector](../agents-and-connectors.md#your-own-connector-from-an-openapi-document)
+from its OpenAPI document; it works on the canvas in the same way.
 
 | App | Id | What it does |
 |---|---|---|

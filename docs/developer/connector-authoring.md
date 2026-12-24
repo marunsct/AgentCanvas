@@ -124,6 +124,23 @@ Hooks are reviewed like the rest of AgentCanvas's code; keep them small, and pre
 one connector would need the same thing (that is how `error_path`, `start_now`, `exclude` and `content_path` came to
 be). An export cannot carry a hook: it lists the affected actions in `GAPS.md`.
 
+## An organisation's own connectors on the canvas
+
+A manifest an admin made from an OpenAPI document is in `org_connector.manifest`, not in the registry, so code that
+reads a block's manifest must know the organisation. `blocks.manifest_of` returns a built-in connector, else one of
+the organisation set by `connectors/own.py`:
+
+```python
+mine = await own.load(session, org_id, wf)  # its own rows, switched on; no query if the workflow names none
+with own.using(mine):
+    diagnostics = validate(wf)
+```
+
+Outside `own.using` no organisation's own connector resolves. New code that validates, lowers or builds a workflow
+needs this scope (`own.of_project` and `own.of_workflow` find the organisation), and anything it keeps that was built
+from a manifest needs `own.stamp(wf)` in its key. The rows are read each time, so a change counts on every server at
+once; only the parsing is kept, by organisation, connector and content hash.
+
 ## Tests
 
 `tests/connectors/<id>.json` scripts each action's and trigger's exchanges with a fake provider

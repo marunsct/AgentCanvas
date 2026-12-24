@@ -216,8 +216,8 @@ Left open by the work packages and not fixed by a later one. Each is a candidate
   set it); the Deep Agents engine lacks the broken-JSON retry and the empty-reply nudge.
 
 ### Connectors and knowledge
-- Canvas blocks list built-in connectors only, not the organisation's own; organisation-made manifests cannot be
-  used on the canvas; Confluence browsing lists spaces only.
+- An organisation's own connectors work as canvas blocks (FIX-4), but an OpenAPI import never declares triggers or
+  knowledge sources, and the Copilot does not suggest them. Confluence browsing lists spaces only.
 - Triggers: "Read now" runs inside the request; items that tie at the `max_items` boundary or share a timestamp can
   be missed; Zendesk bursts over 100 tickets lose the oldest; no true incremental delta; list actions read one page.
 - One OAuth client per provider per server (Google's is shared by four connectors).
@@ -244,8 +244,7 @@ Left open by the work packages and not fixed by a later one. Each is a candidate
 - The Git round trip with the GitHub App lets any builder in an allowed organisation connect any repository the App
   is installed on; concurrent branches can conflict on a shared CI root file.
 - The organisation library: pinning has no review step; a library version's `requirements.txt` is not installed
-  automatically. The canvas's blocks list only built-in connectors, not the organisation's own (it needs a
-  per-organisation manifest cache).
+  automatically.
 - Exported services: CI time grows by two image builds. The API reference's search index is about 3.2 MB.
 - Webhook triggers: test vectors from vendors' documents exist only for Stripe, Shopify, Zendesk, Typeform and
   Mailgun; nginx's error log shows a secret webhook path.

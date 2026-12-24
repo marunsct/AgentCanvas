@@ -453,9 +453,20 @@ curl -X POST https://canvas.example.com/api/v1/org/connectors/from-openapi \
 - **Remove** on its page (`DELETE /v1/org/connectors/{id}`) removes it with every connection to it. Its page is
   marked *your own*.
 
-For now, an organisation's own connector is connected, tested and tried in **Settings › Connectors** and through the
-API (`POST /v1/connectors/{id}/actions/{action}/try`); Business app blocks on the canvas list AgentCanvas's own
-connectors only. Writing a connector for AgentCanvas itself is in the
+Once it is switched on, it works like any other: it is connected, tested and tried in **Settings › Connectors**, and on
+the [canvas](#business-apps-on-the-canvas) it is in the palette's **Apps** group (marked *your organisation's own*) and
+in the lists of the **Business app** and **Do something in an app** blocks. An imported document gives actions only, so
+such a connector starts no runs by itself: use a webhook or a schedule for that.
+
+- Only your organisation's workflows can use it. A workflow copied to another organisation (a pack, for example) needs
+  a connector with the same id made there.
+- Switching it off, or removing it, stops the workflows that use it at once: the editor marks each block (E060), and a
+  run, a published version's included, is refused when it starts, with the reason. Switch it on again and they work.
+- Importing it again changes what those workflows send from their next run on, published versions included. Check them
+  before you switch it back on.
+- If AgentCanvas later ships a connector with the same id, blocks use AgentCanvas's.
+
+Writing a connector for AgentCanvas itself is in the
 [connector authoring guide](../developer/connector-authoring.md).
 
 ## Send traces to your observability tool
