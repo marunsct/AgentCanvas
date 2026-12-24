@@ -439,3 +439,28 @@ def test_pull_never_writes_outside_its_folder(tmp_path):
     code, _, err = scripted(linked).run("pull", str(folder), "-p", "prj_x")
     assert code == 1 and "symbolic link" in err and not list((tmp_path / "outside").iterdir())
     assert cli_files.local(folder) == {}  # nor read through one
+
+
+async def test_pull_and_push_carry_the_organisation_library_pin(api_client, cli, tmp_path):
+    """FIX-2 (DEV-9b follow-up): pull writes the pinned library version into agentcanvas.yaml (the tag, not the
+    library's files); push with another tag pins that version in the project."""
+    from test_library import FMT_V2, first_version, pin, publish, put
+
+    await first_version(api_client)
+    await pin(api_client, P, "v1")
+    folder = tmp_path / "pinned"
+    code, pulled = await cli.ajson("pull", str(folder))
+    assert code == 0, pulled
+    root = folder / "agentcanvas.yaml"
+    assert yaml.safe_load(root.read_text())["library"] == "v1"
+    assert not (folder / "org" / "block.yaml").exists() and not (folder / "org" / "scripts").exists()
+
+    await put(api_client, P, "scripts/fmt.py", FMT_V2)
+    await publish(api_client, tag="v2", paths=["scripts/fmt.py"])
+    root.write_text(root.read_text().replace("library: v1", "library: v2"))
+    code, out, _ = await cli.arun("push", str(folder))
+    assert code == 0 and "~ library org" in out, out
+    code, done = await cli.ajson("push", str(folder), "--apply")
+    assert code == 0 and [(i["kind"], i["action"]) for i in done["applied"]] == [("library", "update")], done
+    assert (await api_client.get(f"/v1/projects/{P}/library")).json()["tag"] == "v2"
+    assert (await cli.ajson("push", str(folder), "--check"))[0] == 0
