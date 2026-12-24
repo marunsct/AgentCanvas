@@ -355,6 +355,47 @@ CREATE TABLE public.auth_session (
 );
 
 --
+-- Name: batch_item; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.batch_item (
+    batch_id character varying NOT NULL,
+    "position" integer NOT NULL,
+    status text DEFAULT 'queued'::text NOT NULL,
+    input jsonb DEFAULT '{}'::jsonb NOT NULL,
+    thread_id text,
+    error text,
+    started_at timestamp with time zone,
+    CONSTRAINT batch_item_status CHECK ((status = ANY (ARRAY['queued'::text, 'starting'::text, 'started'::text, 'not_started'::text, 'cancelled'::text])))
+);
+
+ALTER TABLE ONLY public.batch_item FORCE ROW LEVEL SECURITY;
+
+--
+-- Name: batch_run; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.batch_run (
+    id character varying NOT NULL,
+    deployment_id character varying NOT NULL,
+    org_id text NOT NULL,
+    created_by text NOT NULL,
+    name text DEFAULT ''::text NOT NULL,
+    status text DEFAULT 'running'::text NOT NULL,
+    total integer DEFAULT 0 NOT NULL,
+    concurrency smallint DEFAULT 2 NOT NULL,
+    mapping jsonb DEFAULT '{}'::jsonb NOT NULL,
+    note text,
+    not_before timestamp with time zone,
+    lease_until timestamp with time zone,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    ended_at timestamp with time zone,
+    CONSTRAINT batch_run_status CHECK ((status = ANY (ARRAY['running'::text, 'done'::text, 'cancelled'::text])))
+);
+
+ALTER TABLE ONLY public.batch_run FORCE ROW LEVEL SECURITY;
+
+--
 -- Name: channel_binding; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1986,6 +2027,26 @@ CREATE TABLE public.run_search (
 ALTER TABLE ONLY public.run_search FORCE ROW LEVEL SECURITY;
 
 --
+-- Name: run_summary_link; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.run_summary_link (
+    id character varying NOT NULL,
+    run_id character varying NOT NULL,
+    token_hash text NOT NULL,
+    audience text DEFAULT 'org'::text NOT NULL,
+    hidden jsonb DEFAULT '[]'::jsonb NOT NULL,
+    show_steps boolean DEFAULT true NOT NULL,
+    created_by text,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    revoked_at timestamp with time zone,
+    CONSTRAINT run_summary_link_audience CHECK ((audience = ANY (ARRAY['org'::text, 'anyone'::text])))
+);
+
+ALTER TABLE ONLY public.run_summary_link FORCE ROW LEVEL SECURITY;
+
+--
 -- Name: saml_replay; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2396,6 +2457,20 @@ ALTER TABLE ONLY public.auth_session
 
 ALTER TABLE ONLY public.auth_session
     ADD CONSTRAINT auth_session_token_hash_key UNIQUE (token_hash);
+
+--
+-- Name: batch_item batch_item_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.batch_item
+    ADD CONSTRAINT batch_item_pkey PRIMARY KEY (batch_id, "position");
+
+--
+-- Name: batch_run batch_run_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.batch_run
+    ADD CONSTRAINT batch_run_pkey PRIMARY KEY (id);
 
 --
 -- Name: channel_binding channel_binding_once; Type: CONSTRAINT; Schema: public; Owner: -
@@ -3175,6 +3250,20 @@ ALTER TABLE ONLY public.run_search
     ADD CONSTRAINT run_search_run_id_key UNIQUE (run_id);
 
 --
+-- Name: run_summary_link run_summary_link_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.run_summary_link
+    ADD CONSTRAINT run_summary_link_pkey PRIMARY KEY (id);
+
+--
+-- Name: run_summary_link run_summary_link_token_hash_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.run_summary_link
+    ADD CONSTRAINT run_summary_link_token_hash_key UNIQUE (token_hash);
+
+--
 -- Name: saml_replay saml_replay_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3402,6 +3491,24 @@ CREATE INDEX auth_session_idp_sid_idx ON public.auth_session USING btree (idp_si
 --
 
 CREATE INDEX auth_session_user_idx ON public.auth_session USING btree (user_id);
+
+--
+-- Name: batch_item_status_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX batch_item_status_idx ON public.batch_item USING btree (batch_id, status);
+
+--
+-- Name: batch_run_deployment_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX batch_run_deployment_idx ON public.batch_run USING btree (deployment_id, created_by, created_at);
+
+--
+-- Name: batch_run_live_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX batch_run_live_idx ON public.batch_run USING btree (status) WHERE (status = 'running'::text);
 
 --
 -- Name: channel_reply_binding_idx; Type: INDEX; Schema: public; Owner: -
@@ -4064,6 +4171,12 @@ CREATE INDEX run_search_project_idx ON public.run_search USING btree (project_id
 CREATE INDEX run_started_idx ON public.run USING btree (started_at);
 
 --
+-- Name: run_summary_link_run_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX run_summary_link_run_idx ON public.run_summary_link USING btree (run_id);
+
+--
 -- Name: run_thread_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4289,6 +4402,20 @@ ALTER TABLE ONLY public.audit_outbox
 
 ALTER TABLE ONLY public.auth_session
     ADD CONSTRAINT auth_session_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.app_user(id) ON DELETE CASCADE;
+
+--
+-- Name: batch_item batch_item_batch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.batch_item
+    ADD CONSTRAINT batch_item_batch_id_fkey FOREIGN KEY (batch_id) REFERENCES public.batch_run(id) ON DELETE CASCADE;
+
+--
+-- Name: batch_run batch_run_deployment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.batch_run
+    ADD CONSTRAINT batch_run_deployment_id_fkey FOREIGN KEY (deployment_id) REFERENCES public.deployment(id) ON DELETE CASCADE;
 
 --
 -- Name: channel_binding channel_binding_deployment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -5187,6 +5314,13 @@ ALTER TABLE ONLY public.run_search
     ADD CONSTRAINT run_search_workflow_id_fkey FOREIGN KEY (workflow_id) REFERENCES public.workflow(id) ON DELETE CASCADE;
 
 --
+-- Name: run_summary_link run_summary_link_run_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.run_summary_link
+    ADD CONSTRAINT run_summary_link_run_id_fkey FOREIGN KEY (run_id) REFERENCES public.run(id) ON DELETE CASCADE;
+
+--
 -- Name: run run_thread_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5450,6 +5584,22 @@ CREATE POLICY agentcanvas_tenant ON public.audit_log USING (((current_setting('a
 --
 
 CREATE POLICY agentcanvas_tenant ON public.audit_outbox USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR ((org_id)::text = current_setting('matura.tenant_id'::text, true))));
+
+--
+-- Name: batch_item agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY agentcanvas_tenant ON public.batch_item USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR (EXISTS ( SELECT 1
+   FROM public.batch_run p
+  WHERE ((p.id)::text = (batch_item.batch_id)::text)))));
+
+--
+-- Name: batch_run agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY agentcanvas_tenant ON public.batch_run USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR (EXISTS ( SELECT 1
+   FROM public.deployment p
+  WHERE ((p.id)::text = (batch_run.deployment_id)::text)))));
 
 --
 -- Name: channel_binding agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
@@ -5940,6 +6090,14 @@ CREATE POLICY agentcanvas_tenant ON public.run_search USING (((current_setting('
   WHERE ((p.id)::text = (run_search.workflow_id)::text)))));
 
 --
+-- Name: run_summary_link agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY agentcanvas_tenant ON public.run_summary_link USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR (EXISTS ( SELECT 1
+   FROM public.run p
+  WHERE ((p.id)::text = (run_summary_link.run_id)::text)))));
+
+--
 -- Name: scim_group agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -6090,6 +6248,18 @@ ALTER TABLE public.audit_log ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.audit_outbox ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: batch_item; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.batch_item ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: batch_run; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.batch_run ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: channel_binding; Type: ROW SECURITY; Schema: public; Owner: -
@@ -6492,6 +6662,12 @@ ALTER TABLE public.run_score ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.run_search ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: run_summary_link; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.run_summary_link ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: scim_group; Type: ROW SECURITY; Schema: public; Owner: -

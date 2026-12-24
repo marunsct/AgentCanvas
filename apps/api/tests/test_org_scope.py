@@ -194,7 +194,10 @@ CHILD_PARAMS = {
     "app_id": "AppService.open compares the app's organisation with the caller's, and its audience (HELP-6)",
     "app_run_id": "own_run: a run of {app_id}'s deployment the caller started as its end user (HELP-6)",
     "app_thread_id": "own_thread: a conversation of {app_id}'s deployment the caller started (HELP-6)",
-    "token": "a share link's or an export link's token: public routes, the token is the capability (S23, E-7)",
+    "app_batch_id": "BatchService.own: one of the caller's own bulk runs of {app_id} (HELP-7)",
+    "link_id": "a summary link looked up within {run_id} or {app_run_id}, which is checked first (HELP-7)",
+    "token": "a share link's, an export link's or a run summary link's token: public routes, the token is the "
+    "capability (S23, E-7, HELP-7); /me/run-summaries compares the run's organisation with the caller's",
     "export_id": "an organisation export looked up within the caller's organisation (E-7)",
     "page": "a page of the user guide shipped with the server, the same for every organisation",
     "recipe_key": "an outcome wizard shipped with the server, the same for every organisation (HELP-8)",

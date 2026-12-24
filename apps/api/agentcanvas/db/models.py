@@ -476,6 +476,84 @@ class DeploymentApp(Base):
     )
 
 
+class BatchRun(Base):
+    """A spreadsheet of inputs run through an app, one run a row (HELP-7). A member uploads a CSV on the app's page and
+    says which column fills which field; the batch job (services/batch_runs.py) starts the rows' runs a few at a time,
+    each the deployment's run with the member as its end user. `status` is the batch's own (running until every row
+    has started and none is still running); a row's outcome is its run's."""
+
+    __tablename__ = "batch_run"
+    __table_args__ = (
+        CheckConstraint("status IN ('running','done','cancelled')", name="batch_run_status"),
+        Index("batch_run_deployment_idx", "deployment_id", "created_by", "created_at"),  # also the cascade
+        Index(
+            "batch_run_live_idx",
+            "status",
+            postgresql_where=text("status = 'running'"),
+            sqlite_where=text("status = 'running'"),
+        ),
+    )
+    id: Mapped[str] = mapped_column(String, primary_key=True)  # bat_<ulid>
+    deployment_id: Mapped[str] = mapped_column(ForeignKey("deployment.id", ondelete="CASCADE"))
+    org_id: Mapped[str] = mapped_column(Text)  # the deployment's organisation, kept to check its starter is a member
+    created_by: Mapped[str] = mapped_column(Text)  # the member whose runs these are (a record, not a foreign key)
+    name: Mapped[str] = mapped_column(Text, server_default=text("''"), default="")  # the uploaded file's name
+    status: Mapped[str] = mapped_column(Text, server_default=text("'running'"), default="running")
+    total: Mapped[int] = mapped_column(Integer, server_default=text("0"), default=0)
+    concurrency: Mapped[int] = mapped_column(SmallInteger, server_default=text("2"), default=2)  # rows at once
+    mapping: Mapped[dict[str, Any]] = mapped_column(Json, server_default=text("'{}'"), default=dict)  # field -> column
+    # why rows wait (a limit, a hold) or why the batch stopped, in a sentence; and until when rows wait
+    note: Mapped[str | None] = mapped_column(Text)
+    not_before: Mapped[datetime | None] = mapped_column(UtcDateTime())
+    # the server starting its rows this round: one at a time, whichever claims it (`lease_until`)
+    lease_until: Mapped[datetime | None] = mapped_column(UtcDateTime())
+    created_at: Mapped[datetime] = _now()
+    ended_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
+
+
+class BatchItem(Base):
+    """One row of a batch (HELP-7): its input, and the conversation its run is on once it started (the latest run on
+    that conversation is the row's outcome: an approval decided later, or a run continued after a restart, counts)."""
+
+    __tablename__ = "batch_item"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('queued','starting','started','not_started','cancelled')", name="batch_item_status"
+        ),
+        Index("batch_item_status_idx", "batch_id", "status"),
+    )
+    batch_id: Mapped[str] = mapped_column(ForeignKey("batch_run.id", ondelete="CASCADE"), primary_key=True)
+    position: Mapped[int] = mapped_column(Integer, primary_key=True)  # 1 = the file's first row after the header
+    status: Mapped[str] = mapped_column(Text, server_default=text("'queued'"), default="queued")
+    input: Mapped[dict[str, Any]] = mapped_column(Json, server_default=text("'{}'"), default=dict)
+    thread_id: Mapped[str | None] = mapped_column(Text)  # chosen before its run starts, so a retry finds it
+    error: Mapped[str | None] = mapped_column(Text)  # why it did not start
+    started_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
+
+
+class RunSummaryLink(Base):
+    """A link to one run's summary page (`/r/<token>`, HELP-7): what it was given, its result, the steps it took in
+    words and its approvals, without the fields its maker hid or any field the workflow keeps out of traces. Only the
+    token's SHA-256 is kept (shown once). `audience` org: members of the run's organisation, signed in; anyone: whoever
+    has the link. It ends at `expires_at`, or when revoked."""
+
+    __tablename__ = "run_summary_link"
+    __table_args__ = (
+        CheckConstraint("audience IN ('org','anyone')", name="run_summary_link_audience"),
+        Index("run_summary_link_run_idx", "run_id"),  # a run's links, and the cascade
+    )
+    id: Mapped[str] = mapped_column(String, primary_key=True)  # rsl_<ulid>
+    run_id: Mapped[str] = mapped_column(ForeignKey("run.id", ondelete="CASCADE"))
+    token_hash: Mapped[str] = mapped_column(Text, unique=True)
+    audience: Mapped[str] = mapped_column(Text, server_default=text("'org'"), default="org")
+    hidden: Mapped[list[Any]] = mapped_column(Json, server_default=text("'[]'"), default=list)  # field names
+    show_steps: Mapped[bool] = mapped_column(Boolean, server_default=text("true"), default=True)
+    created_by: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = _now()
+    expires_at: Mapped[datetime] = mapped_column(UtcDateTime())
+    revoked_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
+
+
 class ChannelBinding(Base):
     """A deployment people talk to from a chat app (HELP-5a): a Slack app whose events and button presses come to
     `/v1/channels/slack/{id}/…` (services/channels.py). `secret_enc` holds the bot token and the signing secret,

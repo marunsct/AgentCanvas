@@ -233,6 +233,7 @@ class RetentionJob:
         kept = [(org_id, self.default_days if own is None else own) for org_id, own in orgs]
         await self.expire_events(now, kept)
         await self.expire_guard_events(now, kept, floors)
+        await self.expire_batches(now, kept)
         await self.expire_audit(now)
         await self.expire_memory(now, [org_id for org_id, _ in orgs])
         await self.expire_trigger_samples(now)
@@ -469,6 +470,50 @@ class RetentionJob:
                     break
         if n:
             log.info("retention.guard_events_deleted", rows=n)
+        return n
+
+    async def expire_batches(self, now: datetime, orgs: list[tuple[str, int]]) -> int:
+        """Each organisation's bulk runs (HELP-7) that ended longer ago than its conversation retention, with their
+        rows' inputs (their runs go with the conversations). Returns the bulk runs deleted."""
+        from agentcanvas.db.models import BatchItem, BatchRun, Deployment, WorkflowRow
+
+        n = 0
+        for org_id, days in orgs:
+            if days <= 0:
+                continue
+            held = await self._held(org_id)  # SEC-6a: a held scope keeps its bulk runs' inputs too
+            if held.org:
+                continue
+            free: list[Any] = []
+            if held.deployments:
+                free.append(BatchRun.deployment_id.not_in(sorted(held.deployments)))
+            if held.users:
+                free.append(BatchRun.created_by.not_in(sorted(held.users)))
+            if held.workflows or held.projects:
+                kept = (
+                    select(Deployment.id)
+                    .join(WorkflowRow, WorkflowRow.id == Deployment.workflow_id)
+                    .where(
+                        or_(
+                            WorkflowRow.id.in_(sorted(held.workflows)),
+                            WorkflowRow.project_id.in_(sorted(held.projects)),
+                        )
+                    )
+                )
+                free.append(BatchRun.deployment_id.not_in(kept))
+            cutoff = now - timedelta(days=days)
+            old = select(BatchRun.id).where(
+                BatchRun.org_id == org_id, BatchRun.status != "running", BatchRun.ended_at < cutoff, *free
+            )
+            async with self.db.sessionmaker() as s:
+                ids = list((await s.scalars(old.limit(BATCH))).all())
+                if ids:
+                    await s.execute(delete(BatchItem).where(BatchItem.batch_id.in_(ids)))
+                    await s.execute(delete(BatchRun).where(BatchRun.id.in_(ids)))
+                    await s.commit()
+            n += len(ids)
+        if n:
+            log.info("retention.batches_deleted", batches=n)
         return n
 
     async def _delete_old(self, table: Any, projects: Any, cutoff: datetime, until: float) -> int:

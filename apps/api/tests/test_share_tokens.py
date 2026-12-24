@@ -125,6 +125,9 @@ def test_logs_audit_rows_and_traces_hide_share_and_export_links():
     assert redact_path("/v1/exports/acx_secret") == "/v1/exports/***"
     assert redact_path("/v1/deployments/dep_1/share/regenerate") == "/v1/deployments/dep_1/share/regenerate"
     assert redact_path("/v1/projects/s/x") == "/v1/projects/s/x"
+    assert redact_path("/v1/run-summaries/rsum_secret") == "/v1/run-summaries/***"  # HELP-7: a run's summary
+    assert redact_path("/v1/me/run-summaries/rsum_secret") == "/v1/me/run-summaries/***"
+    assert redact_path("https://app.example/r/rsum_secret") == "https://app.example/r/***"
     args = ("1.2.3.4", "GET", "/v1/share/sh_x/frame")
     record = logging.LogRecord("uvicorn.access", logging.INFO, "", 0, '%s - "%s %s"', args, None)
     RedactPaths().filter(record)
@@ -161,9 +164,15 @@ def test_the_web_images_access_lines_hide_share_and_export_links():
     assert logged("GET /api/v1/deployments/d/share HTTP/1.1") == "GET /api/v1/deployments/d/share HTTP/1.1"
     assert logged("GET /f/fm_secret HTTP/1.1") == "GET /f/*** HTTP/1.1"  # HELP-4: a form's link
     assert logged("POST /api/v1/forms/fm_secret HTTP/1.1") == "POST /api/v1/forms/*** HTTP/1.1"
+    assert logged("GET /r/rsum_secret HTTP/1.1") == "GET /r/*** HTTP/1.1"  # HELP-7: a run's summary
+    assert logged("GET /api/v1/run-summaries/rsum_secret HTTP/1.1") == "GET /api/v1/run-summaries/*** HTTP/1.1"
+    assert logged("GET /api/v1/me/run-summaries/rsum_secret HTTP/1.1") == "GET /api/v1/me/run-summaries/*** HTTP/1.1"
+    assert logged("GET /api/v1/runs/run_1/summary-links HTTP/1.1") == "GET /api/v1/runs/run_1/summary-links HTTP/1.1"
     ref = re.search(r"map \$http_referer \$logged_referer \{\s*~(\S+)\s", template)
     assert ref is not None and '"$logged_referer"' in template and '"$http_referer"' not in template
     m = re.compile(ref.group(1).replace("?<", "?P<")).match("https://app.example/s/sh_secret?embed=1")
     assert m and m["ref_head"] + "***" + m["ref_tail"] == "https://app.example/s/***?embed=1"
     m = re.compile(ref.group(1).replace("?<", "?P<")).match("https://app.example/f/fm_secret")
     assert m and m["ref_head"] + "***" + m["ref_tail"] == "https://app.example/f/***"
+    m = re.compile(ref.group(1).replace("?<", "?P<")).match("https://app.example/r/rsum_secret")
+    assert m and m["ref_head"] + "***" + m["ref_tail"] == "https://app.example/r/***"

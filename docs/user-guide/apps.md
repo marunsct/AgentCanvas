@@ -50,6 +50,41 @@ it, and the result appears under **Your runs** once it is decided. A *Wait* step
 again. Nobody else's runs are there, and nobody else sees yours from the app (builders see every run on the Runs
 page, where its source shows as *app*).
 
+## Run an app for many rows
+
+A form app's page has **Run for many rows**: upload a CSV file (save the spreadsheet as CSV; UTF-8 or Windows
+encoding, separated by commas, semicolons or tabs). Its first row names the columns and every row after it is one
+run. A column named like one of the form's fields fills it; choose a column for any other field, or
+leave it empty. Every row is checked before any starts: a missing required value or a number that is not one names
+the row, and nothing runs until the file is right. At most 1000 rows a file (`batch_max_rows`), and at most five
+bulk runs of yours running at once.
+
+The rows run a few at a time (`batch_concurrency`, 4 by default), each exactly as if you had filled in the form
+yourself: everything under [What applies to app runs](#what-applies-to-app-runs) holds for every row. When a row
+reaches a limit (your runs per day, the deployment's rate limit) or a run hold, the bulk run waits and says why, and
+goes on by itself; a row a policy refuses is marked *not started* and the others go on. A row that needs an approval
+waits in the approvers' Inbox while the others carry on.
+
+The bulk run shows how many rows are done, running, waiting or failed, and each row's result (open one to see it in
+full). **Download results** gives a CSV file with a row for each row of yours: its status, the result's fields and
+the error of a row that failed (a value starting with `=`, `+`, `-` or `@` is written as text, so a spreadsheet does
+not run it). Rows decided later show their result in a later download. **Stop** starts no more rows and stops the
+ones running; a row waiting for an approval stays in the Inbox. Builders see every bulk run of the project's apps on
+the **Live** page, where they can stop one or download its results too. Ended bulk runs are deleted with the
+organisation's conversation retention.
+
+## Share a run's summary
+
+Under a result, **Share a summary** makes a link to a page with what the run was given, its result, the steps it
+took in plain words and its approvals: something to send a colleague, or to print (the page prints without its
+buttons). An app's summary link is for signed-in members of your organisation and works for 30 days. Builders make
+links for any run of the project with `POST /v1/runs/{run_id}/summary-links`: `{"audience": "org" | "anyone",
+"hidden": ["field", …], "show_steps": true, "expires_in_days": 30}`. A link for anyone (no account needed) needs
+the *Manage deployments* permission. Fields the link hides, and every field the workflow keeps out of traces, are
+left out; secret values are masked; who decided an approval is shown only to the organisation's members. The link is
+shown once (only its hash is kept), and revoking it (`DELETE …/summary-links/{link_id}`) or its end date makes it
+stop working. Making and revoking a link are security events in the audit log.
+
 ## What applies to app runs
 
 An app run is an ordinary run of the deployment, started by you:
@@ -78,3 +113,13 @@ The API for apps is under `/v1/apps` (it needs only the *Use apps* permission, w
 `POST /v1/apps/{app_id}/files`, `GET /v1/apps/{app_id}/runs` and `GET /v1/apps/{app_id}/runs/{run_id}` (and
 `…/files/{file_id}` for a file its result shows). Builders set an app with `GET`/`PUT /v1/deployments/{dep_id}/app`.
 An app's id is its deployment's id.
+
+Bulk runs: `POST /v1/apps/{app_id}/batches/preview` (multipart `file`) shows the columns and the suggested mapping;
+`POST /v1/apps/{app_id}/batches` (multipart `file`, `mapping` as JSON `{"field": "column"}`, optional `concurrency`;
+send `Idempotency-Key` to retry safely) starts one; `GET /v1/apps/{app_id}/batches`, `…/batches/{batch_id}`,
+`…/batches/{batch_id}/rows`, `…/batches/{batch_id}/results` (CSV) and `POST …/batches/{batch_id}/cancel` follow and
+stop it. Builders: `GET /v1/projects/{project_id}/batches`, `GET /v1/batches/{batch_id}`,
+`POST /v1/batches/{batch_id}/cancel` and `GET /v1/batches/{batch_id}/results`. Lists are read with `limit` and
+`cursor`. Summary links: `POST`/`GET /v1/apps/{app_id}/runs/{run_id}/summary-links` and
+`DELETE …/summary-links/{link_id}`; the page reads `GET /v1/run-summaries/{token}` (401 for an organisation's link)
+or, signed in, `GET /v1/me/run-summaries/{token}`.

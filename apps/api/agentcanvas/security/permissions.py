@@ -337,6 +337,8 @@ _WRITES: tuple[tuple[str, str], ...] = (
     (r"^/workflows/\{wf_id\}/runs/", "run.start"),
     (r"^/threads/\{thread_id\}/(continue|fork|state)$", "run.start"),
     (r"^/runs/\{run_id\}/cancel$", "run.start"),
+    (r"^/batches/\{batch_id\}/cancel$", "run.start"),  # stop a bulk run of the project's apps (HELP-7)
+    (r"^/runs/\{run_id\}/summary-links", "run.start"),  # links to a run's summary page (HELP-7)
     (r"^/projects/\{project_id\}/(playground/|events|uploads)", "run.start"),
     (r"^/deployments/\{dep_id\}/(runs|threads/|files$|mcp$|a2a$|ag-ui$)", "run.start"),
     (r"^/share/", "run.start"),

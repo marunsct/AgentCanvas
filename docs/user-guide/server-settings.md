@@ -181,6 +181,9 @@ Lists are JSON (`["a", "b"]`), booleans `true` or `false`. Settings whose names 
 | `AGENTCANVAS_ROLE` | `"all"` | what this server does with runs (docs/user-guide/operations.md, "A separate worker tier"): all = answers requests and runs runs (as before); api = answers requests, and the runs it starts are run by a worker (their start is checked here: policies, holds, guards, caps); worker = runs the runs API servers hand it, and the schedules, timers, experiments and hand-overs. With SQLite there is one server, so it is always all |
 | `AGENTCANVAS_MAX_RUNS_PER_SERVER` | `0` | the most runs this server runs at once, across every organisation; past it a run waits for one of its runs to end, a worker takes no more runs, and a run that waits here longer than a few rounds of AGENTCANVAS_DISPATCH_POLL_S moves to a server with room. 0 = no limit |
 | `AGENTCANVAS_DISPATCH_POLL_S` | `2.0` | how often a worker looks for runs to take when no notice reached it (Postgres LISTEN/NOTIFY wakes it at once; a connection pooler in transaction mode drops those notices), in seconds |
+| `AGENTCANVAS_BATCH_MAX_ROWS` | `1000` | the most rows one bulk run of an app may have (a CSV uploaded on the app's page, HELP-7); a longer file is refused, so split it |
+| `AGENTCANVAS_BATCH_CONCURRENCY` | `4` | the most rows of one bulk run that run at once; a person may choose fewer. The organisation's limit on runs at once still holds for all of them together |
+| `AGENTCANVAS_BATCH_POLL_S` | `2.0` | how often a server looks for bulk runs' rows to start, in seconds |
 
 ## Read directly from the environment
 

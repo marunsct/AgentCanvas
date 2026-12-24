@@ -422,6 +422,7 @@ SCOPED_PARAMS = {
     "item_id": "annotation_item",
     "kb_id": "knowledge_base",
     "req_id": "release_request",
+    "batch_id": "batch",
 }
 
 

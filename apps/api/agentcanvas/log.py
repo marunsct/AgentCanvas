@@ -17,9 +17,11 @@ class _JsonLines(logging.StreamHandler):
 
 # paths that carry a capability (the hashed-token convention, security/token_hash.py): a webhook's secret address
 # (`/v1/hooks/{id}/{token}`), a share link (`/s/{token}`, `/v1/share/{token}/…`), an export's download link
-# (`/v1/exports/{token}`) and a form's page (`/f/{token}`, `/v1/forms/{token}`)
+# (`/v1/exports/{token}`), a form's page (`/f/{token}`, `/v1/forms/{token}`) and a run's summary (`/r/{token}`,
+# `/v1/run-summaries/{token}`, `/v1/me/run-summaries/{token}`)
 _CAPABILITY_PATH = re.compile(
-    r"(/v1/hooks/[^/?#\s\"]+/|/s/(?=sh_)|/f/(?=fm_)|/v1/share/|/v1/exports/|/v1/forms/)[^/?#\s\"]+"
+    r"(/v1/hooks/[^/?#\s\"]+/|/s/(?=sh_)|/f/(?=fm_)|/r/(?=rsum_)|/v1/share/|/v1/exports/|/v1/forms/|/run-summaries/)"
+    r"[^/?#\s\"]+"
 )
 
 

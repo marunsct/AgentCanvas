@@ -253,6 +253,8 @@ PUBLIC = {
     ("GET", "/v1/deployments/{dep_id}/mcp/server-card"),
     # S23: share links are public; the token in the path is the capability (an unknown one answers 404)
     ("GET", "/v1/share/{token}"),
+    # HELP-7: a run's summary page for anyone; the token is the capability (unknown: 404, for members only: 401)
+    ("GET", "/v1/run-summaries/{token}"),
     # HELP-4: a form trigger's public page; the token in the path is the capability (an unknown one answers 404)
     ("GET", "/v1/forms/{token}"), ("POST", "/v1/forms/{token}"),
     ("POST", "/v1/share/{token}/runs/stream"),

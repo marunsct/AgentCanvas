@@ -13,6 +13,8 @@ import { ago } from "../ui/time";
 import { AppForm } from "./AppForm";
 import { AppIcon } from "./AppIcon";
 import { type AppEvent, type AppQuestion, answerApp, downloadResultFile, runApp, uploadAppFile } from "./apps";
+import { shareRun } from "./batches";
+import { BulkRuns } from "./BulkRuns";
 import { ResultView } from "./ResultView";
 
 /** What the page shows of the run it follows: while it runs, then its outcome. */
@@ -103,7 +105,7 @@ export function AppPage() {
     }
   };
 
-  const open = async (run: AppRunOut) => {
+  const open = async (run: Pick<AppRunOut, "run_id">) => {
     abort.current?.abort();
     try {
       setOutcome(fromResult(await apiFetch<AppResultOut>(`/apps/${encodeURIComponent(id)}/runs/${encodeURIComponent(run.run_id)}`)));
@@ -130,6 +132,7 @@ export function AppPage() {
               onSubmit={submit} upload={(f) => uploadAppFile(app.id, f)} />
           )}
           {outcome && <OutcomeView appId={app.id} outcome={outcome} chat={app.mode === "chat"} onAnswer={answer} />}
+          {app.mode === "form" && <BulkRuns appId={app.id} onOpen={(runId) => void open({ run_id: runId })} />}
         </section>
         <aside className="app-runs" aria-label="your runs">
           <h3>Your runs</h3>
@@ -187,6 +190,7 @@ function OutcomeView({ appId, outcome, chat, onAnswer }: {
       <ResultView items={outcome.result} answer={outcome.answer || outcome.text}
         onDownload={outcome.runId ? (f) => downloadResultFile(appId, outcome.runId!, f) : undefined} />
       <p className="muted small">Made by AI: check it before you rely on it.</p>
+      {outcome.runId && <ShareSummary appId={appId} runId={outcome.runId} />}
     </div>
   );
 }
@@ -215,5 +219,33 @@ function ChatBox({ log, busy, streaming, onSay, onNew }: {
         {log.length > 0 && <button type="button" onClick={onNew} disabled={busy}>New conversation</button>}
       </form>
     </div>
+  );
+}
+
+/** A link to this run's summary page (HELP-7), for colleagues in the organisation: they sign in to open it. */
+function ShareSummary({ appId, runId }: { appId: string; runId: string }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { setUrl(null); setError(null); }, [runId]);
+  const make = async () => {
+    setError(null);
+    try {
+      const made = await shareRun(appId, runId);
+      setUrl(`${location.origin}${made.path}`);
+    } catch (e) { setError(errorText(e)); }
+  };
+  if (url) {
+    return (
+      <p className="small" data-testid="app-share-url">
+        Summary link (for your organisation, 30 days): <a href={url} target="_blank" rel="noreferrer">{url}</a>{" "}
+        <button type="button" className="link small" onClick={() => void navigator.clipboard?.writeText(url)}>Copy</button>
+      </p>
+    );
+  }
+  return (
+    <p className="small">
+      <button type="button" className="link small" onClick={() => void make()} data-testid="app-share">Share a summary</button>
+      {error && <span className="error-text small" role="alert"> {error}</span>}
+    </p>
   );
 }

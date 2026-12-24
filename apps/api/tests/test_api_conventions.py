@@ -36,6 +36,8 @@ SHORT: dict[str, str] = {
     "/v1/knowledge/{kb_id}/unanswered": "a report: the most asked questions first, capped by its limit (AIQ-07)",
     "/v1/workflows/{wf_id}/red-team/categories": "the catalogue of attack categories (AIQ-05)",
     "/v1/workflows/{wf_id}/red-team/schedules": "a workflow's few red-team schedules (AIQ-05)",
+    "/v1/runs/{run_id}/summary-links": "one run's few summary links (HELP-7)",
+    "/v1/apps/{app_id}/runs/{app_run_id}/summary-links": "one run's few summary links (HELP-7)",
     "/v1/org/roles": "the organisation's roles: the built-in five and its few custom ones",
     "/v1/org/policies": "the organisation's policies, a handful",
     "/v1/org/webhook-event-types": "the catalogue of event types",
@@ -120,6 +122,7 @@ KEYED = {
     ("post", "/v1/deployments/{dep_id}/rollback"),
     ("post", "/v1/projects/{project_id}/manifest/apply"),
     ("post", "/v1/projects/import"),
+    ("post", "/v1/apps/{app_id}/batches"),  # a bulk run of an app (HELP-7)
 }
 # the calls counted against a deployment's or a webhook's rate limit
 COUNTED_PREFIXES = ("/v1/deployments/{dep_id}/runs", "/v1/deployments/{dep_id}/threads", "/v1/hooks/")
