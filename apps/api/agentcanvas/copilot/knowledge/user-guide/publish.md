@@ -277,6 +277,10 @@ visitor. A call over a limit is refused with `429` and `Retry-After` before its 
 visitor; the link's limit for each network address still holds. `GET` and `PUT /v1/deployments/{id}/limits` read and
 set the three limits (every field; `null` is no limit).
 
+**Runs at once** in the same panel is for everyone together: the most of the deployment's runs that go at once
+(`GET` and `PUT /v1/deployments/{id}/run-limit`; empty is no limit of its own). More wait in the run queue, and the
+project's and the organisation's limits still hold ([Settings](settings.md)).
+
 ## Call a deployment
 
 ```bash

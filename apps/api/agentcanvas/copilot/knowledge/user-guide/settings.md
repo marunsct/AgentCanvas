@@ -108,6 +108,17 @@ the run it calls works within that slot instead of waiting behind it: the call c
 the server, in an `X-AgentCanvas-Run` header (sent on every A2A and MCP call a run makes; only this server can check
 it).
 
+**Fair queueing, and limits per project and deployment.** Free slots go round the projects, so one project that
+starts a hundred runs does not keep the others waiting: after priority, each project's oldest waiting run comes first,
+then each project's second oldest, and so on, and the runs a project has going already count as its first turns. A
+project can also have a runs-at-once limit of its own (**Settings › Project › General › Runs at once**, project and
+organisation admins; `PUT /v1/projects/{id}/run-limit`), and so can a deployment, for all its callers together
+(**Limits for each end user** under the deployment on the Publish page; `PUT /v1/deployments/{id}/run-limit`). Each
+holds even when the organisation has no limit, never above the organisation's, and a run held back by one says so
+("this project runs N at once"); runs of other projects go by. **Settings › Organisation › General › Run queue**
+(`GET /v1/org/queue`) shows, for each project, its runs going and waiting and how long its longest-waiting run has
+waited.
+
 Leave a field empty to use the server's value. The **Applies now** column shows what is in force. If the operator
 later lowers a server limit, an organisation's higher value stops applying at once. A per-environment limit the
 operator set with `AGENTCANVAS_RATE_LIMIT_BY_ENVIRONMENT` keeps applying to that environment's deployments. Other

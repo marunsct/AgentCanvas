@@ -22939,6 +22939,26 @@
         "title": "RunHoldOut",
         "type": "object"
       },
+      "RunLimit": {
+        "properties": {
+          "max_concurrent_runs": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the most runs that go at once, for everyone together; more wait in the run queue. null: no limit of its own (the organisation's still holds)",
+            "title": "Max Concurrent Runs"
+          }
+        },
+        "title": "RunLimit",
+        "type": "object"
+      },
       "RunOut": {
         "properties": {
           "callback": {
@@ -23167,6 +23187,115 @@
           "gallery"
         ],
         "title": "RunPolicyOut",
+        "type": "object"
+      },
+      "RunQueueOut": {
+        "properties": {
+          "limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the organisation's runs-at-once limit (null: none)",
+            "title": "Limit"
+          },
+          "oldest_wait_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oldest Wait S"
+          },
+          "projects": {
+            "description": "the projects with runs going or waiting, most waiting first",
+            "items": {
+              "$ref": "#/components/schemas/RunQueueProject"
+            },
+            "title": "Projects",
+            "type": "array"
+          },
+          "running": {
+            "title": "Running",
+            "type": "integer"
+          },
+          "waiting": {
+            "description": "the queue's depth: runs waiting for a slot or for a worker",
+            "title": "Waiting",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "limit",
+          "running",
+          "waiting",
+          "oldest_wait_s",
+          "projects"
+        ],
+        "title": "RunQueueOut",
+        "type": "object"
+      },
+      "RunQueueProject": {
+        "properties": {
+          "max_concurrent_runs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its own runs-at-once limit (null: none)",
+            "title": "Max Concurrent Runs"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "oldest_wait_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "how long its longest-waiting run has waited, in seconds",
+            "title": "Oldest Wait S"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "running": {
+            "description": "its runs that hold a slot",
+            "title": "Running",
+            "type": "integer"
+          },
+          "waiting": {
+            "description": "its runs waiting for a slot or for a worker",
+            "title": "Waiting",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project_id",
+          "name",
+          "running",
+          "waiting",
+          "oldest_wait_s",
+          "max_concurrent_runs"
+        ],
+        "title": "RunQueueProject",
         "type": "object"
       },
       "RunRequest": {
@@ -40743,6 +40872,166 @@
         ]
       }
     },
+    "/v1/deployments/{dep_id}/run-limit": {
+      "get": {
+        "description": "The deployment's own runs-at-once limit, for everyone together (null: none).",
+        "operationId": "get_deployment_run_limit_v1_deployments__dep_id__run_limit_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dep_id",
+            "required": true,
+            "schema": {
+              "title": "Dep Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunLimit"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Deployment Run Limit",
+        "tags": [
+          "run queue"
+        ]
+      },
+      "put": {
+        "description": "Set the most of the deployment's runs that go at once, for everyone together (null: none). Never above the\norganisation's limit. Its runs past it wait in the run queue; the project's own limit still holds.",
+        "operationId": "put_deployment_run_limit_v1_deployments__dep_id__run_limit_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dep_id",
+            "required": true,
+            "schema": {
+              "title": "Dep Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunLimit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunLimit"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Deployment Run Limit",
+        "tags": [
+          "run queue"
+        ]
+      }
+    },
     "/v1/deployments/{dep_id}/runs": {
       "post": {
         "description": "Start a run of the published version and answer at once (202, `status: running`): read its result later with\n`GET .../runs/{run_id}` (its address is in `Location`), from any server.",
@@ -53477,6 +53766,73 @@
         ]
       }
     },
+    "/v1/org/queue": {
+      "get": {
+        "description": "The organisation's run queue now: how many runs go and wait, and the longest wait, per project. A project's\nruns past its own limit, or the organisation's, wait; slots go round the projects (oldest first in each).",
+        "operationId": "org_queue_v1_org_queue_get",
+        "parameters": [
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunQueueOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Org Queue",
+        "tags": [
+          "run queue"
+        ]
+      }
+    },
     "/v1/org/roles": {
       "get": {
         "description": "The roles a member or project binding may have: the five built-in ones, the ready-made auditor and\npublisher, then the organisation's own.",
@@ -59989,6 +60345,166 @@
         ]
       }
     },
+    "/v1/projects/{project_id}/run-limit": {
+      "get": {
+        "description": "The project's own runs-at-once limit (null: none).",
+        "operationId": "get_project_run_limit_v1_projects__project_id__run_limit_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunLimit"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Project Run Limit",
+        "tags": [
+          "run queue"
+        ]
+      },
+      "put": {
+        "description": "Set the most of the project's runs that go at once (project admins and organisation admins; null: none).\nNever above the organisation's limit. Its runs past it wait in the run queue, and other projects' runs go by.",
+        "operationId": "put_project_run_limit_v1_projects__project_id__run_limit_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunLimit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunLimit"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Project Run Limit",
+        "tags": [
+          "run queue"
+        ]
+      }
+    },
     "/v1/projects/{project_id}/runs/ask": {
       "post": {
         "description": "Ask the Copilot about the project's runs (the Runs page's Ask box): it searches them with `search_runs` only\nand answers in a few sentences, with the runs it found. Nothing is kept. Counts against the spending caps.",
@@ -64216,7 +64732,7 @@
     },
     "/v1/runs/{run_id}/events": {
       "get": {
-        "description": "Follow a run's events. The replica running a run keeps them, and requests are spread over the replicas: on\nanother one this answers 404 with the conversation to read instead (`GET /v1/threads/{id}`).",
+        "description": "Follow a run's events, live, from after `after`. The server running a run keeps them; with the shared run\nevent stream (AGENTCANVAS_RUN_EVENTS=shared, or a worker tier) every server streams every run, and a run that\nended is followed for AGENTCANVAS_RUN_EVENTS_KEEP_S. Without it, on another server this answers 404 with the\nconversation to read instead (`GET /v1/threads/{id}`).",
         "operationId": "run_events_v1_runs__run_id__events_get",
         "parameters": [
           {
