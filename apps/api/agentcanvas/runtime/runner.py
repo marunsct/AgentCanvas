@@ -452,8 +452,8 @@ _LEFT_BEHIND: set[asyncio.Future[Any]] = set()  # event streams that did not clo
 @dataclass(frozen=True)
 class StartCheck:
     """What a start check (`Runner.start_checks`) sees of a run about to start. A check may put in `changes` the run's
-    `input` as it should run (the organisation's input guards hide what they found) and its `guards` (the
-    organisation guards that apply to it, services/org_guards.py)."""
+    `input` as it should run (the organisation's input guards hide what they found), what of `sent` changed likewise,
+    and its `guards` (the organisation guards that apply to it, services/org_guards.py)."""
 
     workflow: Workflow  # as the run executes it (models routed)
     run_id: str
@@ -464,6 +464,10 @@ class StartCheck:
     handed_over: bool
     resume: bool
     input: dict[str, Any] | None = None
+    # what else its caller sends: `resume` (the answers to a paused run), `context` (the fields the caller fills, not
+    # who it is), `client_tools` and `client_context`; `known`: keys in them the server chose
+    sent: dict[str, Any] = field(default_factory=dict)
+    known: tuple[str, ...] = ()
     changes: dict[str, Any] = field(default_factory=dict)
     trigger_id: str | None = None  # the trigger that started it
     # a trigger's run that waited in the run queue and is handed over: it never began, so whether its trigger would
@@ -754,6 +758,13 @@ class Runner:
                 if thread is not None and (resume is not None or input is None or handed_over):
                     # a test or a dry run that paused goes on as one, whoever answers it: it never starts to act
                     origin, dry_run = await previews.continued(s, thread, origin, dry_run)
+                own_fields = {f.name for f in wf.context.fields if f.source == "input"}
+                sent = {
+                    # a Wait step's time or event is no answer of a person
+                    "resume": resume.value if resume is not None and not resume.wake else None,
+                    "context": {k: v for k, v in (context or {}).items() if k in own_fields},
+                    "client_tools": client_tools, "client_context": client_context,
+                }  # fmt: skip
                 if context is None:
                     context = await self._last_context(s, context_from or thread_id)
                 org_id = await ScopeRepo(s).org_of("workflow", wf.id)  # None for workflows outside the database
@@ -779,10 +790,20 @@ class Runner:
                 check = StartCheck(
                     workflow=routed, run_id=run_id, org_id=org_id, project_id=project_id, deployment_id=deployment_id,
                     origin=origin, handed_over=handed_over, resume=resume is not None, input=input,
+                    sent={k: v for k, v in sent.items() if v},
+                    known=tuple(resume.value) if resume is not None and resume.by_id else (),
                     trigger_id=trigger_id, readmitted=handed_over and readmit and trigger_id is not None,
                 )  # fmt: skip
                 notes = [ev for start_check in self.start_checks for ev in await start_check(check)]
                 notes = [*prompted, *notes]
+                # what the organisation's input guards hid stays hidden from here on (the conversation's title too)
+                input = check.changes.get("input", input)
+                if resume is not None and "resume" in check.changes:
+                    resume = replace(resume, value=check.changes["resume"])
+                if "context" in check.changes:
+                    context = {**(context or {}), **check.changes["context"]}
+                client_tools = check.changes.get("client_tools", client_tools)
+                client_context = check.changes.get("client_context", client_context)
                 own_connectors = await own.load(s, org_id, routed)
                 own.refuse(own_connectors, routed)  # one may be switched off or removed since it was published
                 if fresh:
@@ -806,7 +827,6 @@ class Runner:
                     claimed = await s.execute(update(Thread).where(*free).values(**now))
                     if claimed.rowcount == 0:  # type: ignore[attr-defined]
                         raise Conflict(f"thread '{thread_id}' already has an active run")
-                input = check.changes.get("input", input)  # the organisation's input guards hid what they found
                 if input and project_id is not None:  # G-5: files as the project keeps them, bytes stored first
                     schemas = {c.name: c.type for c in wf.state.channels}
                     input = await FileService(s, self.max_file_bytes, self.max_project_file_bytes).claim(
@@ -1524,6 +1544,8 @@ class Runner:
                         check_budget(budget, h.usage, now)
                         await self._spend_caps(h, saved=by_period)
                         continue
+                    for note in h.guards.take_unsent() if h.guards is not None else ():
+                        await emit(note)  # what the organisation's guards decided outside a graph's own stream
                     ev = raw
                     if ev["type"] == "CUSTOM" and isinstance(ev.get("value"), dict) and "ac_event" in ev["value"]:
                         h.emitted.append(ev["value"])

@@ -21,6 +21,7 @@ from collections.abc import AsyncIterator
 from contextlib import ExitStack, asynccontextmanager
 from typing import Any
 
+from agentcanvas.adapters import toolguard
 from agentcanvas.adapters.langchain import nodes as ac
 from agentcanvas.adapters.langchain.bridge import model_bridge
 from agentcanvas.adapters.langchain.events import UsageTracker, node_index
@@ -213,7 +214,7 @@ class ServerHost:
             res = self._resource(name)
             found = self.resources.tool(res.name, res.config, res.type)
             for t in found if isinstance(found, list) else [found]:
-                out.append(sdk_tool(t, self._config(step), t.name in approve or res.name in approve))
+                out.append(sdk_tool(t, self._config(step), t.name in approve or res.name in approve, self.resources))
         return out
 
     async def search(
@@ -225,7 +226,7 @@ class ServerHost:
         return await self.adapter.script(self.resources, import_path)(state)
 
 
-def sdk_tool(t: Any, config: dict[str, Any], needs_approval: bool) -> Any:
+def sdk_tool(t: Any, config: dict[str, Any], needs_approval: bool, resources: Any = None) -> Any:
     """A LangChain tool (a canvas tool block) as an SDK function tool. Calls go through LangChain, so they are
     recorded and replayed like any other tool call of a run; an error is told to the model, as LangGraph does."""
     from agents import FunctionTool
@@ -237,8 +238,8 @@ def sdk_tool(t: Any, config: dict[str, Any], needs_approval: bool) -> Any:
         try:
             out = await t.ainvoke(json.loads(args_json or "{}"), config=config)
         except Exception as exc:  # noqa: BLE001 - the model reads the error and may try again
-            return f"Error: {type(exc).__name__}: {exc}"
-        content = getattr(out, "content", out)
+            return await toolguard.checked(resources, f"Error: {type(exc).__name__}: {exc}")
+        content = await toolguard.checked(resources, getattr(out, "content", out))
         return content if isinstance(content, str) else json.dumps(content, default=str)
 
     return FunctionTool(

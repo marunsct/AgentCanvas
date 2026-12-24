@@ -952,7 +952,7 @@ export class AgentCanvasClient extends BaseClient {
    *
    * A link to the run's summary page: its input, result, steps in words and approvals, without the fields you
    * hide. For the organisation (signed in) unless `audience` is anyone, which needs the permission to manage the
-   * project's deployments. The token is shown once.
+   * project's deployments and an organisation that allows such links. The token is shown once.
    */
   createSummaryLink(runId: string, body: S.SummaryLinkIn, options: CallOptions = {}): Promise<S.SummaryLinkMade> {
     return this.request("POST", "/v1/runs/{run_id}/summary-links", { ...options, path: { run_id: runId }, body, bodyKind: "json" });
@@ -3995,7 +3995,8 @@ export class AgentCanvasClient extends BaseClient {
    * Read Run Summary (`GET /v1/run-summaries/{token}`).
    *
    * A run's summary page, for a link for anyone (no sign-in). A link for the organisation answers 401: sign in
-   * and read `GET /v1/me/run-summaries/{token}`. Revoked, expired and unknown links answer the same 404.
+   * and read `GET /v1/me/run-summaries/{token}`. Revoked, expired and unknown links answer the same 404, and so does
+   * every link for anyone where the organisation switched them off.
    */
   readRunSummary(token: string, options: CallOptions = {}): Promise<S.RunSummaryOut> {
     return this.request("GET", "/v1/run-summaries/{token}", { ...options, path: { token: token } });

@@ -4039,6 +4039,8 @@ class OrgLimits(TypedDict):
     mcp_registry: NotRequired[Literal["off", "approved", "open"] | None]
     #: 0 = forever
     memory_retention_days: NotRequired[int | None]
+    #: false: no run summary links that open without a sign-in; those made before stop opening
+    public_run_summaries: NotRequired[bool | None]
     #: calls a minute, each deployment
     rate_limit_per_deployment: NotRequired[int | None]
     #: runs a minute per project
@@ -6606,7 +6608,7 @@ class SummaryLinkIn(TypedDict):
 
 
 class SummaryLinkMade(TypedDict):
-    #: it still opens: not revoked and not expired
+    #: it still opens: not revoked, not expired, and not a link for anyone where those are forbidden
     active: bool
     audience: Literal["org", "anyone"]
     created_at: str
@@ -6624,7 +6626,7 @@ class SummaryLinkMade(TypedDict):
 
 
 class SummaryLinkOut(TypedDict):
-    #: it still opens: not revoked and not expired
+    #: it still opens: not revoked, not expired, and not a link for anyone where those are forbidden
     active: bool
     audience: Literal["org", "anyone"]
     created_at: str

@@ -158,7 +158,7 @@ HARDENED = {
     "database_url": "postgresql://agentcanvas:pw@db:5432/agentcanvas", "audit_syslog_address": "tls://siem:6514",
     "audit_checkpoint_s3_bucket": "audit-checkpoints", "audit_checkpoint_hmac_key": "h" * 32,
     "audit_reads": "sensitive", "approve_own_runs": False, "max_token_days": 90, "rotation_reminder_days": 90,
-    "max_cost_usd_month": 500.0,
+    "max_cost_usd_month": 500.0, "connector_allow_private": False,
 }  # fmt: skip
 
 
@@ -181,6 +181,7 @@ def test_the_defaults_are_named_with_the_setting_that_closes_each_gap():
         ("four eyes", "AGENTCANVAS_APPROVE_OWN_RUNS"), ("token lifetime", "AGENTCANVAS_MAX_TOKEN_DAYS"),
         ("rotation reminders", "AGENTCANVAS_ROTATION_REMINDER_DAYS"), ("https", "AGENTCANVAS_PUBLIC_URL"),
         ("spending caps", "AGENTCANVAS_MAX_COST_USD_DAY"),
+        ("connector addresses", "AGENTCANVAS_CONNECTOR_ALLOW_PRIVATE"),
     ]:  # fmt: skip
         assert named[name][0] == "warn" and setting in named[name][1], (name, named[name])
     assert named["audit retention"] == ("ok", "audit entries are kept 400 days")
@@ -194,7 +195,7 @@ def test_each_security_check_sees_its_own_gap():
         ({"session_mode": "token"}, "sessions"), ({"session_idle_minutes": 0}, "sessions"),
         ({"egress_allow_private": True}, "sandbox network"), ({"audit_retention_days": 90}, "audit retention"),
         ({"ignore_org_networks": True}, "network allow-lists"), ({"allow_local_mcp": True}, "local connectors"),
-        ({"oidc_required_amr": []}, "multi-factor"),
+        ({"oidc_required_amr": []}, "multi-factor"), ({"connector_allow_private": True}, "connector addresses"),
     ]:  # fmt: skip
         named = by_name(doctor.security_checks(hardened.model_copy(update=update), {"LANGGRAPH_AES_KEY": "a" * 32}))
         assert named[name][0] == "warn", (update, named[name])

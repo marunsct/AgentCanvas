@@ -24,6 +24,7 @@ import warnings
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
+from dataclasses import replace as replaced
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any
@@ -1843,10 +1844,19 @@ def deep_agent_node(
     approve_tools: Sequence[str] | None = None,
     permissions: Sequence[dict[str, Any]] | None = None,
     response_format: dict[str, Any] | None = None,
+    tool_guard: AgentMiddleware | None = None,
 ):
-    """A Deep Agent (create_deep_agent) as a subgraph node; reads/writes the parent's `messages`."""
+    """A Deep Agent (create_deep_agent) as a subgraph node; reads/writes the parent's `messages`. `tool_guard`
+    (`tool_guard_middleware`) sees what tools give it and each of its subagents, the general one it makes itself too."""
     from deepagents import FilesystemPermission, create_deep_agent
 
+    if tool_guard is not None:
+        from deepagents.middleware.subagents import GENERAL_PURPOSE_SUBAGENT as GENERAL
+
+        middleware = [tool_guard, *middleware]
+        if not any(s.get("name") == GENERAL["name"] for s in subagents):  # as create_deep_agent adds it, guarded
+            subagents = [GENERAL, *subagents]
+        subagents = [{**s, "middleware": [tool_guard, *s.get("middleware", [])]} for s in subagents]
     stack = [TodoListMiddleware(), *middleware] if planning else list(middleware)
     return create_deep_agent(
         model=model,
@@ -1925,19 +1935,27 @@ def files_middleware(names: Sequence[str], read_file: filecontent.FileReader | N
 def tool_guard_middleware(check: Callable[[Any], Awaitable[tuple[Any, str | None]]]) -> AgentMiddleware:
     """What a tool or app connector gives an agent passes `check` first (the server's organisation guards for tool
     results, AIQ-02b): it answers (content, None) with what it found hidden, or (content, guard name) to withhold the
-    answer, and the agent is told the answer was withheld instead."""
+    answer, and the agent is told the answer was withheld instead. It goes first in an agent's middleware, so it sees
+    the answer last, as the agent will read it: also one another middleware wrote (the caller's application's tools)."""
     from langchain_core.messages import ToolMessage
+
+    async def checked(message: Any) -> Any:
+        if not isinstance(message, ToolMessage):
+            return message
+        content, blocked = await check(message.content)
+        if blocked:
+            withheld = f"[withheld: this tool's answer broke your organisation's safety rule '{blocked}']"
+            return message.model_copy(update={"content": withheld, "status": "error"})
+        return message.model_copy(update={"content": content}) if content is not message.content else message
 
     class ToolResults(AgentMiddleware):
         async def awrap_tool_call(self, request: Any, handler: Any) -> Any:
             result = await handler(request)
-            if not isinstance(result, ToolMessage):
-                return result
-            content, blocked = await check(result.content)
-            if blocked:
-                withheld = f"[withheld: this tool's answer broke your organisation's safety rule '{blocked}']"
-                return result.model_copy(update={"content": withheld, "status": "error"})
-            return result.model_copy(update={"content": content}) if content is not result.content else result
+            update = getattr(result, "update", None) if isinstance(result, Command) else None
+            if isinstance(update, dict) and isinstance(update.get("messages"), list):  # e.g. a subagent's answer
+                messages = [await checked(m) for m in update["messages"]]
+                return replaced(result, update={**update, "messages": messages})
+            return await checked(result)
 
     return ToolResults()
 

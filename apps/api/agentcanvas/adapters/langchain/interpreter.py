@@ -13,6 +13,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import CachePolicy
 
 from agentcanvas import designs
+from agentcanvas.adapters import toolguard
 from agentcanvas.adapters.langchain import interop
 from agentcanvas.adapters.langchain import nodes as ac
 from agentcanvas.adapters.langchain.actions import is_action
@@ -142,7 +143,7 @@ def guard_node(n: Any, cfg: dict[str, Any], models: list[Any], resources: Any = 
     )
 
 
-def designed_agent(plan: Plan, n: Any, model: Any, tools: list[Any]) -> Any:
+def designed_agent(plan: Plan, n: Any, model: Any, tools: list[Any], resources: Any = None) -> Any:
     """An Agent block designed for another framework: its generated code, run as one step (S21)."""
     fw = designs.AGENT_FRAMEWORKS[str(n.engine)]
     design = designs.design_for(plan.wf, n)
@@ -167,6 +168,7 @@ def designed_agent(plan: Plan, n: Any, model: Any, tools: list[Any]) -> Any:
         approve_tools=approvals(plan, n.id, n.config),
         structured=design.output_schema is not None,
         contract=designs.contract(design),
+        check=lambda content: toolguard.checked(resources, content),
     )
 
 
@@ -247,9 +249,12 @@ def build_from_plan(plan: Plan, resources: ac.Resources, checkpointer=None, stor
     client = getattr(resources, "client_tools", None) or getattr(resources, "client_context", None)
     extra = [ac.client_tools_middleware(resources.client_tools, resources.client_context)] if client else []
     # the server's organisation guards see what tools give an agent (AIQ-02b); a no-op for runs they do not cover
+    # first in every agent's middleware: it sees the answer last, as the agent reads it
     org_guards = getattr(resources, "guards", None)
+    tool_guard = None
     if org_guards is not None and hasattr(org_guards, "tool_result"):
-        extra.append(ac.tool_guard_middleware(org_guards.tool_result))
+        tool_guard = ac.tool_guard_middleware(org_guards.tool_result)
+    first = [tool_guard] if tool_guard is not None else []
 
     for p in plan.nodes:
         n, cfg = p.node, p.node.config
@@ -269,7 +274,7 @@ def build_from_plan(plan: Plan, resources: ac.Resources, checkpointer=None, stor
                 files=ac.file_fields(plan.channels, cfg.get("files")), read_file=getattr(resources, "files", None),
             )  # fmt: skip
         elif n.type == "core.agent" and n.engine in designs.AGENT_FRAMEWORKS:  # S21: designed for another framework
-            fn = designed_agent(plan, n, wired("model")[0], wired("tools"))
+            fn = designed_agent(plan, n, wired("model")[0], wired("tools"), resources)
         elif n.type == "core.agent":
             fn = ac.agent_node(
                 name=n.name,
@@ -277,7 +282,7 @@ def build_from_plan(plan: Plan, resources: ac.Resources, checkpointer=None, stor
                 tools=wired("tools"),
                 system_prompt=cfg.get("system_prompt", ""),
                 approve_tools=approvals(plan, n.id, cfg),
-                middleware=[*wired("middleware"), *extra],
+                middleware=[*first, *wired("middleware"), *extra],
                 response_format=cfg.get("response_format"),
                 files=ac.file_fields(plan.channels, cfg.get("files")),
                 read_file=getattr(resources, "files", None),
@@ -295,6 +300,7 @@ def build_from_plan(plan: Plan, resources: ac.Resources, checkpointer=None, stor
                 approve_tools=approvals(plan, n.id, cfg),
                 permissions=cfg.get("permissions"),
                 response_format=cfg.get("response_format"),
+                tool_guard=tool_guard,
             )
         elif n.type == "core.router":
             routes[n.name] = ac.router_fn(cases=cfg.get("cases", []), default=cfg.get("default", "default"))

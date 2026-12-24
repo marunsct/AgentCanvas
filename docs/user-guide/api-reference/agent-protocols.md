@@ -46,8 +46,9 @@ on `A2A-Version`, so caches keep one per version.
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | any |
+| `200` | Successful Response Headers: `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`. | any |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
+| `429` | Too many requests: wait `Retry-After` seconds (a problem document) Headers: `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`, `Retry-After`. | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `GET /v1/deployments/{dep_id}/a2a/.well-known/agent.json` { #a2a_card_agent_json }
 
@@ -64,8 +65,9 @@ on `A2A-Version`, so caches keep one per version.
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | any |
+| `200` | Successful Response Headers: `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`. | any |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
+| `429` | Too many requests: wait `Retry-After` seconds (a problem document) Headers: `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`, `Retry-After`. | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `GET /v1/deployments/{dep_id}/mcp` { #mcp_no_stream }
 
@@ -114,5 +116,6 @@ The deployment's MCP Server Card, at the place the MCP Server Card extension res
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | any |
+| `200` | Successful Response Headers: `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`. | any |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
+| `429` | Too many requests: wait `Retry-After` seconds (a problem document) Headers: `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`, `Retry-After`. | [`Problem`](schemas.md#problem) (`application/problem+json`) |

@@ -96,6 +96,18 @@ def docx_text(data: bytes) -> str:
     return "\n\n".join(line for line in lines if line.strip())
 
 
+def text_of(data: bytes, media: str) -> str | None:
+    """The text a file of this type holds, whole; None for a picture or a file no model is shown. Raises whatever its
+    reader raises for a damaged one."""
+    if media in IMAGES:
+        return None
+    if media == "application/pdf":
+        return pdf_text(data)
+    if media == DOCX:
+        return docx_text(data)
+    return data.decode("utf-8", errors="replace") if b"\x00" not in data[:8192] else None
+
+
 def _text(name: str, label: str, body: str) -> dict[str, Any]:
     body = body.strip()
     cut = len(body) > MAX_TEXT_CHARS

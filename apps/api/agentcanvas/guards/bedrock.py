@@ -103,6 +103,7 @@ def _categories(assessments: Any) -> tuple[list[str], bool]:
 
 class BedrockProvider:
     kind, can_redact = "bedrock", True
+    max_chars = 25_000  # 25 text units, a call's default limit
 
     def __init__(self, conn: GuardConnection, *, public_only: bool = False, transport: Any = None):
         self.conn, self.public_only, self.transport = conn, public_only, transport

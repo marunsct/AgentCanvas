@@ -14,7 +14,6 @@ with the deployment's key, plus a per-client-address limit on each link; their e
 from __future__ import annotations
 
 import hashlib
-import ipaddress
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import datetime
@@ -29,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agentcanvas import i18n
 from agentcanvas.api.audit import note
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
+from agentcanvas.api.public import READS, client_network
 from agentcanvas.api.v1.deployments import FeedbackIn, _continue_on, count_call
 from agentcanvas.api.v1.files import FileOut, file_out, file_service, read_upload
 from agentcanvas.api.v1.protocols import _pending, answer_value
@@ -215,17 +215,6 @@ CLIENT_FILES_MB = 50  # what one client network keeps on one link
 SHARE_RATE_PART = 2  # a link takes at most half of its deployment's and project's requests a minute
 
 
-def client_network(request: Request) -> str:
-    """Whom a share link's per-client limits count: the caller's IPv4 address, or its IPv6 /64 (one subscriber
-    holds a whole /64, and would otherwise have 2^64 budgets)."""
-    ip = networks.client_ip(request)
-    if ip is None:
-        return "unknown"
-    if isinstance(ip, ipaddress.IPv6Address):
-        return str(ipaddress.ip_network(f"{ip}/64", strict=False))
-    return str(ip)
-
-
 class ShareRunIn(BaseModel):
     message: str = Field("", max_length=20_000, description="may be empty when files are attached")
     input: dict[str, Any] | None = Field(None, description="a form page (`mode: form`): the form's values")
@@ -255,11 +244,13 @@ def _part(limit: int) -> int:
 async def _open(request: Request, session: AsyncSession, token: str, count: bool = True):
     share, dep, wf = await ShareService(session).open(token)
     await networks.check_deployment(request, session, dep.id, "share link")
-    if count:  # the deployment's and project's limits, and this link's per-client one (visitor secrets are free)
-        row = await session.get(WorkflowRow, dep.workflow_id)
-        server = request.app.state.settings
-        org = await request.app.state.org_settings.for_project(server, row.project_id if row else None)
-        per_client = org.rate_limit_per_share_client
+    row = await session.get(WorkflowRow, dep.workflow_id)
+    server = request.app.state.settings
+    org = await request.app.state.org_settings.for_project(server, row.project_id if row else None)
+    per_client = org.rate_limit_per_share_client
+    if not count:  # opening the page starts nothing: a wider limit of its own
+        await request.app.state.ratelimit.hit((f"share-page:{dep.id}:{client_network(request)}", per_client * READS))
+    else:  # the deployment's and project's limits, and this link's per-client one (visitor secrets are free)
         per_key = org.rate_limit_by_environment.get(dep.environment, org.rate_limit_per_deployment)
         project = row.project_id if row else dep.workflow_id
         await count_call(

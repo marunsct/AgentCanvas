@@ -289,11 +289,21 @@ class Begun:
     resource: str
 
 
+def _public(who: Connections | ConnectionTokens, resource: str) -> bool:
+    """Whether calls for this connection reach public addresses only: a business connector's (`connector:<id>`)
+    where the operator says so, every one on the hosted edition. An organisation's own connector names its token
+    endpoint itself."""
+    return who.public_only or (who.connectors_public_only and resource.startswith("connector:"))
+
+
 class Connections:
     """Making, listing and removing connections, for the API."""
 
-    def __init__(self, keyring: Keyring, public_url: str, public_only: bool = False):
+    def __init__(
+        self, keyring: Keyring, public_url: str, public_only: bool = False, *, connectors_public_only: bool = False
+    ):
         self.keyring, self.public_url, self.public_only = keyring, public_url.rstrip("/"), public_only
+        self.connectors_public_only = connectors_public_only
 
     @property
     def redirect_uri(self) -> str:
@@ -327,7 +337,7 @@ class Connections:
             "client_name": "AgentCanvas", "redirect_uris": [self.redirect_uri], "response_types": ["code"],
             "grant_types": ["authorization_code", "refresh_token"], "token_endpoint_auth_method": "none",
         }  # fmt: skip
-        async with client_factory(self.public_only) as client:
+        async with client_factory(_public(self, meta.resource)) as client:
             reg = await _json(client, "POST", meta.registration_endpoint, json=body)
         client_id = reg.get("client_id")
         if not isinstance(client_id, str) or not client_id:
@@ -465,7 +475,7 @@ class Connections:
             meta["send_resource"] = False  # and not when it is renewed
         secret = fernet.decrypt(flow.client_secret_enc).decode() if flow.client_secret_enc else None
         tokens = await _token_call(
-            flow.token_endpoint, form, secret, self.public_only, basic=meta.get("token_auth") == "basic",
+            flow.token_endpoint, form, secret, _public(self, flow.resource), basic=meta.get("token_auth") == "basic",
             token_types=meta.get("token_types"),
         )  # fmt: skip
         row = await s.scalar(
@@ -495,7 +505,7 @@ class Connections:
                     if blob:
                         form = {"token": fernet.decrypt(blob).decode(), "token_type_hint": kind,
                                 "client_id": row.client_id}  # fmt: skip
-                        await _post_form(row.revocation_endpoint, form, secret, self.public_only, raw=True,
+                        await _post_form(row.revocation_endpoint, form, secret, _public(self, row.resource), raw=True,
                                          basic=(row.meta or {}).get("token_auth") == "basic")  # fmt: skip
             except Exception as exc:  # noqa: BLE001 - best effort: removing it here is what matters
                 log.warning("oauth.revoke_failed", resource=row.resource, error=repr(exc))
@@ -584,8 +594,9 @@ def _store(
 class ConnectionTokens:
     """The access token for a connection, refreshed when it has to be. One per server process."""
 
-    def __init__(self, db: Any, keyring: Keyring, public_only: bool = False):
+    def __init__(self, db: Any, keyring: Keyring, public_only: bool = False, *, connectors_public_only: bool = False):
         self.db, self.keyring, self.public_only = db, keyring, public_only
+        self.connectors_public_only = connectors_public_only
         # one refresh at a time per connection in this process (across replicas the row lock does it; SQLite has none)
         # dropped once nobody holds or waits for it (weak values): one per connection ever refreshed grew without end
         self._locks: weakref.WeakValueDictionary[tuple[str, str, str], asyncio.Lock] = weakref.WeakValueDictionary()
@@ -631,8 +642,8 @@ class ConnectionTokens:
             secret = fernet.decrypt(row.client_secret_enc).decode() if row.client_secret_enc else None
             try:
                 tokens = await _token_call(
-                    row.token_endpoint, form, secret, self.public_only, basic=meta.get("token_auth") == "basic",
-                    token_types=meta.get("token_types"),
+                    row.token_endpoint, form, secret, _public(self, row.resource),
+                    basic=meta.get("token_auth") == "basic", token_types=meta.get("token_types"),
                 )  # fmt: skip
             except TokenRefused as exc:
                 if exc.error in ("invalid_grant", "invalid_token", "unauthorized_client", "invalid_client"):

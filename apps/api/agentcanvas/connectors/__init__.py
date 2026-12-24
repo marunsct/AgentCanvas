@@ -41,6 +41,7 @@ from agentcanvas.errors import DomainError, InvalidInput, NotFound, Unavailable
 from agentcanvas.runtime.identity import CURRENT, RunIdentity
 from agentcanvas.security.kms import Keyring
 from agentcanvas.services import oauth
+from agentcanvas.settings import Settings
 from agentcanvas.validation import allow_lists
 
 __all__ = [
@@ -65,6 +66,13 @@ class Runtime:
     public_only: bool = False
     timeout: float = 20.0
     enabled: bool = True
+
+
+def public_only(settings: Settings) -> bool:
+    """Whether connectors may reach public addresses only: on the hosted edition, and where the operator says so
+    (`connector_allow_private`). Their own requests, their sign-in's token calls and the OpenAPI document one is made
+    from all ask here."""
+    return settings.edition == "hosted" or not settings.connector_allow_private
 
 
 RUNTIME: Runtime | None = None

@@ -4027,6 +4027,7 @@ What an organisation sets for itself; a field left out keeps its value, null ret
 | `max_token_days` | integer or null |  | the longest an API token may live, in days; none may never expire |
 | `mcp_registry` | one of `"off"`, `"approved"`, `"open"` or null |  | who may browse the MCP registry: open = every remote server, approved = only those the approved connectors allow, off = nobody |
 | `memory_retention_days` | integer or null |  | 0 = forever |
+| `public_run_summaries` | boolean or null |  | false: no run summary links that open without a sign-in; those made before stop opening |
 | `rate_limit_per_deployment` | integer or null |  | calls a minute, each deployment |
 | `rate_limit_per_project` | integer or null |  | runs a minute per project |
 | `rate_limit_per_share_client` | integer or null |  | messages a minute per share-link visitor |
@@ -6497,7 +6498,7 @@ Fields left out keep their value; `null` for a limit removes it.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `active` | boolean | yes | it still opens: not revoked and not expired |
+| `active` | boolean | yes | it still opens: not revoked, not expired, and not a link for anyone where those are forbidden |
 | `audience` | one of `"org"`, `"anyone"` | yes |  |
 | `created_at` | string (date-time) | yes |  |
 | `created_by` | string or null |  |  |
@@ -6514,7 +6515,7 @@ Fields left out keep their value; `null` for a limit removes it.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `active` | boolean | yes | it still opens: not revoked and not expired |
+| `active` | boolean | yes | it still opens: not revoked, not expired, and not a link for anyone where those are forbidden |
 | `audience` | one of `"org"`, `"anyone"` | yes |  |
 | `created_at` | string (date-time) | yes |  |
 | `created_by` | string or null |  |  |

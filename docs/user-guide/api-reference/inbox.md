@@ -26,8 +26,9 @@ the project, who the step names, approving your own runs). Decides once.
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `202` | Successful Response | any |
+| `202` | Successful Response Headers: `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`. | any |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
+| `429` | Too many requests: wait `Retry-After` seconds (a problem document) Headers: `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`, `Retry-After`. | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `POST /v1/approval-links/inspect` { #inspect_approval_link }
 
@@ -45,5 +46,6 @@ of the address): opening a link never decides.
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | [`LinkOut`](schemas.md#linkout) |
+| `200` | Successful Response Headers: `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`. | [`LinkOut`](schemas.md#linkout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
+| `429` | Too many requests: wait `Retry-After` seconds (a problem document) Headers: `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`, `Retry-After`. | [`Problem`](schemas.md#problem) (`application/problem+json`) |

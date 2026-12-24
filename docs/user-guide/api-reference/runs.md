@@ -233,7 +233,8 @@ model), newest first, at most 2000 a call.
 ## `GET /v1/run-summaries/{token}` { #read_run_summary }
 
 A run's summary page, for a link for anyone (no sign-in). A link for the organisation answers 401: sign in
-and read `GET /v1/me/run-summaries/{token}`. Revoked, expired and unknown links answer the same 404.
+and read `GET /v1/me/run-summaries/{token}`. Revoked, expired and unknown links answer the same 404, and so does
+every link for anyone where the organisation switched them off.
 
 - **Sign-in:** the link's token, in the address
 - **Clients:** Python `read_run_summary`, TypeScript `readRunSummary`
@@ -244,8 +245,9 @@ and read `GET /v1/me/run-summaries/{token}`. Revoked, expired and unknown links 
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | [`RunSummaryOut`](schemas.md#runsummaryout) |
+| `200` | Successful Response Headers: `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`. | [`RunSummaryOut`](schemas.md#runsummaryout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
+| `429` | Too many requests: wait `Retry-After` seconds (a problem document) Headers: `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`, `Retry-After`. | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `GET /v1/runs/{run_id}` { #get_run }
 
@@ -322,7 +324,7 @@ The run's summary links, newest first (their tokens are not kept, so not shown).
 
 A link to the run's summary page: its input, result, steps in words and approvals, without the fields you
 hide. For the organisation (signed in) unless `audience` is anyone, which needs the permission to manage the
-project's deployments. The token is shown once.
+project's deployments and an organisation that allows such links. The token is shown once.
 
 - **Sign-in:** permission `run.start` (built-in roles from builder up)
 - **Clients:** Python `create_summary_link`, TypeScript `createSummaryLink`
