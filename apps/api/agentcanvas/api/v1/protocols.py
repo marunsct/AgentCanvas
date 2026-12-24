@@ -54,6 +54,7 @@ from agentcanvas.api.v1.deployments import (
     signed_in,
 )
 from agentcanvas.api.v1.runs import stop_run
+from agentcanvas.db import held
 from agentcanvas.db.models import Deployment, InterruptTask, Run, Thread, WorkflowVersion
 from agentcanvas.errors import (
     Conflict,
@@ -415,6 +416,7 @@ async def _answer_call(
 
 async def _settles(h: RunHandle) -> bool:
     """Whether the run ends within `TASK_AFTER_S` without waiting in the run queue."""
+    await held.release("waiting for a run")
     loop = asyncio.get_running_loop()
     deadline = loop.time() + TASK_AFTER_S
     while not h.done.is_set():
@@ -1128,6 +1130,7 @@ async def _a2a_cancel(
     runner = request.app.state.runner
     stopped = await stop_run(session, runner, res.run_id)
     if stopped["cancelled"] and not stopped["pending"] and (h := runner.handles.get(res.run_id)) is not None:
+        await held.release("waiting for a run to stop")  # which needs a connection to save its outcome
         with contextlib.suppress(TimeoutError):  # it stops at once here; saving its outcome takes a moment
             await asyncio.wait_for(h.done.wait(), CANCEL_WAIT_S)
     return _task(await _task_result(request, session, dep, task_id), task_id)

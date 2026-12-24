@@ -5,10 +5,12 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator
 from pathlib import Path
+from typing import Any
 
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 
+from agentcanvas.db import held
 from agentcanvas.db.rls import TenantSession, connect_options
 from agentcanvas.log import get_logger
 
@@ -41,11 +43,12 @@ class Database:
             pool = {"pool_size": pool_size, "max_overflow": max_overflow or 0}
         # every connection starts in all-tenants mode; a Matura request narrows its session (db/rls.py)
         self.engine: AsyncEngine = create_async_engine(
-            self.url, pool_pre_ping=True, connect_args=connect_options(self.url), **pool
+            self.url, pool_pre_ping=True, connect_args=connect_options(self.url), **_poolclass(self.url), **pool
         )
         if self.engine.dialect.name == "sqlite":
             hook = _sqlite_foreign_keys if _sqlite_in_memory(self.url) else _sqlite_file_connection
             event.listen(self.engine.sync_engine, "connect", hook)
+        held.watch(self.engine.sync_engine)
         self.sessionmaker = async_sessionmaker(self.engine, expire_on_commit=False, sync_session_class=TenantSession)
         # OPS-12: a read-only copy (AGENTCANVAS_DATABASE_READ_URL) for the reads that may lag behind (`read_session`);
         # its sessions are narrowed to the request's organisation like every other (TenantSession). None: the database
@@ -53,9 +56,12 @@ class Database:
         self.read_sessionmaker = self.sessionmaker
         if read_url:
             read = async_url(read_url)
-            self.read_engine = create_async_engine(read, pool_pre_ping=True, connect_args=connect_options(read), **pool)
+            self.read_engine = create_async_engine(
+                read, pool_pre_ping=True, connect_args=connect_options(read), **_poolclass(read), **pool
+            )
             if self.read_engine.dialect.name == "sqlite":
                 event.listen(self.read_engine.sync_engine, "connect", _sqlite_file_connection)
+            held.watch(self.read_engine.sync_engine)
             self.read_sessionmaker = async_sessionmaker(
                 self.read_engine, expire_on_commit=False, sync_session_class=TenantSession
             )
@@ -111,6 +117,14 @@ class Database:
         await self.engine.dispose()
         if self.read_engine is not None:
             await self.read_engine.dispose()
+
+
+def _poolclass(url: str) -> dict[str, Any]:
+    """A task never holds one connection while it waits for another (db/held.py). An in-memory SQLite database has one
+    connection, shared, and keeps its own pool."""
+    if url.startswith("sqlite") and _sqlite_in_memory(url):
+        return {}
+    return {"poolclass": held.GivesBackFirst}
 
 
 def _newer_than_code(current: set[str], heads: set[str]) -> bool:

@@ -30,6 +30,7 @@ from agentcanvas.api.v1.runs import SSE_HEADERS, _context, _sse, stop_run
 from agentcanvas.api.v1.tools import refresh_pins
 from agentcanvas.api.v1.versions import workspace_commit
 from agentcanvas.api.v1.workflows import service
+from agentcanvas.db import held
 from agentcanvas.db.models import (
     Deployment,
     DeploymentKey,
@@ -777,6 +778,7 @@ async def _continue_on(session: AsyncSession, dep: Deployment, wf: Workflow, thr
 
 
 async def _result(h: RunHandle) -> ApiResult:
+    await held.release("waiting for a run")  # which needs connections itself to end
     try:
         await asyncio.wait_for(h.done.wait(), WAIT_TIMEOUT_S)
     except TimeoutError:

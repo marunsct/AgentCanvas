@@ -40,6 +40,8 @@ from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
+from agentcanvas.db import held
+
 POLICY = "agentcanvas_tenant"
 ALL_TENANTS = "agentcanvas.all_tenants"
 TENANT = "matura.tenant_id"
@@ -214,6 +216,9 @@ _WIDEN = text(f"SELECT set_config('{ALL_TENANTS}', 'on', true)")
 class TenantSession(Session):
     """The API's sessions. One opened while a request is being served (or by work it started) is narrowed to the
     request's organisation like the request's own session, not left in all-tenants mode."""
+
+
+held.track(TenantSession)  # which of them hold a connection (`Runner.start` gives them back first)
 
 
 @event.listens_for(TenantSession, "after_begin")

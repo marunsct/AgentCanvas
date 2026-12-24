@@ -23,6 +23,7 @@ from sqlalchemy.exc import IntegrityError
 
 from agentcanvas.adapters.spi import FrameworkAdapter, ModelService, ThreadStateAbility, supports
 from agentcanvas.connectors import own
+from agentcanvas.db import held
 from agentcanvas.db.models import (
     AuditLog,
     CostAlert,
@@ -158,6 +159,7 @@ class RunHandle:
         """Wait for the run to end, `timeout_s` counted from when it took its slot: time in the run queue does not
         count (`queue_s` bounds it, else the queue's own maximum wait does). None once it ended, else which wait
         ran out ("queue" or "run"); the caller stops the run."""
+        await held.release("waiting for a run")  # which needs connections itself to end
         try:
             await asyncio.wait_for(self.admitted.wait(), queue_s)
         except TimeoutError:
@@ -705,6 +707,9 @@ class Runner:
         queue): holds and policies are checked again, as for the trigger's new runs."""
         if self.draining:
             raise Unavailable("this server is restarting; retry the request", retry_after=5)
+        # the caller (a route, a trigger, a job) read what to run with a session of its own: its connection goes back
+        # now, not while the sessions below wait for theirs (db/held.py)
+        await held.release("starting a run")
         adapter = self.adapter_for(wf)
         if mode == "debug" and (breakpoints_before or breakpoints_after) and not supports(adapter, "breakpoints"):
             raise Conflict(f"{adapter.manifest.label} does not support breakpoints; run without them")
