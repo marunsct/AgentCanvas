@@ -128,6 +128,8 @@ class ActionProvider:
     label: str = ""
     connection_kinds: tuple[str, ...] = ()  # the connection kinds it takes; () = none
     connection_required: bool = False
+    # the output fields that hold what the other side answered: the server's tool-result guards check them (AIQ-02b)
+    answers: tuple[str, ...] = ()
 
     def prepare(self, config: dict[str, Any], state: Any, ctx: ActionContext) -> Prepared:  # pragma: no cover
         raise NotImplementedError
@@ -220,6 +222,11 @@ class ActionGateway:
         """What the step is about to send, as it may be sent: the server checks its written text with the
         organisation's output guards (raise `ActionRefused` when one blocks it). Here: unchanged."""
         return prepared
+
+    async def received(self, answer: Any) -> Any:
+        """What the other side answered (a web address's body, a business app's result, its error), as the flow may
+        read it: the server checks it with the organisation's tool-result guards. Here: unchanged."""
+        return answer
 
     async def record(self, entry: dict[str, Any]) -> None:
         """Keep what a live action did (the server: its audit log)."""
@@ -476,6 +483,7 @@ async def perform(kind: str, config: dict[str, Any], state: Any, ctx: ActionCont
         raise
     _emit(ctx, {**base, "mode": "live", "status": "sent"})
     await ctx.gateway.record({**base, "status": "sent", **{k: v for k, v in detail.items() if k in AUDITED}})
+    detail = {k: await ctx.gateway.received(v) if k in prov.answers else v for k, v in detail.items()}
     return {"ok": True, "status": "sent", "summary": prepared.summary[:1].upper() + prepared.summary[1:], **detail}
 
 
@@ -500,14 +508,16 @@ async def act(type_: str, config: dict[str, Any], state: Any, ctx: ActionContext
     returns the field it sets ({} without one)."""
     output = config.get("output")
     on_error: OnError = config.get("on_error") or "stop"
+    kind = ACTION_TYPES.get(type_) or type_.removeprefix("action.")
     try:
-        result = await perform(ACTION_TYPES.get(type_) or type_.removeprefix("action."), config, state, ctx)
+        result = await perform(kind, config, state, ctx)
     except ActionRefused:
         raise
     except ActionError as exc:
         if on_error != "continue":
             raise
-        result = {"ok": False, "status": "failed", "error": str(exc)}
+        said = await ctx.gateway.received(str(exc)) if provider(kind).answers else str(exc)  # may quote the answer
+        result = {"ok": False, "status": "failed", "error": said}
     return {output: result} if output else {}
 
 
@@ -640,6 +650,7 @@ def url_host(template: str) -> str | None:
 class HttpAction(ActionProvider):
     kind, label = "http", "HTTP request"
     connection_kinds = ("http_auth",)
+    answers = ("body",)
 
     def prepare(self, config: dict[str, Any], state: Any, ctx: ActionContext) -> Prepared:
         method = str(config.get("method") or "POST").upper()

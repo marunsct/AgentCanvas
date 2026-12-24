@@ -22,7 +22,8 @@ organisation's policies (services/policy_gate.py), and is part of the same run-s
 - **tool_result**: what a tool or app connector gives an agent, whatever framework the agent is in: LangGraph agents
   and their subagents through a middleware (`ToolResults`), agents designed for another framework where the server
   runs their tools for them (adapters/toolguard.py). Block gives the agent a refusal instead; redact hides what was
-  found.
+  found. Also what a flow's own steps bring in: a business app's, an MCP server's or a web address's answer, a remote
+  agent's, an agent's in workspace code (`toolguard.from_step`, `services/actions.py` `received`), each once.
 - **retrieval**: the passages a knowledge search finds (services/projects.py). Block leaves a passage out.
 
 What is checked in each is every text there is (services/guard_text.py). A guard whose provider cannot answer blocks,
@@ -386,6 +387,10 @@ class RunGuards:
         """The guard to name when what it hid cannot be put back: the stage's first that redacts."""
         mine = [g for g in self.guards if g.stage == stage]
         return next((g for g in mine if g.action == "redact"), mine[0])
+
+    def stamp(self, stage: str) -> str:
+        """The stage's guards as they are set now, in short; "" without any."""
+        return self._key(stage, "").hex() if self.has(stage) else ""
 
     def _key(self, stage: str, text: str) -> bytes:
         """What a result is remembered under: the text, the stage, and the guards as they are set now."""

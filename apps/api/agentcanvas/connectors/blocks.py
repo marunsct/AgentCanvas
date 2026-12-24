@@ -192,6 +192,7 @@ class ConnectorAction(acts.ActionProvider):
     the app's answer (`result`)."""
 
     kind, label = "connector", "Do something in an app"
+    answers = ("result",)
 
     def prepare(self, config: dict[str, Any], state: Any, ctx: acts.ActionContext) -> acts.Prepared:
         m = manifest_of(config.get("connector"))

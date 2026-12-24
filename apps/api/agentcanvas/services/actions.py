@@ -527,6 +527,14 @@ class ServerActions(ActionGateway):
         return replace(prepared, params=params, shown=org_guards.replaced(prepared.shown, changed),
                        summary=org_guards.replaced(prepared.summary, changed))  # fmt: skip
 
+    async def received(self, answer: Any) -> Any:
+        """The organisation's tool-result guards check what the other side answered before the flow reads it."""
+        from agentcanvas.adapters import toolguard
+        from agentcanvas.services import org_guards
+
+        out, blocked = await org_guards.tool_result(answer)
+        return toolguard.withheld_step(blocked) if blocked else out
+
     async def add_row(self, table: str, row: dict[str, str], ctx: acts.ActionContext) -> dict[str, Any]:
         """Add a row to one of the project's tables (services/tables.py), made with its first row."""
         from agentcanvas.services import tables
