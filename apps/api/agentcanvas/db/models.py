@@ -1386,6 +1386,42 @@ class EvalAlert(Base):
     resolved_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
 
 
+class OnlineJob(Base):
+    """A finished deployment run waiting to be scored by online evaluators (AIQ-08a, services/online.py): written
+    when the run finishes (or by a backfill), scored by a worker that claims it with a lease, so a restart loses
+    none. Holds no run content: the worker reads the run's own row. Deleted with its run."""
+
+    __tablename__ = "online_job"
+    __table_args__ = (
+        CheckConstraint("status IN ('pending','delivered','failed')", name="online_job_status"),
+        CheckConstraint("source IN ('run','backfill')", name="online_job_source"),
+        # the workers read only jobs still to score
+        Index(
+            "online_job_due_idx",
+            "next_at",
+            postgresql_where=text("status = 'pending'"),
+            sqlite_where=text("status = 'pending'"),
+        ),
+        Index("online_job_run_idx", "run_id"),  # deleting a run (cascade), a backfill's check
+        Index("online_job_deployment_idx", "deployment_id"),  # deleting a deployment (cascade)
+    )
+    id: Mapped[str] = mapped_column(String, primary_key=True)  # ojb_<ulid>
+    run_id: Mapped[str] = mapped_column(ForeignKey("run.id", ondelete="CASCADE"))
+    deployment_id: Mapped[str] = mapped_column(ForeignKey("deployment.id", ondelete="CASCADE"))
+    # the online evaluators that sampled the run when it was queued (one removed meanwhile is skipped)
+    online_ids: Mapped[list[Any]] = mapped_column(Json, server_default=text("'[]'"), default=list)
+    # started with its own input (not a resume or a hand-over): its input is its own, not its conversation's first
+    fresh: Mapped[bool] = mapped_column(Boolean, server_default=text("true"), default=True)
+    source: Mapped[str] = mapped_column(Text, server_default=text("'run'"), default="run")
+    status: Mapped[str] = mapped_column(Text, server_default=text("'pending'"), default="pending")
+    attempts: Mapped[int] = mapped_column(SmallInteger, server_default=text("0"), default=0)
+    next_at: Mapped[datetime] = _now()  # not before: the next attempt (or the end of the current one's lease)
+    last_status: Mapped[int | None] = mapped_column(Integer)  # unused (the outbox's HTTP status column)
+    last_error: Mapped[str | None] = mapped_column(Text)
+    delivered_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
+    created_at: Mapped[datetime] = _now()
+
+
 class CostAlert(Base):
     """A workflow's spending reached a share of its day or month budget (S26): raised once per period and share."""
 

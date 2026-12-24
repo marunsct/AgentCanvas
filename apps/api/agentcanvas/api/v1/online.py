@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -215,6 +215,43 @@ async def score_summary(
     await _deployment(session, dep_id)
     since = datetime.now(UTC) - timedelta(days=days)
     return [BucketOut(**b) for b in await buckets(session, dep_id, since, 1 if bucket == "hour" else 24)]
+
+
+class BackfillIn(BaseModel):
+    online_evaluator_ids: list[str] | None = Field(
+        default=None, max_length=50, description="only these online evaluators of the deployment (default: all)"
+    )
+    days: int = Field(default=7, ge=1, le=30, description="runs that started in the last this many days")
+    limit: int = Field(default=200, ge=1, le=online_svc.BACKFILL_MAX, description="runs looked at, newest first")
+    sampling: bool = Field(default=True, description="apply each evaluator's sampling rate; false: score every run")
+
+
+class BackfillOut(BaseModel):
+    queued: int = Field(description="runs queued to be scored")
+    already: int = Field(description="runs already scored by those evaluators, or waiting to be")
+    unmatched: int = Field(description="runs no evaluator's filter or sample takes")
+    dropped: int = Field(description="runs left out: the scoring backlog is full")
+    backlog: int = Field(description="runs waiting to be scored now, every deployment's")
+
+
+@router.post("/deployments/{dep_id}/scores/backfill", response_model=BackfillOut, status_code=202)
+async def backfill_scores(
+    dep_id: str, body: BackfillIn, request: Request, session: AsyncSession = Depends(get_session)
+) -> BackfillOut:
+    """Score the deployment's past runs with its online evaluators (one added later, or runs a full backlog left
+    out): the runs are queued, and workers score them like new ones. Asking again queues only what is neither
+    scored nor waiting."""
+    await _deployment(session, dep_id)
+    only = set(body.online_evaluator_ids) if body.online_evaluator_ids is not None else None
+    if only is not None:
+        mine = set(
+            (await session.scalars(select(OnlineEvaluator.id).where(OnlineEvaluator.deployment_id == dep_id))).all()
+        )
+        if unknown := sorted(only - mine):
+            raise NotFound(f"online evaluator '{unknown[0]}' not found on this deployment")
+    since = datetime.now(UTC) - timedelta(days=body.days)
+    found = await request.app.state.online.backfill(session, dep_id, since, body.limit, only, body.sampling)
+    return BackfillOut(**found)
 
 
 @router.get("/deployments/{dep_id}/scored-runs", response_model=list[ScoredRunOut])

@@ -333,7 +333,7 @@ _WRITES: tuple[tuple[str, str], ...] = (
     (r"^/hooks/", "run.start"),
     (r"^/forms/", "run.start"),
     (r"^/channels/", "run.start"),  # Slack's calls (HELP-5a): public, Slack's signature is the check
-    (r"^/deployments/\{dep_id\}/online-evaluators", "eval.manage"),
+    (r"^/deployments/\{dep_id\}/(online-evaluators|scores/backfill$)", "eval.manage"),
     (r"^/deployments/\{dep_id\}/", "deployment.manage"),
     (r"^/projects/\{project_id\}/secrets/", "secrets.manage"),
     (r"^/projects/\{project_id\}/(files/|files-move$|scripts$|sandbox$)", "code.edit"),

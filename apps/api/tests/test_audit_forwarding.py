@@ -28,6 +28,8 @@ ROUTINE = {
     "test_connector", "try_action", "test_webhook", "redeliver", "test_notify_rule", "withdraw_release",
     # asking a remote MCP server how it signs in (Browse the MCP registry): no credentials, nothing changes
     "probe_mcp_server",
+    # queueing a deployment's past runs to be scored by its online evaluators (AIQ-08a)
+    "backfill_scores",
     # workflows, versions, canvases and their code
     "create_workflow", "replace_workflow", "rename_workflow", "duplicate_workflow", "apply_commands", "create_version",
     "restore_version", "import_file", "import_agent_spec", "refactor_inline", "refactor_to_subgraph", "pull",
