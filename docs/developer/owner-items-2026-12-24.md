@@ -47,6 +47,8 @@ current.
 | `canvas/layout.worker.ts` origin | a dedicated worker: only its own page can post to it |
 | `adapters/langchain/codegen.py` and the build guide's (1 and 3), templates | they write Python or are tutorial code, not HTML |
 
+- [ ] Decide whether the enterprise profile should also require MFA, audit forwarding and session time limits.
+
 ## Editions, licence and sales
 
 - [ ] Decide the editions. Until then the page says "not offered yet", "not published yet" and "ask through a GitHub

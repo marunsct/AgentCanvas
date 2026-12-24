@@ -446,6 +446,9 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
   knowledge and pinned library parts, in every framework, test, experiment and export. An edit in the workspace reaches
   production only by publishing or promoting. Release requests, the promote dialog and version comparisons name the files
   that change. Drafts, event handlers and code evaluators still read the live files.
+- **One setting for a strict server**: with `AGENTCANVAS_PROFILE=enterprise` (Helm `config.profile`) API servers and
+  workers refuse to start unless sign-in, sessions, encryption, retention, sandbox, addresses and the database role are
+  strict, and list every problem at once. `python -m agentcanvas.doctor` says the same before a deploy.
 
 #### Developer platform
 - Environments: secrets and project connections can have their own value per environment; Settings › Variables holds
@@ -607,6 +610,9 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
   Live, History and Go live say so, until then. A version saved from now on cannot write into its workspace files, and is
   refused when its commit is missing: restore the database and the workspaces from the same backup. Files in
   `.gitignore`, symlinks and nested repositories are not part of a version (512 MB and 20,000 files at most).
+- **Switching the enterprise profile on can delete data**: the server's retention (180 days at most) becomes the longest
+  any organisation may keep conversations, so older ones go soon after the start. The doctor names the organisations
+  first; export, or place a legal hold, before you switch it on. Nothing changes without the profile.
 - `pyyaml` is now a declared API dependency (it was installed already). A project's manifest names its organisation
   library pin (`library:` in `agentcanvas.yaml`), which push applies and `agentcanvas pull`/`push` carry.
 - The cloud-credentials warning moved from W028 to W030: update anything that matches on the code.

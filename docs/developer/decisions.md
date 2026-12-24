@@ -41,6 +41,12 @@ existing steps are not changed. A picker never shows more than that account sees
 switched off. A data field's description is a note for builders, so new public forms never show it. Reverse:
 `connectors/`, `services/forms.py`.
 
+### ENT-1: the enterprise profile fills in what is unset and refuses what is weaker
+A setting left alone takes the strict value when that needs nothing from outside; one an operator set is never changed,
+only refused. The server's retention is the ceiling, or an organisation's "for ever" would defeat the limit. `staging`
+counts as production, and Matura sign-in is refused because it cannot use cookie sessions. MFA, audit forwarding and
+session time limits are not required yet. Reverse: `security/profile.py` (`STRICT_DEFAULTS`, `conversation_days`).
+
 ### FIX-14: a version's workspace code is a read-only copy of its commit
 Each server keeps the copies in its temp folder, not on the workspaces volume, so backups never hold them
 (`AGENTCANVAS_VERSION_CODE_DIR`, `AGENTCANVAS_VERSION_CODE_MAX_MB`). A missing commit stops the run instead of using the
