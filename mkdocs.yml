@@ -49,13 +49,27 @@ nav:
           - Business connectors:
               - Overview: user-guide/connectors/index.md
               - Airtable: user-guide/connectors/airtable.md
+              - Asana: user-guide/connectors/asana.md
+              - Confluence: user-guide/connectors/confluence.md
+              - Excel (Microsoft 365): user-guide/connectors/excel.md
               - GitHub: user-guide/connectors/github.md
               - Gmail: user-guide/connectors/gmail.md
+              - Google Calendar: user-guide/connectors/google_calendar.md
               - Google Drive: user-guide/connectors/google_drive.md
               - Google Sheets: user-guide/connectors/google_sheets.md
               - HubSpot: user-guide/connectors/hubspot.md
               - Jira Cloud: user-guide/connectors/jira.md
+              - Linear: user-guide/connectors/linear.md
+              - Microsoft Teams: user-guide/connectors/microsoft_teams.md
+              - Notion: user-guide/connectors/notion.md
+              - Outlook mail: user-guide/connectors/outlook.md
+              - Salesforce: user-guide/connectors/salesforce.md
+              - ServiceNow: user-guide/connectors/servicenow.md
+              - SharePoint and OneDrive: user-guide/connectors/sharepoint.md
               - Slack: user-guide/connectors/slack.md
+              - Stripe: user-guide/connectors/stripe.md
+              - Twilio: user-guide/connectors/twilio.md
+              - Zendesk: user-guide/connectors/zendesk.md
           - Export and deploy: user-guide/export.md
           - Projects as code: user-guide/projects-as-code.md
           - Command line: user-guide/cli.md
@@ -86,6 +100,7 @@ nav:
       - Status and roadmap (hardening.md): developer/hardening.md
       - Decisions log: developer/decisions.md
       - Pack and gallery format: developer/gallery-format.md
+      - Writing a business connector: developer/connector-authoring.md
       - Build guide:
           - Overview: developer/build-guide/README.md
           - Concepts primer: developer/build-guide/00-concepts-primer.md
