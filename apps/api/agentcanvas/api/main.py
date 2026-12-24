@@ -271,6 +271,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.run_content = run_content.Policy(
                 lambda: app.state.keyring, server_on=settings.encrypt_run_content, db=db
             )
+            content_before = run_content.policy()  # another app in this process (tests play two servers)
             run_content.configure(app.state.run_content)
             await app.state.run_content.refresh()  # who encrypts, and every wrapped key: background work reads any
             content_stop = asyncio.Event()
@@ -626,7 +627,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 paused_runs.install(MemoryPaused())  # this database is gone
                 interop.install_replies(interop.MemoryReplies())
                 if run_content.policy() is app.state.run_content:
-                    run_content.configure(None)
+                    run_content.configure(content_before)
 
     # interactive docs and the schema are for development only: elsewhere (staging and the hosted edition too) they map
     # the attack surface for anonymous callers (S15); signed-in callers read the document at /v1/openapi.json
