@@ -156,6 +156,10 @@ Each API server scores four runs at a time and keeps at most 1,000 more waiting;
 behind than that, further runs go unscored (counted in `agentcanvas_online_scoring_dropped_total`) rather than
 piling up in memory. Scoring that is still waiting when a server stops is not resumed.
 
+During a [staged rollout](publish.md#staged-rollouts-canary-and-shadow) the same evaluators score the candidate's
+runs, and the rollout compares the two versions' means. A shadow rollout's runs are scored too, but their scores are
+kept apart: they are not on the **Production** tab and do not move its drift alerts.
+
 **Drift alerts** fire when an evaluator's recent mean falls below a value (*alert below*) or drops more than a set
 amount under its 7-day average (*alert drop*). An alert resolves when the rule holds again, or when the window has
 fewer scores than the minimum (traffic stopped: nothing is known to be wrong any more).
