@@ -17,7 +17,7 @@ done the output fields the form's builder chose for this page. Nothing else of t
 so no access log keeps it. An unknown, changed or expired one, and one of a form whose status page was switched
 off or that was deleted, answer the same 404.
 
-- **Sign-in:** its own, as the description says (not a person's or service account's token)
+- **Sign-in:** the status link's token, in the body
 - **Clients:** Python `read_form_status`, TypeScript `readFormStatus`
 
 **Body** (`application/json`, required): [`StatusAsk`](schemas.md#statusask)

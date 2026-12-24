@@ -257,6 +257,8 @@ PUBLIC = {
     ("GET", "/v1/run-summaries/{token}"),
     # HELP-4: a form trigger's public page; the token in the path is the capability (an unknown one answers 404)
     ("GET", "/v1/forms/{token}"), ("POST", "/v1/forms/{token}"),
+    # LAST-H: how one sent form is going; the sealed, expiring token in the body is the capability (unknown: 404)
+    ("POST", "/v1/form-status"),
     ("POST", "/v1/share/{token}/runs/stream"),
     ("POST", "/v1/share/{token}/threads/{thread_id}/resume"),
     ("POST", "/v1/share/{token}/runs/{run_id}/feedback"),

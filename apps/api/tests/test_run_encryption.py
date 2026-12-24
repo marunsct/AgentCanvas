@@ -362,6 +362,7 @@ EXEMPT: dict[str, str] = {
     "org_connector.params": CONFIG,
     "org_connector.manifest": CONFIG,
     "project.settings": CONFIG,
+    "project.draft_handlers": "event handlers' names and the hashes of their files, not what a run was given or made",
     "connection.config": CONFIG + " (secrets are in secret_enc)",
     "data_table.columns": CONFIG,
     "prompt.labels": CONFIG + " (which version each label of a saved prompt points at, AIQ-10)",
@@ -379,6 +380,7 @@ EXEMPT: dict[str, str] = {
     "workflow_version.ir": CONFIG,
     "workflow_version.layout": CONFIG,
     "workflow_version.copilot_changes": CONFIG,
+    "workflow_version.project_model": CONFIG,  # a model's name and address and a secret's name, never its value
     "annotation_queue.rubric": CONFIG,
     "annotation_queue.rules": CONFIG,
     "dataset.langsmith": CONFIG,

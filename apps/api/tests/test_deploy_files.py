@@ -768,7 +768,9 @@ def test_the_web_image_ci_and_developers_run_the_pnpm_package_json_names():
     web = (ROOT / "infra" / "Dockerfile.web").read_text()
     assert "corepack install" in web and "pnpm@" not in web and "PNPM_VERSION" not in web
     workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
-    assert "version: 10" not in workflow and workflow.count("package_json_file: apps/web/package.json") == 3
+    setups = workflow.count("uses: pnpm/action-setup@")
+    assert setups and "version: 10" not in workflow
+    assert workflow.count("package_json_file: apps/web/package.json") == setups  # every job that sets pnpm up
 
 
 def test_the_image_drops_the_pip_of_the_python_it_downloads_for_crewai():

@@ -56,6 +56,7 @@ OWN_SIGN_IN: list[tuple[str, str]] = [
     (r"^/v1/hooks/", "the webhook's signature, or the token in its address"),
     (r"^/v1/share/", "the share link's token, in the address"),
     (r"^/v1/forms/", "the form link's token, in the address"),
+    (r"^/v1/form-status$", "the status link's token, in the body"),
     (r"^/v1/(exports|run-summaries)/", "the link's token, in the address"),
     (r"^/v1/approval-links/", "the approval link's token, in the body"),
     (r"^/v1/channels/slack/", "Slack's request signature"),
