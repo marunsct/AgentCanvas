@@ -9,6 +9,7 @@ import asyncio
 import csv
 import io
 import re
+import time
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
@@ -24,9 +25,10 @@ from agentcanvas.ir.models import Workflow
 from agentcanvas.security.auth import Authenticator
 from agentcanvas.settings import Settings
 
-ALICE = bearer(token())  # admin of the default organisation (bootstrap), not an operator
-OLIVIA = bearer(token(sub="olivia-sub", email="olivia@example.com", name="Olivia"))  # the operator, a `user` there
-CAROL = bearer(token(sub="carol-sub", email="carol@example.com", name="Carol"))  # admin of the tenant made below
+LONG = int(time.time()) + 86400  # the whole suite may outlast a token's five minutes
+ALICE = bearer(token(exp=LONG))  # admin of the default organisation (bootstrap), not an operator
+OLIVIA = bearer(token(sub="olivia-sub", email="olivia@example.com", name="Olivia", exp=LONG))  # the operator
+CAROL = bearer(token(sub="carol-sub", email="carol@example.com", name="Carol", exp=LONG))  # admin of the tenant below
 
 
 @pytest.fixture
