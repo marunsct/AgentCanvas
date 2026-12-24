@@ -9,7 +9,7 @@ import { Link } from "react-router";
 import { ApiError, apiFetch } from "../api/client";
 import type { ArmStats, Check, DeploymentOut, RolloutIn, RolloutOut, RolloutPage, VersionOut } from "../api/generated";
 import { can } from "../api/session";
-import { useT } from "../i18n";
+import { msg, rich, useT } from "../i18n";
 import { confirmDialog, promptDialog, toast } from "../ui/dialog";
 import { ago, exact } from "../ui/time";
 import { CheckList } from "./ApprovalSection";
@@ -18,8 +18,8 @@ import { DEFAULT_RULES, describe, parseSteps, pct, rulesOf, rulesText, type Rule
 export const ROLLING = ["pending", "active"];
 const POLL_MS = 15_000; // the controller compares every 30 s
 const STATUS: Record<string, string> = {
-  pending: "waiting for approval", active: "running", completed: "completed", aborted: "stopped",
-  rolled_back: "rolled back", cancelled: "cancelled",
+  pending: msg("rollout.status.pending"), active: msg("rollout.status.active"), completed: msg("rollout.status.completed"),
+  aborted: msg("rollout.status.aborted"), rolled_back: msg("rollout.status.rolledBack"), cancelled: msg("rollout.status.cancelled"),
 };
 
 async function latest(depId: string): Promise<RolloutOut | null> {
@@ -32,6 +32,7 @@ async function latest(depId: string): Promise<RolloutOut | null> {
 }
 
 export function RolloutSection({ deployment, wfId }: { deployment: DeploymentOut; wfId: string }) {
+  const t = useT();
   const qc = useQueryClient();
   const key = ["rollout", deployment.id];
   const current = useQuery({
@@ -55,24 +56,25 @@ export function RolloutSection({ deployment, wfId }: { deployment: DeploymentOut
   const past = (history.data?.pages ?? []).flatMap((p) => p.items).filter((r) => !ROLLING.includes(r.status));
   return (
     <details className="connect small" data-testid={`rollout-${deployment.environment}`} open={rolling || undefined}>
-      <summary>Staged rollout{ro && rolling ? `: ${STATUS[ro.status]}` : ""}</summary>
+      <summary>{ro && rolling ? t("rollout.titleStatus", { status: t(STATUS[ro.status]) }) : t("rollout.title")}</summary>
       <p>
-        Try another version on part of {deployment.environment}&apos;s traffic before it serves everyone; v{deployment.semver} keeps
-        serving the rest. A <b>canary</b> sends a share of new conversations to it, step by step; a <b>shadow</b> rollout runs a
-        share of live runs again on it as dry runs nobody sees. A candidate that does worse than live is rolled back on its own.
+        {rich("rollout.intro", {
+          environment: deployment.environment, version: deployment.semver,
+          canary: <b>{t("rollout.introCanary")}</b>, shadow: <b>{t("rollout.introShadow")}</b>,
+        })}
       </p>
       {current.error && <p className="error-text" role="alert">{(current.error as Error).message}</p>}
-      {current.isPending ? <p className="muted" role="status">Loading…</p>
+      {current.isPending ? <p className="muted" role="status">{t("common.loading")}</p>
         : ro && rolling ? <Current ro={ro} onChange={refresh} />
           : can("builder") && <StartForm deployment={deployment} wfId={wfId} onStarted={refresh} />}
       {past.length > 0 && (
         <>
-          <h5>Before</h5>
+          <h5>{t("rollout.before")}</h5>
           <ul className="version-list" data-testid="rollout-history">
             {past.map((r) => (
               <li key={r.id}>
-                <span className={`badge${r.status === "completed" ? " ok" : r.status === "rolled_back" ? " warn" : ""}`}>{STATUS[r.status] ?? r.status}</span>{" "}
-                {r.mode} of v{r.candidate_semver} (against v{r.live_semver ?? "?"}){" "}
+                <span className={`badge${r.status === "completed" ? " ok" : r.status === "rolled_back" ? " warn" : ""}`}>{t(STATUS[r.status] ?? r.status)}</span>{" "}
+                {t("rollout.past", { mode: r.mode, candidate: r.candidate_semver, live: r.live_semver ?? "?" })}{" "}
                 <small className="muted" title={exact(r.ended_at ?? r.created_at)}>{ago(r.ended_at ?? r.created_at)}</small>
                 {r.reason && <div className="muted">{r.reason}</div>}
               </li>
@@ -80,7 +82,7 @@ export function RolloutSection({ deployment, wfId }: { deployment: DeploymentOut
           </ul>
           {history.hasNextPage && (
             <button type="button" className="link small" disabled={history.isFetchingNextPage} onClick={() => void history.fetchNextPage()}>
-              Older rollouts
+              {t("rollout.older")}
             </button>
           )}
         </>
@@ -93,14 +95,14 @@ function Stats({ live, candidate, liveSemver, candidateSemver }: { live: ArmStat
   const t = useT();
   const between = (i?: number[] | null) => (i ? ` · ${t("rollout.interval", { low: pct(i[0]), high: pct(i[1]) })}` : "");
   const rows: [string, (a: ArmStats) => string][] = [
-    ["Finished runs", (a) => String(a.runs)],
-    ["Error rate", (a) => `${pct(a.error_rate)} (${a.errors})${between(a.error_interval)}`],
-    ["Stopped by a guard", (a) => `${pct(a.guard_block_rate)} (${a.guard_blocked})${between(a.guard_block_interval)}`],
-    ["Mean online score", (a) => (a.mean_score == null ? "–" : `${a.mean_score.toFixed(2)} (${a.scored} scores)`)],
+    [t("rollout.stats.runs"), (a) => String(a.runs)],
+    [t("rollout.stats.errors"), (a) => `${pct(a.error_rate)} (${a.errors})${between(a.error_interval)}`],
+    [t("rollout.stats.guards"), (a) => `${pct(a.guard_block_rate)} (${a.guard_blocked})${between(a.guard_block_interval)}`],
+    [t("rollout.stats.score"), (a) => (a.mean_score == null ? "–" : t("rollout.stats.scores", { mean: a.mean_score.toFixed(2), n: a.scored }))],
   ];
   return (
     <table className="table" data-testid="rollout-stats">
-      <thead><tr><th /><th>Live v{liveSemver}</th><th>Candidate v{candidateSemver}</th></tr></thead>
+      <thead><tr><th /><th>{t("rollout.stats.live", { version: liveSemver })}</th><th>{t("rollout.stats.candidate", { version: candidateSemver })}</th></tr></thead>
       <tbody>{rows.map(([label, f]) => <tr key={label}><th scope="row">{label}</th><td>{f(live)}</td><td>{f(candidate)}</td></tr>)}</tbody>
     </table>
   );
@@ -116,7 +118,9 @@ function Current({ ro, onChange }: { ro: RolloutOut; onChange: () => void }) {
     setError(null);
     try {
       const out = await apiFetch<RolloutOut>(`/deployments/${ro.deployment_id}/rollout/${what}`, { method: "POST", json });
-      toast(what === "abort" ? "Rollout stopped" : out.status === "completed" ? `v${out.candidate_semver} is live in ${out.environment}` : `Now ${out.percent} % of new conversations`);
+      toast(what === "abort" ? t("rollout.stopped")
+        : out.status === "completed" ? t("rollout.live", { version: out.candidate_semver, environment: out.environment })
+          : t("rollout.now", { percent: out.percent }));
       onChange();
     } catch (e) {
       setError((e as Error).message);
@@ -126,20 +130,20 @@ function Current({ ro, onChange }: { ro: RolloutOut; onChange: () => void }) {
   };
   const advance = async () => {
     if (last && !(await confirmDialog({
-      title: `Release v${ro.candidate_semver} to ${ro.environment}?`,
-      body: "The rollout completes: the candidate serves everyone, as a promotion in the release history (the quick checks run once more).",
-      confirm: "Complete and release",
+      title: t("rollout.completeTitle", { version: ro.candidate_semver, environment: ro.environment }),
+      body: t("rollout.completeBody"),
+      confirm: t("rollout.completeConfirm"),
     }))) return;
     await post("advance", {});
   };
   const abort = async () => {
     const reason = await promptDialog({
-      title: ro.status === "pending" ? "Withdraw this rollout?" : "Stop this rollout?",
+      title: ro.status === "pending" ? t("rollout.withdrawTitle") : t("rollout.stopTitle"),
       body: ro.status === "pending"
-        ? "Its release request is withdrawn with it."
-        : `New conversations get v${ro.live_semver ?? "the live version"} again; conversations that began on the candidate continue on it when they can.`,
-      confirm: ro.status === "pending" ? "Withdraw" : "Stop rollout", danger: true,
-      input: { label: "Why (kept with the rollout and in the audit log)", value: "" },
+        ? t("rollout.withdrawBody")
+        : ro.live_semver ? t("rollout.stopBody", { version: ro.live_semver }) : t("rollout.stopBodyNoLive"),
+      confirm: ro.status === "pending" ? t("rollout.withdraw") : t("rollout.stop"), danger: true,
+      input: { label: t("rollout.why"), value: "" },
     });
     if (reason === null) return;
     await post("abort", { reason: reason.trim() });
@@ -148,32 +152,34 @@ function Current({ ro, onChange }: { ro: RolloutOut; onChange: () => void }) {
   return (
     <div data-testid="rollout-current">
       <p>
-        <span className={`badge${ro.status === "pending" ? " warn" : ""}`}>{STATUS[ro.status]}</span>{" "}
+        <span className={`badge${ro.status === "pending" ? " warn" : ""}`}>{t(STATUS[ro.status])}</span>{" "}
         <b>{describe(ro)}</b>
-        {ro.started_at && <> · started <span title={exact(ro.started_at)}>{ago(ro.started_at)}</span></>}
+        {ro.started_at && <> · {rich("rollout.started", { when: <span title={exact(ro.started_at)}>{ago(ro.started_at)}</span> })}</>}
       </p>
       {ro.message && <p className="muted">{ro.message}</p>}
       {ro.status === "pending" && (
         <p className="callout small" data-testid="rollout-pending">
-          It starts once its release request is approved{ro.release_request_id && <> (<Link to={`/inbox?release=${ro.release_request_id}`}>see it in the Inbox</Link>)</>}.
+          {ro.release_request_id
+            ? rich("rollout.pendingLink", { link: <Link to={`/inbox?release=${ro.release_request_id}`}>{t("rollout.seeInbox")}</Link> })
+            : t("rollout.pending")}
         </p>
       )}
       {cmp && (
         <>
           <Stats live={cmp.live} candidate={cmp.candidate} liveSemver={ro.live_semver ?? "?"} candidateSemver={ro.candidate_semver} />
-          {cmp.breach ? <p className="error-text" role="alert" data-testid="rollout-breach">Breaks a rule: {cmp.breach}. It is rolled back at the next check.</p>
+          {cmp.breach ? <p className="error-text" role="alert" data-testid="rollout-breach">{t("rollout.breach", { what: cmp.breach })}</p>
             : cmp.waiting_for ? <p className="muted" data-testid="rollout-waiting">{cmp.judged ? t("rollout.waitingScores", { what: cmp.waiting_for }) : t("rollout.tooEarly", { what: cmp.waiting_for })}</p>
-              : <p className="muted">Healthy so far.</p>}
+              : <p className="muted">{t("rollout.healthy")}</p>}
         </>
       )}
       <p className="muted">{rulesText(ro.rules, ro.mode)}</p>
       {can("builder") && (
         <div className="row gap">
           <button type="button" className="primary small" disabled={busy || ro.status !== "active"} onClick={() => void advance()}>
-            {last ? `Complete: release v${ro.candidate_semver}` : `Move to ${ro.steps[ro.step + 1]} %`}
+            {last ? t("rollout.complete", { version: ro.candidate_semver }) : t("rollout.moveTo", { percent: ro.steps[ro.step + 1] })}
           </button>
           <button type="button" className="small danger" disabled={busy} onClick={() => void abort()}>
-            {ro.status === "pending" ? "Withdraw" : "Stop rollout"}
+            {ro.status === "pending" ? t("rollout.withdraw") : t("rollout.stop")}
           </button>
         </div>
       )}
@@ -204,7 +210,7 @@ function StartForm({ deployment, wfId, onStarted }: { deployment: DeploymentOut;
     },
     onSuccess: (out) => {
       setChecks(null);
-      toast(out.status === "pending" ? "The rollout waits for approval: approvers see it in their Inbox" : `Rollout started: ${out.percent} %`);
+      toast(out.status === "pending" ? t("rollout.waits") : t("rollout.begun", { percent: out.percent }));
       onStarted();
     },
     onError: (e) => setChecks(e instanceof ApiError ? (e.problem.checklist as Check[] | undefined) ?? null : null),
@@ -217,61 +223,65 @@ function StartForm({ deployment, wfId, onStarted }: { deployment: DeploymentOut;
     }
     start.mutate(override);
   };
-  if (versions.isPending) return <p className="muted" role="status">Loading versions…</p>;
-  if (!others.length) return <p className="muted" data-testid="rollout-no-version">Save another version first: a rollout tries a version that is not live here yet.</p>;
+  if (versions.isPending) return <p className="muted" role="status">{t("rollout.loadingVersions")}</p>;
+  if (!others.length) return <p className="muted" data-testid="rollout-no-version">{t("rollout.noVersion")}</p>;
   const rule = (k: keyof RulesForm, label: string, title: string, step = "1") => (
     <label title={title}>{label}
-      <input type="number" min="0" step={step} value={rules[k] as string} aria-label={label} placeholder="off"
+      <input type="number" min="0" step={step} value={rules[k] as string} aria-label={label} placeholder={t("rollout.ruleOff")}
         onChange={(e) => setRules((r) => ({ ...r, [k]: e.target.value }))} />
     </label>
   );
   return (
     <form className="rollout-form" data-testid="rollout-form" onSubmit={(e) => { e.preventDefault(); submit(); }}>
       <div className="row gap wrap">
-        <label>Version
-          <select aria-label="Version to roll out" value={picked} onChange={(e) => setVersion(e.target.value)}>
+        <label>{t("rollout.version")}
+          <select aria-label={t("rollout.versionLabel")} value={picked} onChange={(e) => setVersion(e.target.value)}>
+            {/* i18n-ignore: a version number and its own note */}
             {others.map((v) => <option key={v.id} value={v.id}>v{v.semver}{v.message ? ` — ${v.message}` : ""}</option>)}
           </select>
         </label>
         <fieldset className="row gap rollout-mode">
-          <legend className="visually-hidden">Kind of rollout</legend>
-          <label><input type="radio" name={`mode-${deployment.id}`} checked={mode === "canary"} onChange={() => setMode("canary")} /> Canary</label>
-          <label><input type="radio" name={`mode-${deployment.id}`} checked={mode === "shadow"} onChange={() => setMode("shadow")} /> Shadow</label>
+          <legend className="visually-hidden">{t("rollout.kind")}</legend>
+          <label><input type="radio" name={`mode-${deployment.id}`} checked={mode === "canary"} onChange={() => setMode("canary")} /> {t("rollout.canary")}</label>
+          <label><input type="radio" name={`mode-${deployment.id}`} checked={mode === "shadow"} onChange={() => setMode("shadow")} /> {t("rollout.shadow")}</label>
         </fieldset>
         {mode === "canary" ? (
-          <label title="The shares of new conversations it moves through, rising; at the last one you complete it">Steps (%)
-            <input value={steps} aria-label="Steps (%)" onChange={(e) => setSteps(e.target.value)} />
+          <label title={t("rollout.stepsHint")}>{t("rollout.stepsLabel")}
+            <input value={steps} aria-label={t("rollout.stepsLabel")} onChange={(e) => setSteps(e.target.value)} />
           </label>
         ) : (
-          <label title="The share of live runs run again on the candidate">Share of runs (%)
-            <input type="number" min="1" max="100" value={share} aria-label="Share of runs (%)" onChange={(e) => setShare(e.target.value)} />
+          <label title={t("rollout.shareHint")}>{t("rollout.share")}
+            <input type="number" min="1" max="100" value={share} aria-label={t("rollout.share")} onChange={(e) => setShare(e.target.value)} />
           </label>
         )}
       </div>
       <fieldset className="row gap wrap">
-        <legend>Roll back on its own when (empty: that rule is off)</legend>
-        {rule("min_runs", "After runs", "Finished candidate runs before any rule is judged")}
-        {rule("error_points", "Error rate up (points)", "Its error rate is this many percentage points above live's")}
-        {rule("guard_points", "Guard stops up (points)", "Guards stop this many percentage points more of its runs")}
-        {rule("score_drop", "Score drop", "Its mean online score (0 to 1) is this much below live's", "0.01")}
+        <legend>{t("rollout.rules")}</legend>
+        {rule("min_runs", t("rollout.form.runs"), t("rollout.form.runsHint"))}
+        {rule("error_points", t("rollout.form.errors"), t("rollout.form.errorsHint"))}
+        {rule("guard_points", t("rollout.form.guards"), t("rollout.form.guardsHint"))}
+        {rule("score_drop", t("rollout.form.score"), t("rollout.form.scoreHint"), "0.01")}
         {mode === "canary" && (
           <label><input type="checkbox" checked={rules.abort_on_eval_alert}
             onChange={(e) => setRules((r) => ({ ...r, abort_on_eval_alert: e.target.checked }))} /> {t("rollout.ownAlert")}</label>
         )}
-        {mode === "canary" && rule("advance_after_minutes", "Next step after (min)", "A healthy canary moves on by itself after this long; it never completes by itself")}
+        {mode === "canary" && rule("advance_after_minutes", t("rollout.form.next"), t("rollout.form.nextHint"))}
       </fieldset>
-      <label>Note <input value={message} aria-label="Note" maxLength={500} placeholder="what this version changes (optional)"
+      <label>{t("rollout.note")} <input value={message} aria-label={t("rollout.note")} maxLength={500} placeholder={t("rollout.notePlaceholder")}
         onChange={(e) => setMessage(e.target.value)} /></label>
       <div className="row gap">
-        <button type="submit" className="primary small" disabled={start.isPending}>{start.isPending ? "Checking…" : "Start rollout"}</button>
+        <button type="submit" className="primary small" disabled={start.isPending}>{start.isPending ? t("rollout.checking") : t("rollout.start")}</button>
       </div>
       {invalid && <p className="error-text" role="alert">{invalid}</p>}
       {start.error && <p className="error-text" role="alert">{(start.error as Error).message}</p>}
       {start.error && can("admin") && checks?.some((c) => c.name === "evaluation" && !c.ok) && checks.every((c) => c.ok || c.name === "evaluation") && (
         <button type="button" className="small danger" onClick={async () => {
-          const reason = await promptDialog({ title: "Start although the release gate fails?", body: "The reason goes to the audit log.", confirm: "Start anyway", danger: true, input: { label: "Reason", required: true } });
+          const reason = await promptDialog({
+            title: t("rollout.anywayTitle"), body: t("rollout.anywayBody"), confirm: t("rollout.anywayConfirm"), danger: true,
+            input: { label: t("rollout.reason"), required: true },
+          });
           if (reason?.trim()) submit(reason.trim());
-        }}>Start anyway…</button>
+        }}>{t("rollout.anyway")}</button>
       )}
       {checks && <CheckList checks={checks} testId="rollout-checklist" />}
     </form>

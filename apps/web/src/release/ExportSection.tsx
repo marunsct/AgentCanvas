@@ -5,6 +5,7 @@ import { useState } from "react";
 import { apiDownload, apiFetch } from "../api/client";
 import { useAgentFrameworks, useFrameworks } from "../api/queries";
 import { useEditor } from "../editor/store";
+import { rich, useT } from "../i18n";
 import { portability } from "../ir/portability";
 import type { BridgesOut, ExportPlanOut, GitHubPushOut, VersionOut } from "../api/generated";
 import { QueryStatus } from "../ui/QueryStatus";
@@ -18,6 +19,7 @@ type Prerequisites = {
 };
 
 export function ExportSection({ wfId, versions }: { wfId: string; versions: VersionOut[] }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const [version, setVersion] = useState("");
   const [target, setTarget] = useState("local");
@@ -49,7 +51,7 @@ export function ExportSection({ wfId, versions }: { wfId: string; versions: Vers
     enabled: open,
     queryFn: () => apiFetch<BridgesOut>(`/workflows/${wfId}/bridges${only}`),
   });
-  const bridge = bridges.data?.targets.find((t) => t.id === bridgeId);
+  const bridge = bridges.data?.targets.find((b) => b.id === bridgeId);
   const p = plan.data?.prerequisites as Prerequisites | undefined;
   const download = () => {
     setError(null);
@@ -63,93 +65,92 @@ export function ExportSection({ wfId, versions }: { wfId: string; versions: Vers
     return (
       <p className="small">
         <button type="button" className="link" data-testid="export-open" onClick={() => setOpen(true)}>
-          ⬇ Export to run in your own environment…</button>
+          {t("export.open")}</button>
       </p>
     );
   }
   return (
-    <section className="export-box" aria-label="Export" data-testid="export-box">
+    <section className="export-box" aria-label={t("export.title")} data-testid="export-box">
       <div className="row gap">
-        <b>Export</b><span className="spacer" />
-        <button type="button" className="link small" onClick={() => setOpen(false)}>close</button>
+        <b>{t("export.title")}</b><span className="spacer" />
+        <button type="button" className="link small" onClick={() => setOpen(false)}>{t("export.close")}</button>
       </div>
       <p className="small muted">
-        A project to run in your own environment: the workflow in the framework you pick, with its tests, a service
-        with the same API as a deployment, deploy files for the place you choose, and step-by-step guides with this
-        workflow's keys and settings filled in.
+        {t("export.intro")}
       </p>
-      <label htmlFor="export-version">Version</label>
+      <label htmlFor="export-version">{t("export.version")}</label>
       <select id="export-version" value={version} onChange={(e) => setVersion(e.target.value)}>
-        <option value="">Current draft</option>
+        <option value="">{t("export.draft")}</option>
+        {/* i18n-ignore: a version number and its own note */}
         {versions.map((v) => <option key={v.id} value={v.semver}>v{v.semver}{v.message ? `: ${v.message}` : ""}</option>)}
       </select>
-      <label htmlFor="export-framework">Framework</label>
+      <label htmlFor="export-framework">{t("export.framework")}</label>
       <select id="export-framework" value={framework} onChange={(e) => setFramework(e.target.value)}>
-        <option value="">{label(own)}{own === "echo" ? " project" : " service, with the deploy kit"} (this workflow's framework)</option>
+        <option value="">{own === "echo" ? t("export.ownProject", { framework: label(own) }) : t("export.ownService", { framework: label(own) })}</option>
         {fits.some((f) => f.id !== own) && (
-          <optgroup label="Other workflow frameworks (the same workflow, written for it)">
+          <optgroup label={t("export.others")}>
             {fits.filter((f) => f.id !== own).map((f) => (
               <option key={f.id} value={`fw:${f.id}`} disabled={!f.ok}>
-                {f.label}{f.ok ? "" : ` (cannot run: ${f.blockers.map((b) => b.name).join(", ")})`}
+                {f.ok ? f.label : t("export.cannotRun", { framework: f.label, blockers: f.blockers.map((b) => b.name).join(", ") })}
               </option>
             ))}
           </optgroup>
         )}
         {(bridges.data?.targets ?? []).length > 0 && (
-          <optgroup label="Through Agent Spec (preview)">
-            {(bridges.data?.targets ?? []).map((t) => (
-              <option key={t.id} value={t.id}>{t.label} (preview{t.runs ? "" : ", needs work"})</option>
+          <optgroup label={t("export.bridges")}>
+            {(bridges.data?.targets ?? []).map((b) => (
+              <option key={b.id} value={b.id}>{b.runs ? t("export.bridge", { framework: b.label }) : t("export.bridgeNeedsWork", { framework: b.label })}</option>
             ))}
           </optgroup>
         )}
       </select>
-      <QueryStatus q={bridges} what="the other frameworks" />
+      <QueryStatus q={bridges} what={t("export.bridgesWhat")} />
       {bridge && <BridgeGaps bridge={bridge} notOffered={bridges.data?.not_offered ?? []} />}
       {as && !service && (
         <p className="small muted" data-testid="export-framework-note">
-          A {label(as)} project: the workflow&apos;s code, a runner, pinned packages, a README and tests that need no
-          API key. The Echo demo engine runs only inside AgentCanvas, so it has no deploy kit.
+          {t("export.noteProject", { framework: label(as) })}
         </p>
       )}
       {service && as !== own && (
         <p className="small muted" data-testid="export-framework-note">
-          A {label(as ?? own)} project with its service and deploy kit. The workflow itself stays as it is; this only writes
-          it for another framework.
+          {t("export.noteService", { framework: label(as ?? own) })}
         </p>
       )}
       {service && (
         <>
-          <label htmlFor="export-target">Where it will run</label>
+          <label htmlFor="export-target">{t("export.target")}</label>
           <select id="export-target" value={target} onChange={(e) => setTarget(e.target.value)}>
-            {(plan.data?.targets ?? [{ id: "local", label: "Your computer (Docker)" }]).map((t) => (
-              <option key={t.id} value={t.id}>{t.label}</option>
+            {(plan.data?.targets ?? [{ id: "local", label: t("export.local") }]).map((x) => (
+              <option key={x.id} value={x.id}>{x.label}</option>
             ))}
           </select>
-          <QueryStatus q={plan} what="what the export needs" />
+          <QueryStatus q={plan} what={t("export.planWhat")} />
         </>
       )}
       {service && p && (
         <div className="export-needs small" data-testid="export-needs">
           <p>{p.summary}</p>
-          <h4>You will need</h4>
+          <h4>{t("export.needs")}</h4>
           <ul>
-            {p.tools.map((t) => <li key={t.name}><b>{t.name}</b>{t.optional ? " (optional)" : ""}: {t.why}</li>)}
+            {p.tools.map((x) => <li key={x.name}><b>{x.name}</b>{x.optional ? ` (${t("export.optional")})` : ""}: {x.why}</li>)}
             {p.keys.map((k) => <li key={k.name}><code>{k.name}</code>: {k.where}</li>)}
             {p.deploy_settings.map((d) => <li key={d.name}><code>{d.name}</code>: {d.what}</li>)}
             <li>
-              Database: {p.database.needed ? <b>needed</b> : "optional"} ({p.database.why}). {p.database.where}.
+              {rich("export.database", {
+                needed: p.database.needed ? <b>{t("export.needed")}</b> : t("export.optional"), why: p.database.why, where: p.database.where,
+              })}
             </li>
           </ul>
           {(p.knowledge ?? []).length > 0 && (
             <>
-              <h4>Knowledge bases it searches</h4>
+              <h4>{t("export.knowledge")}</h4>
               <ul data-testid="export-knowledge">
                 {(p.knowledge ?? []).map((k) => (
                   <li key={k.name}>
                     <code>{k.name}</code>:{" "}
                     {k.found
-                      ? "included in the export"
-                      : <b className="error-text">not in this project, so it is left out and the exported search will fail until you add knowledge/{k.name}.jsonl</b>}
+                      ? t("export.knowledgeIncluded")
+                      : <b className="error-text">{t("export.knowledgeMissing", { file: `knowledge/${k.name}.jsonl` })}</b>}
                   </li>
                 ))}
               </ul>
@@ -157,15 +158,15 @@ export function ExportSection({ wfId, versions }: { wfId: string; versions: Vers
           )}
           {p.hosts.length > 0 && (
             <>
-              <h4>It connects to</h4>
+              <h4>{t("export.hosts")}</h4>
               <ul>{p.hosts.map((h) => <li key={h.host}><code>{h.host}</code>: {h.why}</li>)}</ul>
             </>
           )}
-          <p className="muted">{p.sizing} After unzipping, <code>make doctor</code> checks all of this.</p>
+          <p className="muted">{p.sizing} {rich("export.doctor", { command: <code>make doctor</code> /* i18n-ignore: a command */ })}</p>
         </div>
       )}
       <div className="row gap">
-        <button type="button" className="primary" data-testid="export-download" onClick={download}>⬇ Download</button>
+        <button type="button" className="primary" data-testid="export-download" onClick={download}>{t("export.download")}</button>
       </div>
       {error && <p className="error-text small" role="alert">{error}</p>}
       {as === own && <GitHubPush wfId={wfId} version={version} target={target} />}
@@ -176,29 +177,28 @@ export function ExportSection({ wfId, versions }: { wfId: string; versions: Vers
 
 /** S22: what does not carry over to another framework; "must fix" items stop the flow from running there. */
 function BridgeGaps({ bridge, notOffered }: { bridge: BridgesOut["targets"][number]; notOffered: BridgesOut["not_offered"] }) {
+  const t = useT();
   const must = bridge.gaps.filter((g) => g.blocks);
   const differs = bridge.gaps.filter((g) => !g.blocks);
   return (
     <div className="export-needs small" data-testid="bridge-gaps">
       <p>
-        <b>Preview.</b> {bridge.summary} The project holds the workflow as an Agent Spec flow, a runner, pinned
-        packages ({bridge.packages.join(", ")}), a README and tests that need no API key.
+        <b>{t("export.preview")}</b> {bridge.summary} {t("export.previewHolds", { packages: bridge.packages.join(", ") })}
       </p>
       {must.length > 0 ? (
         <>
-          <h4>Before it runs there</h4>
+          <h4>{t("export.mustFix")}</h4>
           <ul>{must.map((g) => <li key={g.text}>{g.text}</li>)}</ul>
         </>
-      ) : <p>Nothing stops this workflow from running there.</p>}
+      ) : <p>{t("export.nothingStops")}</p>}
       {differs.length > 0 && (
         <>
-          <h4>What works differently</h4>
+          <h4>{t("export.differs")}</h4>
           <ul>{differs.map((g) => <li key={g.text}>{g.text}</li>)}</ul>
         </>
       )}
       <p className="muted">
-        Not offered: {notOffered.map((n) => `${n.label} (${n.why})`).join("; ")}. A single AI agent exports to nine
-        frameworks from its own settings.
+        {t("export.notOffered", { list: notOffered.map((n) => `${n.label} (${n.why})`).join("; ") })}
       </p>
     </div>
   );
@@ -206,6 +206,7 @@ function BridgeGaps({ bridge, notOffered }: { bridge: BridgesOut["targets"][numb
 
 /** S31: push the same export to a GitHub repository as one commit (a new branch is ready for a pull request). */
 function GitHubPush({ wfId, version, target }: { wfId: string; version: string; target: string }) {
+  const t = useT();
   const [repo, setRepo] = useState("");
   const [branch, setBranch] = useState("agentcanvas/export");
   const [folder, setFolder] = useState("");
@@ -216,26 +217,29 @@ function GitHubPush({ wfId, version, target }: { wfId: string; version: string; 
   });
   return (
     <details className="github-push small" data-testid="github-push">
-      <summary>Push to GitHub…</summary>
+      <summary>{t("export.github.title")}</summary>
       <p className="muted">
-        Commits this export to a repository. It needs a project secret <code>GITHUB_TOKEN</code>: a GitHub token with
-        Contents read and write on that repository. A new branch starts from the default branch, ready for a pull request.
+        {rich("export.github.intro", { secret: <code>GITHUB_TOKEN</code> /* i18n-ignore: a secret's name */ })}
       </p>
       <form className="stack" onSubmit={(e) => { e.preventDefault(); push.mutate(); }}>
-        <label htmlFor="gh-repo">Repository</label>
+        <label htmlFor="gh-repo">{t("export.github.repo")}</label>
+        {/* i18n-ignore: how GitHub writes a repository */}
         <input id="gh-repo" placeholder="owner/name" value={repo} onChange={(e) => setRepo(e.target.value)} required />
-        <label htmlFor="gh-branch">Branch</label>
+        <label htmlFor="gh-branch">{t("export.github.branch")}</label>
         <input id="gh-branch" value={branch} onChange={(e) => setBranch(e.target.value)} required />
-        <label htmlFor="gh-folder">Folder (empty: the repository root)</label>
+        <label htmlFor="gh-folder">{t("export.github.folder")}</label>
+        {/* i18n-ignore: an example path */}
         <input id="gh-folder" placeholder="agents/support" value={folder} onChange={(e) => setFolder(e.target.value)} />
         <button type="submit" className="primary" data-testid="github-push-button" disabled={push.isPending || !repo.trim()}>
-          {push.isPending ? "Pushing…" : "Push"}</button>
+          {push.isPending ? t("export.github.pushing") : t("export.github.push")}</button>
       </form>
       {push.error && <p className="error-text" role="alert">{(push.error as Error).message}</p>}
       {push.data && (
         <p data-testid="github-pushed">
-          Pushed {push.data.files} files to <a href={push.data.url} target="_blank" rel="noreferrer">{push.data.branch}</a>
-          {push.data.created_branch ? " (a new branch: open a pull request from it on GitHub)" : ""}.
+          {rich("export.github.pushed", {
+            n: push.data.files, branch: <a href={push.data.url} target="_blank" rel="noreferrer">{push.data.branch}</a>,
+            created: push.data.created_branch ? "yes" : "no",
+          })}
         </p>
       )}
     </details>

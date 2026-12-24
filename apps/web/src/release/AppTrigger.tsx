@@ -7,6 +7,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { apiFetch } from "../api/client";
 import type { ConnectorSummary, PollNowOut, SampleOut, TriggerOut, TriggerSampleOut } from "../api/generated";
+import { rich, t, useT } from "../i18n";
+import { formatDateTime } from "../i18n/format";
 import type { WF } from "../ir/model";
 import { inputFields } from "../run/inputForm";
 import { useBusinessConnectors } from "../settings/businessConnectors";
@@ -57,22 +59,23 @@ const useTriggerSample = (connector: string, trigger: string) => useQuery({
 export function Settings({ connector, trigger, picking, schema, values, connection, onChange }: {
   connector: string; trigger: string; picking: Pickings | undefined; schema: Record<string, unknown> | undefined; values: Record<string, string>; connection?: string; onChange: (v: Record<string, string>) => void;
 }) {
+  const t = useT();
   const fields = settingsOf(schema);
   if (!fields.length) return null;
   return (
-    <div className="row gap wrap small" aria-label="the app trigger's settings">
+    <div className="row gap wrap small" aria-label={t("appTrigger.settings")}>
       {fields.map(({ name, prop, required }) => (
         <div key={name}>
         <label className="row gap" title={prop.description}>
           {name}{required ? " *" : ""}
           {Array.isArray(prop.enum)
             ? (
-              <select aria-label={`setting ${name}`} value={values[name] ?? ""} onChange={(e) => onChange({ ...values, [name]: e.target.value })}>
+              <select aria-label={t("appTrigger.setting", { name })} value={values[name] ?? ""} onChange={(e) => onChange({ ...values, [name]: e.target.value })}>
                 <option value="">—</option>
                 {prop.enum.map((o) => <option key={String(o)} value={String(o)}>{String(o)}</option>)}
               </select>
             )
-            : <input aria-label={`setting ${name}`} value={values[name] ?? ""} placeholder={prop.description ?? ""} size={14}
+            : <input aria-label={t("appTrigger.setting", { name })} value={values[name] ?? ""} placeholder={prop.description ?? ""} size={14}
               onChange={(e) => onChange({ ...values, [name]: fromAddress(e.target.value, picking?.[name]) })} />}
         </label>
         {picking?.[name] && (
@@ -88,12 +91,13 @@ export function Settings({ connector, trigger, picking, schema, values, connecti
 export function NewAppTrigger({ onCreate, wf }: {
   onCreate: (config: Record<string, unknown>, kind?: "webhook") => Promise<boolean | void>; wf?: WF | null;
 }) {
+  const t = useT();
   const catalogue = useBusinessConnectors();
   const apps = usable(catalogue.data?.connectors);
   const [connector, setConnector] = useState("");
   const chosen = apps.find((c) => c.id === connector) ?? apps[0];
   const [trigger, setTrigger] = useState("");
-  const event = triggersOf(chosen).find((t) => t.name === trigger) ?? triggersOf(chosen)[0];
+  const event = triggersOf(chosen).find((x) => x.name === trigger) ?? triggersOf(chosen)[0];
   const info = useTriggerSample(chosen?.id ?? "", event?.name ?? "");
   const [values, setValues] = useState<Record<string, string>>({});
   const [mapping, setMapping] = useState<Mapping | null>(null);
@@ -107,7 +111,7 @@ export function NewAppTrigger({ onCreate, wf }: {
   const schema = info.data?.input_schema as Record<string, unknown> | undefined;
   const missing = settingsOf(schema).filter((s) => s.required && !(values[s.name] ?? "").trim()).map((s) => s.name);
   const service = chosen?.connection.service;
-  const blocker = !chosen ? "No app is switched on yet" : missing.length ? `Fill in ${missing.join(", ")}` : null;
+  const blocker = !chosen ? t("appTrigger.noApp") : missing.length ? t("appTrigger.fillIn", { names: missing.join(", ") }) : null;
   const create = async () => {
     if (!chosen || !event) return;
     const params = paramsOf(values, schema);
@@ -118,21 +122,21 @@ export function NewAppTrigger({ onCreate, wf }: {
   };
   return (
     <fieldset className="app-trigger-builder" data-testid="new-app-trigger">
-      <legend className="small">When something happens in an app: each new item starts a run</legend>
+      <legend className="small">{t("appTrigger.title")}</legend>
       {catalogue.data && apps.length === 0 && (
-        <p className="small muted">No app is switched on yet: an admin switches one on and connects it under <a href="/settings/connectors">Settings › Connectors</a>.</p>
+        <p className="small muted">{rich("appTrigger.noAppHelp", { link: <a href="/settings/connectors">{t("appTrigger.connectors")}</a> })}</p>
       )}
       {chosen && (
         <>
           <div className="row gap wrap small">
-            <label className="row gap">App
-              <select aria-label="app" value={chosen.id} onChange={(e) => { setConnector(e.target.value); setConnection(""); setTrigger(""); setValues({}); setMapping(null); }}>
+            <label className="row gap">{t("appTrigger.app")}
+              <select aria-label={t("appTrigger.appLabel")} value={chosen.id} onChange={(e) => { setConnector(e.target.value); setConnection(""); setTrigger(""); setValues({}); setMapping(null); }}>
                 {apps.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
               </select>
             </label>
-            <label className="row gap">When
-              <select aria-label="app event" value={event?.name ?? ""} onChange={(e) => { setTrigger(e.target.value); setValues({}); setMapping(null); }}>
-                {triggersOf(chosen).map((t) => <option key={t.name} value={t.name}>{t.title}</option>)}
+            <label className="row gap">{t("appTrigger.when")}
+              <select aria-label={t("appTrigger.eventLabel")} value={event?.name ?? ""} onChange={(e) => { setTrigger(e.target.value); setValues({}); setMapping(null); }}>
+                {triggersOf(chosen).map((x) => <option key={x.name} value={x.name}>{x.title}</option>)}
               </select>
             </label>
           </div>
@@ -144,13 +148,12 @@ export function NewAppTrigger({ onCreate, wf }: {
           {!push && <ConnectionSelect connector={chosen.id} value={connection} onChange={(name) => setConnection(name ?? "")} />}
           {!push && service !== "active" && !connection && (
             <p className="small warn-text" role="note">
-              ⚠ {chosen.title} {service === "reconnect" ? "needs Reconnect" : "has no service connection yet"}: an admin
-              connects it under Settings › Connectors (“Connect for the organisation”). Until then the trigger cannot read it.
+              {service === "reconnect" ? t("appTrigger.needsReconnect", { app: chosen.title }) : t("appTrigger.notConnected", { app: chosen.title })}
             </p>
           )}
-          {!push && <p className="small muted">It reads {chosen.title} about once a minute with the organisation’s connection. What is there now never starts a run: only what arrives after.</p>}
+          {!push && <p className="small muted">{t("appTrigger.reads", { app: chosen.title })}</p>}
           <button type="button" className="link small" aria-expanded={mappingOpen} onClick={() => setMappingOpen(!mappingOpen)}>
-            Choose what fills each field{mapping ? ` (${Object.keys(mapping).length} chosen)` : ""}
+            {mapping ? t("appTrigger.mapChosen", { n: Object.keys(mapping).length }) : t("appTrigger.map")}
           </button>
           {mappingOpen && info.data && (
             <FieldMapper sample={info.data.sample} fields={fields} mapping={mapping}
@@ -159,69 +162,70 @@ export function NewAppTrigger({ onCreate, wf }: {
         </>
       )}
       {blocker && chosen && <p className="small muted">{blocker}</p>}
-      <button type="button" className="small" disabled={Boolean(blocker)} onClick={() => void create()}>+ App trigger</button>
+      <button type="button" className="small" disabled={Boolean(blocker)} onClick={() => void create()}>{t("appTrigger.add")}</button>
     </fieldset>
   );
 }
 
 /** What a poll did, in words. Pure. */
 export function pollText(out: PollNowOut): string {
-  if (out.error) return out.disabled ? `Switched off: ${out.error}` : `Could not read the app: ${out.error}`;
-  if (!out.polled) return out.found ? `The app has ${out.found} item${out.found === 1 ? "" : "s"} now: the newest is kept as the sample. Switch the trigger on to start runs.` : "The app has nothing yet.";
-  if (out.primed) return "First read: it noted where the app is. Items that arrive from now on start runs.";
+  if (out.error) return out.disabled ? t("appTrigger.poll.off", { why: out.error }) : t("appTrigger.poll.failed", { why: out.error });
+  if (!out.polled) return out.found ? t("appTrigger.poll.found", { n: out.found }) : t("appTrigger.poll.nothing");
+  if (out.primed) return t("appTrigger.poll.first");
   const started = out.started?.length ?? 0;
-  const skipped = out.skipped?.length ? ` ${out.skipped.length} not run: ${out.skipped[0]}` : "";
-  return (started ? `${started} new item${started === 1 ? "" : "s"}: ${started === 1 ? "a run" : "runs"} started.` : "Nothing new.") + skipped;
+  const skipped = out.skipped?.length ? ` ${t("appTrigger.poll.skipped", { n: out.skipped.length, first: out.skipped[0] })}` : "";
+  return (started ? t("appTrigger.poll.started", { n: started }) : t("appTrigger.poll.nothingNew")) + skipped;
 }
 
 /** An app trigger in the list: its app and event, when it last read the app, "Read now" and the field mapper. */
-export function AppRow({ t, act, wf, apps }: {
+export function AppRow({ t: own, act, wf, apps }: {
   t: TriggerOut; act: (call: () => Promise<unknown>) => Promise<void>; wf?: WF | null; apps?: ConnectorSummary[];
 }) {
-  const connector = String(t.config.connector ?? "");
-  const trigger = String(t.config.trigger ?? "");
+  const t = useT();
+  const connector = String(own.config.connector ?? "");
+  const trigger = String(own.config.trigger ?? "");
   const app = apps?.find((c) => c.id === connector);
   const event = triggersOf(app).find((x) => x.name === trigger);
   const info = useTriggerSample(connector, trigger);
-  const own = useQuery({
-    queryKey: ["trigger-sample", t.id], enabled: Boolean(t.sample_at),
-    queryFn: () => apiFetch<SampleOut>(`/triggers/${t.id}/sample`),
+  const read = useQuery({
+    queryKey: ["trigger-sample", own.id], enabled: Boolean(own.sample_at),
+    queryFn: () => apiFetch<SampleOut>(`/triggers/${own.id}/sample`),
   });
   const qc = useQueryClient();
   const [editing, setEditing] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
   const fields = useMemo(() => (wf ? inputFields(wf).map((f) => f.name) : []), [wf]);
-  const params = Object.entries((t.config.params ?? {}) as Record<string, unknown>);
-  const sample = own.data?.received_at ? own.data.body : info.data?.sample;
+  const params = Object.entries((own.config.params ?? {}) as Record<string, unknown>);
+  const sample = read.data?.received_at ? read.data.body : info.data?.sample;
   const readNow = () => act(async () => {
     setSaid(null);
-    const out = await apiFetch<PollNowOut>(`/triggers/${t.id}/poll-now`, { method: "POST" });
+    const out = await apiFetch<PollNowOut>(`/triggers/${own.id}/poll-now`, { method: "POST" });
     setSaid(pollText(out));
-    void qc.invalidateQueries({ queryKey: ["trigger-sample", t.id] });
+    void qc.invalidateQueries({ queryKey: ["trigger-sample", own.id] });
   });
   return (
     <div className="webhook-row small" data-testid="app-row">
       <div className="row gap wrap">
-        <span>When <b>{event?.title ?? trigger}</b> in <b>{app?.title ?? connector}</b></span>
-        {typeof t.config.connection === "string" && <span className="muted">· {t.config.connection}</span>}
+        <span>{rich("appTrigger.whenIn", { event: <b>{event?.title ?? trigger}</b>, app: <b>{app?.title ?? connector}</b> })}</span>
+        {typeof own.config.connection === "string" && <span className="muted">· {own.config.connection}</span>}
         {params.length > 0 && <span className="muted">· {params.map(([k, v]) => `${k} ${String(v)}`).join(", ")}</span>}
       </div>
       <p className="muted">
-        {t.polled_at ? `Last read ${new Date(t.polled_at).toLocaleString()}.` : "Not read yet."}{" "}
-        {t.primed ? "New items start runs." : "Its first read only notes where the app is."}
+        {own.polled_at ? t("appTrigger.lastRead", { when: formatDateTime(own.polled_at) }) : t("appTrigger.notRead")}{" "}
+        {own.primed ? t("appTrigger.primed") : t("appTrigger.notPrimed")}
       </p>
       <div className="row gap wrap">
-        <button type="button" className="link small" onClick={() => void readNow()}>{t.enabled ? "Read now" : "Fetch a sample"}</button>
-        <button type="button" className="link small" aria-expanded={editing} onClick={() => setEditing(!editing)}>Choose what fills each field</button>
-        <ConnectionSelect connector={connector} value={String(t.config.connection ?? "")}
-          onChange={(name) => void act(() => apiFetch(`/triggers/${t.id}`, { method: "PATCH", json: { connection: name ?? null } }))} />
+        <button type="button" className="link small" onClick={() => void readNow()}>{own.enabled ? t("appTrigger.readNow") : t("appTrigger.fetchSample")}</button>
+        <button type="button" className="link small" aria-expanded={editing} onClick={() => setEditing(!editing)}>{t("appTrigger.map")}</button>
+        <ConnectionSelect connector={connector} value={String(own.config.connection ?? "")}
+          onChange={(name) => void act(() => apiFetch(`/triggers/${own.id}`, { method: "PATCH", json: { connection: name ?? null } }))} />
       </div>
       {said && <p className="muted" role="status" data-testid="app-poll-said">{said}</p>}
       {editing && sample !== undefined && (
         <>
-          <p className="muted">{own.data?.received_at ? "From the newest item it read." : "From an example item (read the app to see a real one)."}</p>
-          <FieldMapper sample={sample} fields={fields} mapping={(t.config.input_mapping as Mapping | null) ?? null}
-            onSave={(m) => act(() => apiFetch(`/triggers/${t.id}`, { method: "PATCH", json: { input_mapping: m } })).then(() => setEditing(false))} />
+          <p className="muted">{read.data?.received_at ? t("appTrigger.sampleReal") : t("appTrigger.sampleExample")}</p>
+          <FieldMapper sample={sample} fields={fields} mapping={(own.config.input_mapping as Mapping | null) ?? null}
+            onSave={(m) => act(() => apiFetch(`/triggers/${own.id}`, { method: "PATCH", json: { input_mapping: m } })).then(() => setEditing(false))} />
         </>
       )}
     </div>

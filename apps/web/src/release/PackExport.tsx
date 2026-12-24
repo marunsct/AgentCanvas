@@ -5,6 +5,7 @@ import { useState } from "react";
 import { apiDownload, apiFetch } from "../api/client";
 import type { GalleryEntry } from "../api/generated";
 import { useCanOrg } from "../api/session";
+import { useT } from "../i18n";
 import { toast } from "../ui/dialog";
 
 /** The query of a pack download from what the form says (empty fields left out). Pure. */
@@ -18,6 +19,7 @@ export function packQuery(f: { version: string; author: string; licence: string 
 }
 
 export function PackExport({ wfId, name }: { wfId: string; name: string }) {
+  const t = useT();
   const admin = useCanOrg("admin");
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -35,33 +37,33 @@ export function PackExport({ wfId, name }: { wfId: string; name: string }) {
     }),
     onSuccess: (item) => {
       void qc.invalidateQueries({ queryKey: ["gallery"] });
-      toast(`${item.name} ${item.version} is in your organisation's gallery.`);
+      toast(t("pack.shared", { name: item.name, version: item.version }));
     },
   });
-  const field = (key: keyof typeof form, label: string, placeholder: string) => (
+  const field = (key: keyof typeof form, label: string, placeholder: string, name: string) => (
     <label className="small">{label}{" "}
-      <input value={form[key]} placeholder={placeholder} aria-label={`pack ${key}`}
+      <input value={form[key]} placeholder={placeholder} aria-label={name}
         onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
     </label>
   );
   return (
     <div className="small" data-testid="pack-export">
       <button type="button" className="link" onClick={() => setOpen(!open)} aria-expanded={open}
-        title="One file with this workflow, the workspace code it uses, its dataset, evaluators, tests and schedules">
-        ⬇ Share as a pack…</button>
+        title={t("pack.hint")}>
+        {t("pack.open")}</button>
       {open && (
         <div className="notes">
-          <p className="muted">A pack carries the draft, the code it uses, its dataset, evaluators, saved tests and schedules. Secret values never go in it.</p>
+          <p className="muted">{t("pack.intro")}</p>
           <div className="row gap">
-            {field("version", "Version", "1.0.0")}
-            {field("author", "Author", "you or your team")}
-            {field("licence", "Licence", "e.g. MIT")}
+            {field("version", t("pack.version"), "1.0.0", t("pack.versionLabel"))}
+            {field("author", t("pack.author"), t("pack.authorPlaceholder"), t("pack.authorLabel"))}
+            {field("licence", t("pack.licence"), t("pack.licencePlaceholder"), t("pack.licenceLabel"))}
           </div>
           <div className="row gap">
-            <button type="button" onClick={download} data-testid="pack-download">Download the pack</button>
+            <button type="button" onClick={download} data-testid="pack-download">{t("pack.download")}</button>
             {admin && (
               <button type="button" disabled={share.isPending} onClick={() => share.mutate()} data-testid="pack-share">
-                Add to the organisation&apos;s gallery</button>
+                {t("pack.share")}</button>
             )}
           </div>
           {(error || share.error) && <p className="error-text" role="alert">{error ?? (share.error as Error).message}</p>}

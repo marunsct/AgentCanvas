@@ -5,10 +5,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { apiFetch } from "../api/client";
 import type { DeploymentOut, OAuthOut } from "../api/generated";
+import { useT } from "../i18n";
 
 export const DEFAULT_SCOPE = "agentcanvas:deployment:run";
 
 export function DeploymentOAuth({ deployment }: { deployment: DeploymentOut }) {
+  const t = useT();
   const qc = useQueryClient();
   const queryKey = ["deployment-oauth", deployment.id];
   const oauth = useQuery({ queryKey, queryFn: () => apiFetch<OAuthOut>(`/deployments/${deployment.id}/oauth`) });
@@ -38,7 +40,7 @@ export function DeploymentOAuth({ deployment }: { deployment: DeploymentOut }) {
       qc.setQueryData(queryKey, out);
       seed(out);
       void qc.invalidateQueries({ queryKey: ["deployments"] });
-      setNote(out.enabled ? "Saved. People can now sign in to this deployment's endpoints and API." : "Turned off: only the keys work.");
+      setNote(out.enabled ? t("oauth.saved") : t("oauth.turnedOff"));
     },
   });
   const data = oauth.data;
@@ -46,52 +48,50 @@ export function DeploymentOAuth({ deployment }: { deployment: DeploymentOut }) {
   const error = (oauth.error ?? save.error) as Error | null;
   return (
     <details className="connect small" data-testid={`oauth-${deployment.environment}`}>
-      <summary>Sign-in with OAuth{data?.enabled ? ": on" : ""}</summary>
+      <summary>{data?.enabled ? t("oauth.titleOn") : t("oauth.title")}</summary>
       <p>
-        Let people sign in to this deployment&apos;s MCP server, A2A agent, AG-UI endpoint and API with your identity
-        provider instead of sharing a key. Clients that follow the MCP sign-in standard (Claude, ChatGPT, VS Code) then
-        need only the address, and each person has their own memories, conversations and runs. The keys keep working
-        beside it.
+        {t("oauth.intro")}
       </p>
       {error && <p className="error-text" role="alert">{error.message}</p>}
       {data && (
         <form onSubmit={(e) => { e.preventDefault(); save.mutate(true); }}>
-          <label htmlFor={`${id}-issuer`}>Issuer (authorization server)</label>
+          <label htmlFor={`${id}-issuer`}>{t("oauth.issuer")}</label>
           <input id={`${id}-issuer`} value={issuer} maxLength={2000} data-testid="oauth-issuer"
+                 // i18n-ignore: an example address
                  placeholder={data.authorization_server && !data.issuer ? data.authorization_server : "https://login.example.com/…"}
                  onChange={(e) => setIssuer(e.target.value)} />
           <p className="muted">
             {data.authorization_server && !issuer.trim()
-              ? <>Empty: the identity provider people sign in to AgentCanvas with ({data.authorization_server}).</>
-              : "The issuer (iss) of the access tokens; it must publish its signing keys."}
+              ? t("oauth.issuerDefault", { server: data.authorization_server })
+              : t("oauth.issuerHint")}
           </p>
-          <label htmlFor={`${id}-audience`}>Audience (optional)</label>
-          <input id={`${id}-audience`} value={audience} maxLength={2000} placeholder="api://agentcanvas"
-                 data-testid="oauth-audience" onChange={(e) => setAudience(e.target.value)} />
+          <label htmlFor={`${id}-audience`}>{t("oauth.audience")}</label>
+          <input id={`${id}-audience`} value={audience} maxLength={2000} data-testid="oauth-audience"
+                 placeholder="api://agentcanvas" // i18n-ignore: an example
+                 onChange={(e) => setAudience(e.target.value)} />
           <p className="muted">
-            Tokens issued for the endpoint&apos;s address are always accepted. Set this when your identity provider
-            issues tokens for a fixed audience instead (Microsoft Entra ID, Okta).
+            {t("oauth.audienceHint")}
           </p>
-          <label htmlFor={`${id}-scopes`}>Required scopes (separated by spaces; empty for none)</label>
+          <label htmlFor={`${id}-scopes`}>{t("oauth.scopes")}</label>
           <input id={`${id}-scopes`} value={scopes} data-testid="oauth-scopes" onChange={(e) => setScopes(e.target.value)} />
           <div className="row gap">
-            <button type="submit" className="small" disabled={save.isPending}>{data.enabled ? "Save" : "Turn on"}</button>
+            <button type="submit" className="small" disabled={save.isPending}>{data.enabled ? t("common.save") : t("oauth.turnOn")}</button>
             {data.enabled && (
-              <button type="button" className="small danger" disabled={save.isPending} onClick={() => save.mutate(false)}>Turn off</button>
+              <button type="button" className="small danger" disabled={save.isPending} onClick={() => save.mutate(false)}>{t("oauth.turnOff")}</button>
             )}
           </div>
           {data.enabled && (
             <>
-              <p className="muted">Register these with your identity provider as the API (resource) the tokens are for:</p>
-              <p id={`${id}-mcp`} className="connect-label">MCP server (resource)</p>
+              <p className="muted">{t("oauth.register")}</p>
+              <p id={`${id}-mcp`} className="connect-label">{t("oauth.mcp")}</p>
               <code className="mono" aria-labelledby={`${id}-mcp`} data-testid="oauth-mcp-resource">{data.mcp_resource}</code>
-              <p id={`${id}-a2a`} className="connect-label">A2A agent (resource)</p>
+              <p id={`${id}-a2a`} className="connect-label">{t("oauth.a2a")}</p>
               <code className="mono" aria-labelledby={`${id}-a2a`}>{data.a2a_resource}</code>
-              <p id={`${id}-agui`} className="connect-label">AG-UI endpoint (resource)</p>
+              <p id={`${id}-agui`} className="connect-label">{t("oauth.agui")}</p>
               <code className="mono" aria-labelledby={`${id}-agui`} data-testid="oauth-ag-ui-resource">{data.ag_ui_resource}</code>
-              <p id={`${id}-api`} className="connect-label">Deployment API: runs/wait and the others (resource)</p>
+              <p id={`${id}-api`} className="connect-label">{t("oauth.api")}</p>
               <code className="mono" aria-labelledby={`${id}-api`} data-testid="oauth-api-resource">{data.api_resource}</code>
-              <p id={`${id}-meta`} className="connect-label">Where clients find the issuer (RFC 9728)</p>
+              <p id={`${id}-meta`} className="connect-label">{t("oauth.metadata")}</p>
               <code className="mono" aria-labelledby={`${id}-meta`}>{data.mcp_metadata}</code>
             </>
           )}
