@@ -110,7 +110,8 @@ back to the backup's commit before its next read.
 ## Recovery point and time
 
 The recovery point (RPO) is how much you may lose; the recovery time (RTO) is how long until people work again.
-These are what each arrangement can reach, measured on small installations; time your own drill.
+These are what each arrangement can reach, measured on small installations; time your own drill. The arrangements
+themselves, with diagrams and Terraform, are in [Reference architectures](reference-architectures.md).
 
 | Arrangement | RPO | RTO | What it takes |
 |---|---|---|---|
