@@ -33,7 +33,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from agentcanvas.storage import blob
+from agentcanvas.storage import blob, s3_files
 
 NAME = re.compile(r"^agentcanvas-\d{8}T\d{6}Z(-[a-z0-9][a-z0-9-]{0,40})?$")
 DUMP, WORKSPACES, MANIFEST = ".dump", ".workspaces.tar.gz", ".manifest.json"
@@ -89,6 +89,7 @@ class Target:
 
     store: blob.BlobStore
     where: str
+    part_bytes: int = s3_files.PART  # a file goes to and from a bucket in parts of this size
 
     async def names(self) -> list[str]:
         """Complete backups (those with a manifest), newest first."""
@@ -122,13 +123,7 @@ class Target:
 
             await asyncio.to_thread(copy)
             return
-        size = path.stat().st_size
-        if size > MAX_SINGLE_PUT:
-            raise BackupError(
-                f"{key} is {size} bytes; a bucket takes at most {MAX_SINGLE_PUT} in one upload: back up to a folder "
-                "(AGENTCANVAS_BACKUP_TARGET=fs) and copy it to the bucket with your own tools"
-            )
-        await self.store.put(key, path.read_bytes())
+        await s3_files.upload(self.bucket, key, path, self.part_bytes)
 
     async def get_file(self, key: str, path: Path) -> None:
         if isinstance(self.store, blob.FsBlobStore):
@@ -140,13 +135,19 @@ class Target:
                 raise blob.BlobMissing(f"fs: no blob '{key}'")
             await asyncio.to_thread(shutil.copyfile, src, path)
             return
-        path.write_bytes(await self.store.get(key))
+        await s3_files.download(self.bucket, key, path, self.part_bytes)
+
+    async def abort_stale(self) -> int:
+        """Remove the parts a killed backup left in the bucket (nothing in a folder)."""
+        return 0 if isinstance(self.store, blob.FsBlobStore) else await s3_files.abort_stale(self.bucket)
+
+    @property
+    def bucket(self) -> blob.S3BlobStore:
+        assert isinstance(self.store, blob.S3BlobStore)
+        return self.store
 
     async def aclose(self) -> None:
         await self.store.aclose()
-
-
-MAX_SINGLE_PUT = 5 * 2**30 - 2**20  # S3's limit for one PUT (5 GiB), less a margin
 
 
 def target_from(settings: Any, to: str | None = None, transport: Any = None) -> Target:

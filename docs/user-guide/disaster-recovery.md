@@ -87,8 +87,21 @@ either restore reads either's backups. It deletes none: remove old ones yourself
 `AgentCanvasBackupFailed` (a backup Job failed) and `AgentCanvasBackupStale` (none succeeded for 26 hours) come
 from kube-state-metrics. Read the failed pod's log (`kubectl logs job/<release>-agentcanvas-backup-<n> --all-containers`):
 `pg_dump` errors are the `dump` container's (a server newer than `backup.image`'s client, a wrong owner password);
-the `backup` container says `backup failed:` and why (a bucket that refuses the credentials, a full volume, a dump
-over the 5 GiB a single bucket upload takes: back up to a volume then).
+the `backup` container says `backup failed:` and why (a bucket that refuses the credentials, a full volume).
+
+### Large databases
+
+Files over 64 MiB go to a bucket in parts, so a dump may be larger than the 5 GiB a bucket takes at once, up to its
+limit for one object (5 TiB). Each part is checked by the store against its MD5 and SHA-256 and sent again when it
+fails; the finished object's size is compared, and a restore checks the whole file against the manifest's sha256. A
+backup that fails removes the parts it sent, and the next one removes those of a backup that was killed more than a
+day ago (the credentials need `s3:AbortMultipartUpload` and `s3:ListBucketMultipartUploads`; a bucket lifecycle rule for
+incomplete multipart uploads does the same and is worth having).
+
+With a large database raise, in Helm, `backup.workSizeLimit` (the dump and the workspaces archive lie there on their way:
+the compressed size of both, and a restore needs the same), `backup.activeDeadlineSeconds` (1 hour: `pg_dump` and the
+upload together) and `restore.activeDeadlineSeconds`; for `migrations.preDump`, helm's `--timeout` too. From a few hundred
+GB on, let your provider's point-in-time recovery be the backup and make the portable one weekly.
 
 ## Restoring
 
