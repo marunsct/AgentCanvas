@@ -342,6 +342,78 @@ jobs:
       - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310  # v5.0.1
       - run: scripts/ci-release.sh
 
+  action:
+    # DEV-7: the GitHub Action (.github/actions/agentcanvas) as a pipeline uses it, against the API with fake models
+    # (agentcanvas.dev.fake_server): pull the project as files, find no drift, validate, test, publish to staging and
+    # promote to prod; then a change to the files is drift (exit 1, the job keeps going) until it is applied.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: [lint]
+    env:
+      AGENTCANVAS_URL: http://127.0.0.1:8765
+      AGENTCANVAS_PROJECT: prj_default
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        with:  # downloads cached across runs, keyed on the API lock and the framework environments' locks
+          enable-cache: true
+          cache-dependency-glob: |
+            apps/api/uv.lock
+            apps/api/framework-locks/*.txt
+      - run: cd apps/api && uv sync --frozen
+      - name: The API with fake models, a workflow, and a token for the action
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/api"
+          cd apps/api
+          DATABASE_URL="sqlite+aiosqlite:///$RUNNER_TEMP/api/agentcanvas.db" AGENTCANVAS_WORKSPACES_DIR="$RUNNER_TEMP/api/workspaces" \
+            AGENTCANVAS_LOG_LEVEL=warning nohup uv run uvicorn agentcanvas.dev.fake_server:app --host 127.0.0.1 --port 8765 \
+            > "$RUNNER_TEMP/api/log.txt" 2>&1 &
+          for _ in $(seq 90); do curl -sf "$AGENTCANVAS_URL/healthz" > /dev/null && break; sleep 1; done
+          curl -sf -X POST "$AGENTCANVAS_URL/v1/projects/prj_default/workflows" -H 'Content-Type: application/json' \
+            -d '{"name": "Support triage", "template": "ticket_triage"}' > /dev/null
+          token=$(curl -sf -X POST "$AGENTCANVAS_URL/v1/me/tokens" -H 'Content-Type: application/json' -d '{"name": "ci"}' | jq -r .token)
+          echo "::add-mask::$token"
+          echo "AGENTCANVAS_TOKEN=$token" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/agentcanvas  # installs the command line from this checkout
+        with: { command: pull project, token: "${{ env.AGENTCANVAS_TOKEN }}" }
+      - id: same
+        uses: ./.github/actions/agentcanvas
+        with: { command: push project --check, install: "false" }
+      - uses: ./.github/actions/agentcanvas
+        with: { command: validate, install: "false" }
+      - uses: ./.github/actions/agentcanvas
+        with: { command: test, install: "false" }
+      - uses: ./.github/actions/agentcanvas
+        with: { command: "publish -w support-triage -e staging --idempotency-key ci-${{ github.run_id }}", install: "false" }
+      - uses: ./.github/actions/agentcanvas
+        with: { command: promote -w support-triage --from staging --to prod, install: "false" }
+      - name: A change to the files
+        run: |
+          printf 'variables:\n  CI_CHECK:\n    "*": one\n' >> project/agentcanvas.yaml
+      - id: drift
+        uses: ./.github/actions/agentcanvas
+        with: { command: push project --check, install: "false", fail-on-error: "false" }
+      - uses: ./.github/actions/agentcanvas
+        with: { command: push project --apply, install: "false" }
+      - id: applied
+        uses: ./.github/actions/agentcanvas
+        with: { command: push project --check, install: "false" }
+      - name: The outputs say what happened
+        env:
+          SAME: ${{ steps.same.outputs.exit-code }}
+          DRIFT: ${{ steps.drift.outputs.exit-code }}
+          DRIFT_OK: ${{ steps.drift.outputs.ok }}
+          DRIFT_FILE: ${{ steps.drift.outputs.result-file }}
+          APPLIED: ${{ steps.applied.outputs.exit-code }}
+        run: |
+          set -euo pipefail
+          test "$SAME" = 0 && test "$DRIFT" = 1 && test "$DRIFT_OK" = false && test "$APPLIED" = 0
+          jq -e '[.plan.items[] | select(.action == "create") | .name] == ["CI_CHECK"]' "$DRIFT_FILE"
+      - name: The API's log
+        if: failure()
+        run: cat "$RUNNER_TEMP/api/log.txt"
+
   export:
     # S16: every template exports to every target; the deploy files lint; each export passes its own tests with its
     # own pinned packages; one is deployed for real with Docker Compose and one on Kubernetes (kind), then checked
