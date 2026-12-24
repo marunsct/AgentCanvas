@@ -321,6 +321,68 @@ CREATE TABLE public.auth_session (
 );
 
 --
+-- Name: channel_binding; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.channel_binding (
+    id character varying NOT NULL,
+    deployment_id character varying NOT NULL,
+    kind text DEFAULT 'slack'::text NOT NULL,
+    enabled boolean DEFAULT true NOT NULL,
+    status text DEFAULT 'new'::text NOT NULL,
+    config jsonb DEFAULT '{}'::jsonb NOT NULL,
+    secret_enc bytea,
+    last_error text,
+    created_by text,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT channel_binding_kind CHECK ((kind = ANY (ARRAY['slack'::text, 'teams'::text]))),
+    CONSTRAINT channel_binding_status CHECK ((status = ANY (ARRAY['new'::text, 'ready'::text, 'error'::text])))
+);
+
+ALTER TABLE ONLY public.channel_binding FORCE ROW LEVEL SECURITY;
+
+--
+-- Name: channel_reply; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.channel_reply (
+    id character varying NOT NULL,
+    org_id character varying NOT NULL,
+    binding_id character varying NOT NULL,
+    run_id character varying,
+    message bytea NOT NULL,
+    status text DEFAULT 'pending'::text NOT NULL,
+    attempts smallint DEFAULT 0 NOT NULL,
+    next_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    last_status integer,
+    last_error text,
+    delivered_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT channel_reply_status CHECK ((status = ANY (ARRAY['pending'::text, 'delivered'::text, 'failed'::text])))
+);
+
+ALTER TABLE ONLY public.channel_reply FORCE ROW LEVEL SECURITY;
+
+--
+-- Name: channel_thread; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.channel_thread (
+    id character varying NOT NULL,
+    binding_id character varying NOT NULL,
+    external_key text NOT NULL,
+    thread_id character varying NOT NULL,
+    channel text NOT NULL,
+    thread_ts text NOT NULL,
+    started_by text NOT NULL,
+    noticed boolean DEFAULT false NOT NULL,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+ALTER TABLE ONLY public.channel_thread FORCE ROW LEVEL SECURITY;
+
+--
 -- Name: connection; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2168,6 +2230,41 @@ ALTER TABLE ONLY public.auth_session
     ADD CONSTRAINT auth_session_token_hash_key UNIQUE (token_hash);
 
 --
+-- Name: channel_binding channel_binding_once; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.channel_binding
+    ADD CONSTRAINT channel_binding_once UNIQUE (deployment_id, kind);
+
+--
+-- Name: channel_binding channel_binding_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.channel_binding
+    ADD CONSTRAINT channel_binding_pkey PRIMARY KEY (id);
+
+--
+-- Name: channel_reply channel_reply_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.channel_reply
+    ADD CONSTRAINT channel_reply_pkey PRIMARY KEY (id);
+
+--
+-- Name: channel_thread channel_thread_once; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.channel_thread
+    ADD CONSTRAINT channel_thread_once UNIQUE (binding_id, external_key);
+
+--
+-- Name: channel_thread channel_thread_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.channel_thread
+    ADD CONSTRAINT channel_thread_pkey PRIMARY KEY (id);
+
+--
 -- Name: connection connection_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3078,6 +3175,30 @@ CREATE INDEX auth_session_idp_sid_idx ON public.auth_session USING btree (idp_si
 CREATE INDEX auth_session_user_idx ON public.auth_session USING btree (user_id);
 
 --
+-- Name: channel_reply_binding_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX channel_reply_binding_idx ON public.channel_reply USING btree (binding_id);
+
+--
+-- Name: channel_reply_due_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX channel_reply_due_idx ON public.channel_reply USING btree (next_at) WHERE (status = 'pending'::text);
+
+--
+-- Name: channel_reply_org_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX channel_reply_org_idx ON public.channel_reply USING btree (org_id);
+
+--
+-- Name: channel_thread_thread_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX channel_thread_thread_idx ON public.channel_thread USING btree (thread_id);
+
+--
 -- Name: connection_name_default; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3865,6 +3986,41 @@ ALTER TABLE ONLY public.audit_outbox
 
 ALTER TABLE ONLY public.auth_session
     ADD CONSTRAINT auth_session_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.app_user(id) ON DELETE CASCADE;
+
+--
+-- Name: channel_binding channel_binding_deployment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.channel_binding
+    ADD CONSTRAINT channel_binding_deployment_id_fkey FOREIGN KEY (deployment_id) REFERENCES public.deployment(id) ON DELETE CASCADE;
+
+--
+-- Name: channel_reply channel_reply_binding_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.channel_reply
+    ADD CONSTRAINT channel_reply_binding_id_fkey FOREIGN KEY (binding_id) REFERENCES public.channel_binding(id) ON DELETE CASCADE;
+
+--
+-- Name: channel_reply channel_reply_org_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.channel_reply
+    ADD CONSTRAINT channel_reply_org_id_fkey FOREIGN KEY (org_id) REFERENCES public.organization(id) ON DELETE CASCADE;
+
+--
+-- Name: channel_thread channel_thread_binding_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.channel_thread
+    ADD CONSTRAINT channel_thread_binding_id_fkey FOREIGN KEY (binding_id) REFERENCES public.channel_binding(id) ON DELETE CASCADE;
+
+--
+-- Name: channel_thread channel_thread_thread_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.channel_thread
+    ADD CONSTRAINT channel_thread_thread_id_fkey FOREIGN KEY (thread_id) REFERENCES public.thread(id) ON DELETE CASCADE;
 
 --
 -- Name: connection connection_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -4924,6 +5080,28 @@ CREATE POLICY agentcanvas_tenant ON public.audit_log USING (((current_setting('a
 CREATE POLICY agentcanvas_tenant ON public.audit_outbox USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR ((org_id)::text = current_setting('matura.tenant_id'::text, true))));
 
 --
+-- Name: channel_binding agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY agentcanvas_tenant ON public.channel_binding USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR (EXISTS ( SELECT 1
+   FROM public.deployment p
+  WHERE ((p.id)::text = (channel_binding.deployment_id)::text)))));
+
+--
+-- Name: channel_reply agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY agentcanvas_tenant ON public.channel_reply USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR ((org_id)::text = current_setting('matura.tenant_id'::text, true))));
+
+--
+-- Name: channel_thread agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY agentcanvas_tenant ON public.channel_thread USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR (EXISTS ( SELECT 1
+   FROM public.channel_binding p
+  WHERE ((p.id)::text = (channel_thread.binding_id)::text)))));
+
+--
 -- Name: connection agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -5498,6 +5676,24 @@ ALTER TABLE public.audit_log ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.audit_outbox ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: channel_binding; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.channel_binding ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: channel_reply; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.channel_reply ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: channel_thread; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.channel_thread ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: connection; Type: ROW SECURITY; Schema: public; Owner: -

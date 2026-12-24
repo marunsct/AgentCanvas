@@ -435,7 +435,7 @@ full OpenAPI reference (production included): [API reference](api.md).
 Once a workflow is published, people who are not developers can use it from a link. Under **Publish › Share & embed**,
 open **Share as an app or a chat widget** under the deployment. (For your own colleagues, **An app for your
 colleagues** above it lists it in their Apps gallery, as a form or a chat: see [Apps](apps.md). When that app is a
-form, the share link shows the same form instead of a chat.)
+form, the share link shows the same form instead of a chat.) To answer people in Slack instead, see [Talk to a deployment from Slack](channels.md).
 
 1. Tick **Anyone with the link can chat with this deployment**. Sharing starts switched off.
 2. Give the page a **Title**, a **Greeting** (the first thing visitors read) and up to six **Suggested questions**
