@@ -165,7 +165,7 @@ describe("a business user's screens in the pseudo-locale", () => {
   it("what waits for someone who only runs apps, and a decision that was refused", async () => {
     const item = (id: string, kind: string, payload: unknown, over = {}) =>
       ({ id, kind, payload, title: d("Refunds"), step: d("Approve"), created_at: now, preview: false, ...over });
-    answers.set("/waiting", [item("w1", "approval", { value: d("80 euros") }, { preview: true }), item("w2", "input", { question: d("Which?") }, { step: null })]);
+    answers.set("/waiting", { items: [item("w1", "approval", { value: d("80 euros") }, { preview: true }), item("w2", "input", { question: d("Which?") }, { step: null })] });
     answers.set("/waiting/w1/decision", new Error(d("the server's own words")));
     show(<WaitingPage />, "/waiting?item=gone");
     const [first] = await screen.findAllByTestId("waiting-item");
@@ -173,7 +173,7 @@ describe("a business user's screens in the pseudo-locale", () => {
     await within(first).findByRole("alert");
     expect(leftovers(document.body, [])).toEqual([]);
     cleanup();
-    answers.set("/waiting", []);
+    answers.set("/waiting", { items: [] });
     show(<WaitingPage />, "/waiting");
     await screen.findByTestId("waiting-empty");
     expect(leftovers(document.body, [])).toEqual([]);

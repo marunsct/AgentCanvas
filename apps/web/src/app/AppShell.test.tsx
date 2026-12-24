@@ -45,7 +45,7 @@ describe("the app bar for someone who only runs apps (HELP-6)", () => {
     const { apiFetch } = await import("../api/client");
     vi.mocked(apiFetch).mockClear();
     vi.mocked(apiFetch).mockImplementation(async (path: string) =>
-      (path === "/waiting" ? [{ id: "i", kind: "approval", title: "Refunds" }] : []) as never);
+      (path === "/waiting" ? { items: [{ id: "i", kind: "approval", title: "Refunds" }], next_cursor: null } : []) as never);
     useMe.setState({ me: me("user", ["apps.use"]), loaded: true });
     shell();
     await waitFor(() => expect(screen.getByTestId("waiting-link").textContent).toBe("Waiting for me1"));

@@ -43,7 +43,7 @@ async def _named(app, api, thread: str = "th_wait", **policy) -> dict:
 async def _list(api) -> list[dict]:
     r = await api.get("/v1/waiting")
     assert r.status_code == 200, r.text
-    return r.json()
+    return r.json()["items"]
 
 
 def _decide(api, item: dict, body: dict = APPROVE):

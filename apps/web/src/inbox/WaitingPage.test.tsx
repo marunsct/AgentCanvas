@@ -19,7 +19,7 @@ let waits: ReturnType<typeof item>[];
 beforeEach(() => {
   waits = [item("a"), item("b", { step: null })];
   api.mockReset();
-  api.mockImplementation(async (path: string) => (path === "/waiting" ? waits : { decided: true }) as never);
+  api.mockImplementation(async (path: string) => (path === "/waiting" ? { items: waits, next_cursor: null } : { decided: true }) as never);
 });
 afterEach(async () => { cleanup(); await setLocale("en"); });
 
@@ -43,7 +43,7 @@ it("lists what names the person, with no link into the workspace, and decides on
 
 it("keeps an item whose decision failed, and says why under it", async () => {
   api.mockImplementation(async (path: string) => {
-    if (path === "/waiting") return waits as never;
+    if (path === "/waiting") return { items: waits, next_cursor: null } as never;
     throw new Error("the server is restarting");
   });
   open();

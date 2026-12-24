@@ -17,7 +17,7 @@ from dataclasses import replace
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -48,6 +48,11 @@ class WaitingItem(BaseModel):
     payload: dict[str, Any] = Field(description="what is asked, as the Inbox shows it")
     created_at: datetime
     preview: bool = Field(description="a test: nothing it leads to is sent")
+
+
+class WaitingPage(BaseModel):
+    items: list[WaitingItem]
+    next_cursor: str | None = Field(description="where the next page starts (none: this is the last)")
 
 
 async def _mine(
@@ -86,17 +91,19 @@ async def _mine(
     return out
 
 
-@router.get("/waiting", response_model=list[WaitingItem])
+@router.get("/waiting", response_model=WaitingPage)
 async def waiting(
     request: Request,
     session: AsyncSession = Depends(get_session),
     settings: Settings = Depends(get_settings_dep),
     user: CurrentUser = Depends(current_user),
-    pages: paging.Pager = paging.pager(100),
-) -> list[WaitingItem]:
+    limit: int = Query(100, ge=1, le=200),
+    cursor: str | None = paging.cursor_query(),
+) -> WaitingPage:
     """The decisions a workflow's step names you for, by your address or a group you are in, newest first. Only what
     you may decide now: what waits for others is not listed, nor how much of it there is."""
-    ids = pages.window(list(await _mine(request, session, settings, user)), lambda i: i)
+    mine = list(await _mine(request, session, settings, user))
+    ids, after = paging.window(mine, limit, cursor, lambda i: i)
     q = (
         select(InterruptTask, WorkflowRow.name, WorkflowRow.draft_ir, Thread.preview)
         .join(Thread, Thread.id == InterruptTask.thread_id)
@@ -104,7 +111,7 @@ async def waiting(
         .where(InterruptTask.id.in_(ids))
     )
     found = {x.id: _item(x, name, ir, preview) for x, name, ir, preview in (await session.execute(q)).all()}
-    return [found[i] for i in ids if i in found]
+    return WaitingPage(items=[found[i] for i in ids if i in found], next_cursor=after)
 
 
 def _item(x: InterruptTask, name: str, ir: dict[str, Any] | None, preview: str | None) -> WaitingItem:
