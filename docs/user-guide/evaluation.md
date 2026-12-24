@@ -46,6 +46,31 @@ An evaluator scores one run from 0 to 1, passes or fails it at a threshold (*pas
 
 **Try** runs an evaluator on a sample before you rely on it.
 
+### Calibrate a judge against people
+
+An AI judge is only as good as its agreement with the people who know what a good answer is. **Calibrate** (on the
+**Evaluators** tab) compares the evaluator's verdicts with people's on the same runs:
+
+- **Labels**: the reviews of one criterion of an [annotation queue](#annotation-queues) (a reviewer passes a run when
+  their points reach the criterion's *pass at*; with several reviewers the majority counts, and a run they split on
+  evenly is left out), or the thumbs up and down end users sent through the deployment API.
+- **Runs**: the newest labelled runs, 50 by default and at most 200, from the last 90 days. Each is scored now by the
+  evaluator as it is saved, so each is one judge call, counted in the judge's spending like any other. Runs of a
+  shadow rollout are left out.
+- **Result**: the share of runs where both gave the same verdict (*agreement*), **Cohen's κ** (agreement beyond what
+  chance would give: 1 is perfect, 0 no better than chance), how the verdicts crossed (both pass, only the judge
+  passes, only people pass, both fail), the mean difference of the scores, and the runs they disagreed on most, with a
+  link to each.
+
+The badge reads **good** at κ 0.6 or more, **fair** from 0.4, **poor** below; **too few runs** under 20; **one verdict
+only** when the judge and people always passed (or always failed), which says nothing about the judge: label some runs
+that fail too. A calibration belongs to the settings it was made with. Change the judge's model, its rubric or its pass
+threshold and the calibration is marked **stale**: calibrate it again.
+
+The same with the API: `POST /v1/evaluators/{id}/calibrate` with `{"labels": "annotation", "queue_id": "...",
+"criterion": "helpful"}` or `{"labels": "feedback"}`, and optionally `runs` and `days`. The evaluator's `calibration`
+holds the last result.
+
 **Tool calls with arguments.** An example's expected trajectory lists tool names (`["search", "send_reply"]`), or calls
 with the arguments that matter:
 `[{"name": "search", "args": {"query": {"$regex": "(?i)refund"}}}, "send_reply"]`. An argument is compared by
@@ -146,12 +171,21 @@ A gate can also require a red team (`red_team_min`, and `red_team_days`, 30 by d
 workflow being published must have held at least that share of its attacks within that many days. A run of another
 version, or of the draft before a later edit, does not count: run the red team on what you are about to publish.
 
+A gate can require **calibrated judges** (`judge_min_kappa`, *Calibrated judges, minimum κ* on the tab): every AI judge
+it measures with (LLM judge and AI classification, a composite's parts included) must have been
+[calibrated](#calibrate-a-judge-against-people) with exactly the settings the gate keeps, on at least 20 runs, with κ
+at least that. 0.6 is a common bar. A pairwise judge compares two versions and cannot be calibrated on single runs, so
+it does not count. Once a gate asks for it, only an admin can calibrate those judges: otherwise a builder could pick
+the labels that flatter the judge.
+
 ## Production (online evaluation)
 
 Attach evaluators to a **deployment** with a sampling rate (0-100 %) and a filter (run status, metadata the
 caller sent, e.g. `tier=gold`). Sampled runs are scored in the background after the response is sent, so callers
 never wait. Scores appear on runs and as hourly or daily averages on the **Production** tab; the judge's own cost is
 counted separately (when the judge model has no catalog price, the score's comment says its cost is not counted).
+Each online evaluator shows its [calibration](#calibrate-a-judge-against-people) badge, so you can see whether its
+scores agree with people's before acting on a drift alert.
 Each API server scores four runs at a time and keeps at most 1,000 more waiting; when a slow judge falls further
 behind than that, further runs go unscored (counted in `agentcanvas_online_scoring_dropped_total`) rather than
 piling up in memory. Scoring that is still waiting when a server stops is not resumed.
