@@ -119,6 +119,8 @@ export function EditorPage() {
   useFirstVisitHelp();
   const copilotRequest = useCopilot((s) => s.request);
   useEffect(() => { if (copilotRequest) { useUi.getState().setPublish(null); setSideTab("copilot"); } }, [copilotRequest]);
+  const sideRequest = useUi((s) => s.side);
+  useEffect(() => { if (sideRequest) setSideTab(sideRequest.tab); }, [sideRequest]);
 
   useEffect(() => () => { stopStreaming(); stopCopilotStream(); useUi.getState().setPublish(null); }, []); // leaving the editor: stop reading streams
   usePresenceChannel(id); // G-4: tell the others this workflow is open here, and hear who else has it

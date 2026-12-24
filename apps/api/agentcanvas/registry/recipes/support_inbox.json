@@ -1,0 +1,44 @@
+{
+  "key": "support_inbox",
+  "title": "Answer a support inbox",
+  "outcome": "Each customer e-mail is checked, sorted and answered with a drafted reply. A person approves every reply before it is sent, and each one is logged in a table.",
+  "icon": "mail",
+  "order": 1,
+  "name": "Support inbox",
+  "template": "event_support_inbox",
+  "skip_files": ["events/"],
+  "questions": [
+    {"id": "source", "kind": "choice", "label": "Where does your support e-mail arrive?", "default": "imap",
+     "options": [
+       {"value": "imap", "label": "A mailbox we read", "help": "Gmail, Outlook or any mailbox with IMAP. New mail is left unread."},
+       {"value": "mailgun", "label": "Mailgun forwards it"},
+       {"value": "sendgrid", "label": "SendGrid forwards it"},
+       {"value": "postmark", "label": "Postmark forwards it"}
+     ]},
+    {"id": "mailbox", "kind": "connection", "label": "Which mailbox?", "connection_kinds": ["imap"], "when": {"source": "imap"},
+     "help": "Add one here if it is not in the list: you need the mail server, the user name and a password."},
+    {"id": "send_from", "kind": "connection", "label": "Send the approved replies from", "connection_kinds": ["smtp"], "required": false,
+     "help": "Leave it empty to send through this server's own mail server."},
+    {"id": "sign_off", "kind": "text", "label": "Sign the replies as", "default": "The support team", "max_length": 80},
+    {"id": "alert_to", "kind": "emails", "label": "Who should hear when it stops working?", "required": false,
+     "help": "E-mail addresses, separated by commas."}
+  ],
+  "set": [
+    {"node": "n_send", "path": "config.connection", "value": "{{ answers.send_from }}"},
+    {"node": "n_send", "path": "config.from_name", "value": "{{ answers.sign_off }}"},
+    {"node": "n_draft", "path": "config.prompt", "replace": ["sign off as \"The support team\"", "sign off as \"{{ answers.sign_off }}\""]}
+  ],
+  "triggers": [
+    {"kind": "email", "config": {
+      "source": "{{ answers.source }}",
+      "connection_id": "{{ answers.mailbox.id }}",
+      "input_mapping": {"subject": "{{ body.subject }}", "email": "{{ body.text }}", "sender": "{{ body.from }}", "message_id": "{{ body.message_id }}"}
+    }}
+  ],
+  "alerts": {"to": "alert_to", "events": ["failure", "could_not_start"]},
+  "tests": [
+    {"name": "the sample e-mail waits for approval", "expect": {"status": "interrupted"},
+     "input": {"subject": "Charged twice for order AB-482913", "email": "Hi,\n\nI was charged twice for order AB-482913 this morning. Please refund the second payment.\n\nThanks,\nJane", "sender": "jane.doe@example.com", "message_id": "<c4f1@mail.example.com>"}}
+  ],
+  "notes": ["Replies wait in the Inbox until someone approves them: nothing is sent on its own."]
+}

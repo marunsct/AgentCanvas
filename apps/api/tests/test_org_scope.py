@@ -197,6 +197,8 @@ CHILD_PARAMS = {
     "token": "a share link's or an export link's token: public routes, the token is the capability (S23, E-7)",
     "export_id": "an organisation export looked up within the caller's organisation (E-7)",
     "page": "a page of the user guide shipped with the server, the same for every organisation",
+    "recipe_key": "an outcome wizard shipped with the server, the same for every organisation (HELP-8)",
+    "check_id": "a Go-live check of {wf_id}, which is checked first (HELP-8)",
     "session_id": "an editor tab of {wf_id} (G-4): only the caller's own rows of that workflow are removed",
     "checkpoint_id": "a checkpoint read from {thread_id}'s own saved state",
     "member_id": "a project member looked up within {project_id} (E-10)",

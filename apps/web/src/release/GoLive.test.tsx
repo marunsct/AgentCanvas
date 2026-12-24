@@ -1,0 +1,79 @@
+// @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const apiFetch = vi.hoisted(() => vi.fn());
+const editor = vi.hoisted(() => ({ dispatch: vi.fn(), flush: vi.fn(async () => {}), select: vi.fn() }));
+vi.mock("../api/client", () => ({ ApiError: class extends Error {}, apiFetch }));
+vi.mock("../api/session", () => ({ useCan: () => true }));
+vi.mock("../editor/store", () => {
+  const useEditor = (pick: (s: unknown) => unknown) => pick({ wf: { id: "wf_1" } });
+  useEditor.getState = () => editor;
+  return { useEditor };
+});
+
+const EDIT = { op: "UpdateSettings", patch: { budget: { daily_max_cost_usd: 10 } } };
+const checks = (trigger: "todo" | "ok") => ({
+  workflow_id: "wf_1", ready: false, done: trigger === "ok" ? 3 : 2, total: 5,
+  checks: [
+    { id: "model", title: "The AI model answers", status: "ok", why: "claude-haiku-5-5 answered." },
+    { id: "sample_run", title: "A sample run worked", status: "todo", why: "Nothing has run yet.", fix: { kind: "open", label: "Run the sample", to: "run" } },
+    { id: "spend_cap", title: "A spending limit", status: "warn", why: "Nothing stops a runaway loop.", fix: { kind: "edit", label: "Limit it to 10 USD a day", edit: EDIT } },
+    { id: "published", title: "Published", status: "todo", why: "Not published yet.", fix: { kind: "open", label: "Publish it", to: "publish:api" } },
+    { id: "trigger", title: "Something starts it", status: trigger, why: trigger === "ok" ? "The form is on." : "The form is off.",
+      fix: { kind: "action", label: "Turn the form on" } },
+  ],
+});
+apiFetch.mockImplementation(async (path: string, init?: { method?: string }) => {
+  if (path.endsWith("/go-live/trigger/fix") && init?.method === "POST") return checks("ok");
+  if (path.endsWith("/go-live")) return checks("todo");
+  return {};
+});
+
+const { GoLive } = await import("./GoLive");
+const { useUi } = await import("../editor/ui");
+
+afterEach(() => { cleanup(); apiFetch.mockClear(); editor.dispatch.mockClear(); useUi.setState({ publish: null, side: null }); });
+
+function renderIt() {
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter><Routes><Route path="*" element={<GoLive wfId="wf_1" />} /></Routes></MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+describe("the Go-live checklist (HELP-8)", () => {
+  it("says what is left, why, and offers one fix for each", async () => {
+    renderIt();
+    expect((await screen.findByTestId("go-live-left")).textContent).toContain("2 of 5 done");
+    expect(screen.getByTestId("go-live-model").textContent).toContain("answered");
+    expect(screen.queryByTestId("go-live-fix-model")).toBeNull(); // done: nothing to do
+    expect(screen.getByTestId("go-live-fix-trigger").textContent).toBe("Turn the form on");
+  });
+
+  it("does an action fix on the server and shows the new list", async () => {
+    renderIt();
+    await act(async () => { fireEvent.click(await screen.findByTestId("go-live-fix-trigger")); });
+    expect(apiFetch).toHaveBeenCalledWith("/workflows/wf_1/go-live/trigger/fix", { method: "POST" });
+    expect((await screen.findByTestId("go-live-left")).textContent).toContain("3 of 5 done");
+  });
+
+  it("makes the spending limit an editor change that undo takes back", async () => {
+    renderIt();
+    await act(async () => { fireEvent.click(await screen.findByTestId("go-live-fix-spend_cap")); });
+    expect(editor.dispatch).toHaveBeenCalledWith([EDIT]);
+    expect(editor.flush).toHaveBeenCalled();
+  });
+
+  it("opens where the rest is done: a Publish tab or the Run panel", async () => {
+    renderIt();
+    fireEvent.click(await screen.findByTestId("go-live-fix-published"));
+    expect(useUi.getState().publish).toBe("api");
+    fireEvent.click(screen.getByTestId("go-live-fix-sample_run"));
+    expect(useUi.getState().side?.tab).toBe("run");
+    expect(useUi.getState().publish).toBeNull(); // the drawer closes over the panel it opens
+  });
+});

@@ -18,7 +18,13 @@ WEB = ROOT / "apps" / "web" / "src"
 EVERYWHERE = [r"\bstate channels?\b", r"\+ Channel\b", r"\bJinja\b"]
 # the pages and texts a first-time user meets: no JSON, no channels (Slack's and Teams' are fine), no reducers
 BEGINNER = [*EVERYWHERE, r"\bJSON\b", r"(?<!Slack )(?<!Teams )\bchannels?\b", r"\breducers?\b", r"\bpayloads?\b"]
-IN_APP = [WEB / "help" / "HelpDrawer.tsx", WEB / "tutor" / "steps.ts", WEB / "inspector" / "StateDesigner.tsx"]
+IN_APP = [
+    WEB / "help" / "HelpDrawer.tsx",
+    WEB / "tutor" / "steps.ts",
+    WEB / "inspector" / "StateDesigner.tsx",
+    WEB / "app" / "wizards" / "WizardsPage.tsx",  # the outcome wizards and the Go-live checklist (HELP-8)
+    WEB / "release" / "GoLive.tsx",
+]
 
 
 def _found(text: str, words: list[str]) -> list[str]:

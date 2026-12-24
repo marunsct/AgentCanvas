@@ -1,0 +1,97 @@
+{
+  "key": "approve_requests",
+  "title": "Approve requests",
+  "outcome": "Colleagues ask for something on a form. An AI sums up each request against your rules, a person approves or declines it, and the requester gets an e-mail with the decision. Every request is logged in a table.",
+  "icon": "check",
+  "order": 4,
+  "name": "Request approvals",
+  "questions": [
+    {"id": "form_title", "kind": "text", "label": "What is the form called?", "default": "Ask for approval", "max_length": 120},
+    {"id": "rules", "kind": "text", "long": true, "max_length": 2000, "label": "What should the approver check?",
+     "default": "Up to 500 EUR is fine when it is for work. Anything more needs a reason and a manager's yes."},
+    {"id": "approvers", "kind": "members", "label": "Who approves the requests?", "required": false,
+     "help": "Members of your organisation, by e-mail address. Leave it empty to let anyone who answers the Inbox decide."},
+    {"id": "send_from", "kind": "connection", "label": "Send the decisions from", "connection_kinds": ["smtp"], "required": false,
+     "help": "Leave it empty to send through this server's own mail server."},
+    {"id": "alert_to", "kind": "emails", "label": "Who should hear when it stops working?", "required": false}
+  ],
+  "workflow": {
+    "ir_version": "1.1",
+    "id": "rcp_approve_requests",
+    "name": "Request approvals",
+    "description": "A request from the form is checked for prompt injection and summed up against your rules; a person approves or declines it in the Inbox, the requester gets an e-mail with the decision and the request is added to the Requests table. Test runs only show the e-mail they would send.",
+    "state": {"channels": [
+      {"name": "name", "io": "in", "description": "Who asks"},
+      {"name": "email", "io": "in", "description": "Their e-mail address: the decision goes there"},
+      {"name": "request", "io": "in", "description": "What they need, and why"},
+      {"name": "amount", "io": "in", "default": "", "description": "What it costs (optional)"},
+      {"name": "suspicious", "type": {"type": "boolean"}, "description": "True when the request tries to give the AI instructions"},
+      {"name": "summary", "io": "out", "description": "The summary the approver reads"},
+      {"name": "approved", "type": {"type": "boolean"}, "io": "out", "description": "The decision"},
+      {"name": "decision_sent", "io": "out", "description": "What the decision e-mail did (a test run only says what it would send)"},
+      {"name": "logged", "io": "out"},
+      {"name": "status", "io": "out"}
+    ]},
+    "resources": [
+      {"id": "r_model", "type": "model.chat", "name": "summary_model", "config": {"model": "anthropic:claude-haiku-5-5"}}
+    ],
+    "nodes": [
+      {"id": "n_injection", "type": "guard.injection", "name": "check_for_injection", "label": "Check for prompt injection",
+       "config": {"input": "request", "on_fail": "flag", "flag_output": "suspicious"}},
+      {"id": "n_check", "type": "core.router", "name": "check_request", "label": "Safe to read?",
+       "config": {"cases": [{"when": "state.suspicious == true", "route": "held"}], "default": "ok"}},
+      {"id": "n_hold", "type": "core.set", "name": "hold_request", "label": "Hold it",
+       "config": {"values": {"status": "held: possible prompt injection"}}},
+      {"id": "n_summary", "type": "core.llm", "name": "sum_up", "label": "Sum up the request",
+       "policies": {"retry": {"max_attempts": 3}, "timeout": {"run_timeout": 60}},
+       "config": {"prompt": "Sum up this request for the person who approves it, in at most five short lines: who asks, what for, what it costs, and whether it fits these rules. Say clearly when something the rules need is missing. Do not decide yourself.\n\nRules:\n{{ answers.rules }}\n\nFrom: {{ state.name }} <{{ state.email }}>\nRequest: {{ state.request }}\nCost: {{ state.amount or \"not given\" }}", "output": "summary"}},
+      {"id": "n_approve", "type": "core.approval", "name": "decide", "label": "Approve or decline",
+       "config": {"show": "summary", "output": "approved"}},
+      {"id": "n_gate", "type": "core.router", "name": "approved_gate", "label": "Approved?",
+       "config": {"cases": [{"when": "state.approved == true", "route": "yes"}], "default": "no"}},
+      {"id": "n_yes", "type": "action.email", "name": "tell_approved", "label": "Tell them: approved",
+       "config": {"to": "{{ state.email }}", "subject": "Your request was approved", "body": "Hello {{ state.name }},\n\nyour request was approved:\n\n{{ state.request }}\n\nThis message was sent automatically.", "output": "decision_sent"}},
+      {"id": "n_no", "type": "action.email", "name": "tell_declined", "label": "Tell them: declined",
+       "config": {"to": "{{ state.email }}", "subject": "Your request was declined", "body": "Hello {{ state.name }},\n\nyour request was declined:\n\n{{ state.request }}\n\nAsk the approver if you would like to know more. This message was sent automatically.", "output": "decision_sent"}},
+      {"id": "n_log", "type": "action.add_row", "name": "log_request", "label": "Add to the Requests table",
+       "config": {"table": "Requests", "values": {"name": "{{ state.name }}", "email": "{{ state.email }}", "request": "{{ state.request }}", "amount": "{{ state.amount }}", "approved": "{{ state.approved }}"}, "output": "logged"}}
+    ],
+    "edges": [
+      {"id": "e1", "kind": "flow", "source": {"node": "START"}, "target": {"node": "n_injection"}},
+      {"id": "e2", "kind": "flow", "source": {"node": "n_injection"}, "target": {"node": "n_check"}},
+      {"id": "e3", "kind": "flow", "source": {"node": "n_check", "port": "route:held"}, "target": {"node": "n_hold"}},
+      {"id": "e4", "kind": "flow", "source": {"node": "n_hold"}, "target": {"node": "END"}},
+      {"id": "e5", "kind": "flow", "source": {"node": "n_check", "port": "route:ok"}, "target": {"node": "n_summary"}},
+      {"id": "e6", "kind": "flow", "source": {"node": "n_summary"}, "target": {"node": "n_approve"}},
+      {"id": "e7", "kind": "flow", "source": {"node": "n_approve"}, "target": {"node": "n_gate"}},
+      {"id": "e8", "kind": "flow", "source": {"node": "n_gate", "port": "route:yes"}, "target": {"node": "n_yes"}},
+      {"id": "e9", "kind": "flow", "source": {"node": "n_gate", "port": "route:no"}, "target": {"node": "n_no"}},
+      {"id": "e10", "kind": "flow", "source": {"node": "n_yes"}, "target": {"node": "n_log"}},
+      {"id": "e11", "kind": "flow", "source": {"node": "n_no"}, "target": {"node": "n_log"}},
+      {"id": "e12", "kind": "flow", "source": {"node": "n_log"}, "target": {"node": "END"}},
+      {"id": "w1", "kind": "wiring", "source": {"node": "r_model"}, "target": {"node": "n_summary", "port": "model"}}
+    ],
+    "metadata": {"gallery": {"sample_input": {"name": "Sam Lee", "email": "sam@example.com", "request": "A second monitor for working from home", "amount": "180 EUR"}}}
+  },
+  "set": [
+    {"node": "n_approve", "path": "config.approvers.people", "value": "{{ answers.approvers }}"},
+    {"node": "n_yes", "path": "config.connection", "value": "{{ answers.send_from }}"},
+    {"node": "n_no", "path": "config.connection", "value": "{{ answers.send_from }}"}
+  ],
+  "triggers": [
+    {"kind": "form", "config": {
+      "title": "{{ answers.form_title }}",
+      "description": "Say what you need and why. You get an e-mail once it is decided.",
+      "fields": ["name", "email", "request", "amount"],
+      "labels": {"name": "Your name", "email": "Your e-mail address", "request": "What do you need, and why?", "amount": "What does it cost? (optional)"},
+      "submit_label": "Ask for approval",
+      "success_message": "Thank you. You will get an e-mail once your request is decided."
+    }}
+  ],
+  "alerts": {"to": "alert_to", "events": ["failure"]},
+  "tests": [
+    {"name": "a request waits for a decision", "expect": {"status": "interrupted"},
+     "input": {"name": "Sam Lee", "email": "sam@example.com", "request": "A second monitor for working from home", "amount": "180 EUR"}}
+  ],
+  "notes": ["The decision e-mails quote the request and say nothing an AI wrote: the summary is only for the approver."]
+}

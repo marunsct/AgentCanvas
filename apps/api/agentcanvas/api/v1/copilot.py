@@ -388,13 +388,20 @@ async def _start_turn(
             for kb, documents, chunks in rows
         ]  # fmt: skip
 
+    async def go_live_list() -> dict[str, Any]:  # the stream outlives this request's session
+        from agentcanvas.api.v1.recipes import _checklist, _email
+
+        async with db.sessionmaker() as s:
+            out = await _checklist(request, s, settings, wf_id, await _email(s, user))
+        return out.model_dump(mode="json")
+
     await remote.fresh(project_id)  # the Copilot reads the workspace's code
     ctx = ToolContext(
         workflow=view.workflow, registry=registry, templates=templates, validate=validate, brief=conv.brief,
         runs=runs, run_finder=RunFinder(request.app.state.run_search, project_id),
         secret_names=sorted(request.app.state.projects.secrets.get(project_id, {})),
         allow_real_runs=body.allow_real_runs, workspace=request.app.state.projects.workspace(project_id),
-        knowledge=knowledge_bases,
+        knowledge=knowledge_bases, go_live=go_live_list,
     )  # fmt: skip
     carry_pending(ctx, list(conv.proposals or []))
     factory = getattr(request.app.state, "resources_factory", None)

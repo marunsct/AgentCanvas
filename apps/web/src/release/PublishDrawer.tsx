@@ -12,6 +12,7 @@ import { AgentSpecExport } from "./AgentSpec";
 import { AppSection } from "./AppSection";
 import { ChannelsSection } from "./ChannelsSection";
 import { ExportSection } from "./ExportSection";
+import { GoLive } from "./GoLive";
 import { NotifySection } from "./NotifySection";
 import { PublishSection } from "./PublishSection";
 import { ShareSection } from "./ShareSection";
@@ -71,6 +72,7 @@ export function PublishDrawer() {
         <span className="muted small">{wf.name}</span>
         <button type="button" className="link publish-close" onClick={close} aria-label="close Publish">✕</button>
       </div>
+      <GoLive wfId={wf.id} />
       <TabList prefix="publish" label="Publish" value={tab} onChange={(t) => useUi.getState().setPublish(t)} tabs={TABS} />
       <TabPanel prefix="publish" id={tab} className="publish-drawer-body">
         {tab === "api" && <PublishSection wfId={wf.id} />}

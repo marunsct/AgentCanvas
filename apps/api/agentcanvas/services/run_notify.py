@@ -245,6 +245,35 @@ def check_target(channel: str, to: list[str], url: str | None, settings: Setting
     return {"url": url}, urlsplit(url).hostname or ""
 
 
+async def add_email_rule(
+    session: AsyncSession,
+    keyring: Keyring,
+    settings: Settings,
+    org_id: str,
+    workflow_id: str,
+    events: list[str],
+    to: list[str],
+    created_by: str | None,
+    fields: list[str] | None = None,
+    note: str = "",
+) -> RunNotifyRule:
+    """A new e-mail rule of the workflow (an outcome wizard's, or the Go-live checklist's "send failures to me"),
+    added to the session; the caller commits. 422 when the addresses cannot be used; 409 without a mail server."""
+    from agentcanvas.errors import Conflict
+
+    if not notifier.smtp_ready(settings):
+        raise Conflict("this server has no mail server: ask its operator to set AGENTCANVAS_SMTP_HOST and _FROM")
+    target, hint = check_target("email", to, None, settings)
+    f = await keyring.fernet(session, org_id)
+    row = RunNotifyRule(
+        id=new_id("rnr"), workflow_id=workflow_id, created_by=created_by, events=list(dict.fromkeys(events)),
+        channel="email", target=f.encrypt(json.dumps(target).encode()), target_hint=hint, consecutive=1,
+        template={"fields": list(dict.fromkeys(fields or [])), "note": note.strip()}, enabled=True,
+    )  # fmt: skip
+    session.add(row)
+    return row
+
+
 # ----------------------------------------------------------------------------------------------------- job ---
 class RunNotifyJob(OutboxJob):
     """Queues result messages and failure alerts as runs end, and delivers them, on every server."""

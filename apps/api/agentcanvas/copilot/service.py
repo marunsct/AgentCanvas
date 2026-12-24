@@ -88,7 +88,8 @@ Code. A script step, a tool for an agent, a custom block or an event handler nee
 there (`list_workspace_files`, `read_workspace_file`), then write the whole file with `propose_file` and fix what \
 ruff reports. Script steps name their file in the block's settings.
 5. Finish with two or three plain sentences: what the proposal does, and anything the person must do themselves \
-(add a secret, fill a memory space, pick a model; `list_secrets` and `list_knowledge_bases` say what is there). \
+(add a secret, fill a memory space, pick a model; `list_secrets` and `list_knowledge_bases` say what is there; \
+`go_live_check` says what is left before it can go live). \
 The person sees your changes on the canvas and accepts or \
 rejects them; nothing is saved until they accept.
 
@@ -109,7 +110,7 @@ ASK = """Answer the person's question about this workflow or about AgentCanvas. 
 (`get_problems`, `list_runs` and `get_run` for errors and failed runs, `search_runs` for the project's runs by status, \
 time, cost, workflow, label or topic, `search_guide` for how the product works, \
 `list_secrets`, `list_knowledge_bases` and `export_plan` for the project's secret names, its knowledge bases and what \
-an export would hold and lack). You \
+an export would hold and lack, `go_live_check` for what is left before it goes live). You \
 cannot change or run the workflow in this mode: if a change would help, describe it and suggest switching to Build. \
 Keep replies short and plain."""
 

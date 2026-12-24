@@ -1,0 +1,227 @@
+"""HELP-8 outcome wizards: a few plain questions make a workflow that does the job, with its trigger (switched off),
+its alert and result rules and a saved test, all of it or nothing; the workflow validates clean and its sample runs
+with demo models (no model server is ever called)."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+from sqlalchemy import func, select
+from test_templates import demo_resources
+
+from agentcanvas.db.models import RunNotifyRule, TestCase, Trigger, WorkflowRow
+from agentcanvas.errors import InvalidInput
+from agentcanvas.services import recipes
+from agentcanvas.services.testcases import TestCaseService
+from agentcanvas.services.workflows import list_templates
+
+P = "/v1/projects/prj_default"
+CONN = f"{P}/action-connections"
+MAILBOX = {"name": "Support mailbox", "kind": "imap", "config": {"host": "imap.example.com", "username": "me"},
+           "secret": {"password": "pw"}}  # fmt: skip
+SMTP = {"name": "Support mail", "kind": "smtp", "config": {"host": "smtp.example.com", "port": 587,
+        "username": "support", "from": "support@example.com"}, "secret": {"password": "pw"}}  # fmt: skip
+SLACK = {"name": "Team channel", "kind": "slack_webhook", "secret": {"url": "https://hooks.slack.com/services/T0/B0/x"}}
+KEYS = ["support_inbox", "docs_answers", "morning_report", "approve_requests", "form_submissions"]
+OUTSIDE_TEXT = ("email", "form", "webhook")  # triggers that take text from outside
+
+
+@pytest.fixture
+def smtp_server(app):
+    """A server with a mail server set up (nothing is sent: rules are only made)."""
+    app.state.settings = app.state.settings.model_copy(update={"smtp_host": "smtp.test", "smtp_from": "ac@test"})
+
+
+async def _connections(api) -> dict[str, str]:
+    out = {}
+    for body in (MAILBOX, SMTP, SLACK):
+        r = await api.post(CONN, json=body)
+        assert r.status_code == 201, r.text
+        out[body["kind"]] = r.json()["id"]
+    return out
+
+
+async def _answers(app, api, key: str) -> dict:
+    conns = await _connections(api)
+    if key == "support_inbox":
+        return {"mailbox": conns["imap"], "send_from": conns["smtp"], "sign_off": "Acme support",
+                "alert_to": "ops@example.com"}  # fmt: skip
+    if key == "docs_answers":
+        assert (await api.post(f"{P}/knowledge", json={"sample": "handbook"})).status_code == 201
+        return {"knowledge_base": "handbook", "where": "slack", "alert_to": ["ops@example.com"]}
+    if key == "morning_report":
+        return {"time": "07:30", "timezone": "Europe/Berlin", "post_to": conns["slack_webhook"]}
+    if key == "approve_requests":
+        return {"approvers": "boss@example.com", "send_from": conns["smtp"], "rules": "Up to 100 EUR is fine."}
+    return {"results_to": "sales@example.com", "alert_to": "ops@example.com"}
+
+
+def test_every_recipe_loads_and_asks_plain_questions():
+    assert list(recipes.all_recipes()) == KEYS and recipes.validate_all() == []
+    for r in recipes.all_recipes().values():
+        assert 3 <= len(r.questions) <= 6, r.key
+        words = " ".join([r.title, r.outcome, *r.notes, *(f"{q.label} {q.help}" for q in r.questions)])
+        for jargon in ("JSON", "Jinja", "{{", "state.", "state channel", "cron", "IR ", "regex"):
+            assert jargon not in words, (r.key, jargon)
+
+
+@pytest.mark.parametrize("key", KEYS)
+def test_a_recipe_takes_outside_text_only_behind_an_injection_check(key):
+    """A workflow that reads e-mail, a form, a webhook or people's questions checks for prompt injection first."""
+    r = recipes.recipe(key)
+    answers = {q.id: (q.default if q.kind != "connection" else {"id": "acn_1", "name": "Conn", "kind": "smtp"})
+               for q in r.questions}  # fmt: skip
+    answers = {k: v for k, v in answers.items() if v is not None}
+    if r.question("knowledge_base"):
+        answers["knowledge_base"] = "handbook"
+    if r.question("time"):
+        answers["time"] = {"hour": 8, "minute": 0, "text": "08:00"}
+    doc = recipes.build(r, answers, list_templates_doc(r))
+    outside = any(t.kind in OUTSIDE_TEXT for t in r.triggers) or r.share is not None
+    first = [e["target"]["node"] for e in doc["edges"] if e["source"]["node"] == "START"]
+    types = {n["id"]: n["type"] for n in doc["nodes"]}
+    assert not outside or [types[n] for n in first] == ["guard.injection"], (key, first)
+
+
+def list_templates_doc(r: recipes.Recipe) -> dict | None:
+    from agentcanvas.settings import Settings
+
+    return list_templates(Settings(env="test")).get(r.template) if r.template else None
+
+
+def test_answers_fill_settings_and_leave_out_what_was_not_given():
+    answers = {"a": {"id": "acn_1", "name": "Mail", "kind": "smtp"}, "t": {"hour": 7, "minute": 5, "text": "07:05"},
+               "who": ["x@example.com"], "none": None}  # fmt: skip
+    given = {
+        "connection": "{{ answers.a }}", "id": "{{ answers.a.id }}",
+        "cron": "{{ answers.t.minute }} {{ answers.t.hour }} * * *", "people": "{{ answers.who }}",
+        "gone": "{{ answers.none }}", "text": "Hi {{ answers.none }}!", "kept": "{{ state.x }}",
+    }  # fmt: skip
+    got = recipes.fill(given, answers)
+    assert got == {"connection": "Mail", "id": "acn_1", "cron": "5 7 * * *", "people": ["x@example.com"],
+                   "text": "Hi !", "kept": "{{ state.x }}"}  # fmt: skip
+
+
+def test_answers_are_checked_against_the_project():
+    r = recipes.recipe("support_inbox")
+    project = recipes.Project(connections=[{"id": "acn_m", "name": "Box", "kind": "imap"},
+                                           {"id": "acn_s", "name": "Out", "kind": "smtp"}])  # fmt: skip
+    ok = recipes.check_answers(r, {"mailbox": "acn_m", "alert_to": "a@example.com, b@example.com"}, project)
+    assert ok["mailbox"]["name"] == "Box" and ok["alert_to"] == ["a@example.com", "b@example.com"]
+    assert ok["source"] == "imap" and ok["sign_off"] == "The support team"  # defaults
+    # a mail service posts the e-mail: the mailbox question is not asked, and its answer is left out
+    assert "mailbox" not in recipes.check_answers(r, {"source": "postmark", "mailbox": "acn_m"}, project)
+    for bad, why in (
+        ({"mailbox": "acn_s"}, "not the right kind"),
+        ({"mailbox": "acn_other"}, "project's connections"),
+        ({}, "Which mailbox"),
+        ({"mailbox": "acn_m", "sign_off": "{{ state.secret }}"}, "curly-brace"),
+        ({"mailbox": "acn_m", "alert_to": "nobody"}, "not an e-mail address"),
+        ({"mailbox": "acn_m", "colour": "red"}, "no such question"),
+        ({"mailbox": "acn_m", "source": "carrier pigeon"}, "choose one of"),
+    ):
+        with pytest.raises(InvalidInput, match=why):
+            recipes.check_answers(r, bad, project)
+    with pytest.raises(InvalidInput, match="time zone"):
+        recipes.check_answers(recipes.recipe("morning_report"), {"timezone": "Mars/Olympus", "post_to": "x"}, project)
+
+
+@pytest.mark.parametrize("key", KEYS)
+async def test_a_wizard_makes_a_workflow_that_validates_clean_and_runs_its_sample(app, api_client, smtp_server, key):
+    answers = await _answers(app, api_client, key)
+    r = await api_client.post(f"{P}/recipes/{key}/apply", json={"answers": answers})
+    assert r.status_code == 201, r.text
+    out = r.json()
+    wf = (await api_client.get(f"/v1/workflows/{out['workflow_id']}")).json()
+    bad = [d for d in wf["diagnostics"] if d["severity"] == "error" or d["code"] in ("W130", "W131", "W132")]
+    assert not bad, bad
+    assert wf["ir"]["metadata"]["recipe"]["key"] == key and out["test_id"] and not out["skipped"]
+    async with app.state.db.sessionmaker() as s:
+        triggers = (await s.scalars(select(Trigger).where(Trigger.workflow_id == out["workflow_id"]))).all()
+        rules = (await s.scalars(select(RunNotifyRule).where(RunNotifyRule.workflow_id == out["workflow_id"]))).all()
+    wanted = recipes.recipe(key)
+    assert [t.enabled for t in triggers] == [False] * min(1, len(wanted.triggers)), "made switched off"
+    assert len(rules) == len([x for x in (wanted.alerts, wanted.results) if x and answers.get(x.to)])
+    nodes = {n["id"]: n for n in wf["ir"]["nodes"]}
+    if key == "support_inbox":
+        assert triggers[0].kind == "email" and triggers[0].config["connection_id"] == answers["mailbox"]
+        assert triggers[0].config["input_mapping"]["sender"] == "{{ body.from }}"
+        assert (
+            nodes["n_send"]["config"]["connection"] == "Support mail"
+            and "Acme support" in nodes["n_draft"]["config"]["prompt"]
+        )
+        assert not [p for p in out["made"] if "events/" in p]
+        assert not app.state.projects.workspace("prj_default").resolve(
+            f"events/{out['workflow_id'].lower()}_email.py").exists()  # fmt: skip
+    if key == "morning_report":
+        assert triggers[0].config["schedule"] == "30 7 * * 1-5" and triggers[0].config["timezone"] == "Europe/Berlin"
+        assert (
+            nodes["n_post"]["config"]["connection"] == "Team channel" and len(triggers) == 1
+        )  # the template's own went
+    if key == "approve_requests":
+        assert nodes["n_approve"]["config"]["approvers"] == {"people": ["boss@example.com"]}
+        assert "Up to 100 EUR is fine." in nodes["n_summary"]["config"]["prompt"]
+        assert out["trigger"]["form_url"].startswith("/f/fm_")
+    # the sample, keyless: demo models answer, the project's sample knowledge base is searched
+    demo = demo_resources(app)
+    if key == "docs_answers":
+        demo.knowledge = app.state.projects.knowledge.for_project("prj_default")
+    app.state.resources_factory = lambda thread_id, wf: demo
+    ran = await api_client.post(f"/v1/workflows/{out['workflow_id']}/test-cases/run", json={"ids": [out["test_id"]]})
+    assert ran.status_code == 200, ran.text
+    assert ran.json()["passed"] == 1, ran.json()
+
+
+async def test_a_webhook_wizard_shows_its_secret_address_once(app, api_client):
+    r = await api_client.post(f"{P}/recipes/form_submissions/apply", json={"answers": {"source": "webhook"}})
+    assert r.status_code == 201, r.text
+    t = r.json()["trigger"]
+    assert t["kind"] == "webhook" and t["secret_url"].startswith(f"/v1/hooks/{t['id']}/") and not t["enabled"]
+    listed = (await api_client.get(f"/v1/workflows/{r.json()['workflow_id']}/triggers")).text
+    assert t["secret"] not in listed
+
+
+async def test_without_a_mail_server_alerts_are_skipped_and_said(app, api_client):
+    r = await api_client.post(f"{P}/recipes/form_submissions/apply", json={"answers": {"alert_to": "ops@example.com"}})
+    assert r.status_code == 201, r.text
+    assert r.json()["skipped"] and "no mail server" in r.json()["skipped"][0]
+
+
+async def test_a_wizard_makes_all_of_it_or_nothing(app, api_client, smtp_server, monkeypatch):
+    async def broken(self, *a, **kw):
+        raise InvalidInput("the test case store is down")
+
+    monkeypatch.setattr(TestCaseService, "add", broken)
+    async with app.state.db.sessionmaker() as s:
+        before = await s.scalar(select(func.count()).select_from(WorkflowRow))
+    r = await api_client.post(f"{P}/recipes/approve_requests/apply", json={"answers": {"alert_to": "ops@example.com"}})
+    assert r.status_code == 422 and "store is down" in r.text
+    async with app.state.db.sessionmaker() as s:
+        assert await s.scalar(select(func.count()).select_from(WorkflowRow)) == before
+        for table in (Trigger, RunNotifyRule, TestCase):
+            assert await s.scalar(select(func.count()).select_from(table)) == 0, table
+
+
+async def test_applying_twice_with_one_key_makes_one_workflow(app, api_client):
+    headers = {"Idempotency-Key": "wizard-1f2e"}
+    body = {"answers": {"form_title": "Office requests"}}
+    first = await api_client.post(f"{P}/recipes/approve_requests/apply", json=body, headers=headers)
+    again = await api_client.post(f"{P}/recipes/approve_requests/apply", json=body, headers=headers)
+    assert first.status_code == again.status_code == 201
+    assert (
+        again.json()["workflow_id"] == first.json()["workflow_id"] and again.headers["Idempotency-Replayed"] == "true"
+    )
+    async with app.state.db.sessionmaker() as s:
+        names = (await s.scalars(select(WorkflowRow.name).where(WorkflowRow.name == "Request approvals"))).all()
+    assert names == ["Request approvals"]
+
+
+async def test_the_wizards_are_listed_with_what_they_make(api_client):
+    listed = (await api_client.get("/v1/recipes")).json()
+    assert [x["key"] for x in listed] == KEYS
+    inbox = listed[0]
+    assert inbox["questions"][0]["kind"] == "choice" and inbox["questions"][1]["when"] == {"source": "imap"}
+    assert any("switched off" in m for m in inbox["makes"])
+    assert (await api_client.post(f"{P}/recipes/no_such/apply", json={})).status_code == 404
+    assert json.dumps(listed).count("{{") == 0  # no template markers on the wizard's surface

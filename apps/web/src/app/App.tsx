@@ -17,6 +17,7 @@ const InboxPage = lazy(() => import("../inbox/InboxPage").then((m) => ({ default
 const MemoryPage = lazy(() => import("../memory/MemoryPage").then((m) => ({ default: m.MemoryPage })));
 const TablesPage = lazy(() => import("../tables/TablesPage").then((m) => ({ default: m.TablesPage })));
 const KnowledgePage = lazy(() => import("../knowledge/KnowledgePage").then((m) => ({ default: m.KnowledgePage })));
+const WizardsPage = lazy(() => import("./wizards/WizardsPage").then((m) => ({ default: m.WizardsPage })));
 const EvaluationIndex = lazy(() => import("../evaluation/EvaluationIndex").then((m) => ({ default: m.EvaluationIndex })));
 const EvaluationPage = lazy(() => import("../evaluation/EvaluationPage").then((m) => ({ default: m.EvaluationPage })));
 const RunsPage = lazy(() => import("../runs/RunsPage").then((m) => ({ default: m.RunsPage })));
@@ -77,6 +78,7 @@ const routes = createRoutesFromElements(
       <Route path="/inbox" element={<InboxPage />} />
       <Route path="/memory" element={<MemoryPage />} />
       <Route path="/knowledge" element={<KnowledgePage />} />
+      <Route path="/wizards/:key?" element={<WizardsPage />} />
       <Route path="/tables" element={<TablesPage />} />
       <Route path="/workspace" element={<WorkspacePage />} />
       <Route path="/events" element={<EventsPage />} />

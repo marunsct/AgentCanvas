@@ -1,0 +1,247 @@
+"""Outcome wizards and the Go-live checklist (HELP-8, services/recipes.py, services/go_live.py).
+
+`GET /v1/recipes` lists the wizards with their questions; `POST /v1/projects/{id}/recipes/{key}/apply` makes what
+the answers describe, all of it or nothing: the workflow, its trigger (switched off), its alert and result rules and
+its saved test. A retry with the same `Idempotency-Key` gets the first answer and makes nothing twice.
+
+`GET /v1/workflows/{id}/go-live` is the checklist; `POST /v1/workflows/{id}/go-live/{check}/fix` does a check's
+one-click fix (turn the triggers on, send failures to me, save the last good run as a test) and answers the new list.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Depends, Request, Response
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from agentcanvas.api import idempotency
+from agentcanvas.api.audit import note
+from agentcanvas.api.deps import CurrentUser, current_user, get_session, get_settings_dep
+from agentcanvas.api.v1.triggers import _shown
+from agentcanvas.api.v1.workflows import create_with_kit, undo_create
+from agentcanvas.db.models import AppUser, Connection, Project
+from agentcanvas.errors import Forbidden, InvalidInput, NotFound
+from agentcanvas.services import go_live, notifier, recipes
+from agentcanvas.services import run_notify as rn
+from agentcanvas.services.knowledge import KnowledgeService
+from agentcanvas.services.testcases import Expect, TestCaseService
+from agentcanvas.services.triggers import TriggerIn, TriggerService
+from agentcanvas.services.workflows import WorkflowService, list_templates
+from agentcanvas.settings import Settings
+
+router = APIRouter(tags=["wizards"])
+
+
+def _workflows(request: Request, session: AsyncSession, settings: Settings) -> WorkflowService:
+    return WorkflowService(session, settings, request.app.state.projects.registry)
+
+
+# ------------------------------------------------------------------------------------------------ recipes ---
+@router.get("/recipes", response_model=list[recipes.RecipeOut])
+async def list_recipes() -> list[recipes.RecipeOut]:
+    """The outcome wizards: what each one does, its plain questions and what applying it makes."""
+    return [recipes.out(r) for r in recipes.all_recipes().values()]
+
+
+class ApplyIn(BaseModel):
+    answers: dict[str, Any] = Field(
+        default_factory=dict,
+        description="question id -> answer: a choice's value, text, e-mail addresses, a connection's id, a "
+        "knowledge base's name, a time (HH:MM) or a time zone",
+    )
+    name: str | None = Field(
+        None, min_length=1, max_length=200, description="the workflow's name (default: the wizard's)"
+    )
+
+
+class AppliedTrigger(BaseModel):
+    id: str
+    kind: str
+    enabled: bool
+    form_url: str | None = Field(None, description="a form: its page (`/f/<token>`), for builders only")
+    secret_url: str | None = Field(None, description="a secret address: where to POST, shown this once")
+    url: str | None = Field(None, description="a webhook or mail service: where it posts")
+    secret: str | None = Field(None, description="what the sending app checks with, shown this once")
+
+
+class RecipeApplied(BaseModel):
+    workflow_id: str
+    name: str
+    made: list[str] = Field(description="what was made, in plain words")
+    skipped: list[str] = Field(default_factory=list, description="what could not be set up, and why")
+    trigger: AppliedTrigger | None = None
+    test_id: str | None = Field(None, description="the saved sample test the wizard runs")
+    notes: list[str] = Field(default_factory=list)
+
+
+async def _project_facts(session: AsyncSession, project_id: str) -> recipes.Project:
+    conns = (await session.scalars(select(Connection).where(Connection.project_id == project_id))).all()
+    kbs = await KnowledgeService(session).list(project_id)
+    return recipes.Project(
+        connections=[{"id": c.id, "name": c.name, "kind": c.kind} for c in conns],
+        knowledge_bases=[kb.name for kb, _, _ in kbs],
+    )
+
+
+@router.post(
+    "/projects/{project_id}/recipes/{recipe_key}/apply", response_model=RecipeApplied, status_code=201,
+    dependencies=[Depends(idempotency.for_user)],
+)  # fmt: skip
+async def apply_recipe(
+    project_id: str,
+    recipe_key: str,
+    body: ApplyIn,
+    request: Request,
+    response: Response,
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
+    user: CurrentUser = Depends(current_user),
+) -> RecipeApplied:
+    """Make what the wizard's answers describe: a workflow, its trigger (switched off: the Go-live checklist turns it
+    on), who hears when it fails, who gets its results, and a saved test with a sample. All of it or nothing."""
+    r = recipes.recipe(recipe_key)
+    svc = _workflows(request, session, settings)
+    project = await svc.projects.require(project_id)
+    answers = recipes.check_answers(r, body.answers, await _project_facts(session, project_id))
+    template = list_templates(settings).get(r.template) if r.template else None
+    try:
+        doc = recipes.build(r, answers, template)
+    except ValueError as exc:  # the recipe no longer fits its template: a bug of this server, said plainly
+        raise InvalidInput(f"the wizard could not be applied: {exc}") from exc
+    view, added = await create_with_kit(request, svc, project_id, body.name or r.name, None, user.id, doc=doc)
+    wf_id = view.row.id
+    made = [f"the workflow “{view.row.name}”"]
+    skipped: list[str] = []
+    rules = 0
+    shown: AppliedTrigger | None = None
+    test_id: str | None = None
+    try:
+        if added.tests:
+            made.append(f"{added.tests} saved test{'s' if added.tests != 1 else ''} from the template")
+        if (t := recipes.trigger_of(r, answers)) is not None:
+            triggers = TriggerService(session, request.app.state.keyring)
+            trig, secret = await triggers.create(wf_id, TriggerIn(kind=t.kind, config=t.config), enabled=False)
+            more = _shown(trig, secret)
+            if trig.kind == "form" and not more.get("form_url"):
+                token = await triggers.form_token(trig)
+                more["form_url"] = f"/f/{token}" if token else None
+            posted = trig.kind == "webhook" or (trig.kind == "email" and trig.config.get("auth"))
+            url = f"/v1/hooks/{trig.id}" if posted and trig.config.get("auth") != "token" else None
+            shown = AppliedTrigger(id=trig.id, kind=trig.kind, enabled=trig.enabled, url=url, **more)
+            made.append(f"{recipes.TRIGGER_WORDS[t.kind]}, switched off until you go live")
+        creator = user.id if await session.get(AppUser, user.id) else None
+        for rule, what in ((r.alerts, "failure alerts"), (r.results, "results")):
+            to = recipes.recipients(rule, answers)
+            if rule is None or not to:
+                continue
+            if not notifier.smtp_ready(settings):
+                skipped.append(f"{what} by e-mail: this server has no mail server (set one up, then add it in "
+                               "Publish > Results & alerts)")  # fmt: skip
+                continue
+            await rn.add_email_rule(
+                session, request.app.state.keyring, settings, project.org_id, wf_id, list(rule.events), to, creator,
+                fields=rule.fields, note=rule.note,
+            )  # fmt: skip
+            made.append(f"{what} by e-mail to {', '.join(to)}")
+            rules += 1
+        tests = TestCaseService(session)
+        for i, case in enumerate(recipes.tests_of(r, answers)):
+            row = await tests.add(
+                wf_id, name=case.name, input=case.input, expect=Expect.model_validate(case.expect),
+                mocks=case.mocks, created_by=creator,
+            )  # fmt: skip
+            test_id = test_id or row.id
+            if i == 0:
+                made.append("a saved test with a sample")
+        await session.commit()
+    except Exception:  # never half of it: the workflow goes, and what was made with it
+        await undo_create(request, svc, project_id, wf_id, added.files_written)
+        raise
+    note(request, recipe=r.key, workflow_id=wf_id, trigger=shown.kind if shown else None, rules=rules)
+    response.headers["Location"] = f"/v1/workflows/{wf_id}"
+    return RecipeApplied(
+        workflow_id=wf_id, name=view.row.name, made=made, skipped=skipped, trigger=shown, test_id=test_id,
+        notes=list(r.notes),
+    )  # fmt: skip
+
+
+# ----------------------------------------------------------------------------------------------- go-live ---
+async def _checklist(
+    request: Request, session: AsyncSession, settings: Settings, wf_id: str, email: str | None
+) -> go_live.GoLiveOut:
+    from agentcanvas.api.v1.model_choices import model_health
+
+    view = await _workflows(request, session, settings).get(wf_id)
+    project_id = view.row.project_id
+
+    async def health(model: str, base_url: str | None, own: bool) -> Any:
+        return await model_health(request, project_id, model, base_url, own_key=own)
+
+    triggers = TriggerService(session, request.app.state.keyring)
+    return await go_live.checklist(
+        session, settings, view.row, view.workflow, view.diagnostics, health, email, triggers.trigger_warnings
+    )
+
+
+async def _email(session: AsyncSession, user: CurrentUser) -> str | None:
+    """Where the caller's own alerts go: the sign-in's address, else their account's."""
+    if user.email:
+        return user.email
+    me = await session.get(AppUser, user.id)
+    return me.email if me is not None and me.email else None
+
+
+@router.get("/workflows/{wf_id}/go-live", response_model=go_live.GoLiveOut)
+async def get_go_live(
+    wf_id: str,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
+    user: CurrentUser = Depends(current_user),
+) -> go_live.GoLiveOut:
+    """What is left before the workflow does its job on its own: each check with why and a fix."""
+    return await _checklist(request, session, settings, wf_id, await _email(session, user))
+
+
+@router.post("/workflows/{wf_id}/go-live/{check_id}/fix", response_model=go_live.GoLiveOut)
+async def fix_go_live(
+    wf_id: str,
+    check_id: str,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
+    user: CurrentUser = Depends(current_user),
+) -> go_live.GoLiveOut:
+    """Do a check's one-click fix: `trigger` turns the switched-off triggers on (running the published version),
+    `alerts` sends failure alerts to you by e-mail, `tests` saves the last good run as a test. Answers the new list."""
+    if check_id not in go_live.ACTIONS:
+        raise NotFound(f"the check '{check_id}' has no one-click fix")
+    view = await _workflows(request, session, settings).get(wf_id)
+    if check_id == "trigger":
+        changed = await go_live.turn_on_triggers(session, wf_id)
+        note(request, check=check_id, triggers=changed)
+    elif check_id == "alerts":
+        email = await _email(session, user)
+        if not email:
+            raise InvalidInput("your account has no e-mail address: set up an alert in Publish > Results & alerts")
+        project = await session.get(Project, view.row.project_id)
+        assert project is not None
+        creator = user.id if await session.get(AppUser, user.id) else None
+        await rn.add_email_rule(
+            session, request.app.state.keyring, settings, project.org_id, wf_id, ["failure", "could_not_start"],
+            [email], creator,
+        )  # fmt: skip
+        await session.commit()
+        note(request, check=check_id, channel="email")
+    else:
+        if "eval.manage" not in (user.permissions or frozenset()):
+            raise Forbidden("saving a test needs the permission 'eval.manage'")
+        from agentcanvas.api.v1.versions import FromRunIn, test_case_from_run
+
+        run_id = await go_live.good_run(session, wf_id)
+        await test_case_from_run(run_id, FromRunIn(name="The sample run"), session, user)
+        note(request, check=check_id, run_id=run_id)
+    return await _checklist(request, session, settings, wf_id, await _email(session, user))

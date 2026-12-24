@@ -18,6 +18,30 @@ has a model to go on with (yours, or one of its own in **Settings › Copilot**)
 answer at all. **Cancel** closes the message. The model's status is also shown on Home, beside each model block and
 at the top of the Run tab.
 
+## Set up a job in a few questions
+
+The quickest way to something that does real work: on **Home**, under **Set up a job in a few questions** (or
+**Set up a job** at `/wizards`), pick one of five jobs and answer three to five questions. Each question is a
+choice, a picker or a short text; there is nothing to write in a template language.
+
+| Job | What it asks | What it makes |
+|---|---|---|
+| **Answer a support inbox** | where the e-mails come in (a mailbox, or Mailgun, SendGrid or Postmark), the mail server to send from, how to sign the replies, who hears when it stops working | a workflow that sorts each e-mail and drafts a reply a person approves before it is sent, an e-mail trigger, failure alerts, a sample test |
+| **Answer from our documents** | which knowledge base, where people ask (a website widget, Slack, Teams or an app), a sample question, who hears when it stops working | a workflow that answers from your documents and says where it found it, failure alerts, a sample test |
+| **A report every morning** | the time, which days, the time zone, where to post it (Slack, Teams or a web address), who it is for | a schedule, a workflow that writes the report and posts it, failure alerts, a sample test |
+| **Approve requests** | the request form's title, the rules a request must meet, who approves, the mail server to answer from | a form, a workflow that checks each request against the rules and asks an approver, a table of every decision, a sample test |
+| **Handle form or lead submissions** | a form of ours or another tool that posts them, who gets each result | a form or a secret web address, a workflow that rates each lead and suggests the next step, result e-mails, a sample test |
+
+A connection the job needs (a mailbox, a mail server, Slack) is picked from the ones in **Settings › Connections**,
+or added in place with **+ Add a new one**. Who hears when it stops working starts with your own address. A job
+that takes outside text (an e-mail, a question, a form) first checks it for prompt injection.
+
+**Set it up** makes everything at once, or nothing if a part fails. Its trigger is made switched **off**: nothing
+runs on its own until you go live. The next page shows what was made, the form's link or the secret address to copy
+(shown once), and **Try the sample**, which runs the saved test case with your model; nothing is sent, a test only
+shows what it would send. **Go live: open the checklist** opens the workflow with the
+[Go-live checklist](publish.md#the-go-live-checklist).
+
 ## Option A: the guided build
 
 On **Home**, click **Start the guided build**. It opens a ready-to-run workflow (▶ Start → Ask AI → ■ Finish, with
