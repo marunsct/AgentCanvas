@@ -48,6 +48,13 @@
         "default": "starter",
         "description": "auto = the organisation's service connection on a schedule, a trigger or once published, and your own when you try the draft (new blocks use it); starter = always the person who started the run (their own connection); service = always the service connection, which an admin connects. Left out: starter"
       },
+      "connection": {
+        "type": "string",
+        "title": "Which connection",
+        "format": "connector_connection",
+        "maxLength": 100,
+        "description": "When it acts as the organisation (Acts as: service, or auto once nobody starts it): the name of the organisation's connection to use, when it has several (Settings \u203a Connectors). Empty = the default one"
+      },
       "approval": {
         "enum": [
           "writes",

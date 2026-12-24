@@ -609,6 +609,12 @@
       "exclude": {
         "status": "cancelled"
       },
+      "paginate": {
+        "style": "cursor",
+        "cursor_path": "nextPageToken",
+        "cursor_param": "pageToken",
+        "max_pages": 10
+      },
       "sample": {
         "id": "5o0j1q2abc",
         "status": "confirmed",

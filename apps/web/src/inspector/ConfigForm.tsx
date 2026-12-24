@@ -45,7 +45,7 @@ export function ConfigForm({ element, manifest, isResource, readonly = false }: 
     <Form
       schema={schema} uiSchema={uiSchema} formData={config} validator={validator} widgets={WIDGETS} fields={FIELDS}
       formContext={{
-        timezone: text(config.timezone), connector: text(config.connector), identity: text(config.identity), action: text(config.action), nodeType: manifest.type,
+        timezone: text(config.timezone), connector: text(config.connector), identity: text(config.identity), action: text(config.action), connection: text(config.connection), nodeType: manifest.type,
         elementId: isResource ? undefined : element.id,
       }}
       templates={{ ButtonTemplates: BUTTON_TEMPLATES }}

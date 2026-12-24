@@ -44,7 +44,9 @@
         "additionalProperties": false
       },
       "request": {"method": "GET", "path": "/{{ connection.cloud_id }}/wiki/api/v2/spaces", "query": {"keys": "{{ args.keys }}", "limit": 250}},
-      "output": {"path": "results", "fields": ["id", "key", "name", "type", "status"]}
+      "items_path": "results",
+      "paginate": {"style": "cursor", "cursor_path": "_links.next", "cursor_param": "cursor", "cursor_query": "cursor", "max_pages": 5},
+      "output": {"fields": ["id", "key", "name", "type", "status"]}
     },
     {
       "name": "search",
@@ -62,7 +64,9 @@
         "additionalProperties": false
       },
       "request": {"method": "GET", "path": "/{{ connection.cloud_id }}/wiki/rest/api/search", "query": {"cql": "{{ args.cql }}", "limit": "{{ args.limit }}"}},
-      "output": {"path": "results", "fields": ["content", "title", "excerpt", "url", "lastModified"]}
+      "items_path": "results",
+      "paginate": {"style": "cursor", "cursor_path": "_links.next", "cursor_param": "cursor", "cursor_query": "cursor", "max_pages": 5, "limit_arg": "limit"},
+      "output": {"fields": ["content", "title", "excerpt", "url", "lastModified"]}
     },
     {
       "name": "list_pages",
@@ -81,7 +85,9 @@
         "additionalProperties": false
       },
       "request": {"method": "GET", "path": "/{{ connection.cloud_id }}/wiki/api/v2/spaces/{{ args.space_id }}/pages", "query": {"title": "{{ args.title }}", "sort": "-created-date", "limit": "{{ args.limit }}"}},
-      "output": {"path": "results", "fields": ["id", "title", "status", "parentId", "createdAt", "version"]}
+      "items_path": "results",
+      "paginate": {"style": "cursor", "cursor_path": "_links.next", "cursor_param": "cursor", "cursor_query": "cursor", "max_pages": 5, "limit_arg": "limit"},
+      "output": {"fields": ["id", "title", "status", "parentId", "createdAt", "version"]}
     },
     {
       "name": "get_page",
@@ -186,6 +192,8 @@
       "items_path": "results",
       "id_path": "id",
       "cursor": {"field": "createdAt", "param": "since"},
+      "paginate": {"style": "cursor", "cursor_path": "_links.next", "cursor_param": "cursor", "cursor_query": "cursor", "max_pages": 10},
+      "order": "newest_first",
       "sample": {"id": "65601", "status": "current", "title": "Onboarding checklist", "spaceId": "98306", "parentId": "65537", "authorId": "557058:aaaa", "createdAt": "2026-12-24T09:00:00.000Z", "version": {"number": 1, "createdAt": "2026-12-24T09:00:00.000Z"}, "_links": {"webui": "/spaces/ENG/pages/65601/Onboarding+checklist"}}
     }
   ],

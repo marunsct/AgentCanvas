@@ -84,8 +84,12 @@
           "sysparm_exclude_reference_link": "true"
         }
       },
-      "output": {
-        "path": "result"
+      "items_path": "result",
+      "paginate": {
+        "style": "link",
+        "max_pages": 5,
+        "limit_arg": "limit",
+        "limit_default": 25
       }
     },
     {
@@ -417,8 +421,11 @@
           "sysparm_fields": "sys_id,number,short_description,text,kb_knowledge_base,sys_updated_on"
         }
       },
-      "output": {
-        "path": "result"
+      "items_path": "result",
+      "paginate": {
+        "style": "link",
+        "max_pages": 1,
+        "limit_default": 10
       }
     }
   ],
@@ -458,6 +465,11 @@
         "field": "number",
         "param": "number"
       },
+      "paginate": {
+        "style": "link",
+        "max_pages": 10
+      },
+      "order": "oldest_first",
       "sample": {
         "sys_id": "9d385017c611228701d22104cc95c371",
         "number": "INC0010042",

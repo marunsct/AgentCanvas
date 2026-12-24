@@ -3,17 +3,21 @@
 An app trigger (`kind: app`) names a business connector's polled trigger (`registry/connectors/<id>.json`
 `triggers[]`), its settings (`params`, checked against the trigger's input schema) and how each new item fills the
 workflow's input (`input_mapping`, templates over `body`, the item as the app sends it; without one the item itself
-is the input). It always reads the app with the organisation's **service connection**: no person starts its runs.
+is the input). It always reads the app with an organisation's **service connection** (`connection` names which, when
+there are several: connectors/named.py): no person starts its runs.
 
 `PollScheduler` polls each enabled app trigger about every `AGENTCANVAS_APP_TRIGGER_INTERVAL_S`, claiming the poll in
 one conditional UPDATE of the trigger's `polled_at`, so one replica polls it at a time, as the schedules claim their
-minute. What it keeps between polls is in `trigger.state`: the app's cursor (where its items were read up to) and
-whether the first poll was made (`primed`; a cursor can still be empty after it, for an app that had nothing yet).
+minute. What it keeps between polls is in `trigger.state`: the app's cursor (where its items were read up to), the ids
+already taken at the cursor's own value (`seen`: two e-mails can arrive in the same second) and whether the first poll
+was made (`primed`; a cursor can still be empty after it, for an app that had nothing yet).
 
 - **The first poll starts nothing.** It finds where the app's items are now; only items that arrive later are events.
   It keeps the newest item it saw as the trigger's sample (encrypted, a day), for picking fields in the editor.
   Switching the trigger back on, or changing its settings, starts afresh in the same way.
-- **Oldest first, at most `AGENTCANVAS_APP_TRIGGER_MAX_ITEMS` a poll**: the rest come in the polls after.
+- **Oldest first, at most `AGENTCANVAS_APP_TRIGGER_MAX_ITEMS` a poll**: the rest come in the polls after. A poll reads
+  further pages of the app's list up to the trigger's cap (`paginate.max_pages`); items beyond it that no later poll
+  can reach are said on the trigger.
 - **Each item starts one run**, across replicas and retries: its id is claimed in the events' dedup table (for 30
   days) before its run starts, and given back if the start fails.
 - **A run that could not start is not lost.** A passing failure (this server is restarting, the database did not
@@ -44,7 +48,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas import connectors, observability
-from agentcanvas.db.models import EventDedup, OrgConnector, Project, Trigger, WorkflowRow
+from agentcanvas.connectors import named
+from agentcanvas.db.models import Deployment, EventDedup, OrgConnector, Project, Trigger, WorkflowRow
 from agentcanvas.errors import Conflict, DomainError, InvalidInput, NotFound, Unavailable
 from agentcanvas.expr import ExpressionError
 from agentcanvas.ids import new_id
@@ -68,6 +73,10 @@ class AppConfig(BaseModel):
     identity: Literal["service"] = Field(
         default="service", description="whose connection reads the app: always the organisation's service connection"
     )
+    connection: str | None = Field(
+        default=None, max_length=100,
+        description="which of the organisation's service connections to the app, by name; omit for the default one",
+    )  # fmt: skip
     input_mapping: dict[str, str] | None = Field(
         default=None, description="input field -> template over `body` (the item); omit to use the item as the input"
     )
@@ -97,9 +106,19 @@ async def org_of_workflow(s: AsyncSession, wf_id: str) -> tuple[str, str] | None
     return (found[0], found[1]) if found is not None else None
 
 
-async def checked_config(s: AsyncSession, wf_id: str, given: dict[str, Any]) -> dict[str, Any]:
+async def environment_of(s: AsyncSession, trig: Trigger) -> str | None:
+    """The environment a trigger's runs are in: its deployment's (None: it runs the draft)."""
+    if trig.deployment_id is None:
+        return None
+    return await s.scalar(select(Deployment.environment).where(Deployment.id == trig.deployment_id))
+
+
+async def checked_config(
+    s: AsyncSession, wf_id: str, given: dict[str, Any], environment: str | None = None
+) -> dict[str, Any]:
     """An app trigger's config as kept: the connector is one this organisation can use (a built-in one, or its own),
-    the trigger is one of the connector's, and its settings match the trigger's input schema."""
+    the trigger is one of the connector's, its settings match the trigger's input schema, and a service connection it
+    names is one the workflow's project may use in `environment`."""
     try:
         cfg = AppConfig.model_validate(given)
     except ValidationError as exc:
@@ -117,14 +136,28 @@ async def checked_config(s: AsyncSession, wf_id: str, given: dict[str, Any]) -> 
         names = ", ".join(t.name for t in manifest.triggers) or "none"
         raise InvalidInput(f"{manifest.title} has no trigger '{cfg.trigger[:100]}' (it has: {names})")
     connectors.check_args(trig, cfg.params)
-    return cfg.model_dump()
+    kept = cfg.model_dump()
+    if not cfg.connection:
+        del kept["connection"]
+        return kept
+    got = named.choose(await named.load(s, where[0], [cfg.connector]), manifest.title, cfg.connection,
+                       project_id=where[1], environment=environment)  # fmt: skip
+    if isinstance(got, named.Problem):
+        raise InvalidInput(got.text)
+    return kept
+
+
+async def switched_off(s: AsyncSession, wf_id: str, connector: str) -> list[str]:
+    """Why an instant trigger (services/push_triggers.py) refuses its app's calls, if its app is not switched on."""
+    where = await org_of_workflow(s, wf_id)
+    row = await s.get(OrgConnector, (where[0], connector)) if where is not None else None
+    if row is not None and row.enabled:
+        return []
+    return [f"{named.title_of(connector)} is not switched on: an admin switches it on in Settings > Connectors"]
 
 
 async def warnings(s: AsyncSession, trig: Trigger) -> list[str]:
     """What stops an app trigger from working now: its connector switched off, or no working service connection."""
-    from agentcanvas.connectors import auth
-    from agentcanvas.db.models import OAuthConnection
-
     cid = str(trig.config.get("connector") or "")
     where = await org_of_workflow(s, trig.workflow_id)
     if where is None or not cid:
@@ -137,15 +170,11 @@ async def warnings(s: AsyncSession, trig: Trigger) -> list[str]:
         return [f"There is no connector '{cid}' any more: delete this trigger"]
     if row is None or not row.enabled:
         return [f"{title} is not switched on: an admin switches it on in Settings > Connectors"]
-    status = await s.scalar(
-        select(OAuthConnection.status).where(
-            OAuthConnection.org_id == where[0], OAuthConnection.owner == oauth.SERVICE,
-            OAuthConnection.resource == auth.resource_for(cid),
-        )
-    )  # fmt: skip
-    if status is None:
-        return [f"{title} has no service connection: an admin connects it in Settings > Connectors"]
-    if status != "active":
+    got = named.choose(await named.load(s, where[0], [cid]), title, trig.config.get("connection"),
+                       project_id=where[1], environment=await environment_of(s, trig))  # fmt: skip
+    if isinstance(got, named.Problem):
+        return [got.text[:1].upper() + got.text[1:]]
+    if got.status != "active":
         return [f"{title}'s service connection needs Reconnect: an admin connects it again in Settings > Connectors"]
     return []
 
@@ -262,20 +291,21 @@ class PollScheduler:
             return None  # another replica polls it this round (or it was switched off meanwhile)
         async with self.db.sessionmaker() as s:
             where = await org_of_workflow(s, trig.workflow_id)
+            environment = await environment_of(s, trig)
         if where is None:
             return PollOutcome(error="its workflow no longer exists")
         org_id, project_id = where
         cfg = trig.config or {}
         state = dict(trig.state or {})
         cursor, primed = state.get("cursor"), bool(state.get("primed"))
-        # primed with no cursor (the app had nothing then): the executor reads that as a first poll, which answers
-        # everything there is now with the cursor past all of it: one more item says some must wait
-        ask = self.max_items + 1 if primed and cursor is None else self.max_items
+        # a state kept before ids were (no `seen`): None, so what is at the cursor counts as taken, once
+        seen = list(state["seen"]) if "seen" in state else ([] if cursor is None else None)
         try:
-            with connectors.acting_as(org_id, None):
+            with connectors.acting_as(org_id, None, project_id=project_id, environment=environment):
                 polled = await connectors.poll(
                     str(cfg["connector"]), str(cfg["trigger"]), cursor, inputs=dict(cfg.get("params") or {}),
-                    identity="service", max_items=ask,
+                    identity="service", max_items=self.max_items, seen=seen, primed=primed,
+                    connection=cfg.get("connection"),
                 )  # fmt: skip
         except oauth.ConnectionRequired as exc:
             return await self._switch_off(trig, org_id, project_id, str(exc))
@@ -288,18 +318,15 @@ class PollScheduler:
         if (keep_sample or not primed) and polled.items:
             out.sample = await self._keep_sample(trig, org_id, polled.items[-1]["data"], now)
         if not primed:  # the first poll: where the app's items are now; nothing that was there is an event
-            await self._keep_state(trig.id, {"cursor": polled.cursor, "primed": True})
+            await self._keep_state(trig.id, _place(polled.cursor, polled.seen))
             await self._outcome(trig.id, {"last_error": None, "failures": 0})
             out.primed = True
             return out
-        items, keep_to = polled.items, polled.cursor
-        if len(items) > self.max_items:  # only when primed with no cursor: the rest are read from here next time
-            items = items[: self.max_items]
-            keep_to = items[-1]["cursor"]
+        items, keep_to = polled.items, (polled.cursor, polled.seen)
         out.found = len(items)
         retry = dict(state.get("retry") or {})
         for i, item in enumerate(items):
-            before = items[i - 1]["cursor"] if i else cursor
+            before = polled.place(i)
             try:
                 run_id = await self._start(trig, project_id, item)
             except RunsHeld as exc:  # an admin holds new runs: this item is skipped, as a schedule's minute is
@@ -335,11 +362,15 @@ class PollScheduler:
             if run_id is not None:
                 out.started.append(run_id)
                 await self._outcome(trig.id, {"last_run_id": run_id, "last_error": None, "failures": 0})
-        new_state = {"cursor": keep_to, "primed": True} | ({"retry": retry} if retry else {})
+        new_state = _place(*keep_to) | ({"retry": retry} if retry else {})
         if new_state != state:
             await self._keep_state(trig.id, new_state)
         if not items and trig.last_error and not out.error:  # read again without trouble
             await self._outcome(trig.id, {"last_error": None, "failures": 0})
+        if polled.note and not out.error:  # items no later poll can reach: said on the trigger until the next poll
+            log.warning("app_trigger.pages_capped", trigger=trig.id)
+            out.skipped.append(polled.note)
+            await self._outcome(trig.id, {"last_error": polled.note[:500]})
         log.info("app_trigger.polled", trigger=trig.id, found=out.found, started=len(out.started))
         return out
 
@@ -376,14 +407,15 @@ class PollScheduler:
         """A switched-off trigger's "Poll now": what the app has now, its newest item kept as the sample."""
         async with self.db.sessionmaker() as s:
             where = await org_of_workflow(s, trig.workflow_id)
+            environment = await environment_of(s, trig)
         if where is None:
             raise NotFound("the trigger's workflow no longer exists")
         cfg = trig.config or {}
         try:
-            with connectors.acting_as(where[0], None):
+            with connectors.acting_as(where[0], None, project_id=where[1], environment=environment):
                 polled = await connectors.poll(
                     str(cfg["connector"]), str(cfg["trigger"]), None, inputs=dict(cfg.get("params") or {}),
-                    identity="service", max_items=self.max_items,
+                    identity="service", max_items=self.max_items, connection=cfg.get("connection"),
                 )  # fmt: skip
         except Exception as exc:  # noqa: BLE001 - said, not raised: the trigger is off, nothing else changes
             return PollOutcome(error=_why(exc))
@@ -445,6 +477,11 @@ class PollScheduler:
 
 class _Unreadable(Exception):
     """One item the trigger's mapping cannot turn into the workflow's input."""
+
+
+def _place(cursor: Any, seen: list[str]) -> dict[str, Any]:
+    """A trigger's `state` after a poll: where the next one goes on from."""
+    return {"cursor": cursor, "seen": seen, "primed": True}
 
 
 def _passing(exc: BaseException) -> bool:

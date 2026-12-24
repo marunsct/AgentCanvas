@@ -350,7 +350,7 @@
         "method": "GET",
         "url": "https://acme.my.salesforce.com/services/data/v62.0/query",
         "query": {
-         "q": "SELECT FIELDS(ALL) FROM Lead WHERE CreatedDate != null AND (LeadSource = 'Web') AND CreatedDate >= 2026-12-24T09:05:00Z ORDER BY CreatedDate ASC LIMIT 100"
+         "q": "SELECT FIELDS(ALL) FROM Lead WHERE CreatedDate != null AND (LeadSource = 'Web') AND CreatedDate >= 2026-12-24T09:05:00Z ORDER BY CreatedDate ASC, Id ASC LIMIT 100"
         }
        },
        "response": {

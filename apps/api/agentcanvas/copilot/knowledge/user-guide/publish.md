@@ -762,11 +762,16 @@ Under **Publish › Triggers & schedules**:
   settings (the repository, the sheet, the channel…: **Choose…** lists what is in the app). **Choose what fills each field** shows an item as the app
   sends it: pick an input field and click the value that should fill it, as for webhooks; without a choice the item
   itself is the input.
+  - When the organisation has [several connections](agents-and-connectors.md#several-connections-to-one-app) to the
+    app, choose which one reads it. Changing it starts the trigger afresh.
+  - **Check every minute** or **Instant (webhook)**: see [Instant app triggers](#instant-app-triggers).
   - The app is read about once a minute (the operator's `AGENTCANVAS_APP_TRIGGER_INTERVAL_S`), by one server at a
     time. **The first read starts nothing**: it notes where the app is, so only items that arrive after it start
     runs. Switching the trigger off and on again, or changing its settings, starts afresh the same way.
   - Each new item starts one run, oldest first, at most 25 each read (`AGENTCANVAS_APP_TRIGGER_MAX_ITEMS`; the rest
     come in the next reads), and never twice: its id is remembered for 30 days, however many servers read the app.
+    Two items made in the same second both start their run. A read goes through up to ten pages of the app's list; if
+    more than that arrived since the last read, the trigger says that the oldest were not read.
   - **Read now** reads the app at once (and keeps the newest item, encrypted, for a day, so its real fields can be
     picked). On a trigger that is switched off it only fetches that sample and starts nothing (**Fetch a sample**).
   - A run that cannot start is not lost: the item is tried again at the next read, and the trigger shows why (a
@@ -781,6 +786,36 @@ Under **Publish › Triggers & schedules**:
 
   A workflow with an AI step that an e-mail, form or app trigger starts reads text anyone can write. The trigger
   warns until the workflow checks its input with **Check for prompt injection** before the AI step reads it.
+
+### Instant app triggers
+
+GitHub (new issue), Slack (new message), Stripe (new customer, successful payment) and Zendesk (new ticket) can call
+AgentCanvas the moment something happens. For these, **When something happens in an app** offers **Instant
+(webhook)** beside **Check every minute**. The run gets the same fields either way, so a field mapping works for both.
+
+1. Choose the app, the event and its settings, then **Instant (webhook)**, and make the trigger. Its address is
+   shown; for GitHub its secret too, once.
+2. In the app, add a webhook with that address, for the events the form names. AgentCanvas does not do this for you.
+3. Slack, Stripe and Zendesk have a secret of their own: paste it under the trigger. Until then every call is
+   refused. Slack checks the address as you save it there, so paste its signing secret first.
+
+It is a webhook trigger, so everything about webhooks applies: the app's signature is checked before anything is
+read, a delivery that comes twice is refused, and **Listen for a test delivery** works. It also differs in a few ways:
+
+- Only the trigger's event starts a run, in the repository or channel you gave. Any other call is answered with
+  `202` and `"ignored"`, so the app does not send it again.
+- It needs no service connection, but the app must be switched on in **Settings › Connectors**. When an admin
+  switches it off, calls are refused.
+- An event the app fails to deliver is not looked for later. Where you cannot miss any, check every minute.
+- Slack: edited and deleted messages and replies in a thread start nothing, as when the channel is read.
+
+Through the API it is a webhook trigger with a `source`; `GET /v1/webhook-push-triggers` lists what can be instant:
+
+```json
+{"kind": "webhook", "config": {"auth": "preset", "preset": "github",
+  "source": {"connector": "github", "trigger": "new_issue", "params": {"owner": "acme", "repo": "app"}},
+  "input_mapping": {"question": "{{ body.title }}"}}}
+```
 
 #### What a trigger runs
 

@@ -5,7 +5,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { apiFetch } from "../api/client";
-import type { DeploymentOut, TriggerCreated, TriggerOut, TriggerRuleOut } from "../api/generated";
+import type { ConnectorSummary, DeploymentOut, TriggerCreated, TriggerOut, TriggerRuleOut } from "../api/generated";
 import { useEditor } from "../editor/store";
 import { rich, useT } from "../i18n";
 import { useBusinessConnectors } from "../settings/businessConnectors";
@@ -14,6 +14,7 @@ import { AppRow, NewAppTrigger } from "./AppTrigger";
 import { describeCron } from "./cron";
 import { EmailRow, NewEmailTrigger, SOURCES, type Source } from "./EmailTrigger";
 import { FormRow, NewFormTrigger } from "./FormTrigger";
+import { InstantMark } from "./InstantTrigger";
 import { TriggerNotify } from "./NotifySection";
 import { ScheduleTimes, ScheduleTrigger } from "./ScheduleTrigger";
 import { CreatedWebhook, NewWebhook, WebhookRow } from "./WebhookTrigger";
@@ -24,6 +25,14 @@ const GONE: Record<string, string> = {
   webhook: "Calls to its address", cron: "Its schedule", email: "E-mail that arrives", form: "Its page (the link)",
   app: "New items in the app",
 };
+
+/** The app's and its event's own names, for a webhook that stands for an app trigger. */
+function namesOf(t: TriggerOut, apps: ConnectorSummary[] | undefined): { app?: string; event?: string } {
+  const source = t.config.source as { connector?: string; trigger?: string } | null | undefined;
+  const app = source && apps?.find((c) => c.id === source.connector);
+  if (!app) return {};
+  return { app: app.title, event: (app.triggers as unknown as { name: string; title: string }[]).find((x) => x.name === source?.trigger)?.title };
+}
 
 export function TriggersSection({ wfId }: { wfId: string }) {
   const tr = useT();
@@ -101,7 +110,7 @@ export function TriggersSection({ wfId }: { wfId: string }) {
       <ScheduleTrigger onCreate={(config) => create("cron", config)} wf={editing} />
       <NewEmailTrigger onCreate={(config, secret) => create("email", config, secret)} wf={editing} />
       <NewFormTrigger onCreate={(config) => create("form", config)} wf={editing} />
-      <NewAppTrigger onCreate={(config) => create("app", config)} wf={editing} />
+      <NewAppTrigger onCreate={(config, kind) => create(kind ?? "app", config)} wf={editing} />
       {error && <p className="error-text small" role="alert">{error}</p>}
       {created && created.kind === "form" && created.form_url && (
         <div className="key-box small" data-testid="form-created">Form made: share this link — <code>{location.origin}{created.form_url}</code></div>
@@ -122,6 +131,7 @@ export function TriggersSection({ wfId }: { wfId: string }) {
               <button type="button" className="link small" aria-label={`delete trigger ${t.id}`} onClick={() => void remove(t)}>✕</button>
             </div>
             {t.kind === "cron" && <ScheduleTimes t={t} />}
+            {t.kind === "webhook" && <InstantMark trigger={t} {...namesOf(t, apps.data?.connectors)} />}
             {t.kind === "webhook" && <WebhookRow t={t} act={act} onShown={setCreated} />}
             {t.kind === "email" && <EmailRow t={t} act={act} onShown={setCreated} wf={editing} />}
             {t.kind === "form" && <FormRow t={t} act={act} onShown={setCreated} wf={editing} />}

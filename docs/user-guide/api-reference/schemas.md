@@ -1044,14 +1044,35 @@ One field of the shared graph state.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `created_at` | string (date-time) | yes |  |
+| `environment` | string or null | yes | the only environment it is for; null: every one |
 | `expires_at` | string (date-time) or null | yes |  |
 | `host` | string | yes |  |
 | `id` | string | yes |  |
+| `name` | string | yes | which one it is, when the organisation has several to a business app |
 | `owner` | string | yes | 'you', 'service', or (for admins) another person's id |
 | `resource` | string | yes | the MCP server's address |
 | `scope` | string or null | yes |  |
 | `status` | string | yes | 'active', or 'reconnect' when the server no longer accepts it |
 | `updated_at` | string (date-time) | yes |  |
+
+## ConnectionProjectOut { #connectionprojectout }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | string | yes |  |
+| `name` | string | yes |  |
+
+## ConnectionUseOut { #connectionuseout }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `environment` | string or null | yes |  |
+| `kind` | one of `"draft"`, `"deployment"`, `"trigger"` | yes | the workflow's draft, a published version of it, or one of its app triggers |
+| `named` | boolean | yes | it names this connection; false: it names none and gets this one, the default |
+| `project` | string | yes |  |
+| `project_id` | string | yes |  |
+| `workflow` | string | yes |  |
+| `workflow_id` | string | yes |  |
 
 ## ConnectorCatalogueOut { #connectorcatalogueout }
 
@@ -1065,6 +1086,10 @@ One field of the shared graph state.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `connection_id` | string or null |  | reconnect this one, keeping its name and scope |
+| `environment` | string or null |  | a new one: for this environment only |
+| `name` | string or null |  | a new one of this name; left out (and no `connection_id`): the default one |
+| `project_ids` | array of string or null |  | a new one: for these projects only; left out: for every project |
 | `return_to` | string |  | the page of this app to come back to Default `"/"`. |
 | `service` | boolean |  | connect the organisation's service identity (admins) instead of you Default `false`. |
 
@@ -1080,7 +1105,11 @@ One field of the shared graph state.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `api_key` | string or null |  | for a connector that takes a key |
+| `connection_id` | string or null |  | reconnect this one, keeping its name and scope |
+| `environment` | string or null |  | a new one: for this environment only |
+| `name` | string or null |  | a new one of this name; left out (and no `connection_id`): the default one |
 | `password` | string or null |  |  |
+| `project_ids` | array of string or null |  | a new one: for these projects only; left out: for every project |
 | `service` | boolean |  | the organisation's service identity (admins) instead of you Default `false`. |
 | `username` | string or null |  | for a connector that takes a user name |
 
@@ -1157,6 +1186,7 @@ One field of the shared graph state.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `connection_id` | string or null |  | with `service`: which service connection; left out: the default one |
 | `service` | boolean |  | Default `false`. |
 
 ## ConnectorTestOut { #connectortestout }
@@ -1171,6 +1201,7 @@ One field of the shared graph state.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `args` | object |  |  |
+| `connection_id` | string or null |  | with `service`: which service connection; left out: the default one |
 | `send` | boolean |  | false: show the request without sending it; true: send it Default `false`. |
 | `service` | boolean |  | sign with the service connection (admins) instead of yours Default `false`. |
 
@@ -4043,10 +4074,12 @@ The operator's ceilings for one organisation, below the server's; a field left o
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `connection` | string or null |  | the organisation's connection the step names; none: the default one |
 | `cursor` | string or null |  | the next page, from the answer before |
 | `field` | string | yes | the field to fill in, e.g. channel |
 | `folder` | string or null |  | look inside this folder (an option with `folder`) |
 | `identity` | one of `"starter"`, `"service"`, `"auto"` |  | the connection the step will use (its *Acts as*); the service connection is admins' Default `"starter"`. |
+| `project_id` | string or null |  | the step's project: which of the organisation's connections it may use |
 | `search` | string or null |  | only options with these words |
 | `values` | object |  | the other fields as filled in so far (the team of a channel) |
 
@@ -4886,6 +4919,15 @@ A model provider: the `provider:` prefix of a model id, its integration and wher
 | `pr_created` | boolean |  | Default `false`. |
 | `pr_number` | integer or null |  |  |
 | `pr_url` | string or null |  |  |
+
+## PushTriggerOut { #pushtriggerout }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `connector` | string | yes |  |
+| `events` | array of string | yes | the events to send to the address, as the app names them |
+| `preset` | string | yes | how the app signs its calls: the webhook trigger's `preset` |
+| `trigger` | string | yes |  |
 
 ## QuestionOut { #questionout }
 
@@ -6197,6 +6239,31 @@ Fields left out keep their value; `null` for a limit removes it.
 | `role` | one of `"admin"`, `"builder"`, `"reviewer"`, `"viewer"`, `"user"` | yes |  |
 | `scopes` | array of string or null | yes |  |
 
+## ServiceConnectionOut { #serviceconnectionout }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `all_projects` | boolean | yes |  |
+| `created_at` | string (date-time) | yes |  |
+| `environment` | string or null | yes | the only environment it is for; null: every one |
+| `id` | string | yes |  |
+| `is_default` | boolean | yes | used where a step, an agent's app or a trigger names no connection |
+| `name` | string | yes |  |
+| `projects` | array of [`ConnectionProjectOut`](#connectionprojectout) | yes | the projects that may use it, when not all of them |
+| `status` | string | yes | 'active', or 'reconnect' when the app no longer accepts it |
+| `updated_at` | string (date-time) | yes |  |
+| `used_by` | array of [`ConnectionUseOut`](#connectionuseout) | yes | what uses it now, across the organisation's projects |
+
+## ServiceConnectionPatch { #serviceconnectionpatch }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `all_projects` | `true` or null |  | true: every project may use it |
+| `environment` | string or null |  | null: every environment |
+| `is_default` | `true` or null |  | true: use it where none is named |
+| `name` | string or null |  |  |
+| `project_ids` | array of string or null |  | only these projects may use it |
+
 ## SessionOut { #sessionout }
 
 | Field | Type | Required | Description |
@@ -7417,6 +7484,16 @@ Bytes referenced by URL, fetched by whoever needs them.
 | `type` | `"url"` |  | Default `"url"`. |
 | `value` | string | yes |  |
 
+## UsableConnectionOut { #usableconnectionout }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `connector` | string | yes |  |
+| `environments` | array of string or null | yes | the environments it is for; null: every one |
+| `is_default` | boolean | yes |  |
+| `name` | string | yes |  |
+| `status` | string | yes |  |
+
 ## UsageOut { #usageout }
 
 | Field | Type | Required | Description |
@@ -7555,7 +7632,7 @@ A video part.
 |---|---|---|---|
 | `connector` | string | yes |  |
 | `detail` | string | yes |  |
-| `problem` | string | yes | off (not switched on), missing (not connected), reconnect or gone |
+| `problem` | string | yes | off (not switched on), missing (not connected), reconnect, choose (this project may use none of them, or must name one) or gone |
 | `title` | string | yes |  |
 
 ## WaitsFor { #waitsfor }

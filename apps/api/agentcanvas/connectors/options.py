@@ -21,7 +21,6 @@ from typing import Any
 from cryptography.fernet import InvalidToken
 
 from agentcanvas import connectors
-from agentcanvas.connectors import auth
 from agentcanvas.connectors.executor import Calls, ConnectorError, _next_link, check_args, opened, pick, render
 from agentcanvas.connectors.manifest import Action, Manifest, Picker
 from agentcanvas.errors import InvalidInput, NotFound
@@ -150,7 +149,7 @@ def _words(act: Action, name: str, search: str) -> str:
 
 async def options(
     connector_id: str, owner: str, name: str, *, values: dict[str, Any] | None = None, search: str | None = None,
-    folder: str | None = None, cursor: str | None = None, identity: str = "starter",
+    folder: str | None = None, cursor: str | None = None, identity: str = "starter", connection: str | None = None,
 ) -> Found:  # fmt: skip
     """One page of what the field `name` of the action or trigger `owner` may be, for whoever the caller acts as."""
     org_id, _ = oauth.whom()
@@ -173,7 +172,7 @@ async def options(
     elif p.browse is not None and (inside := folder or p.browse.start):
         args[p.browse.arg] = inside
     check_args(act, args)
-    who = "|".join(await connectors.whose(identity, auth.resource_for(m.id)))
+    who = "|".join([*await connectors.whose(identity, m, connection), connection or ""])
     fixed = {k: v for k, v in args.items() if k not in p.args or v == p.args[k]}  # not the time of this request
     same = hashlib.sha256(json.dumps([m.id, owner, name, who, fixed, here], sort_keys=True).encode()).hexdigest()
     rt = connectors._runtime()
@@ -187,7 +186,7 @@ async def options(
             at = {}
         if at.get("same") != same:
             raise InvalidInput("this list has changed: open it again")
-    cred = await connectors.credential(m, identity)
+    cred = await connectors.credential(m, identity, connection)
     out: list[Option] = []
     seen: set[str] = set()
     async with opened(m, params, cred, public_only=rt.public_only, timeout=rt.timeout) as calls:

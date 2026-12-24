@@ -52,6 +52,8 @@ class ConnectionOut(BaseModel):
     host: str
     owner: str = Field(description="'you', 'service', or (for admins) another person's id")
     status: str = Field(description="'active', or 'reconnect' when the server no longer accepts it")
+    name: str = Field(description="which one it is, when the organisation has several to a business app")
+    environment: str | None = Field(description="the only environment it is for; null: every one")
     scope: str | None
     expires_at: datetime | None
     created_at: datetime
@@ -66,7 +68,8 @@ class CallbackOut(BaseModel):
 def _out(c: OAuthConnection, user: CurrentUser) -> ConnectionOut:
     owner = "you" if c.owner == user.id else c.owner
     return ConnectionOut(
-        id=c.id, resource=c.resource, host=oauth.host_of(c.resource), owner=owner, status=c.status, scope=c.scope,
+        id=c.id, resource=c.resource, host=oauth.host_of(c.resource), owner=owner, status=c.status, name=c.name,
+        environment=c.environment, scope=c.scope,
         expires_at=c.expires_at, created_at=c.created_at, updated_at=c.updated_at,
     )  # fmt: skip
 
@@ -214,6 +217,7 @@ async def callback(
         request,
         target=f"server={oauth.host_of(row.resource)}",
         owner="service" if row.owner == oauth.SERVICE else "you",
+        name=row.name,
     )
     return CallbackOut(connection=_out(row, user), return_to=back)
 

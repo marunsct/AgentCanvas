@@ -89,7 +89,9 @@
         "path": "/conversations.history",
         "query": {"channel": "{{ args.channel }}", "oldest": "{{ args.oldest }}", "limit": "{{ args.limit }}"}
       },
-      "output": {"path": "messages", "fields": ["ts", "user", "text", "thread_ts", "reply_count"]}
+      "items_path": "messages",
+      "paginate": {"style": "cursor", "cursor_path": "response_metadata.next_cursor", "cursor_param": "cursor", "max_pages": 5, "limit_arg": "limit"},
+      "output": {"fields": ["ts", "user", "text", "thread_ts", "reply_count"]}
     },
     {
       "name": "add_reaction",
@@ -149,6 +151,8 @@
       "items_path": "messages",
       "id_path": "ts",
       "cursor": {"field": "ts", "param": "oldest"},
+      "paginate": {"style": "cursor", "cursor_path": "response_metadata.next_cursor", "cursor_param": "cursor", "max_pages": 10},
+      "order": "newest_first",
       "sample": {"type": "message", "user": "U0123456789", "text": "Hello", "ts": "1766570400.000100"}
     }
   ],

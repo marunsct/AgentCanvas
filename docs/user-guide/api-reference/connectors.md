@@ -2,7 +2,7 @@
 
 # API reference: connectors
 
-The 12 endpoints of this area, as the server of this release describes them. What every call has in common (addresses, sign-in, errors, pages, retries, rate limits) is in [API conventions](../api.md); the [index](index.md) lists the other areas.
+The 16 endpoints of this area, as the server of this release describes them. What every call has in common (addresses, sign-in, errors, pages, retries, rate limits) is in [API conventions](../api.md); the [index](index.md) lists the other areas.
 
 | Endpoint | Python client |
 |---|---|
@@ -18,6 +18,10 @@ The 12 endpoints of this area, as the server of this release describes them. Wha
 | [`POST /v1/org/connectors/from-openapi`](#connector_from_openapi) | `connector_from_openapi` |
 | [`PUT /v1/org/connectors/{connector_id}`](#put_org_connector) | `put_org_connector` |
 | [`DELETE /v1/org/connectors/{connector_id}`](#delete_org_connector) | `delete_org_connector` |
+| [`GET /v1/org/connectors/{connector_id}/connections`](#list_service_connections) | `list_service_connections` |
+| [`PATCH /v1/org/connectors/{connector_id}/connections/{connection_id}`](#update_service_connection) | `update_service_connection` |
+| [`DELETE /v1/org/connectors/{connector_id}/connections/{connection_id}`](#delete_service_connection) | `delete_service_connection` |
+| [`GET /v1/projects/{project_id}/connector-connections`](#usable_connections) | `usable_connections` |
 
 ## `GET /v1/connectors` { #list_connectors }
 
@@ -65,6 +69,7 @@ really carried out when sent.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `args` | object |  |  |
+| `connection_id` | string or null |  | with `service`: which service connection; left out: the default one |
 | `send` | boolean |  | false: show the request without sending it; true: send it Default `false`. |
 | `service` | boolean |  | sign with the service connection (admins) instead of yours Default `false`. |
 
@@ -89,6 +94,10 @@ through `POST /connections/callback`.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `connection_id` | string or null |  | reconnect this one, keeping its name and scope |
+| `environment` | string or null |  | a new one: for this environment only |
+| `name` | string or null |  | a new one of this name; left out (and no `connection_id`): the default one |
+| `project_ids` | array of string or null |  | a new one: for these projects only; left out: for every project |
 | `return_to` | string |  | the page of this app to come back to Default `"/"`. |
 | `service` | boolean |  | connect the organisation's service identity (admins) instead of you Default `false`. |
 
@@ -110,6 +119,7 @@ connection.
 |---|---|---|---|---|
 | `connector_id` | path | string | yes |  |
 | `path` | query | string or null |  |  |
+| `project_id` | query | string or null |  | the knowledge base's project: with the connection it may use |
 
 | Answer | Meaning | Body |
 |---|---|---|
@@ -133,7 +143,11 @@ service connection. Kept encrypted; never shown again.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `api_key` | string or null |  | for a connector that takes a key |
+| `connection_id` | string or null |  | reconnect this one, keeping its name and scope |
+| `environment` | string or null |  | a new one: for this environment only |
+| `name` | string or null |  | a new one of this name; left out (and no `connection_id`): the default one |
 | `password` | string or null |  |  |
+| `project_ids` | array of string or null |  | a new one: for these projects only; left out: for every project |
 | `service` | boolean |  | the organisation's service identity (admins) instead of you Default `false`. |
 | `username` | string or null |  | for a connector that takes a user name |
 
@@ -158,10 +172,12 @@ What a field of an action or trigger (`action`: its name) may be, a page at a ti
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `connection` | string or null |  | the organisation's connection the step names; none: the default one |
 | `cursor` | string or null |  | the next page, from the answer before |
 | `field` | string | yes | the field to fill in, e.g. channel |
 | `folder` | string or null |  | look inside this folder (an option with `folder`) |
 | `identity` | one of `"starter"`, `"service"`, `"auto"` |  | the connection the step will use (its *Acts as*); the service connection is admins' Default `"starter"`. |
+| `project_id` | string or null |  | the step's project: which of the organisation's connections it may use |
 | `search` | string or null |  | only options with these words |
 | `values` | object |  | the other fields as filled in so far (the team of a channel) |
 
@@ -185,6 +201,7 @@ Check a connection works, with the connector's own read-only test call: yours, o
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `connection_id` | string or null |  | with `service`: which service connection; left out: the default one |
 | `service` | boolean |  | Default `false`. |
 
 | Answer | Meaning | Body |
@@ -279,4 +296,85 @@ on it. A connector AgentCanvas ships is switched off instead (`PUT /org/connecto
 | Answer | Meaning | Body |
 |---|---|---|
 | `204` | Successful Response |  |
+| `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
+
+## `GET /v1/org/connectors/{connector_id}/connections` { #list_service_connections }
+
+The organisation's service connections to an app (admins): which projects and environment each is for, and the
+workflows and app triggers that use each now. The default one comes first.
+
+- **Sign-in:** permission `org.settings` (built-in roles from admin up)
+- **Clients:** Python `list_service_connections`, TypeScript `listServiceConnections`
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `connector_id` | path | string | yes |  |
+
+| Answer | Meaning | Body |
+|---|---|---|
+| `200` | Successful Response | array of [`ServiceConnectionOut`](schemas.md#serviceconnectionout) |
+| `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
+
+## `PATCH /v1/org/connectors/{connector_id}/connections/{connection_id}` { #update_service_connection }
+
+Rename a service connection, choose which projects or environment may use it, or make it the default (admins).
+409 when the name is taken, or something chooses the connection by its name. A workflow that names it and may no
+longer use it is refused at its next run.
+
+- **Sign-in:** permission `org.settings` (built-in roles from admin up)
+- **Clients:** Python `update_service_connection`, TypeScript `updateServiceConnection`
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `connector_id` | path | string | yes |  |
+| `connection_id` | path | string | yes |  |
+
+**Body** (`application/json`, required): [`ServiceConnectionPatch`](schemas.md#serviceconnectionpatch)
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `all_projects` | `true` or null |  | true: every project may use it |
+| `environment` | string or null |  | null: every environment |
+| `is_default` | `true` or null |  | true: use it where none is named |
+| `name` | string or null |  |  |
+| `project_ids` | array of string or null |  | only these projects may use it |
+
+| Answer | Meaning | Body |
+|---|---|---|
+| `200` | Successful Response | [`ServiceConnectionOut`](schemas.md#serviceconnectionout) |
+| `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
+
+## `DELETE /v1/org/connectors/{connector_id}/connections/{connection_id}` { #delete_service_connection }
+
+Remove a service connection (admins): the app is asked to revoke its tokens, which are deleted. What names it
+is refused at its next run; what named none uses another connection when only one is left.
+
+- **Sign-in:** permission `org.settings` (built-in roles from admin up)
+- **Clients:** Python `delete_service_connection`, TypeScript `deleteServiceConnection`
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `connector_id` | path | string | yes |  |
+| `connection_id` | path | string | yes |  |
+
+| Answer | Meaning | Body |
+|---|---|---|
+| `204` | Successful Response |  |
+| `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
+
+## `GET /v1/projects/{project_id}/connector-connections` { #usable_connections }
+
+The organisation's service connections this project may use, by app and name: what a step, an agent's app block
+and an app trigger choose from.
+
+- **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
+- **Clients:** Python `usable_connections`, TypeScript `usableConnections`
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `project_id` | path | string | yes |  |
+
+| Answer | Meaning | Body |
+|---|---|---|
+| `200` | Successful Response | array of [`UsableConnectionOut`](schemas.md#usableconnectionout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |

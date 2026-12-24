@@ -1202,8 +1202,9 @@ class TriggerKind(Kind):
             elif spec["kind"] == "email" and changed - {"input_mapping"}:
                 given = {k: v for k, v in config.items() if k not in ("source", "connection_id", "input_mapping")}
                 row, _ = await svc.update(row.id, TriggerPatch(config=given))
-            elif spec["kind"] == "app" and "params" in changed:  # other items: it starts afresh
-                row, _ = await svc.update(row.id, TriggerPatch(config={"params": config.get("params") or {}}))
+            elif spec["kind"] == "app" and changed & {"params", "connection"}:  # other items: it starts afresh
+                given = {"params": config.get("params") or {}, "connection": config.get("connection")}
+                row, _ = await svc.update(row.id, TriggerPatch(config=given))
             if spec["kind"] in ("email", "webhook", "app") and "input_mapping" in changed:
                 row, _ = await svc.update(row.id, TriggerPatch(input_mapping=config.get("input_mapping")))
             if spec["kind"] == "webhook" and "keep_types" in changed:  # not a setting of its own anywhere else
@@ -1264,7 +1265,7 @@ def _replaced(before: Any, after: Any) -> bool:
     elif a["kind"] == "email":
         mutable = keys - {"source", "connection"}
     elif a["kind"] == "app":  # another app, event or identity is another trigger
-        mutable = {"params", "input_mapping"}
+        mutable = {"params", "connection", "input_mapping"}
     else:
         mutable = keys
     return any(key_of(bc.get(k)) != key_of(ac.get(k)) for k in keys - mutable)

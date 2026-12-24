@@ -29,6 +29,11 @@ BOB = bearer(token(sub="bob-sub", email="bob@example.com", name="Bob", exp=LONG)
 ORG = "org_default"
 
 
+def place(polled: executor.Polled) -> tuple[list[dict], Any]:
+    """What a poll found and the cursor it goes on from."""
+    return polled.items, polled.cursor
+
+
 @pytest.fixture
 async def cclient(app):
     app.state.authenticator = Authenticator(app.state.settings, jwks={"keys": [SIGNING_JWK]})

@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { apiFetch } from "../api/client";
 import type { OptionOut, OptionsOut } from "../api/generated";
+import { PROJECT_ID } from "../api/queries";
 import { useCanOrg } from "../api/session";
 import { msg, useT } from "../i18n";
 
@@ -35,6 +36,8 @@ export interface PickerProps {
   /** the other fields as filled in so far */
   values: Values;
   identity?: string;
+  /** the organisation's connection it names; none: the default one */
+  connection?: string;
   disabled?: boolean;
   /** the chosen id, with the other fields it fills in and those chosen on the way (a team before its channel) */
   onPick: (patch: Values, option: OptionOut) => void;
@@ -62,7 +65,7 @@ export function OptionPicker(props: PickerProps) {
   );
 }
 
-function OptionList({ connector, owner, field, picking, values, identity, onPick }: PickerProps) {
+function OptionList({ connector, owner, field, picking, values, identity, connection, onPick }: PickerProps) {
   const t = useT();
   const admin = useCanOrg("admin");
   const [typed, setTyped] = useState("");
@@ -78,11 +81,11 @@ function OptionList({ connector, owner, field, picking, values, identity, onPick
   const onTheWay = Object.fromEntries(Object.entries(before).filter(([k]) => !values[k]));
   const folder = path.at(-1)?.id;
   const list = useInfiniteQuery({
-    queryKey: ["connector-options", connector, owner, field, identity ?? "starter", search, folder ?? "", JSON.stringify(given)],
+    queryKey: ["connector-options", connector, owner, field, identity ?? "starter", connection ?? "", search, folder ?? "", JSON.stringify(given)],
     initialPageParam: null as string | null,
     queryFn: ({ pageParam }) => apiFetch<OptionsOut>(`/connectors/${encodeURIComponent(connector)}/options/${encodeURIComponent(owner)}`, {
       method: "POST",
-      json: { field, values: given, identity: identity ?? "starter", search: search || null, folder: folder ?? null, cursor: pageParam },
+      json: { field, values: given, identity: identity ?? "starter", connection: connection || null, project_id: PROJECT_ID, search: search || null, folder: folder ?? null, cursor: pageParam },
     }),
     getNextPageParam: (last) => last.cursor ?? null,
     staleTime: 60_000, retry: false,
@@ -94,7 +97,7 @@ function OptionList({ connector, owner, field, picking, values, identity, onPick
     return (
       <div className="option-list" role="group" aria-label={picking.title}>
         <p className="small muted">{t("picker.first", { what: need.title })}</p>
-        <OptionList connector={connector} owner={owner} field={need.field} picking={{ title: need.title }} values={given} identity={identity}
+        <OptionList connector={connector} owner={owner} field={need.field} picking={{ title: need.title }} values={given} identity={identity} connection={connection}
           onPick={(patch) => setBefore({ ...before, ...patch })} />
       </div>
     );

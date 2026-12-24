@@ -448,14 +448,14 @@ class SyncOperations(SyncBase):
         """
         return self._request("GET", "/v1/workflows/{wf_id}/bridges/{target}/export.zip", path={"wf_id": wf_id, "target": target}, query={"version": version}, timeout=timeout)
 
-    def browse_connector(self, connector_id: str, *, path: str | None = None, timeout: float | None = None) -> list[m.FolderOut]:
+    def browse_connector(self, connector_id: str, *, path: str | None = None, project_id: str | None = None, timeout: float | None = None) -> list[m.FolderOut]:
         r"""Browse Connector (`GET /v1/connectors/{connector_id}/browse`).
 
         The folders inside the folder `path` (left out: the top level, My Drive for Google Drive), as the organisation's
         service connection sees them: to pick the folder a knowledge source follows. Admins only, as it is their
         connection.
         """
-        return self._request("GET", "/v1/connectors/{connector_id}/browse", path={"connector_id": connector_id}, query={"path": path}, timeout=timeout)
+        return self._request("GET", "/v1/connectors/{connector_id}/browse", path={"connector_id": connector_id}, query={"path": path, "project_id": project_id}, timeout=timeout)
 
     def browse_registry(self, *, search: str | None = None, cursor: str | None = None, timeout: float | None = None) -> m.RegistryPage:
         r"""Browse Registry (`GET /v1/mcp-registry`).
@@ -1128,6 +1128,14 @@ class SyncOperations(SyncBase):
         Delete an account and its tokens (they stop at once). What it did stays attributed to it.
         """
         return self._request("DELETE", "/v1/org/service-accounts/{sa_id}", path={"sa_id": sa_id}, timeout=timeout)
+
+    def delete_service_connection(self, connector_id: str, connection_id: str, *, timeout: float | None = None) -> None:
+        r"""Delete Service Connection (`DELETE /v1/org/connectors/{connector_id}/connections/{connection_id}`).
+
+        Remove a service connection (admins): the app is asked to revoke its tokens, which are deleted. What names it
+        is refused at its next run; what named none uses another connection when only one is left.
+        """
+        return self._request("DELETE", "/v1/org/connectors/{connector_id}/connections/{connection_id}", path={"connector_id": connector_id, "connection_id": connection_id}, timeout=timeout)
 
     def delete_slack_channel(self, dep_id: str, *, timeout: float | None = None) -> None:
         r"""Delete Slack Channel (`DELETE /v1/deployments/{dep_id}/channels/slack`).
@@ -2607,6 +2615,14 @@ class SyncOperations(SyncBase):
     def iter_list_service_accounts(self, *, limit: int | None = None, timeout: float | None = None) -> Iterator[m.ServiceAccountOut]:
         r"""Every item of `list_service_accounts`, a page (`limit` items) at a time."""
         return self._paginate("GET", "/v1/org/service-accounts", query={"limit": limit}, timeout=timeout, envelope=False)
+
+    def list_service_connections(self, connector_id: str, *, timeout: float | None = None) -> list[m.ServiceConnectionOut]:
+        r"""List Service Connections (`GET /v1/org/connectors/{connector_id}/connections`).
+
+        The organisation's service connections to an app (admins): which projects and environment each is for, and the
+        workflows and app triggers that use each now. The default one comes first.
+        """
+        return self._request("GET", "/v1/org/connectors/{connector_id}/connections", path={"connector_id": connector_id}, timeout=timeout)
 
     def list_summary_links(self, run_id: str, *, timeout: float | None = None) -> list[m.SummaryLinkOut]:
         r"""List Summary Links (`GET /v1/runs/{run_id}/summary-links`).
@@ -4416,6 +4432,15 @@ class SyncOperations(SyncBase):
         """
         return self._request("PATCH", "/v1/org/service-accounts/{sa_id}", path={"sa_id": sa_id}, json=body, timeout=timeout)
 
+    def update_service_connection(self, connector_id: str, connection_id: str, body: m.ServiceConnectionPatch, *, timeout: float | None = None) -> m.ServiceConnectionOut:
+        r"""Update Service Connection (`PATCH /v1/org/connectors/{connector_id}/connections/{connection_id}`).
+
+        Rename a service connection, choose which projects or environment may use it, or make it the default (admins).
+        409 when the name is taken, or something chooses the connection by its name. A workflow that names it and may no
+        longer use it is refused at its next run.
+        """
+        return self._request("PATCH", "/v1/org/connectors/{connector_id}/connections/{connection_id}", path={"connector_id": connector_id, "connection_id": connection_id}, json=body, timeout=timeout)
+
     def update_share(self, dep_id: str, body: m.ShareSettingsIn, *, timeout: float | None = None) -> m.ShareOut:
         r"""Update Share (`PUT /v1/deployments/{dep_id}/share`).
 
@@ -4465,6 +4490,14 @@ class SyncOperations(SyncBase):
         """
         return self._request("POST", "/v1/projects/{project_id}/uploads", path={"project_id": project_id}, query={"accept": accept}, files=files, data=data, timeout=timeout)
 
+    def usable_connections(self, project_id: str, *, timeout: float | None = None) -> list[m.UsableConnectionOut]:
+        r"""Usable Connections (`GET /v1/projects/{project_id}/connector-connections`).
+
+        The organisation's service connections this project may use, by app and name: what a step, an agent's app block
+        and an app trigger choose from.
+        """
+        return self._request("GET", "/v1/projects/{project_id}/connector-connections", path={"project_id": project_id}, timeout=timeout)
+
     def validate_workflow(self, wf_id: str, *, timeout: float | None = None) -> list[m.Diagnostic]:
         r"""Validate Workflow (`POST /v1/workflows/{wf_id}/validate`)."""
         return self._request("POST", "/v1/workflows/{wf_id}/validate", path={"wf_id": wf_id}, timeout=timeout)
@@ -4498,6 +4531,14 @@ class SyncOperations(SyncBase):
         The apps whose own webhook signatures a webhook trigger can check (auth=preset), with how to set each up.
         """
         return self._request("GET", "/v1/webhook-presets", timeout=timeout)
+
+    def webhook_push_triggers(self, *, timeout: float | None = None) -> list[m.PushTriggerOut]:
+        r"""Webhook Push Triggers (`GET /v1/webhook-push-triggers`).
+
+        The app triggers that can be instant: the app calls a webhook (`config.source`) instead of being read about
+        once a minute. Whoever sets it up pastes the address at the app; nothing is registered there for you.
+        """
+        return self._request("GET", "/v1/webhook-push-triggers", timeout=timeout)
 
     def webhook_token(self, trigger_id: str, token: str, *, idempotency_key: str | None = None, timeout: float | None = None) -> Any:
         r"""Webhook Token (`POST /v1/hooks/{trigger_id}/{token}`).

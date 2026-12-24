@@ -9,7 +9,7 @@ import json
 
 import httpx
 import pytest
-from connector_kit import no_waiting  # noqa: F401 - fixture
+from connector_kit import no_waiting, place  # noqa: F401 - fixture
 
 from agentcanvas.connectors import executor, hooks
 from agentcanvas.connectors.executor import Calls, ConnectorError, Credential, RateLimited, check_args
@@ -122,7 +122,10 @@ async def test_link_cursor_and_page_pagination_and_the_page_limit():
 
     m = manifest()
     async with calls(handler, m) as c:
-        assert await c.action(m.action("pages"), {}) == {"items": ["first", "x", "xx"], "more": True}
+        assert await c.action(m.action("pages"), {}) == {
+            "items": ["first", "x", "xx"], "more": True,
+            "note": "stopped after 3 pages (3 items), the most one call reads: there are more",
+        }  # fmt: skip
         assert await c.action(m.action("pages"), {}, max_items=2) == {"items": ["first", "x"], "more": True}
         assert await c.action(m.action("linked"), {}) == {"items": [1, 2], "more": False}
         assert await c.action(m.action("numbered"), {}) == {"items": [1, 2], "more": False}
@@ -247,11 +250,11 @@ async def test_a_poll_returns_new_items_oldest_first_and_carries_the_rest():
     }])  # fmt: skip
     events = {"events": [{"id": i, "seq": i} for i in (9, 10, 3, 11)] + [{"id": None, "seq": 12}]}
     async with calls(lambda r: json_answer(events), m) as c:
-        items, cursor = await c.poll(m.trigger("new"), {}, 9, max_items=1)
+        items, cursor = place(await c.poll(m.trigger("new"), {}, 9, max_items=1))
         assert [i["id"] for i in items] == ["10"] and cursor == 10  # numbers compared as numbers; 11 comes next
-        items, cursor = await c.poll(m.trigger("new"), {}, cursor, max_items=10)
+        items, cursor = place(await c.poll(m.trigger("new"), {}, cursor, max_items=10))
         assert [i["id"] for i in items] == ["11"] and cursor == 11
-        items, cursor = await c.poll(m.trigger("new"), {}, 11, max_items=10)
+        items, cursor = place(await c.poll(m.trigger("new"), {}, 11, max_items=10))
         assert items == [] and cursor == 11
 
 
@@ -262,7 +265,7 @@ async def test_the_first_poll_starts_after_everything_there_is_not_after_the_fir
     }])  # fmt: skip
     events = {"events": [{"id": i, "seq": i} for i in range(1, 8)]}
     async with calls(lambda r: json_answer(events), m) as c:
-        items, cursor = await c.poll(m.trigger("new"), {}, None, max_items=3)
+        items, cursor = place(await c.poll(m.trigger("new"), {}, None, max_items=3))
     # the caller fires nothing on the first poll: the old events 4..7 must not come back next time as new
     assert len(items) == 3 and cursor == 7
 
@@ -288,11 +291,11 @@ async def test_a_trigger_keeps_the_provider_s_own_next_cursor_when_it_got_everyt
 
     async with calls(handler, m) as c:
         t = m.trigger("new")
-        assert await c.poll(t, {}, None, 10) == ([], 50)
-        assert await c.poll(t, {}, 50, 10) == ([], 61)
-        items, cursor = await c.poll(t, {}, 61, 10)
+        assert place(await c.poll(t, {}, None, 10)) == ([], 50)
+        assert place(await c.poll(t, {}, 50, 10)) == ([], 61)
+        items, cursor = place(await c.poll(t, {}, 61, 10))
         assert [i["id"] for i in items] == ["a", "b"] and cursor == 70
-        items, cursor = await c.poll(t, {}, 70, 1)
+        items, cursor = place(await c.poll(t, {}, 70, 1))
         assert [i["id"] for i in items] == ["c"] and cursor == 71  # not 80: "d" is still to come
     assert seen == [None, "50", "61", "70"]
 

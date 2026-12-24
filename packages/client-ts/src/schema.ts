@@ -1022,9 +1022,13 @@ export interface Connect {
 
 export interface ConnectionOut {
   created_at: string;
+  /** the only environment it is for; null: every one */
+  environment: string | null;
   expires_at: string | null;
   host: string;
   id: string;
+  /** which one it is, when the organisation has several to a business app */
+  name: string;
   /** 'you', 'service', or (for admins) another person's id */
   owner: string;
   /** the MCP server's address */
@@ -1033,6 +1037,23 @@ export interface ConnectionOut {
   /** 'active', or 'reconnect' when the server no longer accepts it */
   status: string;
   updated_at: string;
+}
+
+export interface ConnectionProjectOut {
+  id: string;
+  name: string;
+}
+
+export interface ConnectionUseOut {
+  environment: string | null;
+  /** the workflow's draft, a published version of it, or one of its app triggers */
+  kind: "draft" | "deployment" | "trigger";
+  /** it names this connection; false: it names none and gets this one, the default */
+  named: boolean;
+  project: string;
+  project_id: string;
+  workflow: string;
+  workflow_id: string;
 }
 
 export interface ConnectorCatalogueOut {
@@ -1044,6 +1065,14 @@ export interface ConnectorCatalogueOut {
 }
 
 export interface ConnectorConnectIn {
+  /** reconnect this one, keeping its name and scope */
+  connection_id?: string | null;
+  /** a new one: for this environment only */
+  environment?: string | null;
+  /** a new one of this name; left out (and no `connection_id`): the default one */
+  name?: string | null;
+  /** a new one: for these projects only; left out: for every project */
+  project_ids?: string[] | null;
   /** the page of this app to come back to */
   return_to?: string;
   /** connect the organisation's service identity (admins) instead of you */
@@ -1060,7 +1089,15 @@ export interface ConnectorConnectionState {
 export interface ConnectorCredentialsIn {
   /** for a connector that takes a key */
   api_key?: string | null;
+  /** reconnect this one, keeping its name and scope */
+  connection_id?: string | null;
+  /** a new one: for this environment only */
+  environment?: string | null;
+  /** a new one of this name; left out (and no `connection_id`): the default one */
+  name?: string | null;
   password?: string | null;
+  /** a new one: for these projects only; left out: for every project */
+  project_ids?: string[] | null;
   /** the organisation's service identity (admins) instead of you */
   service?: boolean;
   /** for a connector that takes a user name */
@@ -1140,6 +1177,8 @@ export interface ConnectorSummary {
 }
 
 export interface ConnectorTestIn {
+  /** with `service`: which service connection; left out: the default one */
+  connection_id?: string | null;
   service?: boolean;
 }
 
@@ -1150,6 +1189,8 @@ export interface ConnectorTestOut {
 
 export interface ConnectorTryIn {
   args?: { [key: string]: unknown };
+  /** with `service`: which service connection; left out: the default one */
+  connection_id?: string | null;
   /** false: show the request without sending it; true: send it */
   send?: boolean;
   /** sign with the service connection (admins) instead of yours */
@@ -4028,6 +4069,8 @@ export interface OptionProblem {
 }
 
 export interface OptionsIn {
+  /** the organisation's connection the step names; none: the default one */
+  connection?: string | null;
   /** the next page, from the answer before */
   cursor?: string | null;
   /** the field to fill in, e.g. channel */
@@ -4036,6 +4079,8 @@ export interface OptionsIn {
   folder?: string | null;
   /** the connection the step will use (its *Acts as*); the service connection is admins' */
   identity?: "starter" | "service" | "auto";
+  /** the step's project: which of the organisation's connections it may use */
+  project_id?: string | null;
   /** only options with these words */
   search?: string | null;
   /** the other fields as filled in so far (the team of a channel) */
@@ -4952,6 +4997,15 @@ export interface PushOut {
   pr_created?: boolean;
   pr_number?: number | null;
   pr_url?: string | null;
+}
+
+export interface PushTriggerOut {
+  connector: string;
+  /** the events to send to the address, as the app names them */
+  events: string[];
+  /** how the app signs its calls: the webhook trigger's `preset` */
+  preset: string;
+  trigger: string;
 }
 
 export interface QuestionOut {
@@ -6299,6 +6353,36 @@ export interface ServiceAccountTokenOut {
   scopes: string[] | null;
 }
 
+export interface ServiceConnectionOut {
+  all_projects: boolean;
+  created_at: string;
+  /** the only environment it is for; null: every one */
+  environment: string | null;
+  id: string;
+  /** used where a step, an agent's app or a trigger names no connection */
+  is_default: boolean;
+  name: string;
+  /** the projects that may use it, when not all of them */
+  projects: ConnectionProjectOut[];
+  /** 'active', or 'reconnect' when the app no longer accepts it */
+  status: string;
+  updated_at: string;
+  /** what uses it now, across the organisation's projects */
+  used_by: ConnectionUseOut[];
+}
+
+export interface ServiceConnectionPatch {
+  /** true: every project may use it */
+  all_projects?: true | null;
+  /** null: every environment */
+  environment?: string | null;
+  /** true: use it where none is named */
+  is_default?: true | null;
+  name?: string | null;
+  /** only these projects may use it */
+  project_ids?: string[] | null;
+}
+
 export interface SessionOut {
   created_at: string;
   /** the session this request was made with */
@@ -7569,6 +7653,15 @@ export interface UrlSource {
   [key: string]: unknown;
 }
 
+export interface UsableConnectionOut {
+  connector: string;
+  /** the environments it is for; null: every one */
+  environments: string[] | null;
+  is_default: boolean;
+  name: string;
+  status: string;
+}
+
 export interface UsageOut {
   group_by: "org" | "project" | "day";
   rows: UsageRow[];
@@ -7691,7 +7784,7 @@ export interface VideoPart {
 export interface WaitingApp {
   connector: string;
   detail: string;
-  /** off (not switched on), missing (not connected), reconnect or gone */
+  /** off (not switched on), missing (not connected), reconnect, choose (this project may use none of them, or must name one) or gone */
   problem: string;
   title: string;
 }

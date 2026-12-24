@@ -84,8 +84,11 @@
           "$select": "id,displayName,name,webUrl"
         }
       },
-      "output": {
-        "path": "value"
+      "items_path": "value",
+      "paginate": {
+        "style": "next_url",
+        "cursor_path": "@odata.nextLink",
+        "max_pages": 5
       }
     },
     {
@@ -117,8 +120,11 @@
           "$select": "id,name,webUrl,driveType"
         }
       },
-      "output": {
-        "path": "value"
+      "items_path": "value",
+      "paginate": {
+        "style": "next_url",
+        "cursor_path": "@odata.nextLink",
+        "max_pages": 5
       }
     },
     {
@@ -153,8 +159,11 @@
           "$select": "id,name,size,webUrl,file,folder,parentReference,lastModifiedDateTime"
         }
       },
-      "output": {
-        "path": "value"
+      "items_path": "value",
+      "paginate": {
+        "style": "next_url",
+        "cursor_path": "@odata.nextLink",
+        "max_pages": 5
       }
     },
     {
@@ -193,8 +202,11 @@
           "$select": "id,name,size,webUrl,file,folder,parentReference,lastModifiedDateTime"
         }
       },
-      "output": {
-        "path": "value"
+      "items_path": "value",
+      "paginate": {
+        "style": "next_url",
+        "cursor_path": "@odata.nextLink",
+        "max_pages": 5
       }
     },
     {

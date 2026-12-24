@@ -83,18 +83,27 @@ Organisations can do the same without a release (`POST /v1/org/connectors/from-o
 - `effect` is `read` or `write`. A write is never sent twice and, on an agent, asks a person first by default. A read
   is a GET, a GraphQL query, or a POST whose path ends with `/search`, `/query` or `/freeBusy`.
 - `body_type: "form"` sends a form (Stripe, Twilio); `graphql` sends `{"query", "variables"}` (Linear).
-- `paginate` reads up to `max_pages` pages: `cursor` (from the answer, sent as a query parameter), `link`
-  (`Link: rel="next"`), `page` or `offset`; `items_path` says where each page's items are.
+- `paginate` reads further pages, up to `max_pages` in one call: `cursor` (from the answer's `cursor_path`, or the last
+  item's `last_item_path`; sent as a query parameter, or with `cursor_in` in the body or a GraphQL query's variables),
+  `next_url` (the answer holds the next page's address), `link` (`Link: rel="next"`), `page` or `offset`;
+  `items_path` says where each page's items are, `more_path` the provider's own yes or no. `limit_arg` names the
+  field that says how many items are wanted in all. When pages are left, the answer has `more: true`, and a `note`
+  when it stopped at the cap. `keep_body` keeps the provider's own answer around the items.
 - `output.path` and `output.fields` trim the answer to what a model needs. A list comes back as `items`.
 - OAuth actions name their `scopes`; sign-in asks for the union. (Notion, whose OAuth has no scopes, is the one
   exception the review knows.)
 
 ### Triggers
 
-A trigger is polled (every `AGENTCANVAS_APP_TRIGGER_INTERVAL_S`): each poll asks for what changed after `cursor`, the
+A trigger is polled (every `AGENTCANVAS_APP_TRIGGER_INTERVAL_S`): each poll asks for what changed since `cursor`, the
 largest value of `cursor.field` seen so far. The first poll only finds where to start, so nothing already there is an
 event, and each item id starts at most one run.
 
+- Ask for the cursor's own value again (`>=`, not `>`): two items can share a second. The ids already taken at it are
+  kept with the cursor, so none runs twice. Say `cursor.exclusive: true` when the provider can only answer what is
+  after the cursor (Gmail's history).
+- `paginate` works as for actions. Give `order` when the provider sorts its answer: with `newest_first` a poll stops at
+  the first page that reaches the cursor, with `oldest_first` it stops once it has enough and goes on next time.
 - Ask for the newest items first when the provider can (`direction: desc` when there is no cursor yet), or the first
   poll may start from an old item.
 - `next_cursor_path` is the provider's own "start here next time" (Gmail's `historyId`, Google Calendar's `updated`).

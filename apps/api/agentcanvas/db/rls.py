@@ -66,6 +66,7 @@ TENANT_TABLES: dict[str, tuple[str, str | None]] = {
     "approval_notice": ("org_id", None),
     "digest_notice": ("org_id", None),
     "oauth_connection": ("org_id", None),
+    "oauth_connection_project": ("connection_id", "oauth_connection"),
     "oauth_flow": ("org_id", None),
     "oauth_client": ("org_id", None),
     "org_connector": ("org_id", None),

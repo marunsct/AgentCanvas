@@ -1,7 +1,7 @@
 """Signing in to business connectors, with the OAuth connections MCP servers use (`services/oauth.py`).
 
-A connector's connection is an `oauth_connection` row keyed `connector:<id>`, one per person (`owner` = their id) or
-the organisation's service identity (`owner = 'service'`), so the same uniqueness, encryption with the
+A connector's connection is an `oauth_connection` row keyed `connector:<id>`, one per person (`owner` = their id) or the
+organisation's service identity's (`owner = 'service'`, several with names: `named.py`), so the same encryption with the
 organisation's data key, row-locked refresh, `reconnect` status and Disconnect apply. OAuth connectors name their
 endpoints in the manifest (no discovery), send no RFC 8707 `resource` parameter, and use the client id and secret an
 admin entered, which are kept for `connector:<id>` only: another connector (or MCP server) at the same sign-in server
@@ -16,6 +16,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas.connectors import named
 from agentcanvas.connectors.manifest import Manifest, OAuth2, render_plain
 from agentcanvas.db.models import OAuthClient, OAuthConnection
 from agentcanvas.errors import InvalidInput
@@ -68,9 +69,10 @@ async def save_client(
 
 async def begin(
     conns: oauth.Connections, s: AsyncSession, *, org_id: str, user_id: str, manifest: Manifest,
-    params: dict[str, Any], service: bool, return_to: str | None,
+    params: dict[str, Any], service: bool, return_to: str | None, about: named.About | None = None,
 ) -> oauth.Begun:  # fmt: skip
-    """Start a sign-in to the connector's provider: the address to send the browser to."""
+    """Start a sign-in to the connector's provider: the address to send the browser to. `about`: which of the
+    organisation's service connections it is for (checked already: `named.check_about`)."""
     auth = _oauth(manifest)
     conns._need_public_url()
     if await client_row(conns, s, org_id, manifest, params) is None:
@@ -88,6 +90,8 @@ async def begin(
     extra = {k: render_plain(v, params=params) for k, v in auth.authorize_params.items()}
     flow_meta = {"connector": manifest.id, "auth": "oauth2", "token_auth": auth.token_auth,
                  "token_types": auth.token_types}  # fmt: skip
+    if service:
+        flow_meta["connection"] = (about or named.About()).dump()
     return await conns.start(
         s, meta, org_id=org_id, user_id=user_id, service=service, return_to=return_to, send_resource=False,
         use_pkce=auth.pkce, extra_params=extra, flow_meta=flow_meta,
@@ -95,18 +99,24 @@ async def begin(
 
 
 async def save_secret(
-    keyring: Keyring, s: AsyncSession, *, org_id: str, owner: str, created_by: str, manifest: Manifest, secret: str
-) -> OAuthConnection:
-    """Keep an API key (or `user:password`) as the connection of `owner` (a person's id, or `service`)."""
+    keyring: Keyring, s: AsyncSession, *, org_id: str, owner: str, created_by: str, manifest: Manifest, secret: str,
+    about: named.About | None = None,
+) -> OAuthConnection:  # fmt: skip
+    """Keep an API key (or `user:password`) as the connection of `owner` (a person's id, or `service`; `about`: which
+    of the service connections)."""
     if isinstance(manifest.auth, OAuth2):
         raise InvalidInput(f"{manifest.title} signs in with OAuth: use Connect")
     resource = resource_for(manifest.id)
     fernet = await keyring.fernet(s, org_id)
-    row = await s.scalar(
-        select(OAuthConnection).where(
-            OAuthConnection.org_id == org_id, OAuthConnection.owner == owner, OAuthConnection.resource == resource
+    if owner == oauth.SERVICE:
+        about = about or named.About()
+        row = await named.place(s, org_id=org_id, resource=resource, created_by=created_by, about=about)
+    else:
+        row = await s.scalar(
+            select(OAuthConnection).where(
+                OAuthConnection.org_id == org_id, OAuthConnection.owner == owner, OAuthConnection.resource == resource
+            )
         )
-    )
     if row is None:
         row = OAuthConnection(id=new_id("oac"), org_id=org_id, owner=owner, resource=resource, created_by=created_by)
         s.add(row)
@@ -115,19 +125,24 @@ async def save_secret(
     row.access_token_enc = fernet.encrypt(secret.encode())
     row.status = "active"
     row.meta = {"connector": manifest.id, "auth": manifest.auth.type, "send_resource": False}
+    if about is not None and not about.connection_id and about.project_ids is not None:
+        await named.scope(s, row, about.project_ids)
     await s.commit()
     await s.refresh(row)
     return row
 
 
 async def states(s: AsyncSession, org_id: str, user_id: str) -> dict[str, dict[str, str | None]]:
-    """Each connector's connection status for this person (`you`) and the organisation (`service`)."""
+    """Each connector's connection status for this person (`you`) and the organisation (`service`: of its connections,
+    the default one's, else `active` when any works)."""
     rows = await s.execute(
-        select(OAuthConnection.resource, OAuthConnection.owner, OAuthConnection.status).where(
+        select(OAuthConnection.resource, OAuthConnection.owner, OAuthConnection.status)
+        .where(
             OAuthConnection.org_id == org_id,
             OAuthConnection.owner.in_([user_id, oauth.SERVICE]),
             OAuthConnection.resource.startswith(PREFIX),
-        )
+        )  # the last one read stays: the default, and one that works
+        .order_by(OAuthConnection.is_default, OAuthConnection.status.desc())
     )
     out: dict[str, dict[str, str | None]] = {}
     for resource, owner, status in rows.all():

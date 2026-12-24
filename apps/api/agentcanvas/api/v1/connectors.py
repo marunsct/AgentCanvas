@@ -10,9 +10,11 @@ through `POST /connections/callback`, as for MCP servers) or `PUT /connectors/{i
 from __future__ import annotations
 
 import json
+from dataclasses import asdict, replace
+from datetime import datetime
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,11 +23,12 @@ from agentcanvas import connectors
 from agentcanvas.api.audit import note
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.api.v1.connections import AuthorizeOut
-from agentcanvas.connectors import auth, openapi
+from agentcanvas.connectors import auth, named, openapi
 from agentcanvas.connectors.manifest import ID, Manifest, OAuth2, builtin
-from agentcanvas.db.models import OAuthClient, OAuthConnection, OrgConnector
+from agentcanvas.db.models import OAuthClient, OAuthConnection, OrgConnector, Project
 from agentcanvas.errors import Conflict, DomainError, Forbidden, InvalidInput, NotFound, Unavailable
 from agentcanvas.services import app_states, oauth
+from agentcanvas.services.environments import require_environment
 
 router = APIRouter(tags=["connectors"])
 
@@ -95,12 +98,27 @@ class OrgConnectorIn(BaseModel):
     )
 
 
-class ConnectorConnectIn(BaseModel):
+class ServiceConnectionIn(BaseModel):
+    """Which of the organisation's service connections a sign-in or a key is for (with `service`)."""
+
+    connection_id: str | None = Field(
+        None, max_length=100, description="reconnect this one, keeping its name and scope"
+    )
+    name: str | None = Field(
+        None, max_length=100, description="a new one of this name; left out (and no `connection_id`): the default one"
+    )
+    environment: str | None = Field(None, max_length=100, description="a new one: for this environment only")
+    project_ids: list[str] | None = Field(
+        None, max_length=500, description="a new one: for these projects only; left out: for every project"
+    )
+
+
+class ConnectorConnectIn(ServiceConnectionIn):
     service: bool = Field(False, description="connect the organisation's service identity (admins) instead of you")
     return_to: str = Field("/", max_length=500, description="the page of this app to come back to")
 
 
-class ConnectorCredentialsIn(BaseModel):
+class ConnectorCredentialsIn(ServiceConnectionIn):
     service: bool = Field(False, description="the organisation's service identity (admins) instead of you")
     api_key: str | None = Field(None, max_length=4000, description="for a connector that takes a key")
     username: str | None = Field(None, max_length=500, description="for a connector that takes a user name")
@@ -109,6 +127,9 @@ class ConnectorCredentialsIn(BaseModel):
 
 class ConnectorTestIn(BaseModel):
     service: bool = False
+    connection_id: str | None = Field(
+        None, max_length=100, description="with `service`: which service connection; left out: the default one"
+    )
 
 
 class ConnectorTestOut(BaseModel):
@@ -119,6 +140,9 @@ class ConnectorTestOut(BaseModel):
 class ConnectorTryIn(BaseModel):
     args: dict[str, Any] = Field(default_factory=dict)
     service: bool = Field(False, description="sign with the service connection (admins) instead of yours")
+    connection_id: str | None = Field(
+        None, max_length=100, description="with `service`: which service connection; left out: the default one"
+    )
     send: bool = Field(False, description="false: show the request without sending it; true: send it")
 
 
@@ -262,6 +286,30 @@ def _service(user: CurrentUser, service: bool) -> None:
         raise Forbidden("only an admin connects the organisation's service identity")
 
 
+async def _about(
+    session: AsyncSession, user: CurrentUser, connector_id: str, body: ConnectorConnectIn | ConnectorCredentialsIn
+) -> named.About | None:
+    """Which service connection the request is for, checked; None: the caller's own connection."""
+    given = named.About(body.connection_id, body.name, body.environment,
+                        tuple(body.project_ids) if body.project_ids is not None else None)  # fmt: skip
+    if not body.service:
+        if given != named.About():
+            raise InvalidInput("only the organisation's service connections have a name, projects and an environment")
+        return None
+    if not given.connection_id:
+        env = await require_environment(session, user.org_id, body.environment)
+        given = replace(given, environment=env)
+    return await named.check_about(session, user.org_id, auth.resource_for(connector_id), given)
+
+
+async def _which(session: AsyncSession, user: CurrentUser, connector_id: str, connection_id: str | None) -> str | None:
+    """The service connection an admin tries: the one given, else the default one (whatever projects it is for)."""
+    if connection_id:
+        return (await named.service_row(session, user.org_id, auth.resource_for(connector_id), connection_id)).id
+    every = await named.load(session, user.org_id, [connector_id])
+    return every[0].id if every else None  # the default one comes first
+
+
 @router.post("/connectors/{connector_id}/authorize", response_model=AuthorizeOut)
 async def authorize_connector(
     connector_id: str,
@@ -277,11 +325,12 @@ async def authorize_connector(
     if user.token_id:
         raise Forbidden("signing in to a connector needs a browser session, not an API token")
     m, params = await connectors.setup(user.org_id, connector_id)
+    about = await _about(session, user, connector_id, body)
     begun = await auth.begin(
         request.app.state.oauth, session, org_id=user.org_id, user_id=user.id, manifest=m, params=params,
-        service=body.service, return_to=body.return_to,
+        service=body.service, return_to=body.return_to, about=about,
     )  # fmt: skip
-    note(request, target=f"connector={connector_id}", service=body.service)
+    note(request, target=f"connector={connector_id}", service=body.service, **_noted(about))
     return AuthorizeOut(
         authorization_url=begun.authorization_url, resource=begun.resource, host=m.title, issuer=begun.issuer,
         issuer_host=oauth.host_of(begun.issuer),
@@ -301,6 +350,7 @@ async def put_credentials(
     _settings_on(request)
     _service(user, body.service)
     m, _ = await connectors.setup(user.org_id, connector_id)
+    about = await _about(session, user, connector_id, body)
     if m.auth.type == "api_key":
         if not body.api_key:
             raise InvalidInput(f"{m.title} takes an API key")
@@ -314,9 +364,9 @@ async def put_credentials(
     owner = oauth.SERVICE if body.service else user.id
     row = await auth.save_secret(
         request.app.state.keyring, session, org_id=user.org_id, owner=owner, created_by=user.id, manifest=m,
-        secret=secret,
+        secret=secret, about=about,
     )  # fmt: skip
-    note(request, target=f"connector={connector_id}", service=body.service)
+    note(request, target=f"connector={connector_id}", service=body.service, **_noted(about))
     await connectors.after_connect(row)
     states = await auth.states(session, user.org_id, user.id)
     return ConnectorConnectionState(**states.get(connector_id, {}))
@@ -328,11 +378,13 @@ async def test_connector(
     body: ConnectorTestIn,
     request: Request,
     user: CurrentUser = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
 ) -> ConnectorTestOut:
     """Check a connection works, with the connector's own read-only test call: yours, or (admins) the service's."""
     _settings_on(request)
     _service(user, body.service)
-    with connectors.acting_as(user.org_id, user.id, service_ok=user.role == "admin"):
+    which = await _which(session, user, connector_id, body.connection_id) if body.service else None
+    with connectors.acting_as(user.org_id, user.id, service_ok=user.role == "admin", connection_id=which):
         found = await connectors.test_connection(connector_id, "service" if body.service else "starter")
     return ConnectorTestOut(**found)
 
@@ -344,12 +396,14 @@ async def try_action(
     body: ConnectorTryIn,
     request: Request,
     user: CurrentUser = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
 ) -> ConnectorTryOut:
     """Try an action while building: the request it would send, and with `send` its result. A write action is
     really carried out when sent."""
     _settings_on(request)
     _service(user, body.service)
-    with connectors.acting_as(user.org_id, user.id, service_ok=user.role == "admin"):
+    which = await _which(session, user, connector_id, body.connection_id) if body.service else None
+    with connectors.acting_as(user.org_id, user.id, service_ok=user.role == "admin", connection_id=which):
         shown = await connectors.preview(connector_id, action, body.args)
         if not body.send:
             return ConnectorTryOut(request=shown, result=None)
@@ -370,7 +424,9 @@ async def browse_connector(
     connector_id: str,
     request: Request,
     path: str | None = None,
+    project_id: str | None = Query(None, description="the knowledge base's project: with the connection it may use"),
     user: CurrentUser = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
 ) -> list[FolderOut]:
     """The folders inside the folder `path` (left out: the top level, My Drive for Google Drive), as the organisation's
     service connection sees them: to pick the folder a knowledge source follows. Admins only, as it is their
@@ -378,9 +434,180 @@ async def browse_connector(
     _settings_on(request)
     if user.org_role != "admin":
         raise Forbidden("only an admin browses the folders of the organisation's service connection")
-    with connectors.acting_as(user.org_id, user.id, service_ok=True):
+    which = None
+    if project_id is None:
+        which = await _which(session, user, connector_id, None)
+    elif await session.scalar(
+        select(Project.id).where(Project.id == project_id, Project.org_id == user.org_id)
+    ) is None:  # fmt: skip
+        raise NotFound(f"project '{project_id[:100]}' not found")
+    with connectors.acting_as(user.org_id, user.id, service_ok=True, project_id=project_id, connection_id=which):
         found = await connectors.browse(connector_id, path or None)
     return [FolderOut(**f) for f in found]
+
+
+def _noted(about: named.About | None) -> dict[str, Any]:
+    """What the audit log keeps of which service connection it was (names and ids, never the key)."""
+    return {k: v for k, v in about.dump().items() if v is not None} if about is not None else {}
+
+
+class ConnectionProjectOut(BaseModel):
+    id: str
+    name: str
+
+
+class ConnectionUseOut(BaseModel):
+    kind: Literal["draft", "deployment", "trigger"] = Field(
+        description="the workflow's draft, a published version of it, or one of its app triggers"
+    )
+    project_id: str
+    project: str
+    workflow_id: str
+    workflow: str
+    environment: str | None
+    named: bool = Field(description="it names this connection; false: it names none and gets this one, the default")
+
+
+class ServiceConnectionOut(BaseModel):
+    id: str
+    name: str
+    environment: str | None = Field(description="the only environment it is for; null: every one")
+    is_default: bool = Field(description="used where a step, an agent's app or a trigger names no connection")
+    status: str = Field(description="'active', or 'reconnect' when the app no longer accepts it")
+    all_projects: bool
+    projects: list[ConnectionProjectOut] = Field(description="the projects that may use it, when not all of them")
+    created_at: datetime
+    updated_at: datetime
+    used_by: list[ConnectionUseOut] = Field(description="what uses it now, across the organisation's projects")
+
+
+class ServiceConnectionPatch(BaseModel):
+    name: str | None = Field(None, max_length=100)
+    environment: str | None = Field(None, max_length=100, description="null: every environment")
+    is_default: Literal[True] | None = Field(None, description="true: use it where none is named")
+    all_projects: Literal[True] | None = Field(None, description="true: every project may use it")
+    project_ids: list[str] | None = Field(None, max_length=500, description="only these projects may use it")
+
+
+async def _listed(session: AsyncSession, user: CurrentUser, connector_id: str) -> list[ServiceConnectionOut]:
+    resource = auth.resource_for(connector_id)
+    rows = {r.id: r for r in (await session.scalars(select(OAuthConnection).where(
+        OAuthConnection.org_id == user.org_id, OAuthConnection.owner == oauth.SERVICE,
+        OAuthConnection.resource == resource))).all()}  # fmt: skip
+    every = await named.load(session, user.org_id, [connector_id])
+    names = dict((await session.execute(
+        select(Project.id, Project.name).where(Project.org_id == user.org_id))).tuples().all())  # fmt: skip
+    uses = await named.used_by(session, user.org_id, connector_id)
+    return [
+        ServiceConnectionOut(
+            id=c.id, name=c.name, environment=c.environment, is_default=c.is_default, status=c.status,
+            all_projects=c.projects is None,
+            projects=sorted((ConnectionProjectOut(id=p, name=names[p]) for p in c.projects or () if p in names),
+                            key=lambda p: p.name.lower()),
+            created_at=rows[c.id].created_at, updated_at=rows[c.id].updated_at,
+            used_by=[ConnectionUseOut(**asdict(u)) for u in uses.get(c.id, [])],
+        )
+        for c in every if c.id in rows
+    ]  # fmt: skip
+
+
+@router.get("/org/connectors/{connector_id}/connections", response_model=list[ServiceConnectionOut])
+async def list_service_connections(
+    connector_id: str,
+    request: Request,
+    user: CurrentUser = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
+) -> list[ServiceConnectionOut]:
+    """The organisation's service connections to an app (admins): which projects and environment each is for, and the
+    workflows and app triggers that use each now. The default one comes first."""
+    _settings_on(request)
+    if user.org_role != "admin":
+        raise Forbidden("only an admin manages the organisation's service connections")
+    return await _listed(session, user, connector_id)
+
+
+@router.patch("/org/connectors/{connector_id}/connections/{connection_id}", response_model=ServiceConnectionOut)
+async def update_service_connection(
+    connector_id: str,
+    connection_id: str,
+    body: ServiceConnectionPatch,
+    request: Request,
+    user: CurrentUser = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
+) -> ServiceConnectionOut:
+    """Rename a service connection, choose which projects or environment may use it, or make it the default (admins).
+    409 when the name is taken, or something chooses the connection by its name. A workflow that names it and may no
+    longer use it is refused at its next run."""
+    _settings_on(request)
+    if user.org_role != "admin":
+        raise Forbidden("only an admin manages the organisation's service connections")
+    row = await named.service_row(session, user.org_id, auth.resource_for(connector_id), connection_id)
+    given = body.model_fields_set
+    if body.all_projects and body.project_ids is not None:
+        raise InvalidInput("give the projects that may use it, or all_projects, not both")
+    if body.name is not None:
+        await named.rename(session, user.org_id, row, body.name)
+    if "environment" in given:
+        await named.move(session, user.org_id, row, await require_environment(session, user.org_id, body.environment))
+    if body.all_projects or body.project_ids is not None:
+        ids = None if body.all_projects else await named.check_projects(session, user.org_id, body.project_ids or [])
+        await named.scope(session, row, ids)
+    if body.is_default:
+        await named.make_default(session, user.org_id, row)
+    await session.commit()
+    out = next(c for c in await _listed(session, user, connector_id) if c.id == connection_id)
+    note(request, target=f"connector={connector_id}", connection_id=out.id, name=out.name, environment=out.environment,
+         is_default=out.is_default, projects="all" if out.all_projects else [p.id for p in out.projects])  # fmt: skip
+    return out
+
+
+@router.delete("/org/connectors/{connector_id}/connections/{connection_id}", status_code=204)
+async def delete_service_connection(
+    connector_id: str,
+    connection_id: str,
+    request: Request,
+    user: CurrentUser = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
+) -> None:
+    """Remove a service connection (admins): the app is asked to revoke its tokens, which are deleted. What names it
+    is refused at its next run; what named none uses another connection when only one is left."""
+    _settings_on(request)
+    if user.org_role != "admin":
+        raise Forbidden("only an admin manages the organisation's service connections")
+    row = await named.service_row(session, user.org_id, auth.resource_for(connector_id), connection_id)
+    note(request, target=f"connector={connector_id}", connection_id=row.id, name=row.name, environment=row.environment)
+    await request.app.state.oauth.remove(session, row)
+
+
+class UsableConnectionOut(BaseModel):
+    connector: str
+    name: str
+    environments: list[str] | None = Field(description="the environments it is for; null: every one")
+    is_default: bool
+    status: str
+
+
+@router.get("/projects/{project_id}/connector-connections", response_model=list[UsableConnectionOut])
+async def usable_connections(
+    project_id: str,
+    user: CurrentUser = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
+) -> list[UsableConnectionOut]:
+    """The organisation's service connections this project may use, by app and name: what a step, an agent's app block
+    and an app trigger choose from."""
+    by: dict[tuple[str, str], list[named.Found]] = {}
+    for c in await named.load(session, user.org_id):
+        if c.allows(project_id):
+            by.setdefault((c.connector, c.name), []).append(c)
+    return [
+        UsableConnectionOut(
+            connector=cid, name=name, is_default=any(c.is_default for c in found),
+            environments=None if any(c.environment is None for c in found)
+            else sorted(c.environment or "" for c in found),
+            status="active" if all(c.status == "active" for c in found) else "reconnect",
+        )
+        for (cid, name), found in by.items()
+    ]  # fmt: skip
 
 
 class TriggerSampleOut(BaseModel):

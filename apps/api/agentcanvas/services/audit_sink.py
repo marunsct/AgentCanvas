@@ -115,6 +115,7 @@ SECURITY_ACTIONS = frozenset({
     "create_webhook", "update_webhook", "delete_webhook",  # where the organisation's events are sent
     "put_notify_rules",  # where a workflow's results and failures are sent
     "put_org_connector", "put_credentials", "authorize_connector",  # business connectors: switched on, keys, accounts
+    "update_service_connection", "delete_service_connection",  # who may use which of the organisation's accounts
     "connector_from_openapi", "delete_org_connector",  # the organisation's own connectors: hosts they may reach
     "create_role", "update_role", "delete_role",  # custom roles: what members may do (SEC-4)
     "put_encryption_key", "delete_encryption_key", "rewrap_encryption_key",  # the organisation's own key (SEC-7a)

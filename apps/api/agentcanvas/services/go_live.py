@@ -231,8 +231,9 @@ def _app_blocks(doc: dict[str, Any], top: Workflow) -> list[tuple[dict[str, Any]
 
 
 async def _apps(
-    s: AsyncSession, org_id: str, wf: Workflow, doc: dict[str, Any], triggers: list[Trigger], deps: list[Deployment]
-) -> GoLiveCheck | None:
+    s: AsyncSession, project: Project, wf: Workflow, doc: dict[str, Any], triggers: list[Trigger],
+    deps: list[Deployment],
+) -> GoLiveCheck | None:  # fmt: skip
     """The business apps it uses: with whose account each block acts when nobody starts the run (a schedule, a
     trigger, a published workflow called by another program), and whether that account is there. None: it uses none."""
     used = _app_blocks(doc, wf)
@@ -244,11 +245,13 @@ async def _apps(
     def app(node: dict[str, Any]) -> str:
         return str(node["config"].get("connector") or "")
 
-    states = await app_states.states(
-        s,
-        org_id,
-        [c for c in [*(app(n) for n, _ in used), *(str(t.config.get("connector") or "") for t in reads)] if c],
-    )
+    org_id = project.org_id
+    named_by: dict[str, list[str | None]] = {}  # the connections its steps and triggers name, by app
+    for cid, config in [*((app(n), n["config"]) for n, _ in used),
+                        *((str(t.config.get("connector") or ""), t.config) for t in reads)]:  # fmt: skip
+        if cid:
+            named_by.setdefault(cid, []).append(blocks.connection_of(config))
+    states = await app_states.states(s, org_id, named_by, project_id=project.id, names=named_by)
 
     def check(status: Status, why: str, fix: GoLiveFix | None = None) -> GoLiveCheck:
         return GoLiveCheck(id="apps", title=title, status=status, why=why, fix=fix)
@@ -659,7 +662,7 @@ async def checklist(
     reach = await _reach(s, deps)
     where = ((wf.metadata or {}).get("recipe") or {}).get("share")
     where = where if isinstance(where, str) else None
-    apps = await _apps(s, project.org_id, wf, doc, triggers, deps) if project else None
+    apps = await _apps(s, project, wf, doc, triggers, deps) if project else None
     checks = [
         await _model(doc, default, health),
         await _connections(s, row, doc, triggers, settings),

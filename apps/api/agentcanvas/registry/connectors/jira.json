@@ -419,6 +419,13 @@
         "field": "id",
         "param": "jql"
       },
+      "paginate": {
+        "style": "cursor",
+        "cursor_path": "nextPageToken",
+        "cursor_param": "nextPageToken",
+        "max_pages": 10
+      },
+      "order": "oldest_first",
       "sample": {
         "id": "10042",
         "key": "PROJ-42",

@@ -111,13 +111,13 @@ async def test_conformance(cclient, monkeypatch, cid, kind, case):  # noqa: F811
                 assert subset(case["expect"], got), got
         assert fake.script == [], "not every scripted request was made"
         return
-    cursor = None
+    cursor, place = None, {}
     for poll in case["polls"]:
         assert poll["cursor"] == cursor
         fake.script = list(poll["exchanges"])
         with as_service():
-            polled = await connectors.poll(cid, case["trigger"], cursor, inputs=case["inputs"])
+            polled = await connectors.poll(cid, case["trigger"], cursor, inputs=case["inputs"], **place)
         assert [i["id"] for i in polled.items] == poll["ids"]
         assert polled.cursor == poll["next_cursor"]
         assert fake.script == []
-        cursor = polled.cursor
+        cursor, place = polled.cursor, {"seen": polled.seen, "primed": True}

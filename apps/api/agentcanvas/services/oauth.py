@@ -478,12 +478,20 @@ class Connections:
             flow.token_endpoint, form, secret, _public(self, flow.resource), basic=meta.get("token_auth") == "basic",
             token_types=meta.get("token_types"),
         )  # fmt: skip
-        row = await s.scalar(
-            select(OAuthConnection).where(
-                OAuthConnection.org_id == org_id, OAuthConnection.owner == flow.owner,
-                OAuthConnection.resource == flow.resource,
-            )
-        )  # fmt: skip
+        from agentcanvas.connectors import named  # the connectors import this module
+
+        about = meta.pop("connection", None)  # a named service connection to a business app (connectors/named.py)
+        chosen: named.About | None = None
+        if about is not None and flow.owner == SERVICE:
+            chosen = named.About.read(about)
+            row = await named.place(s, org_id=org_id, resource=flow.resource, created_by=user_id, about=chosen)
+        else:
+            row = await s.scalar(
+                select(OAuthConnection).where(
+                    OAuthConnection.org_id == org_id, OAuthConnection.owner == flow.owner,
+                    OAuthConnection.resource == flow.resource,
+                )
+            )  # fmt: skip
         if row is None:
             row = OAuthConnection(id=new_id("oac"), org_id=org_id, owner=flow.owner, resource=flow.resource,
                                   created_by=user_id)  # fmt: skip
@@ -491,6 +499,9 @@ class Connections:
         _store(row, tokens, fernet, flow.token_endpoint, flow.issuer, flow.client_id, flow.client_secret_enc)
         row.revocation_endpoint = flow.revocation_endpoint
         row.meta = meta or None
+        if chosen is not None and not chosen.connection_id and chosen.project_ids is not None:
+            # a project deleted meanwhile is left out
+            await named.scope(s, row, await named.still_there(s, org_id, chosen.project_ids))
         await s.commit()
         await s.refresh(row)  # `updated_at` is set by the database
         return row, flow.return_to
@@ -601,28 +612,38 @@ class ConnectionTokens:
         # dropped once nobody holds or waits for it (weak values): one per connection ever refreshed grew without end
         self._locks: weakref.WeakValueDictionary[tuple[str, str, str], asyncio.Lock] = weakref.WeakValueDictionary()
 
-    async def access_token(self, org_id: str, owner: str, resource: str, *, rejected: str | None = None) -> str:
-        """The token to send. `rejected`: the token the server just refused; it is replaced (once, across replicas)."""
-        lock = self._locks.setdefault((org_id, owner, resource), asyncio.Lock())
+    async def access_token(
+        self, org_id: str, owner: str, resource: str, *, rejected: str | None = None, connection_id: str | None = None
+    ) -> str:
+        """The token to send. `rejected`: the token the server just refused; it is replaced (once, across replicas).
+        `connection_id`: which of the organisation's service connections to a business app, which may be several
+        (connectors/named.py)."""
+        lock = self._locks.setdefault((org_id, owner, connection_id or resource), asyncio.Lock())
         async with lock:
-            return await self._token(org_id, owner, resource, rejected)
+            return await self._token(org_id, owner, resource, rejected, connection_id)
 
-    async def _token(self, org_id: str, owner: str, resource: str, rejected: str | None) -> str:
+    async def _token(
+        self, org_id: str, owner: str, resource: str, rejected: str | None, connection_id: str | None = None
+    ) -> str:
         async with self.db.sessionmaker() as s:
             row = await s.scalar(
                 select(OAuthConnection)
                 .where(OAuthConnection.org_id == org_id, OAuthConnection.owner == owner,
-                       OAuthConnection.resource == resource)
+                       OAuthConnection.resource == resource,
+                       *([OAuthConnection.id == connection_id] if connection_id else []))
                 .with_for_update()
             )  # fmt: skip
             where = "the service connection" if owner == SERVICE else "your connection"
+            if row is not None and connection_id and row.name != "Default":
+                where += f" '{row.name}'"
+            whose = where[:1].upper() + where[1:]
             if row is None:
                 raise ConnectionRequired(
-                    f"{where.capitalize()} to {host_of(resource)} is missing: connect it from the connector's "
+                    f"{whose} to {host_of(resource)} is missing: connect it from the connector's "
                     "Connect button in the editor"
                 )
             if row.status != "active":
-                raise ConnectionRequired(f"{where.capitalize()} to {host_of(resource)} has expired: connect it again")
+                raise ConnectionRequired(f"{whose} to {host_of(resource)} has expired: connect it again")
             fernet = await self.keyring.fernet(s, org_id)
             token = fernet.decrypt(row.access_token_enc).decode()
             due = row.expires_at is not None and row.expires_at <= datetime.now(UTC) + REFRESH_BEFORE
@@ -632,7 +653,7 @@ class ConnectionTokens:
                 row.status = "reconnect"
                 await s.commit()
                 raise ConnectionRequired(
-                    f"{where.capitalize()} to {host_of(resource)} expired and cannot be renewed: connect it again"
+                    f"{whose} to {host_of(resource)} expired and cannot be renewed: connect it again"
                 )
             meta = row.meta or {}
             form = {"grant_type": "refresh_token", "refresh_token": fernet.decrypt(row.refresh_token_enc).decode(),
@@ -650,7 +671,7 @@ class ConnectionTokens:
                     row.status = "reconnect"
                     await s.commit()
                     raise ConnectionRequired(
-                        f"{where.capitalize()} to {host_of(resource)} was revoked or expired: connect it again"
+                        f"{whose} to {host_of(resource)} was revoked or expired: connect it again"
                     ) from None
                 raise
             _store(row, tokens, fernet, row.token_endpoint, row.issuer, row.client_id, row.client_secret_enc)

@@ -2542,13 +2542,40 @@ class OAuthConnection(Base):
 
     __tablename__ = "oauth_connection"
     __table_args__ = (
-        UniqueConstraint("org_id", "owner", "resource"),
+        Index(
+            "oauth_connection_name_default",
+            "org_id",
+            "owner",
+            "resource",
+            "name",
+            unique=True,
+            postgresql_where=text("environment IS NULL"),
+            sqlite_where=text("environment IS NULL"),
+        ),
+        Index(
+            "oauth_connection_name_env",
+            "org_id",
+            "owner",
+            "resource",
+            "environment",
+            "name",
+            unique=True,
+            postgresql_where=text("environment IS NOT NULL"),
+            sqlite_where=text("environment IS NOT NULL"),
+        ),
         CheckConstraint("status IN ('active','reconnect')", name="oauth_connection_status"),
     )
     id: Mapped[str] = mapped_column(String, primary_key=True)
     org_id: Mapped[str] = mapped_column(ForeignKey("organization.id", ondelete="CASCADE"), index=True)
     owner: Mapped[str] = mapped_column(Text)
     resource: Mapped[str] = mapped_column(Text)  # the MCP server's address, canonical
+    # a business app may have several service connections (connectors/named.py): each has a name, is every project's or
+    # that of the projects in `oauth_connection_project`, and every environment's (NULL) or one's own. Every other
+    # connection is the one there is: "Default", for every project
+    name: Mapped[str] = mapped_column(Text, server_default=text("'Default'"), default="Default")
+    environment: Mapped[str | None] = mapped_column(Text)
+    all_projects: Mapped[bool] = mapped_column(Boolean, server_default=text("true"), default=True)
+    is_default: Mapped[bool] = mapped_column(Boolean, server_default=text("true"), default=True)
     issuer: Mapped[str] = mapped_column(Text)
     token_endpoint: Mapped[str] = mapped_column(Text)
     revocation_endpoint: Mapped[str | None] = mapped_column(Text)
@@ -2568,6 +2595,14 @@ class OAuthConnection(Base):
     updated_at: Mapped[datetime] = mapped_column(
         UtcDateTime(), server_default=text("CURRENT_TIMESTAMP"), onupdate=func.now(), nullable=False
     )
+
+
+class OAuthConnectionProject(Base):
+    """A project that may use a service connection which is not every project's (`oauth_connection.all_projects`)."""
+
+    __tablename__ = "oauth_connection_project"
+    connection_id: Mapped[str] = mapped_column(ForeignKey("oauth_connection.id", ondelete="CASCADE"), primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("project.id", ondelete="CASCADE"), primary_key=True, index=True)
 
 
 class OAuthFlow(Base):

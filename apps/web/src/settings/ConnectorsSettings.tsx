@@ -14,6 +14,7 @@ import { QueryStatus } from "../ui/QueryStatus";
 import {
   actionsOf, BUSINESS_KEY, businessKey, connectApp, statusText, useBusinessConnector, useBusinessConnectors, type Status,
 } from "./businessConnectors";
+import { ServiceConnections } from "./ServiceConnections";
 
 export function ConnectorsSettings() {
   const t = useT();
@@ -80,7 +81,10 @@ function ConnectorDetailPanel({ id, admin }: { id: string; admin: boolean }) {
       {c && c.org.enabled && (
         <>
           <Connection id={id} title={c.title} auth={c.auth} state={c.connection} service={false} />
-          {admin && <Connection id={id} title={c.title} auth={c.auth} state={c.connection} service />}
+          {admin && (
+            <ServiceConnections id={id} title={c.title} auth={c.auth}
+              first={<Connection id={id} title={c.title} auth={c.auth} state={c.connection} service />} />
+          )}
         </>
       )}
       {c && (

@@ -23,6 +23,13 @@ class RunIdentity:
     # trigger started. Steps set to choose by themselves (`identity: auto`) then act as the organisation, never as
     # whoever happened to approve
     unattended: bool = False
+    # the project whose work it is and the environment it runs in: which of the organisation's service connections to a
+    # business app it may use (connectors/named.py). None: no project (only connections every project may use), and
+    # no environment (a draft: only connections that are every environment's)
+    project_id: str | None = None
+    environment: str | None = None
+    # an admin tries this service connection (Settings > Connectors): it is used whatever a block would choose
+    connection_id: str | None = None
     run_id: str | None = field(default=None, compare=False)  # the run itself (its calls to deployments name it)
 
 

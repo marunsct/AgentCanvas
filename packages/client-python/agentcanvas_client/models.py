@@ -1025,9 +1025,13 @@ class Connect(TypedDict):
 
 class ConnectionOut(TypedDict):
     created_at: str
+    #: the only environment it is for; null: every one
+    environment: str | None
     expires_at: str | None
     host: str
     id: str
+    #: which one it is, when the organisation has several to a business app
+    name: str
     #: 'you', 'service', or (for admins) another person's id
     owner: str
     #: the MCP server's address
@@ -1036,6 +1040,23 @@ class ConnectionOut(TypedDict):
     #: 'active', or 'reconnect' when the server no longer accepts it
     status: str
     updated_at: str
+
+
+class ConnectionProjectOut(TypedDict):
+    id: str
+    name: str
+
+
+class ConnectionUseOut(TypedDict):
+    environment: str | None
+    #: the workflow's draft, a published version of it, or one of its app triggers
+    kind: Literal["draft", "deployment", "trigger"]
+    #: it names this connection; false: it names none and gets this one, the default
+    named: bool
+    project: str
+    project_id: str
+    workflow: str
+    workflow_id: str
 
 
 class ConnectorCatalogueOut(TypedDict):
@@ -1047,6 +1068,14 @@ class ConnectorCatalogueOut(TypedDict):
 
 
 class ConnectorConnectIn(TypedDict):
+    #: reconnect this one, keeping its name and scope
+    connection_id: NotRequired[str | None]
+    #: a new one: for this environment only
+    environment: NotRequired[str | None]
+    #: a new one of this name; left out (and no `connection_id`): the default one
+    name: NotRequired[str | None]
+    #: a new one: for these projects only; left out: for every project
+    project_ids: NotRequired[list[str] | None]
     #: the page of this app to come back to
     return_to: NotRequired[str]
     #: connect the organisation's service identity (admins) instead of you
@@ -1063,7 +1092,15 @@ class ConnectorConnectionState(TypedDict):
 class ConnectorCredentialsIn(TypedDict):
     #: for a connector that takes a key
     api_key: NotRequired[str | None]
+    #: reconnect this one, keeping its name and scope
+    connection_id: NotRequired[str | None]
+    #: a new one: for this environment only
+    environment: NotRequired[str | None]
+    #: a new one of this name; left out (and no `connection_id`): the default one
+    name: NotRequired[str | None]
     password: NotRequired[str | None]
+    #: a new one: for these projects only; left out: for every project
+    project_ids: NotRequired[list[str] | None]
     #: the organisation's service identity (admins) instead of you
     service: NotRequired[bool]
     #: for a connector that takes a user name
@@ -1143,6 +1180,8 @@ class ConnectorSummary(TypedDict):
 
 
 class ConnectorTestIn(TypedDict):
+    #: with `service`: which service connection; left out: the default one
+    connection_id: NotRequired[str | None]
     service: NotRequired[bool]
 
 
@@ -1153,6 +1192,8 @@ class ConnectorTestOut(TypedDict):
 
 class ConnectorTryIn(TypedDict):
     args: NotRequired[dict[str, Any]]
+    #: with `service`: which service connection; left out: the default one
+    connection_id: NotRequired[str | None]
     #: false: show the request without sending it; true: send it
     send: NotRequired[bool]
     #: sign with the service connection (admins) instead of yours
@@ -4047,6 +4088,8 @@ class OptionProblem(TypedDict):
 
 
 class OptionsIn(TypedDict):
+    #: the organisation's connection the step names; none: the default one
+    connection: NotRequired[str | None]
     #: the next page, from the answer before
     cursor: NotRequired[str | None]
     #: the field to fill in, e.g. channel
@@ -4055,6 +4098,8 @@ class OptionsIn(TypedDict):
     folder: NotRequired[str | None]
     #: the connection the step will use (its *Acts as*); the service connection is admins'
     identity: NotRequired[Literal["starter", "service", "auto"]]
+    #: the step's project: which of the organisation's connections it may use
+    project_id: NotRequired[str | None]
     #: only options with these words
     search: NotRequired[str | None]
     #: the other fields as filled in so far (the team of a channel)
@@ -4974,6 +5019,15 @@ class PushOut(TypedDict):
     pr_created: NotRequired[bool]
     pr_number: NotRequired[int | None]
     pr_url: NotRequired[str | None]
+
+
+class PushTriggerOut(TypedDict):
+    connector: str
+    #: the events to send to the address, as the app names them
+    events: list[str]
+    #: how the app signs its calls: the webhook trigger's `preset`
+    preset: str
+    trigger: str
 
 
 class QuestionOut(TypedDict):
@@ -6331,6 +6385,36 @@ class ServiceAccountTokenOut(TypedDict):
     scopes: list[str] | None
 
 
+class ServiceConnectionOut(TypedDict):
+    all_projects: bool
+    created_at: str
+    #: the only environment it is for; null: every one
+    environment: str | None
+    id: str
+    #: used where a step, an agent's app or a trigger names no connection
+    is_default: bool
+    name: str
+    #: the projects that may use it, when not all of them
+    projects: 'list[ConnectionProjectOut]'
+    #: 'active', or 'reconnect' when the app no longer accepts it
+    status: str
+    updated_at: str
+    #: what uses it now, across the organisation's projects
+    used_by: 'list[ConnectionUseOut]'
+
+
+class ServiceConnectionPatch(TypedDict):
+    #: true: every project may use it
+    all_projects: NotRequired['Literal[True] | None']
+    #: null: every environment
+    environment: NotRequired[str | None]
+    #: true: use it where none is named
+    is_default: NotRequired['Literal[True] | None']
+    name: NotRequired[str | None]
+    #: only these projects may use it
+    project_ids: NotRequired[list[str] | None]
+
+
 class SessionOut(TypedDict):
     created_at: str
     #: the session this request was made with
@@ -7605,6 +7689,15 @@ class UrlSource(TypedDict):
     value: str
 
 
+class UsableConnectionOut(TypedDict):
+    connector: str
+    #: the environments it is for; null: every one
+    environments: list[str] | None
+    is_default: bool
+    name: str
+    status: str
+
+
 class UsageOut(TypedDict):
     group_by: Literal["org", "project", "day"]
     rows: 'list[UsageRow]'
@@ -7727,7 +7820,7 @@ class VideoPart(TypedDict):
 class WaitingApp(TypedDict):
     connector: str
     detail: str
-    #: off (not switched on), missing (not connected), reconnect or gone
+    #: off (not switched on), missing (not connected), reconnect, choose (this project may use none of them, or must name one) or gone
     problem: str
     title: str
 
@@ -7998,6 +8091,8 @@ __all__ = [
     "Confusion",
     "Connect",
     "ConnectionOut",
+    "ConnectionProjectOut",
+    "ConnectionUseOut",
     "ConnectorCatalogueOut",
     "ConnectorConnectIn",
     "ConnectorConnectionState",
@@ -8346,6 +8441,7 @@ __all__ = [
     "PullIn",
     "PullOut",
     "PushOut",
+    "PushTriggerOut",
     "QuestionOut",
     "QueueIn",
     "QueueOut",
@@ -8461,6 +8557,8 @@ __all__ = [
     "ServiceAccountTokenCreated",
     "ServiceAccountTokenIn",
     "ServiceAccountTokenOut",
+    "ServiceConnectionOut",
+    "ServiceConnectionPatch",
     "SessionOut",
     "SetChannels",
     "SetContext",
@@ -8568,6 +8666,7 @@ __all__ = [
     "UpdateSettings",
     "UrlIn",
     "UrlSource",
+    "UsableConnectionOut",
     "UsageOut",
     "UsageRow",
     "UsedProjectModel",

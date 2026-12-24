@@ -1482,10 +1482,25 @@ CREATE TABLE public.oauth_connection (
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     meta jsonb,
+    name text DEFAULT 'Default'::text NOT NULL,
+    environment text,
+    all_projects boolean DEFAULT true NOT NULL,
+    is_default boolean DEFAULT true NOT NULL,
     CONSTRAINT oauth_connection_status CHECK ((status = ANY (ARRAY['active'::text, 'reconnect'::text])))
 );
 
 ALTER TABLE ONLY public.oauth_connection FORCE ROW LEVEL SECURITY;
+
+--
+-- Name: oauth_connection_project; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.oauth_connection_project (
+    connection_id character varying NOT NULL,
+    project_id character varying NOT NULL
+);
+
+ALTER TABLE ONLY public.oauth_connection_project FORCE ROW LEVEL SECURITY;
 
 --
 -- Name: oauth_flow; Type: TABLE; Schema: public; Owner: -
@@ -3169,18 +3184,18 @@ ALTER TABLE ONLY public.oauth_client
     ADD CONSTRAINT oauth_client_pkey PRIMARY KEY (org_id, issuer, redirect_uri);
 
 --
--- Name: oauth_connection oauth_connection_org_id_owner_resource_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.oauth_connection
-    ADD CONSTRAINT oauth_connection_org_id_owner_resource_key UNIQUE (org_id, owner, resource);
-
---
 -- Name: oauth_connection oauth_connection_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.oauth_connection
     ADD CONSTRAINT oauth_connection_pkey PRIMARY KEY (id);
+
+--
+-- Name: oauth_connection_project oauth_connection_project_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.oauth_connection_project
+    ADD CONSTRAINT oauth_connection_project_pkey PRIMARY KEY (connection_id, project_id);
 
 --
 -- Name: oauth_flow oauth_flow_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -4105,6 +4120,12 @@ CREATE INDEX ix_knowledge_miss_run_id ON public.knowledge_miss USING btree (run_
 CREATE INDEX ix_oauth_connection_org_id ON public.oauth_connection USING btree (org_id);
 
 --
+-- Name: ix_oauth_connection_project_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_oauth_connection_project_project_id ON public.oauth_connection_project USING btree (project_id);
+
+--
 -- Name: ix_oauth_flow_org_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4277,6 +4298,18 @@ CREATE INDEX membership_user_idx ON public.membership USING btree (user_id);
 --
 
 CREATE INDEX model_spend_hour_idx ON public.model_spend USING btree (hour);
+
+--
+-- Name: oauth_connection_name_default; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX oauth_connection_name_default ON public.oauth_connection USING btree (org_id, owner, resource, name) WHERE (environment IS NULL);
+
+--
+-- Name: oauth_connection_name_env; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX oauth_connection_name_env ON public.oauth_connection USING btree (org_id, owner, resource, environment, name) WHERE (environment IS NOT NULL);
 
 --
 -- Name: online_job_deployment_idx; Type: INDEX; Schema: public; Owner: -
@@ -5274,6 +5307,20 @@ ALTER TABLE ONLY public.oauth_client
 
 ALTER TABLE ONLY public.oauth_connection
     ADD CONSTRAINT oauth_connection_org_id_fkey FOREIGN KEY (org_id) REFERENCES public.organization(id) ON DELETE CASCADE;
+
+--
+-- Name: oauth_connection_project oauth_connection_project_connection_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.oauth_connection_project
+    ADD CONSTRAINT oauth_connection_project_connection_id_fkey FOREIGN KEY (connection_id) REFERENCES public.oauth_connection(id) ON DELETE CASCADE;
+
+--
+-- Name: oauth_connection_project oauth_connection_project_project_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.oauth_connection_project
+    ADD CONSTRAINT oauth_connection_project_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.project(id) ON DELETE CASCADE;
 
 --
 -- Name: oauth_flow oauth_flow_org_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -6313,6 +6360,14 @@ CREATE POLICY agentcanvas_tenant ON public.oauth_client USING (((current_setting
 CREATE POLICY agentcanvas_tenant ON public.oauth_connection USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR ((org_id)::text = current_setting('matura.tenant_id'::text, true))));
 
 --
+-- Name: oauth_connection_project agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY agentcanvas_tenant ON public.oauth_connection_project USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR (EXISTS ( SELECT 1
+   FROM public.oauth_connection p
+  WHERE ((p.id)::text = (oauth_connection_project.connection_id)::text)))));
+
+--
 -- Name: oauth_flow agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -6969,6 +7024,12 @@ ALTER TABLE public.oauth_client ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.oauth_connection ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: oauth_connection_project; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.oauth_connection_project ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: oauth_flow; Type: ROW SECURITY; Schema: public; Owner: -

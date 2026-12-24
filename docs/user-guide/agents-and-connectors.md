@@ -390,6 +390,43 @@ as [Sign-in per person](#sign-in-per-person)), `PUT /v1/connectors/{id}/credenti
 `POST /v1/connectors/{id}/test`. `POST /v1/connectors/{id}/actions/{action}/try` shows the request an action would
 send (your token left out), and sends it only with `"send": true`. Sending a write action really does it.
 
+### Several connections to one app
+
+An organisation can have more than one service connection to an app: `support@` and `sales@` in Gmail, a Salesforce
+sandbox and production. An admin manages them in **Settings › Connectors**, under the app:
+
+- **Add another connection** asks for a name, the projects that may use it (every project, or only some) and the
+  environment it is for (every environment, or only one). Then sign in at the app, or paste its key.
+- The first connection is called *Default*. **Make default** chooses another one. The default is what a step, an
+  agent's app or a trigger gets when it names no connection.
+- **Change** renames a connection or changes its projects and environment. A connection that something chooses by
+  name cannot be renamed, since a published version cannot be edited.
+- **Reconnect** (or **New key**) renews that very connection. Its name, projects and environment stay.
+- Each connection lists the drafts, published versions and app triggers that use it. **Remove** shows that list
+  again before you confirm.
+
+In a **Business app** or **Do something in an app** block that acts as *service*, **Which connection** chooses one by
+name. An [app trigger](publish.md#triggers) has the same choice. Only the connections the project may use are
+offered, and nothing is asked while there is one.
+
+Which connection a run gets:
+
+1. The block's name, or the default when it has none. When the project may use only one connection, that is the one.
+2. Two connections can share a name when they are for different environments. A run in `prod` gets the one for
+   `prod`, else the one for every environment. So *Salesforce* can be the sandbox in `staging` and the live
+   organisation in `prod`, with nothing to change in the workflow.
+
+A workflow that names a connection its project may not use, or one that is not for the environment, cannot be
+published there. If an admin takes the connection away later, the next run of the published version or trigger is
+refused before it does anything, with the reason. A test run in the editor has no environment, so it cannot use a
+connection that is only for one.
+
+Through the API: `PUT /v1/connectors/{id}/credentials` and `POST /v1/connectors/{id}/authorize` take `name`,
+`project_ids` and `environment` (or `connection_id` to renew one) with `"service": true`;
+`/v1/org/connectors/{id}/connections` lists, changes and removes them. Adding, changing and removing one is in the
+audit log. A person still has one connection to each app. A knowledge base's source reads with the default
+connection its project may use.
+
 ### Business apps on the canvas
 
 Two blocks in the palette's **Apps** group use them. Both are filled in with lists, not JSON.
@@ -419,7 +456,9 @@ Whose account they use is *Acts as*:
   these runs fail. A block with nothing chosen (one made before *auto* existed) works this way.
 - **service**: always the organisation's service account, which a builder's own draft run may not use.
 
-The editor says when an app is not switched on, when the service account is not connected (W062), or when a Business app block
+The editor says when an app is not switched on, when the service account is not connected (W062), when an *auto* or
+*service* block names a [connection](#several-connections-to-one-app) this project may not use (W063 in the draft, E063
+when you publish), or when a Business app block
 is plugged into nothing (W061). The block's panel shows whether you are connected, with **Connect** and **Test**.
 The template *GitHub issues digest to Slack* shows both blocks.
 

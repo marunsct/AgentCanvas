@@ -213,6 +213,8 @@ def _per_caller(policy: CachePolicy) -> CachePolicy:
     def key(*args: Any, **kwargs: Any) -> bytes:
         who = CURRENT.get()
         scope = f"{who.org_id or ''}|{who.user_id or ''}" if who is not None else ""
+        if who is not None and who.environment:  # its own service connection to a business app, say (test or live)
+            scope += f"|{who.environment}"
         found = inner(*args, **kwargs)
         return scope.encode() + b"\0" + (found if isinstance(found, bytes) else str(found).encode())
 
@@ -414,7 +416,7 @@ def build_from_plan(plan: Plan, resources: ac.Resources, checkpointer=None, stor
             fn = ac.connector_action_node(
                 node_id=n.id, name=n.name, connector=cfg["connector"], action=cfg["action"],
                 arguments=cfg.get("arguments") or {}, identity=cfg.get("identity", "starter"), output=cfg.get("output"),
-                approve=cfg.get("approve", False), resources=resources,
+                connection=cfg.get("connection"), approve=cfg.get("approve", False), resources=resources,
             )  # fmt: skip
         elif n.type == "agent.mcp":
             fn = interop.mcp_agent_node(

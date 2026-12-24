@@ -25,6 +25,7 @@ from agentcanvas.errors import InvalidInput, NotFound
 ID = r"^[a-z][a-z0-9_]{1,40}$"
 NAME = r"^[a-z][a-z0-9_]{0,63}$"
 PATH = r"^[A-Za-z0-9_\-]+(\.[A-Za-z0-9_\-]+)*$"  # a dotted path into a JSON answer: `response_metadata.next_cursor`
+NEXT_PATH = r"^[A-Za-z0-9_\-@]+(\.[A-Za-z0-9_\-]+)*$"  # the same, or a key such as `@odata.nextLink`
 HOOKS = ("after_connect", "build_body", "sign", "shape")  # the functions a connector's hooks module may define
 HOST = re.compile(r"^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
 METHODS = Literal["GET", "POST", "PUT", "PATCH", "DELETE"]
@@ -177,22 +178,51 @@ class Request(_Strict):
 
 
 class Paginate(_Strict):
-    """How to get the next page: a cursor from the answer (`cursor`), the `Link: rel="next"` header (`link`), a page
-    number (`page`) or an offset (`offset`). At most `max_pages` pages are read in one call."""
+    """How to get the next page: a cursor from the answer (`cursor`), the whole address of the next page in the answer
+    (`next_url`), the `Link: rel="next"` header (`link`), a page number (`page`) or an offset (`offset`). At most
+    `max_pages` pages are read in one call; the result says when that stopped it."""
 
-    style: Literal["cursor", "link", "page", "offset"]
-    cursor_path: str | None = Field(None, pattern=PATH)
+    style: Literal["cursor", "next_url", "link", "page", "offset"]
+    cursor_path: str | None = Field(
+        None, pattern=NEXT_PATH, description="the answer's cursor (or, with next_url, the next page's address)"
+    )
     cursor_param: str | None = None
-    page_param: str | None = None
+    cursor_in: Literal["query", "body", "variables"] = Field(
+        "query", description="where the cursor is sent: the address, the JSON body, or the GraphQL variables"
+    )
+    cursor_query: str | None = Field(
+        None, description="the value at cursor_path is an address: the cursor is this query parameter of it"
+    )
+    last_item_path: str | None = Field(
+        None, pattern=PATH, description="the cursor is this field of the page's last item (Stripe's starting_after)"
+    )
+    more_path: str | None = Field(None, pattern=PATH, description="false here means this was the last page")
+    page_param: str | None = Field(
+        None, description="page and offset: the query parameter; without one, the request's templates use `page`"
+    )
+    page_size: int | None = Field(None, ge=1, description="page and offset: a page with fewer items is the last")
     start: int = 1
     max_pages: int = Field(5, ge=1, le=50)
+    limit_arg: str | None = Field(
+        None, pattern=NAME, description="actions: the argument that says how many items to return at most"
+    )
+    limit_default: int | None = Field(None, ge=1, description="how many when that argument is left out (no limit)")
+    keep_body: bool = Field(
+        False,
+        description="actions: return the last page's whole answer with every page's items in it, instead of "
+        "`{items, more}` (an answer whose other fields people read)",
+    )
 
     @model_validator(mode="after")
     def _complete(self) -> Paginate:
-        if self.style == "cursor" and not (self.cursor_path and self.cursor_param):
-            raise ValueError("cursor pagination needs cursor_path and cursor_param")
-        if self.style in ("page", "offset") and not self.page_param:
-            raise ValueError(f"{self.style} pagination needs page_param")
+        if self.style == "cursor" and not ((self.cursor_path or self.last_item_path) and self.cursor_param):
+            raise ValueError("cursor pagination needs cursor_path (or last_item_path) and cursor_param")
+        if self.style == "next_url" and not self.cursor_path:
+            raise ValueError("next_url pagination needs cursor_path")
+        if self.style == "page" and not self.page_param:
+            raise ValueError("page pagination needs page_param")
+        if self.style == "offset" and not (self.page_param or self.page_size):
+            raise ValueError("offset pagination needs page_param (or page_size, with `page` in the request)")
         return self
 
 
@@ -226,6 +256,8 @@ class Action(_Strict):
 
     @model_validator(mode="after")
     def _items(self) -> Action:
+        if self.paginate is not None and self.paginate.keep_body and self.items_path is None:
+            raise ValueError(f"action {self.name}: keep_body needs items_path")
         if self.paginate is not None and self.items_path is None and self.paginate.style != "link":
             raise ValueError(f"action {self.name}: paginate needs items_path")
         return self
@@ -240,12 +272,20 @@ class Cursor(_Strict):
         "newer: for an app whose list cannot be asked for its newest items, so the first poll asks only for what "
         "changed from now on (Asana's modified_since)",
     )
+    exclusive: bool = Field(
+        False,
+        description="the app answers only what comes after the cursor, never items at it, though several can share "
+        "it (Gmail's history): a poll cut among those goes back to the value before",
+    )
 
 
 class Trigger(_Strict):
     """Polled: each poll asks for what changed after `cursor` (the largest `cursor.field` seen so far). A provider
     that says where to start next time (Gmail's `historyId`) names it with `next_cursor_path`: it is kept when every
-    new item was returned, so the cursor moves on even when nothing happened."""
+    new item was returned, so the cursor moves on even when nothing happened.
+
+    Items may share a cursor value (a timestamp): the ids already seen at it are kept beside it, so the request should
+    ask for items at the cursor and after (`>=`), or the ones that appear there later are missed."""
 
     name: str = Field(pattern=NAME)
     title: str
@@ -257,6 +297,12 @@ class Trigger(_Strict):
     cursor: Cursor
     next_cursor_path: str | None = Field(None, pattern=PATH, description="the answer's own cursor for the next poll")
     sample: dict[str, Any] = Field(description="one item as the provider sends it, for mapping fields")
+    paginate: Paginate | None = Field(None, description="how to read further pages of one poll")
+    order: Literal["newest_first", "oldest_first"] | None = Field(
+        None,
+        description="how the app sorts its answer to a poll after the first (by the cursor's field): pages are read "
+        "only as far as needed; without it, every page up to the cap",
+    )
     exclude: dict[str, Any] = Field(
         default_factory=dict,
         description="items whose field (a dotted path) has this value are not events (Google Calendar's cancelled "

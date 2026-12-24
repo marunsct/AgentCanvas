@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas import connectors
 from agentcanvas.api import idempotency, paging
 from agentcanvas.api.audit import note
 from agentcanvas.api.deps import CurrentUser, current_user, get_session, project_access
@@ -23,7 +24,7 @@ from agentcanvas.db.models import Deployment, Run, Trigger, WorkflowRow
 from agentcanvas.db.repositories import ScopeRepo
 from agentcanvas.errors import InvalidInput, NotFound
 from agentcanvas.expr import ExpressionError
-from agentcanvas.services import draft_triggers, webhook_auth
+from agentcanvas.services import draft_triggers, push_triggers, webhook_auth
 from agentcanvas.services.run_hold import RunsHeld
 from agentcanvas.services.triggers import (
     MINUTE,
@@ -204,6 +205,23 @@ def _shown(trig: Trigger, secret: str | None) -> dict[str, Any]:
 async def webhook_presets() -> list[PresetOut]:
     """The apps whose own webhook signatures a webhook trigger can check (auth=preset), with how to set each up."""
     return [PresetOut(**p.model_dump(include=set(PresetOut.model_fields))) for p in webhook_auth.presets().values()]
+
+
+class PushTriggerOut(BaseModel):
+    connector: str
+    trigger: str
+    preset: str = Field(description="how the app signs its calls: the webhook trigger's `preset`")
+    events: list[str] = Field(description="the events to send to the address, as the app names them")
+
+
+@router.get("/webhook-push-triggers", response_model=list[PushTriggerOut])
+async def webhook_push_triggers() -> list[PushTriggerOut]:
+    """The app triggers that can be instant: the app calls a webhook (`config.source`) instead of being read about
+    once a minute. Whoever sets it up pastes the address at the app; nothing is registered there for you."""
+    return [
+        PushTriggerOut(connector=c, trigger=t, preset=p.preset, events=list(p.events))
+        for (c, t), p in push_triggers.PUSHES.items()
+    ]
 
 
 @router.get("/workflows/{wf_id}/triggers", response_model=list[TriggerOut])
@@ -390,6 +408,13 @@ async def _deliver(trigger_id: str, token: str | None, request: Request, s: Trig
         body = None
     if p is not None and p.challenge == "slack" and isinstance(body, dict) and body.get("type") == "url_verification":
         return JSONResponse({"challenge": str(body.get("challenge", ""))}, status_code=200)  # Slack's URL check
+    if source := trig.config.get("source"):  # an instant app trigger: its app's event, as the polled one gives it
+        org_id = await ScopeRepo(s.s).org_of("trigger", trig.id)
+        await connectors.setup(org_id or "", str(source["connector"]))  # 409 once an admin switched the app off
+        found = push_triggers.item(source, body, delivery.headers)
+        if isinstance(found, str):
+            return {"run_id": None, "thread_id": None, "ignored": found[:200]}
+        body = found
     now = datetime.now(UTC)
     if trig.listen_until and trig.listen_until > now:
         kept = await s.keep_sample(trig, sample_of(body, raw, delivery.content_type, delivery.headers, now), now)

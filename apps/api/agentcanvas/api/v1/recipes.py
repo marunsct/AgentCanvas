@@ -80,7 +80,10 @@ class AppliedTrigger(BaseModel):
 class WaitingApp(BaseModel):
     connector: str
     title: str
-    problem: str = Field(description="off (not switched on), missing (not connected), reconnect or gone")
+    problem: str = Field(
+        description="off (not switched on), missing (not connected), reconnect, choose "
+        "(this project may use none of them, or must name one) or gone"
+    )
     detail: str
 
 
@@ -182,7 +185,7 @@ async def apply_recipe(
     except Exception:  # never half of it: the workflow goes, and what was made with it
         await undo_create(request, svc, project_id, wf_id, added.files_written)
         raise
-    states = await app_states.states(session, project.org_id, recipes.apps_of(r, answers))
+    states = await app_states.states(session, project.org_id, recipes.apps_of(r, answers), project_id=project_id)
     waiting = [
         WaitingApp(connector=a.connector, title=a.title, problem=a.problem, detail=a.why)
         for a in states.values() if a.problem is not None

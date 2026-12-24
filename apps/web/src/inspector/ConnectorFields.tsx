@@ -14,6 +14,7 @@ import type { IRNode, IRResource } from "../ir/model";
 import {
   actionsOf, BUSINESS_KEY, businessKey, connectApp, fieldsOf, statusText, useBusinessConnector, useBusinessConnectors, type Status,
 } from "../settings/businessConnectors";
+import { NamedConnection } from "../settings/ConnectionPicker";
 import { fromAddress, OptionPicker, type Values } from "../settings/OptionPicker";
 
 /** A list field with one more id: the field holds JSON, of texts or of {"id": …} as the action takes them. Pure. */
@@ -25,7 +26,7 @@ export function withId(list: string, id: string, ofIds: boolean): string {
 }
 
 /** What the form passes its pickers: the block's chosen app and action. */
-export interface ConnectorContext { connector?: string; action?: string; identity?: string }
+export interface ConnectorContext { connector?: string; action?: string; identity?: string; connection?: string }
 const context = (props: { registry: { formContext?: unknown } }): ConnectorContext =>
   ((props.registry.formContext ?? {}) as ConnectorContext);
 
@@ -106,7 +107,7 @@ const NONE: string[] = [];
 /** The action's fields (the step): one input each, required ones first, with the data fields to insert. */
 export function ConnectorArgsField(props: FieldProps) {
   const { formData, onChange, disabled, readonly, schema, fieldPathId } = props;
-  const { connector, action, identity } = context(props);
+  const { connector, action, identity, connection } = context(props);
   const app = useBusinessConnector(connector);
   const channels = useChannels();
   const values = (formData && typeof formData === "object" ? formData : {}) as Record<string, string>;
@@ -146,7 +147,7 @@ export function ConnectorArgsField(props: FieldProps) {
           </label>
           {connector && action && picking[f.name] && (
             <OptionPicker connector={connector} owner={action} field={f.name} picking={picking[f.name]} values={values}
-              identity={identity} disabled={disabled || readonly} onPick={(patch) => picked(f, patch)} />
+              identity={identity} connection={connection} disabled={disabled || readonly} onPick={(patch) => picked(f, patch)} />
           )}
           </div>
         );
@@ -172,7 +173,7 @@ export function ConnectorArgsField(props: FieldProps) {
 
 /** Under a business app block: whose connection its runs use, its state, and Connect / Test (or where to set it up). */
 export function BusinessAppPanel({ element }: { element: IRNode | IRResource }) {
-  const cfg = (element.config ?? {}) as { connector?: string; identity?: string };
+  const cfg = (element.config ?? {}) as { connector?: string; identity?: string; connection?: string };
   const t = useT();
   const auto = cfg.identity === "auto";
   const admin = useCanOrg("admin");
@@ -204,6 +205,8 @@ export function BusinessAppPanel({ element }: { element: IRNode | IRResource }) 
       {!c.org.enabled ? (
         <p className="small"><span className="badge warn">not switched on</span> {admin ? "Switch it on" : "An admin switches it on"} in{" "}
           <Link to="/settings/connectors">Settings › Connectors</Link>.</p>
+      ) : service && cfg.connection ? (
+        <NamedConnection connector={c.id} title={c.title} name={cfg.connection} />
       ) : (
         <>
           <p className="small"><span className={`badge ${status === "active" ? "ok" : "warn"}`}>{statusText(status)}</span>{" "}

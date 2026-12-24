@@ -1444,7 +1444,8 @@ def connector_tools(*, name: str, config: dict[str, Any], missing_ok: bool = Fal
     def make(spec: Any) -> BaseTool:
         async def call(**args: Any) -> str:
             try:
-                result = await blocks.run_action(spec.connector, spec.action, args, spec.identity)
+                which = [spec.connection] if spec.connection else []
+                result = await blocks.run_action(spec.connector, spec.action, args, spec.identity, *which)
             except ToolException:
                 raise
             except Exception as exc:
@@ -1462,6 +1463,7 @@ def connector_tools(*, name: str, config: dict[str, Any], missing_ok: bool = Fal
 def connector_action_node(
     *, node_id: str, name: str, connector: str, action: str, arguments: dict[str, str] | None = None,
     identity: str = "starter", output: str | None = None, approve: bool = False, resources: Any = None,
+    connection: str | None = None,
 ) -> Callable:  # fmt: skip
     """One action of a business app as a step: its fields rendered from the state, an optional approval card first,
     and the app's answer (an object) saved in `output`. An action that changes something goes through the flow-action
@@ -1492,7 +1494,8 @@ def connector_action_node(
         result: Any
         if act.effect == "write":
             ctx = acts.context(node_id, name, resources)
-            step = {"connector": connector, "action": action, "args": args, "identity": identity}
+            step = {"connector": connector, "action": action, "args": args, "identity": identity,
+                    "connection": connection}  # fmt: skip
             try:
                 done = await acts.perform(blocks.ConnectorAction.kind, step, state, ctx)
             except acts.ActionRefused:
@@ -1503,7 +1506,8 @@ def connector_action_node(
             result = done["result"] if done.get("status") == "sent" else done
         else:
             try:
-                result = await blocks.run_action(connector, action, args, identity)
+                which = [connection] if connection else []
+                result = await blocks.run_action(connector, action, args, identity, *which)
             except Exception as exc:
                 raise RuntimeError(f"'{name}': {manifest.title} ({act.title}) failed: {exc}") from exc
         if not output:

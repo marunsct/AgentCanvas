@@ -42,6 +42,8 @@
         "additionalProperties": false
       },
       "request": {"method": "POST", "path": "/search", "headers": {"Notion-Version": "2022-06-28"}, "body": {"query": "{{ args.query }}", "page_size": "{{ args.limit }}", "start_cursor": "{{ args.start_cursor }}", "sort": {"direction": "descending", "timestamp": "last_edited_time"}}},
+      "items_path": "results",
+      "paginate": {"style": "cursor", "cursor_path": "next_cursor", "cursor_param": "start_cursor", "cursor_in": "body", "more_path": "has_more", "max_pages": 5, "limit_arg": "limit", "keep_body": true},
       "output": {"fields": ["results", "has_more", "next_cursor"]}
     },
     {
@@ -91,6 +93,8 @@
         "additionalProperties": false
       },
       "request": {"method": "POST", "path": "/databases/{{ args.database_id }}/query", "headers": {"Notion-Version": "2022-06-28"}, "body": {"filter": "{{ args.filter }}", "sorts": "{{ args.sorts }}", "page_size": "{{ args.limit }}", "start_cursor": "{{ args.start_cursor }}"}},
+      "items_path": "results",
+      "paginate": {"style": "cursor", "cursor_path": "next_cursor", "cursor_param": "start_cursor", "cursor_in": "body", "more_path": "has_more", "max_pages": 5, "limit_arg": "limit", "keep_body": true},
       "output": {"fields": ["results", "has_more", "next_cursor"]}
     },
     {
