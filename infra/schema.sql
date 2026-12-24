@@ -89,6 +89,40 @@ CREATE TABLE public.a2a_reply (
 ALTER TABLE ONLY public.a2a_reply FORCE ROW LEVEL SECURITY;
 
 --
+-- Name: ai_incident; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ai_incident (
+    id character varying NOT NULL,
+    org_id character varying NOT NULL,
+    deployment_id character varying,
+    workflow_id text,
+    environment text,
+    title text NOT NULL,
+    description text DEFAULT ''::text NOT NULL,
+    severity text DEFAULT 'medium'::text NOT NULL,
+    serious boolean DEFAULT false NOT NULL,
+    status text DEFAULT 'draft'::text NOT NULL,
+    source text DEFAULT 'manual'::text NOT NULL,
+    source_ref text,
+    root_cause text DEFAULT ''::text NOT NULL,
+    actions text DEFAULT ''::text NOT NULL,
+    authority_ref text,
+    occurred_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    reported_at timestamp with time zone,
+    closed_at timestamp with time zone,
+    created_by text,
+    updated_by text,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT ai_incident_severity CHECK ((severity = ANY (ARRAY['low'::text, 'medium'::text, 'high'::text, 'critical'::text]))),
+    CONSTRAINT ai_incident_source CHECK ((source = ANY (ARRAY['manual'::text, 'rollback'::text, 'eval_alert'::text, 'guard_spike'::text]))),
+    CONSTRAINT ai_incident_status CHECK ((status = ANY (ARRAY['draft'::text, 'open'::text, 'closed'::text, 'dismissed'::text])))
+);
+
+ALTER TABLE ONLY public.ai_incident FORCE ROW LEVEL SECURITY;
+
+--
 -- Name: alembic_version; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1301,6 +1335,30 @@ CREATE TABLE public.online_evaluator (
 ALTER TABLE ONLY public.online_evaluator FORCE ROW LEVEL SECURITY;
 
 --
+-- Name: online_job; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.online_job (
+    id character varying NOT NULL,
+    run_id character varying NOT NULL,
+    deployment_id character varying NOT NULL,
+    online_ids jsonb DEFAULT '[]'::jsonb NOT NULL,
+    fresh boolean DEFAULT true NOT NULL,
+    source text DEFAULT 'run'::text NOT NULL,
+    status text DEFAULT 'pending'::text NOT NULL,
+    attempts smallint DEFAULT 0 NOT NULL,
+    next_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    last_status integer,
+    last_error text,
+    delivered_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT online_job_source CHECK ((source = ANY (ARRAY['run'::text, 'backfill'::text]))),
+    CONSTRAINT online_job_status CHECK ((status = ANY (ARRAY['pending'::text, 'delivered'::text, 'failed'::text])))
+);
+
+ALTER TABLE ONLY public.online_job FORCE ROW LEVEL SECURITY;
+
+--
 -- Name: org_connector; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2148,6 +2206,20 @@ ALTER TABLE ONLY public.a2a_reply
     ADD CONSTRAINT a2a_reply_pkey PRIMARY KEY (thread_id, step);
 
 --
+-- Name: ai_incident ai_incident_once; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ai_incident
+    ADD CONSTRAINT ai_incident_once UNIQUE (org_id, source_ref);
+
+--
+-- Name: ai_incident ai_incident_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ai_incident
+    ADD CONSTRAINT ai_incident_pkey PRIMARY KEY (id);
+
+--
 -- Name: alembic_version alembic_version_pkc; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2736,6 +2808,13 @@ ALTER TABLE ONLY public.online_evaluator
     ADD CONSTRAINT online_evaluator_pkey PRIMARY KEY (id);
 
 --
+-- Name: online_job online_job_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.online_job
+    ADD CONSTRAINT online_job_pkey PRIMARY KEY (id);
+
+--
 -- Name: org_connector org_connector_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3140,6 +3219,18 @@ ALTER TABLE ONLY public.workflow_version
 
 ALTER TABLE ONLY public.workflow_version
     ADD CONSTRAINT workflow_version_workflow_id_semver_key UNIQUE (workflow_id, semver);
+
+--
+-- Name: ai_incident_deployment_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ai_incident_deployment_idx ON public.ai_incident USING btree (deployment_id);
+
+--
+-- Name: ai_incident_org_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ai_incident_org_idx ON public.ai_incident USING btree (org_id, id);
 
 --
 -- Name: annotation_item_queue_idx; Type: INDEX; Schema: public; Owner: -
@@ -3670,6 +3761,24 @@ CREATE INDEX membership_user_idx ON public.membership USING btree (user_id);
 CREATE INDEX model_spend_hour_idx ON public.model_spend USING btree (hour);
 
 --
+-- Name: online_job_deployment_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX online_job_deployment_idx ON public.online_job USING btree (deployment_id);
+
+--
+-- Name: online_job_due_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX online_job_due_idx ON public.online_job USING btree (next_at) WHERE (status = 'pending'::text);
+
+--
+-- Name: online_job_run_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX online_job_run_idx ON public.online_job USING btree (run_id);
+
+--
 -- Name: org_export_org_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3951,6 +4060,20 @@ CREATE INDEX trigger_workflow_idx ON public.trigger USING btree (workflow_id);
 
 ALTER TABLE ONLY public.a2a_reply
     ADD CONSTRAINT a2a_reply_thread_id_fkey FOREIGN KEY (thread_id) REFERENCES public.thread(id) ON DELETE CASCADE;
+
+--
+-- Name: ai_incident ai_incident_deployment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ai_incident
+    ADD CONSTRAINT ai_incident_deployment_id_fkey FOREIGN KEY (deployment_id) REFERENCES public.deployment(id) ON DELETE SET NULL;
+
+--
+-- Name: ai_incident ai_incident_org_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ai_incident
+    ADD CONSTRAINT ai_incident_org_id_fkey FOREIGN KEY (org_id) REFERENCES public.organization(id) ON DELETE CASCADE;
 
 --
 -- Name: annotation annotation_item_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -4562,6 +4685,20 @@ ALTER TABLE ONLY public.online_evaluator
     ADD CONSTRAINT online_evaluator_evaluator_id_fkey FOREIGN KEY (evaluator_id) REFERENCES public.evaluator(id) ON DELETE CASCADE;
 
 --
+-- Name: online_job online_job_deployment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.online_job
+    ADD CONSTRAINT online_job_deployment_id_fkey FOREIGN KEY (deployment_id) REFERENCES public.deployment(id) ON DELETE CASCADE;
+
+--
+-- Name: online_job online_job_run_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.online_job
+    ADD CONSTRAINT online_job_run_id_fkey FOREIGN KEY (run_id) REFERENCES public.run(id) ON DELETE CASCADE;
+
+--
 -- Name: org_connector org_connector_org_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5094,6 +5231,12 @@ CREATE POLICY agentcanvas_tenant ON public.a2a_reply USING (((current_setting('a
   WHERE ((p.id)::text = (a2a_reply.thread_id)::text)))));
 
 --
+-- Name: ai_incident agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY agentcanvas_tenant ON public.ai_incident USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR ((org_id)::text = current_setting('matura.tenant_id'::text, true))));
+
+--
 -- Name: annotation agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -5440,6 +5583,14 @@ CREATE POLICY agentcanvas_tenant ON public.online_evaluator USING (((current_set
   WHERE ((p.id)::text = (online_evaluator.deployment_id)::text)))));
 
 --
+-- Name: online_job agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY agentcanvas_tenant ON public.online_job USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR (EXISTS ( SELECT 1
+   FROM public.deployment p
+  WHERE ((p.id)::text = (online_job.deployment_id)::text)))));
+
+--
 -- Name: org_connector agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -5704,6 +5855,12 @@ CREATE POLICY agentcanvas_tenant ON public.workflow USING (((current_setting('ag
 CREATE POLICY agentcanvas_tenant ON public.workflow_version USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR (EXISTS ( SELECT 1
    FROM public.workflow p
   WHERE ((p.id)::text = (workflow_version.workflow_id)::text)))));
+
+--
+-- Name: ai_incident; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.ai_incident ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: annotation; Type: ROW SECURITY; Schema: public; Owner: -
@@ -5986,6 +6143,12 @@ ALTER TABLE public.oauth_flow ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.online_evaluator ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: online_job; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.online_job ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: org_connector; Type: ROW SECURITY; Schema: public; Owner: -
