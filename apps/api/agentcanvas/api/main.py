@@ -56,6 +56,7 @@ from agentcanvas.services import audit_sink, dispatch, oauth, routing, run_hold
 from agentcanvas.services import projects as projects_module
 from agentcanvas.services.actions import ActionService
 from agentcanvas.services.callbacks import CallbackJob
+from agentcanvas.services.channels import SlackReplies
 from agentcanvas.services.digest import DigestJob
 from agentcanvas.services.events import EventService
 from agentcanvas.services.experiments import ExperimentJob
@@ -390,6 +391,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.event_webhooks = EventWebhookJob(db, app.state.keyring, public_only=settings.edition == "hosted")
             app.state.run_notify = RunNotifyJob(db, app.state.keyring, settings)
             runner.finish_hooks.append(app.state.run_notify.on_run_finished)
+            # HELP-5a: a Slack conversation's answers, questions and approvals, posted from an outbox like those
+            app.state.slack_replies = SlackReplies(db, app.state.keyring)
+            runner.finish_hooks.append(app.state.slack_replies.on_run_finished)
             if settings.sandbox_mcp:  # a run's app connector sandboxes stop when it ends
                 from agentcanvas.sandbox.mcp import SESSIONS
 
@@ -463,6 +467,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 app.state.callbacks.start()
                 app.state.event_webhooks.start()
                 app.state.run_notify.start()
+                app.state.slack_replies.start()
                 app.state.secrets.start()
             app.state.matura_feed = None
             if settings.auth_mode == "matura" and settings.matura_url:
@@ -512,6 +517,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await app.state.callbacks.stop()  # after the drain: the runs that ended in it are called back
                 await app.state.event_webhooks.stop()
                 await app.state.run_notify.stop()
+                await app.state.slack_replies.stop()
 
             app.state.wind_down = WindDown(wind_down)
             try:
