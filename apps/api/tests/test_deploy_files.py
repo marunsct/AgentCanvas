@@ -456,7 +456,8 @@ def test_a_backup_of_any_compose_stack_writes_a_manifest_that_the_restore_checks
     assert "release 0.32.3" in done.stdout and "database revision c5e1a9b3d7f4" in done.stdout
     made = calls.read_text().splitlines()
     assert ("run --rm --no-deps -T migrate python -m agentcanvas.db.app_role" in made) == (tools == "migrate")
-    assert made[-1] == ("up -d --wait migrate api web" if tools == "migrate" else "up -d --wait api web")
+    assert made[-2] == ("up -d --wait migrate api web" if tools == "migrate" else "up -d --wait api web")
+    assert made[-1] == "exec -T api python -m agentcanvas.ops.verify"  # what the database names and is not there
     assert (tmp_path / "calls.restored").read_text() == "PGDMP the database"
 
     calls.unlink()

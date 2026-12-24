@@ -23,6 +23,10 @@ restored by `ops/restore-database.sh` (`psql` and `pg_restore` on the PATH) as t
 release added too, and the backup's put in its place; extensions are left as they are. Then run
 `python -m agentcanvas.db.migrate` (an older backup is brought up to this release) and
 `python -m agentcanvas.db.app_role` (the API's role and its grants), which `run` does itself.
+
+`run` and `workspaces` end by looking for what the restored database names and is not there: the workspace commits of
+live versions, attached files, archived runs (`python -m agentcanvas.ops.verify`, any time). They print it; the restore
+is done all the same.
 """
 
 from __future__ import annotations
@@ -112,6 +116,22 @@ async def fetch(
         if not ignore_keys:
             raise Refused("this server lacks what the backup was encrypted with: " + "; ".join(missing))
     return manifest
+
+
+async def after(settings: Settings, db: Any) -> dict[str, Any]:
+    """What the restored database names and is not there (`ops/verify.py`): said, never a reason to fail the restore,
+    which is done."""
+    from agentcanvas.ops import verify
+
+    try:
+        report = await verify.check(db, settings)
+    except Exception as exc:  # noqa: BLE001 - a store that does not answer, say
+        print(f"restored, but not checked for what is missing ({type(exc).__name__}: {exc}): run python -m "
+              "agentcanvas.ops.verify", file=sys.stderr)  # fmt: skip
+        return {"complete": None}
+    print(f"after the restore:\n{report.text()}", file=sys.stderr)
+    return {"complete": report.complete, "versions_without_code": len(report.code.missing),
+            "blobs_missing": {k: len(b.missing) for k, b in report.blobs.items() if b.missing}}  # fmt: skip
 
 
 def _files(into: Path) -> tuple[Manifest, Path, Path | None]:
@@ -279,6 +299,7 @@ async def command(settings: Settings, args: argparse.Namespace, transport: Any =
                 db = Database(url)
                 try:
                     done = await restore_workspaces(settings, db, manifest, ws)
+                    done["check"] = await after(settings, db)
                 finally:
                     await db.dispose()
                 return {"backup": m.name, "restored": True, **done}
@@ -291,7 +312,8 @@ async def command(settings: Settings, args: argparse.Namespace, transport: Any =
         return {"database": "restored", "backup": manifest.created}
     db = Database(url)
     try:
-        return await restore_workspaces(settings, db, manifest, ws)
+        done = await restore_workspaces(settings, db, manifest, ws)
+        return {**done, "check": await after(settings, db)}
     finally:
         await db.dispose()
 

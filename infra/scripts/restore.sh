@@ -50,3 +50,7 @@ fi
 # shellcheck disable=SC2086 # $migrate is empty or one word
 $compose up -d --wait $migrate api web
 echo "restored $dump"
+# what the restored database names and is not there: live versions' workspace commits, attached files, archived runs
+# (nothing is changed; the restore is done whatever it finds)
+$compose exec -T api python -m agentcanvas.ops.verify \
+  || echo "see docs/user-guide/disaster-recovery.md, After a restore" >&2
