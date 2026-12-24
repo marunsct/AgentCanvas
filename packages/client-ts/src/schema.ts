@@ -691,6 +691,53 @@ export interface CachePolicySpec {
   ttl?: number | null;
 }
 
+export interface CalibrateIn {
+  /** its rubric criterion that matches this evaluator */
+  criterion?: string | null;
+  /** labels given in the last this many days */
+  days?: number;
+  /** annotation: reviewers' points on one criterion of a queue; feedback: end users' thumbs up/down */
+  labels?: "annotation" | "feedback";
+  /** the annotation queue (labels: annotation) */
+  queue_id?: string | null;
+  /** the newest labelled runs to score (each is one judge call) */
+  runs?: number;
+}
+
+/** How often the evaluator agreed with people on the same runs (AIQ-08b). */
+export interface CalibrationOut {
+  /** share of runs with the same verdict, 0-1 */
+  agreement: number | null;
+  at: string;
+  by?: string | null;
+  confusion: Confusion;
+  criterion?: string | null;
+  /** where they disagreed most */
+  disagreements?: Disagreement[];
+  judge_cost_usd?: number;
+  judge_tokens?: number;
+  /** Cohen's kappa: agreement beyond chance (null: one verdict only) */
+  kappa: number | null;
+  labels: "annotation" | "feedback";
+  /** good: kappa >= 0.6; fair: >= 0.4; one_sided: kappa undefined; too_few: under 20 runs */
+  level: "good" | "fair" | "poor" | "one_sided" | "too_few";
+  /** mean absolute difference of the scores, 0-1 */
+  mean_error: number | null;
+  min_runs?: number;
+  /** the judge's model when it was calibrated */
+  model?: string | null;
+  queue?: string | null;
+  queue_id?: string | null;
+  /** labelled runs both scored */
+  runs: number;
+  /** runs left out because the reviewers split evenly */
+  split?: number;
+  /** why it no longer describes the evaluator (its settings changed); null: fresh */
+  stale: string | null;
+  /** labelled runs the evaluator could not score */
+  unscored: number;
+}
+
 export interface CallbackIn {
   code: string;
   /** the server's issuer, when it sent one */
@@ -934,6 +981,15 @@ export interface Comparison {
   /** the candidate has enough runs for the rules to be judged */
   judged: boolean;
   live: ArmStats;
+}
+
+export interface Confusion {
+  both_fail: number;
+  both_pass: number;
+  /** the evaluator passed, people failed */
+  judge_only: number;
+  /** people passed, the evaluator failed */
+  people_only: number;
 }
 
 export interface Connect {
@@ -1455,6 +1511,15 @@ export interface DigestSummary {
   workflows: WorkflowLine[];
 }
 
+export interface Disagreement {
+  /** the evaluator's score */
+  judge: number;
+  /** people's mean score, 0-1 */
+  people: number;
+  run_id: string;
+  thread_id: string;
+}
+
 export interface Disconnect {
   id: string;
   op?: "Disconnect";
@@ -1652,6 +1717,8 @@ export interface EvaluatorKindOut {
 }
 
 export interface EvaluatorOut {
+  /** its last calibration against people */
+  calibration?: CalibrationOut | null;
   config?: { [key: string]: unknown };
   created_at: string;
   effective_threshold: number;
@@ -2183,6 +2250,8 @@ export interface GateIn {
   dataset_id: string;
   /** the dataset version to gate on (default: latest) */
   dataset_version?: number | null;
+  /** AIQ-08b: every AI judge the gate measures with must be calibrated against people's labels, with its saved settings, on enough runs, with Cohen's kappa at least this (null: no calibration condition) */
+  judge_min_kappa?: number | null;
   /** largest allowed drop in pass rate against the live version */
   max_regression?: number | null;
   /** evaluator name -> minimum mean score (none: each evaluator's threshold) */
@@ -2201,6 +2270,8 @@ export interface GateOut {
   /** the evaluators the gate measures with, as saved (null: a gate saved before they were kept) */
   evaluators: string[] | null;
   id: string;
+  /** AIQ-08b: every AI judge the gate measures with must be calibrated against people's labels, with its saved settings, on enough runs, with Cohen's kappa at least this (null: no calibration condition) */
+  judge_min_kappa?: number | null;
   /** largest allowed drop in pass rate against the live version */
   max_regression?: number | null;
   /** evaluator name -> minimum mean score (none: each evaluator's threshold) */

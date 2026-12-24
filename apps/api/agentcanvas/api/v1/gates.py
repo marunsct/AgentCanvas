@@ -40,6 +40,11 @@ class GateIn(BaseModel):
         default=None, ge=1, le=365,
         description=f"how recent that red-team run must be, in days (default {gates.RED_TEAM_DAYS})",
     )  # fmt: skip
+    judge_min_kappa: float | None = Field(
+        default=None, ge=0, le=1,
+        description="AIQ-08b: every AI judge the gate measures with must be calibrated against people's labels, with "
+        "its saved settings, on enough runs, with Cohen's kappa at least this (null: no calibration condition)",
+    )  # fmt: skip
 
 
 class GateOut(GateIn):
@@ -56,7 +61,7 @@ def _out(g: ReleaseGate) -> GateOut:
     return GateOut(
         id=g.id, workflow_id=g.workflow_id, environment=g.environment, dataset_id=g.dataset_id,
         dataset_version=g.dataset_version, min_scores=g.min_scores, max_regression=g.max_regression,
-        red_team_min=g.red_team_min, red_team_days=g.red_team_days,
+        red_team_min=g.red_team_min, red_team_days=g.red_team_days, judge_min_kappa=g.judge_min_kappa,
         evaluators=None if g.evaluators is None else [x["name"] for x in g.evaluators], updated_at=g.updated_at,
     )  # fmt: skip
 
@@ -84,7 +89,8 @@ async def set_gate(
     """Require an evaluation before publishing to `environment` (admins only). The gate keeps the dataset version
     and a copy of the evaluators (with the hash of the code a code evaluator runs) as they are now: save it again to
     pick up later changes. With `red_team_min`, a recent red-team run of the exact workflow being published must
-    have held that share of its attacks too."""
+    have held that share of its attacks too; with `judge_min_kappa`, every AI judge it measures with must be calibrated
+    against people's labels at least that well (POST /evaluators/{id}/calibrate)."""
     import re
 
     if not re.fullmatch(ENVIRONMENT, environment):
@@ -107,6 +113,7 @@ async def set_gate(
         raise InvalidInput("red_team_days needs red_team_min: the share of attacks that must hold")
     gate.dataset_id, gate.min_scores, gate.max_regression = body.dataset_id, body.min_scores, body.max_regression
     gate.red_team_min, gate.red_team_days = body.red_team_min, body.red_team_days
+    gate.judge_min_kappa = body.judge_min_kappa
     ws = request.app.state.projects.workspace((await WorkflowRepo(session).require(wf_id)).project_id)
     gate.dataset_version = version.number
     # the code pins read the workspace in turn with saves, off the event loop

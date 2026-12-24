@@ -61,7 +61,8 @@ ROUTINE = {
     "create_dataset", "update_dataset", "delete_dataset", "add_examples", "add_runs", "add_test_cases",
     "import_examples", "update_example", "delete_example", "pull_from_langsmith", "push_to_langsmith",
     "add_test_case", "delete_test_case", "run_test_cases", "test_case_from_run", "create_evaluator",
-    "update_evaluator", "delete_evaluator", "try_evaluator", "start_experiment", "cancel_experiment",
+    "update_evaluator", "delete_evaluator", "try_evaluator", "calibrate_evaluator", "start_experiment",
+    "cancel_experiment",
     "delete_experiment", "add_online", "update_online", "delete_online", "create_queue", "update_queue",
     "delete_queue", "add_items", "remove_item", "annotate", "start_red_team",
     # knowledge bases

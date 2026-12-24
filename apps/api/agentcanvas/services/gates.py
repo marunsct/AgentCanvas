@@ -9,6 +9,10 @@ regression limit needs it. Admins can publish over a failed gate with a reason, 
 
 A code evaluator's copy also pins the hash of the workspace code it runs (`code_hash`): a builder who rewrites that
 code fails the gate instead of lowering its bar, until an admin saves the gate again.
+
+With `judge_min_kappa` (AIQ-08b), every AI judge the gate measures with must have been calibrated against people's
+labels with exactly the settings of the gate's copy, on enough runs, with Cohen's kappa at least that
+(services/calibration.py); calibrating such a judge then needs an admin, like changing what the gate measures with.
 """
 
 from __future__ import annotations
@@ -33,6 +37,7 @@ from agentcanvas.evaluation import (
 )
 from agentcanvas.ir.canonical import ir_hash
 from agentcanvas.ir.models import Workflow
+from agentcanvas.services import calibration
 from agentcanvas.services.datasets import DatasetService
 from agentcanvas.services.deployments import Check
 from agentcanvas.services.experiments import ExperimentService, TargetSummary, scorers, summary
@@ -217,6 +222,10 @@ async def evaluate(
     if gate.red_team_min is not None:
         ok, line = await red_team_condition(db, gate, candidate)
         (notes if ok else failures).append(line)
+    if gate.judge_min_kappa is not None:  # AIQ-08b: the AI judges it measures with agree with people
+        async with db.sessionmaker() as s:
+            for ok, line in await calibration.gate_condition(s, gate.workflow_id, specs, gate.judge_min_kappa):
+                (notes if ok else failures).append(line)
     detail = f"{found.completed} example(s) on dataset v{number}: " + (
         f"{len(failures)} threshold(s) missed" if failures else "every threshold met"
     )

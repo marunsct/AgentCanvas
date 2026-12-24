@@ -524,6 +524,18 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /**
+   * Calibrate Evaluator (`POST /v1/evaluators/{evaluator_id}/calibrate`).
+   *
+   * Calibrate the evaluator against people (AIQ-08b): score the newest runs people labelled (a queue's criterion,
+   * or end users' thumbs) with the evaluator as it is saved, and compare the verdicts: agreement, Cohen's kappa, the
+   * confusion counts and the runs they disagreed on most. The result is kept on the evaluator until its settings
+   * change (then it is stale). Each run is one judge call, counted against the spending caps.
+   */
+  calibrateEvaluator(evaluatorId: string, body: S.CalibrateIn, options: CallOptions = {}): Promise<S.EvaluatorOut> {
+    return this.request("POST", "/v1/evaluators/{evaluator_id}/calibrate", { ...options, path: { evaluator_id: evaluatorId }, body, bodyKind: "json" });
+  }
+
+  /**
    * Callback (`POST /v1/connections/callback`).
    *
    * Finish signing in with what the browser brought back from the authorization server.
@@ -4320,7 +4332,8 @@ export class AgentCanvasClient extends BaseClient {
    * Require an evaluation before publishing to `environment` (admins only). The gate keeps the dataset version
    * and a copy of the evaluators (with the hash of the code a code evaluator runs) as they are now: save it again to
    * pick up later changes. With `red_team_min`, a recent red-team run of the exact workflow being published must
-   * have held that share of its attacks too.
+   * have held that share of its attacks too; with `judge_min_kappa`, every AI judge it measures with must be calibrated
+   * against people's labels at least that well (POST /evaluators/{id}/calibrate).
    */
   setGate(wfId: string, environment: string, body: S.GateIn, options: CallOptions = {}): Promise<S.GateOut> {
     return this.request("PUT", "/v1/workflows/{wf_id}/gates/{environment}", { ...options, path: { wf_id: wfId, environment: environment }, body, bodyKind: "json" });

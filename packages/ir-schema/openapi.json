@@ -3201,6 +3201,252 @@
         "title": "CachePolicySpec",
         "type": "object"
       },
+      "CalibrateIn": {
+        "properties": {
+          "criterion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its rubric criterion that matches this evaluator",
+            "title": "Criterion"
+          },
+          "days": {
+            "default": 90,
+            "description": "labels given in the last this many days",
+            "maximum": 365.0,
+            "minimum": 1.0,
+            "title": "Days",
+            "type": "integer"
+          },
+          "labels": {
+            "default": "annotation",
+            "description": "annotation: reviewers' points on one criterion of a queue; feedback: end users' thumbs up/down",
+            "enum": [
+              "annotation",
+              "feedback"
+            ],
+            "title": "Labels",
+            "type": "string"
+          },
+          "queue_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the annotation queue (labels: annotation)",
+            "title": "Queue Id"
+          },
+          "runs": {
+            "default": 50,
+            "description": "the newest labelled runs to score (each is one judge call)",
+            "maximum": 200.0,
+            "minimum": 1.0,
+            "title": "Runs",
+            "type": "integer"
+          }
+        },
+        "title": "CalibrateIn",
+        "type": "object"
+      },
+      "CalibrationOut": {
+        "description": "How often the evaluator agreed with people on the same runs (AIQ-08b).",
+        "properties": {
+          "agreement": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "share of runs with the same verdict, 0-1",
+            "title": "Agreement"
+          },
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "By"
+          },
+          "confusion": {
+            "$ref": "#/components/schemas/Confusion"
+          },
+          "criterion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Criterion"
+          },
+          "disagreements": {
+            "description": "where they disagreed most",
+            "items": {
+              "$ref": "#/components/schemas/Disagreement"
+            },
+            "title": "Disagreements",
+            "type": "array"
+          },
+          "judge_cost_usd": {
+            "default": 0.0,
+            "title": "Judge Cost Usd",
+            "type": "number"
+          },
+          "judge_tokens": {
+            "default": 0,
+            "title": "Judge Tokens",
+            "type": "integer"
+          },
+          "kappa": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Cohen's kappa: agreement beyond chance (null: one verdict only)",
+            "title": "Kappa"
+          },
+          "labels": {
+            "enum": [
+              "annotation",
+              "feedback"
+            ],
+            "title": "Labels",
+            "type": "string"
+          },
+          "level": {
+            "description": "good: kappa >= 0.6; fair: >= 0.4; one_sided: kappa undefined; too_few: under 20 runs",
+            "enum": [
+              "good",
+              "fair",
+              "poor",
+              "one_sided",
+              "too_few"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "mean_error": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "mean absolute difference of the scores, 0-1",
+            "title": "Mean Error"
+          },
+          "min_runs": {
+            "default": 20,
+            "title": "Min Runs",
+            "type": "integer"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the judge's model when it was calibrated",
+            "title": "Model"
+          },
+          "queue": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Queue"
+          },
+          "queue_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Queue Id"
+          },
+          "runs": {
+            "description": "labelled runs both scored",
+            "title": "Runs",
+            "type": "integer"
+          },
+          "split": {
+            "default": 0,
+            "description": "runs left out because the reviewers split evenly",
+            "title": "Split",
+            "type": "integer"
+          },
+          "stale": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why it no longer describes the evaluator (its settings changed); null: fresh",
+            "title": "Stale"
+          },
+          "unscored": {
+            "description": "labelled runs the evaluator could not score",
+            "title": "Unscored",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "runs",
+          "agreement",
+          "kappa",
+          "mean_error",
+          "confusion",
+          "unscored",
+          "labels",
+          "at",
+          "level",
+          "stale"
+        ],
+        "title": "CalibrationOut",
+        "type": "object"
+      },
       "CallbackIn": {
         "properties": {
           "code": {
@@ -4468,6 +4714,36 @@
           "at"
         ],
         "title": "Comparison",
+        "type": "object"
+      },
+      "Confusion": {
+        "properties": {
+          "both_fail": {
+            "title": "Both Fail",
+            "type": "integer"
+          },
+          "both_pass": {
+            "title": "Both Pass",
+            "type": "integer"
+          },
+          "judge_only": {
+            "description": "the evaluator passed, people failed",
+            "title": "Judge Only",
+            "type": "integer"
+          },
+          "people_only": {
+            "description": "people passed, the evaluator failed",
+            "title": "People Only",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "both_pass",
+          "judge_only",
+          "people_only",
+          "both_fail"
+        ],
+        "title": "Confusion",
         "type": "object"
       },
       "Connect": {
@@ -6925,6 +7201,36 @@
         "title": "DigestSummary",
         "type": "object"
       },
+      "Disagreement": {
+        "properties": {
+          "judge": {
+            "description": "the evaluator's score",
+            "title": "Judge",
+            "type": "number"
+          },
+          "people": {
+            "description": "people's mean score, 0-1",
+            "title": "People",
+            "type": "number"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "thread_id": {
+            "title": "Thread Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "thread_id",
+          "judge",
+          "people"
+        ],
+        "title": "Disagreement",
+        "type": "object"
+      },
       "Disconnect": {
         "additionalProperties": false,
         "properties": {
@@ -7795,6 +8101,17 @@
       },
       "EvaluatorOut": {
         "properties": {
+          "calibration": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CalibrationOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its last calibration against people"
+          },
           "config": {
             "additionalProperties": true,
             "title": "Config",
@@ -10387,6 +10704,20 @@
             "description": "the dataset version to gate on (default: latest)",
             "title": "Dataset Version"
           },
+          "judge_min_kappa": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "AIQ-08b: every AI judge the gate measures with must be calibrated against people's labels, with its saved settings, on enough runs, with Cohen's kappa at least this (null: no calibration condition)",
+            "title": "Judge Min Kappa"
+          },
           "max_regression": {
             "anyOf": [
               {
@@ -10484,6 +10815,20 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "judge_min_kappa": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "AIQ-08b: every AI judge the gate measures with must be calibrated against people's labels, with its saved settings, on enough runs, with Cohen's kappa at least this (null: no calibration condition)",
+            "title": "Judge Min Kappa"
           },
           "max_regression": {
             "anyOf": [
@@ -48387,6 +48732,92 @@
         ]
       }
     },
+    "/v1/evaluators/{evaluator_id}/calibrate": {
+      "post": {
+        "description": "Calibrate the evaluator against people (AIQ-08b): score the newest runs people labelled (a queue's criterion,\nor end users' thumbs) with the evaluator as it is saved, and compare the verdicts: agreement, Cohen's kappa, the\nconfusion counts and the runs they disagreed on most. The result is kept on the evaluator until its settings\nchange (then it is stale). Each run is one judge call, counted against the spending caps.",
+        "operationId": "calibrate_evaluator_v1_evaluators__evaluator_id__calibrate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "evaluator_id",
+            "required": true,
+            "schema": {
+              "title": "Evaluator Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CalibrateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvaluatorOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Calibrate Evaluator",
+        "tags": [
+          "evaluators"
+        ]
+      }
+    },
     "/v1/evaluators/{evaluator_id}/try": {
       "post": {
         "description": "Score a hand-written observation (input, output, reference, trajectory) without running anything.",
@@ -78183,7 +78614,7 @@
         ]
       },
       "put": {
-        "description": "Require an evaluation before publishing to `environment` (admins only). The gate keeps the dataset version\nand a copy of the evaluators (with the hash of the code a code evaluator runs) as they are now: save it again to\npick up later changes. With `red_team_min`, a recent red-team run of the exact workflow being published must\nhave held that share of its attacks too.",
+        "description": "Require an evaluation before publishing to `environment` (admins only). The gate keeps the dataset version\nand a copy of the evaluators (with the hash of the code a code evaluator runs) as they are now: save it again to\npick up later changes. With `red_team_min`, a recent red-team run of the exact workflow being published must\nhave held that share of its attacks too; with `judge_min_kappa`, every AI judge it measures with must be calibrated\nagainst people's labels at least that well (POST /evaluators/{id}/calibrate).",
         "operationId": "set_gate_v1_workflows__wf_id__gates__environment__put",
         "parameters": [
           {
