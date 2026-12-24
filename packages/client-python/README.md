@@ -4,10 +4,12 @@ A Python client for the AgentCanvas API: one method per endpoint, with the types
 It is generated from `packages/ir-schema/openapi.json` by `apps/api/scripts/gen_clients.py` (`make clients`, which
 `make schema` runs), so each release's client matches that release's API. It needs Python 3.11+ and httpx.
 
-Not on PyPI yet: install it from a checkout of the release your server runs.
+Not on PyPI: install it from the commit your server was built from (Settings › You › About shows it), or from a release
+tag once that release has one.
 
 ```bash
-pip install ./packages/client-python
+pip install "agentcanvas-client @ git+https://github.com/marunsct/AgentCanvas.git@<commit>#subdirectory=packages/client-python"
+pip install ./packages/client-python        # the same, from a checkout
 ```
 
 ## Use

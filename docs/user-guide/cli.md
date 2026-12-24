@@ -5,12 +5,23 @@
 (publish, promote, approve, roll back) and runs them, with an answer a pipeline can read and an exit code for each outcome. It uses the
 [Python client](api.md#client-libraries) and needs Python 3.11 or later.
 
-It is not on PyPI yet: install it from a checkout of the release your server runs.
+## Install
+
+It is not on PyPI. Install it, with the client it uses, from the commit your server was built from (**Settings › You ›
+About** shows it; `<commit>` is its full id). This works today:
 
 ```bash
-pip install ./packages/client-python ./packages/cli
+pip install \
+  "agentcanvas-client @ git+https://github.com/marunsct/AgentCanvas.git@<commit>#subdirectory=packages/client-python" \
+  "agentcanvas-cli @ git+https://github.com/marunsct/AgentCanvas.git@<commit>#subdirectory=packages/cli"
 agentcanvas --version
 ```
+
+From a checkout of that commit, `pip install ./packages/client-python ./packages/cli` does the same.
+
+Once your server's release has a tag (`v1.2.3`), write the tag in place of `<commit>`. `pip install agentcanvas-cli`
+works only after the packages are published on PyPI; until then nothing under that name comes
+from this project: do not install it.
 
 ## Sign in
 
@@ -143,9 +154,12 @@ env:
   AGENTCANVAS_URL: https://agentcanvas.example.com/api
   AGENTCANVAS_PROJECT: Support
   AGENTCANVAS_SERVICE_ACCOUNT: sa_…
+  AGENTCANVAS_GIT: git+https://github.com/marunsct/AgentCanvas.git@<commit>     # the commit your server runs
 steps:
   - uses: actions/checkout@v4
-  - run: pip install ./agentcanvas/packages/client-python ./agentcanvas/packages/cli
+  - run: >-
+      pip install "agentcanvas-client @ $AGENTCANVAS_GIT#subdirectory=packages/client-python"
+      "agentcanvas-cli @ $AGENTCANVAS_GIT#subdirectory=packages/cli"
   - run: agentcanvas push project/                       # the plan, in the job's log
   - run: agentcanvas push project/ --apply --idempotency-key "$GITHUB_RUN_ID"
     if: github.ref == 'refs/heads/main'

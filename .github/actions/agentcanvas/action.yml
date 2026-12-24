@@ -1,7 +1,7 @@
 # The AgentCanvas GitHub Action: runs one `agentcanvas` command (docs/user-guide/cli.md) and reports it on the job's
 # page, in the step's outputs and, if asked, in a comment on the pull request. Recipes: docs/user-guide/ci.md.
 #
-#   - uses: <owner>/<repository>/.github/actions/agentcanvas@<release tag or commit>
+#   - uses: <owner>/<repository>/.github/actions/agentcanvas@<commit>      # or a release tag, once there is one
 #     with:
 #       url: https://agentcanvas.example.com/api
 #       project: Support

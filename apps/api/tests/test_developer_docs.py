@@ -191,3 +191,23 @@ def test_the_permissions_ci_names_exist():
     named = set(re.findall(r"`([a-z]+[.:][a-z]+)`", text)) - {"smoke.json"}
     assert {"workspace.read", "eval.manage", "deployment.publish", "secrets.manage"} <= named
     assert named <= set(PERMISSIONS), "a permission the server does not have"
+
+
+INSTALL_PAGES = (
+    *(GUIDE / p for p in ("clients.md", "cli.md", "ci.md", "cookbook.md")),
+    *(ROOT / "packages" / p / "README.md" for p in ("client-python", "client-ts", "cli")),
+    ROOT / ".github" / "actions" / "agentcanvas" / "README.md",
+)
+
+
+@pytest.mark.parametrize("page", INSTALL_PAGES, ids=lambda p: str(p.relative_to(ROOT)))
+def test_the_commands_that_install_something_need_no_release_tag_and_no_published_package(page):
+    """There is no release tag and nothing on PyPI or npm: what a reader copies names a commit. What needs a release
+    is said in the text, outside the code blocks."""
+    code = "\n".join(re.findall(r"```\w*\n(.*?)```", page.read_text(), re.S))
+    assert "<commit>" in code, "no command that works today"
+    assert not re.search(r"agentcanvas@v\d|AgentCanvas\.git@v\d|--branch v|v<release>|<release tag", code)
+    # by name alone (a path or a `name @ git+…` address is not)
+    assert not re.search(r"install (-\S+ )*[\"']?(@agentcanvas/|agentcanvas-(client|cli)\b(?! @ |-))", code)
+    for folder in re.findall(r"#subdirectory=([\w/-]+)", code):
+        assert (ROOT / folder / "pyproject.toml").is_file(), folder

@@ -39,13 +39,21 @@ needs its own permission, [Projects as code](projects-as-code.md)), `eval.manage
 
 A token the server does not trust ends the command with exit code 3.
 
+## Which version to pin
+
+The recipes below say `<commit>` where the version goes. Put the full id of the commit your server was built from there
+(**Settings › You › About** shows it, or take the commit you deployed). That works today, and a commit never changes
+under you.
+
+A release tag (`v1.2.3`) works in the same places, but only once your server's release has a tag. The command line is
+not on PyPI, so no recipe installs it from there.
+
 ## GitHub Actions
 
 The action `.github/actions/agentcanvas` in the AgentCanvas repository runs one `agentcanvas` command and reports it:
 a summary on the job's page (the plan item by item, test results, scores against their minimums, what was released),
 the step's outputs, and, with `comment: true`, a comment on the pull request that the next run updates. It installs
-the command line from its own copy of the repository, so pin it to the release your server runs (`@v1.2.3` or a
-commit). It is not on the GitHub Marketplace.
+the command line from its own copy of the repository, so pin it to the version your server runs ([below](#which-version-to-pin)). It is not on the GitHub Marketplace.
 
 | Input | What it is |
 | --- | --- |
@@ -88,11 +96,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: marunsct/AgentCanvas/.github/actions/agentcanvas@v1.2.3
+      - uses: marunsct/AgentCanvas/.github/actions/agentcanvas@<commit>
         with: { command: push project/, comment: true }      # the plan, on the pull request
-      - uses: marunsct/AgentCanvas/.github/actions/agentcanvas@v1.2.3
+      - uses: marunsct/AgentCanvas/.github/actions/agentcanvas@<commit>
         with: { command: validate, install: false }
-      - uses: marunsct/AgentCanvas/.github/actions/agentcanvas@v1.2.3
+      - uses: marunsct/AgentCanvas/.github/actions/agentcanvas@<commit>
         with: { command: test, install: false, comment: true }
 
   release:
@@ -100,11 +108,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: marunsct/AgentCanvas/.github/actions/agentcanvas@v1.2.3
+      - uses: marunsct/AgentCanvas/.github/actions/agentcanvas@<commit>
         with: { command: "push project/ --apply --idempotency-key ${{ github.run_id }}" }
-      - uses: marunsct/AgentCanvas/.github/actions/agentcanvas@v1.2.3
+      - uses: marunsct/AgentCanvas/.github/actions/agentcanvas@<commit>
         with: { command: 'eval -w support-bot --dataset "Smoke tests" --min-score 0.9', install: false }
-      - uses: marunsct/AgentCanvas/.github/actions/agentcanvas@v1.2.3
+      - uses: marunsct/AgentCanvas/.github/actions/agentcanvas@<commit>
         with: { command: "publish -w support-bot -e staging --idempotency-key ${{ github.run_id }}", install: false }
 
   promote:
@@ -113,7 +121,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: production    # GitHub asks the environment's reviewers first
     steps:
-      - uses: marunsct/AgentCanvas/.github/actions/agentcanvas@v1.2.3
+      - uses: marunsct/AgentCanvas/.github/actions/agentcanvas@<commit>
         with:
           command: "promote -w support-bot --from staging --to prod --idempotency-key ${{ github.run_id }}"
           service-account: sa_…    # the account that may promote to prod
@@ -123,7 +131,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: marunsct/AgentCanvas/.github/actions/agentcanvas@v1.2.3
+      - uses: marunsct/AgentCanvas/.github/actions/agentcanvas@<commit>
         with: { command: push project/ --check }   # fails, with the differences, when the project drifted
 ```
 
@@ -137,7 +145,7 @@ To act on a result in a later step, give the step an `id` and read its outputs:
 
 ```yaml
       - id: drift
-        uses: marunsct/AgentCanvas/.github/actions/agentcanvas@v1.2.3
+        uses: marunsct/AgentCanvas/.github/actions/agentcanvas@<commit>
         with: { command: push project/ --check, fail-on-error: false }
       - if: steps.drift.outputs.exit-code == '1'
         run: jq '.plan.items[] | select(.action != "none")' "${{ steps.drift.outputs.result-file }}"
@@ -151,10 +159,10 @@ Two more commands help in a pipeline. Set a project's secrets from the CI's secr
 step's environment, never through the command), and try what was just released:
 
 ```yaml
-      - uses: marunsct/AgentCanvas/.github/actions/agentcanvas@v1.2.3
+      - uses: marunsct/AgentCanvas/.github/actions/agentcanvas@<commit>
         env: { STAGING_OPENAI_KEY: "${{ secrets.STAGING_OPENAI_KEY }}" }
         with: { command: secrets set OPENAI_API_KEY --from-env STAGING_OPENAI_KEY -e staging }
-      - uses: marunsct/AgentCanvas/.github/actions/agentcanvas@v1.2.3
+      - uses: marunsct/AgentCanvas/.github/actions/agentcanvas@<commit>
         env: { AGENTCANVAS_DEPLOYMENT_KEY: "${{ secrets.STAGING_BOT_KEY }}" }
         with: { command: "run -w support-bot -e staging --input-file smoke.json --wait 300", install: false }
 ```
@@ -170,7 +178,7 @@ variables:
   AGENTCANVAS_URL: https://agentcanvas.example.com/api
   AGENTCANVAS_PROJECT: Support
   AGENTCANVAS_SERVICE_ACCOUNT: sa_…
-  AGENTCANVAS_REF: v1.2.3          # the release your server runs
+  AGENTCANVAS_GIT: git+https://github.com/marunsct/AgentCanvas.git@<commit>     # the commit your server runs
 
 default:
   image: python:3.12-slim
@@ -179,8 +187,9 @@ default:
       aud: https://agentcanvas.example.com
   before_script:
     - apt-get update -qq && apt-get install -y -qq git > /dev/null
-    - git clone -q --depth 1 --branch "$AGENTCANVAS_REF" https://github.com/marunsct/AgentCanvas.git /tmp/ac
-    - pip install -q /tmp/ac/packages/client-python /tmp/ac/packages/cli
+    - >-
+      pip install -q "agentcanvas-client @ $AGENTCANVAS_GIT#subdirectory=packages/client-python"
+      "agentcanvas-cli @ $AGENTCANVAS_GIT#subdirectory=packages/cli"
 
 check:
   rules:
@@ -241,6 +250,8 @@ variables:
     value: https://agentcanvas.example.com/api
   - name: AGENTCANVAS_PROJECT
     value: Support
+  - name: AGENTCANVAS_GIT          # the commit your server runs
+    value: git+https://github.com/marunsct/AgentCanvas.git@<commit>
   - name: isMain
     value: ${{ eq(variables['Build.SourceBranch'], 'refs/heads/main') }}
 
@@ -248,8 +259,8 @@ steps:
   - task: UsePythonVersion@0
     inputs: { versionSpec: "3.12" }
   - script: |
-      git clone -q --depth 1 --branch v1.2.3 https://github.com/marunsct/AgentCanvas.git "$(Agent.TempDirectory)/ac"
-      pip install -q "$(Agent.TempDirectory)/ac/packages/client-python" "$(Agent.TempDirectory)/ac/packages/cli"
+      pip install -q "agentcanvas-client @ $AGENTCANVAS_GIT#subdirectory=packages/client-python" \
+        "agentcanvas-cli @ $AGENTCANVAS_GIT#subdirectory=packages/cli"
     displayName: Install agentcanvas
   - script: agentcanvas push project/ && agentcanvas validate && agentcanvas test
     displayName: Plan and check
@@ -282,8 +293,9 @@ pipelines:
           script:
             - &setup >-
               apt-get update -qq && apt-get install -y -qq git > /dev/null &&
-              git clone -q --depth 1 --branch v1.2.3 https://github.com/marunsct/AgentCanvas.git /tmp/ac &&
-              pip install -q /tmp/ac/packages/client-python /tmp/ac/packages/cli
+              export AGENTCANVAS_GIT=git+https://github.com/marunsct/AgentCanvas.git@<commit> &&
+              pip install -q "agentcanvas-client @ $AGENTCANVAS_GIT#subdirectory=packages/client-python"
+              "agentcanvas-cli @ $AGENTCANVAS_GIT#subdirectory=packages/cli"
             - export AGENTCANVAS_ID_TOKEN=$BITBUCKET_STEP_OIDC_TOKEN
             - agentcanvas push project/
             - agentcanvas validate

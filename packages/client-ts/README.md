@@ -5,10 +5,12 @@ body. It is generated from `packages/ir-schema/openapi.json` by `apps/api/script
 which `make schema` runs), so each release's client matches that release's API. It has no dependencies: it needs
 `fetch`, `crypto.randomUUID` and web streams (Node.js 22+, Deno, Bun, browsers).
 
-Not on npm yet: build the package from a checkout of the commit or release your server runs, and install the file.
+Not on npm: build the package from a checkout of the commit your server was built from (Settings › You › About shows
+it), and install the file.
 It holds JavaScript modules and their type declarations, so plain Node.js, bundlers and `tsc` all take it.
 
 ```bash
+git clone https://github.com/marunsct/AgentCanvas.git agentcanvas && git -C agentcanvas checkout <commit>
 cd agentcanvas/packages/client-ts && npm install && npm pack      # writes agentcanvas-client-<version>.tgz
 cd your-project && npm install /path/to/agentcanvas-client-<version>.tgz
 ```

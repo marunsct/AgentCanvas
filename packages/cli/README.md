@@ -6,11 +6,14 @@ The AgentCanvas command line for CI pipelines and terminals: keep a project as f
 went: 0 done, 1 a check failed or the server refused, 2 asked wrongly, 3 not signed in or not allowed, 4 the server
 could not be reached or failed.
 
-It is built on the generated Python client (`packages/client-python`) and needs Python 3.11+. Not on PyPI yet:
-install it from a checkout of the release your server runs.
+It is built on the generated Python client (`packages/client-python`) and needs Python 3.11+. Not on PyPI:
+install both from the commit your server was built from (Settings › You › About shows it), or from a release tag once
+that release has one. From a checkout: `pip install ./packages/client-python ./packages/cli`.
 
 ```bash
-pip install ./packages/client-python ./packages/cli
+pip install \
+  "agentcanvas-client @ git+https://github.com/marunsct/AgentCanvas.git@<commit>#subdirectory=packages/client-python" \
+  "agentcanvas-cli @ git+https://github.com/marunsct/AgentCanvas.git@<commit>#subdirectory=packages/cli"
 export AGENTCANVAS_URL=https://agentcanvas.example.com/api AGENTCANVAS_TOKEN=act_…
 agentcanvas pull support/ -p Support
 agentcanvas push support/ --apply

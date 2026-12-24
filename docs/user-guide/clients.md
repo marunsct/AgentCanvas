@@ -9,24 +9,46 @@ server-sent events. The [command line](cli.md) is built on the Python client.
 | Client | Where | Needs |
 |---|---|---|
 | Python, `agentcanvas_client` | `packages/client-python` | Python 3.11 or later and httpx |
-| TypeScript, `@agentcanvas/client` | `packages/client-ts` | `fetch`, `crypto.randomUUID` and web streams: Node.js 22.18 or later, Deno, Bun or a browser. No dependencies |
+| TypeScript, `@agentcanvas/client` | `packages/client-ts` | `fetch`, `crypto.randomUUID` and web streams: Node.js 22 or later, Deno, Bun or a browser. No dependencies |
 
 Every endpoint, with its client method, is in the [API reference](api-reference/index.md). The
 [cookbook](cookbook.md) has whole tasks: calling a workflow from your app, streaming, webhooks, CI.
 
 ## Install
 
-The clients are not on PyPI or npm yet. Use the copy in the release your server runs, so the client and the
-server match (**Settings › You › About** shows the server's release):
+The clients are not on PyPI or npm. Install them from the commit your server was built from, so the client and the
+server match: **Settings › You › About** shows it. If it shows none, take the commit you deployed.
+
+### From a commit
+
+This works today. `<commit>` is the commit's full id.
+
+Python:
 
 ```bash
-git clone --depth 1 --branch v<release> https://github.com/marunsct/AgentCanvas.git agentcanvas
-pip install ./agentcanvas/packages/client-python            # Python
-npm install ./agentcanvas/packages/client-ts                # TypeScript: or copy the folder into your project
+pip install "agentcanvas-client @ git+https://github.com/marunsct/AgentCanvas.git@<commit>#subdirectory=packages/client-python"
 ```
 
-The TypeScript client is TypeScript source that Node.js 22.18 or later runs as it is; bundlers and `tsc` take it too
-(`allowImportingTsExtensions`).
+TypeScript: build the package once, then install the file it makes in your project (keep the file with the project,
+or in your own registry):
+
+```bash
+git clone https://github.com/marunsct/AgentCanvas.git agentcanvas
+git -C agentcanvas checkout <commit>
+cd agentcanvas/packages/client-ts && npm install && npm pack      # writes agentcanvas-client-<version>.tgz
+cd /path/to/your-project && npm install /path/to/agentcanvas-client-<version>.tgz
+```
+
+The file holds JavaScript modules and their type declarations, so plain Node.js, bundlers and `tsc` all take it.
+
+### From a release
+
+These need something that does not exist until the project's owner makes it:
+
+- **A release tag** (`v1.2.3`): once your server's release has one, write it in place of `<commit>` above.
+- **PyPI and npm**: once the packages are published there, `pip install agentcanvas-client==<version>` and
+  `npm install @agentcanvas/client@<version>`. Until then nothing under these names comes
+  from this project: do not install them.
 
 ## Which token
 

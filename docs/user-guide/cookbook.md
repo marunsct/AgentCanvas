@@ -253,10 +253,10 @@ its ids. Every event type, the retries and the delivery log are in [Event webhoo
 ## Keep a project in Git
 
 Keep the project's workflows, tests, triggers, datasets, evaluators, gates and variables as files, review changes
-as pull requests, and apply exactly the plan you reviewed ([Projects as code](projects-as-code.md)):
+as pull requests, and apply exactly the plan you reviewed ([Projects as code](projects-as-code.md)). With the
+[command line installed](cli.md#install):
 
 ```bash
-pip install ./agentcanvas/packages/client-python ./agentcanvas/packages/cli
 agentcanvas login --url https://agentcanvas.example.com/api --project Support
 agentcanvas pull project/                     # the project as files; commit them
 # … change project/workflows/support-bot/workflow.ir.json, or edit in the app and pull again …
@@ -291,9 +291,9 @@ env:
   AGENTCANVAS_SERVICE_ACCOUNT: sa_…     # a service account that trusts this repository
 steps:
   - uses: actions/checkout@v4
-  - uses: marunsct/AgentCanvas/.github/actions/agentcanvas@v1.2.3     # the release your server runs
+  - uses: marunsct/AgentCanvas/.github/actions/agentcanvas@<commit>     # the commit your server runs
     with: { command: push project/, comment: true }
-  - uses: marunsct/AgentCanvas/.github/actions/agentcanvas@v1.2.3
+  - uses: marunsct/AgentCanvas/.github/actions/agentcanvas@<commit>
     with: { command: test, install: false, comment: true }
 ```
 
