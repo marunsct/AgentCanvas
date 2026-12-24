@@ -2,6 +2,7 @@
  * for, and the page's main actions on the right. */
 import { ChevronRight } from "lucide-react";
 import { Link } from "react-router";
+import { useT } from "../i18n";
 
 export function PageHeader({ title, description, crumbs, actions }: {
   title: React.ReactNode;
@@ -9,10 +10,11 @@ export function PageHeader({ title, description, crumbs, actions }: {
   crumbs?: { to: string; label: React.ReactNode; testId?: string }[];
   actions?: React.ReactNode;
 }) {
+  const t = useT();
   return (
     <div className="page-header">
       {crumbs && crumbs.length > 0 && (
-        <nav className="crumbs" aria-label="Breadcrumb">
+        <nav className="crumbs" aria-label={t("common.breadcrumb")}>
           {crumbs.map((c) => (
             <span key={c.to}><Link to={c.to} data-testid={c.testId}>{c.label}</Link><ChevronRight size={13} aria-hidden /></span>
           ))}

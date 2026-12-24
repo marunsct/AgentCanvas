@@ -8,6 +8,7 @@ import { apiFetch } from "../api/client";
 import { PROJECT_ID, PROJECT_NAME, useSetup, useTemplates, useWorkflows } from "../api/queries";
 import { projectRole, useCan, useMe } from "../api/session";
 import type { TemplateInfo } from "../api/types";
+import { rich, t as tr, useT } from "../i18n";
 import { FileImport, FORMAT_LABELS, type ImportOut } from "../release/Import";
 import { resumeTarget, startTour, TOUR_NAME } from "../tutor/Tutor";
 import { QueryStatus } from "../ui/QueryStatus";
@@ -29,7 +30,7 @@ import { useRecipes, WizardCards } from "./wizards/WizardsPage";
 /** A workflow's name from what someone asked the Copilot to build: the first line, cut at a word, at most 60 characters. */
 export function nameFrom(description: string): string {
   const line = description.trim().split("\n")[0].trim().replace(/[.!?]+$/, "");
-  if (line.length <= 60) return line || "Untitled workflow";
+  if (line.length <= 60) return line || tr("home.untitled");
   const cut = line.slice(0, 60);
   return `${cut.slice(0, cut.lastIndexOf(" ") > 30 ? cut.lastIndexOf(" ") : 60).trim()}…`;
 }
@@ -43,6 +44,7 @@ function useCopilotSettings() {
 }
 
 export function HomePage() {
+  const t = useT();
   const me = useMe((s) => s.me);
   const canBuild = useCan("builder");
   const workflows = useWorkflows();
@@ -94,54 +96,55 @@ export function HomePage() {
     <>
       {fresh && (
         <section className="guided">
-          <h2>New here?</h2>
-          <p className="muted">Run a ready-made AI workflow in the first step, then add data fields, a choice of paths and a human approval — four short steps.</p>
+          <h2>{t("home.newHere")}</h2>
+          <p className="muted">{t("home.newHereBody")}</p>
           <div className="row gap">
-            <button type="button" className="primary" disabled={tour.isPending} onClick={startGuided}>Start the guided build</button>
-            <Link to="/playground" className="button" data-testid="try-playground">Try a model in the playground</Link>
+            <button type="button" className="primary" disabled={tour.isPending} onClick={startGuided}>{t("home.startGuided")}</button>
+            <Link to="/playground" className="button" data-testid="try-playground">{t("home.tryPlayground")}</Link>
           </div>
         </section>
       )}
       {fresh && (
         <details className="guided next-work" data-testid="home-next-steps">
-          <summary><b>After the first run: make it do real work</b></summary>
+          <summary><b>{t("home.realWork")}</b></summary>
           <NextSteps />
         </details>
       )}
-      {tourGate && <ModelGate what="The guided build" testId="tour-model-gate" health={health} onCancel={() => setTourGate(false)}
+      {tourGate && <ModelGate what={t("home.guidedBuild")} testId="tour-model-gate" health={health} onCancel={() => setTourGate(false)}
         onAnyway={() => { setTourGate(false); tour.mutate(); }} />}
       {tour.error && <p className="error-text">{(tour.error as Error).message}</p>}
     </>
   );
   const newWorkflow = canBuild && (
     <section id="new-workflow">
-      <h2>New workflow</h2>
+      <h2>{t("home.newWorkflow")}</h2>
       <JobWizards fresh={fresh} />
       {!fresh && copilotOn && <BuildPrompt ready={ready} health={health} copilot={copilot.data} />}
-      <form className="row gap" onSubmit={(e) => { e.preventDefault(); create.mutate({ name: name.trim() || "Untitled workflow" }); }}>
-        <input placeholder="Workflow name" value={name} onChange={(e) => setName(e.target.value)} aria-label="workflow name" />
-        <button type="submit" className={fresh ? "" : "primary"} disabled={create.isPending}>Create empty</button>
+      <form className="row gap" onSubmit={(e) => { e.preventDefault(); create.mutate({ name: name.trim() || t("home.untitled") }); }}>
+        <input placeholder={t("home.workflowName")} value={name} onChange={(e) => setName(e.target.value)} aria-label={t("home.workflowNameLabel")} />
+        <button type="submit" className={fresh ? "" : "primary"} disabled={create.isPending}>{t("home.createEmpty")}</button>
       </form>
-      <h3>…or start from a template or a pack</h3>
-      <TabList prefix="start" label="Start from" value={picker} onChange={setPicker} tabs={[
-        { id: "templates", label: "Templates", testId: "picker-templates" },
-        { id: "gallery", label: "Gallery", testId: "picker-gallery" },
+      <h3>{t("home.orTemplate")}</h3>
+      <TabList prefix="start" label={t("home.startFrom")} value={picker} onChange={setPicker} tabs={[
+        { id: "templates", label: t("home.templates"), testId: "picker-templates" },
+        { id: "gallery", label: t("home.gallery"), testId: "picker-gallery" },
       ]} />
       <TabPanel prefix="start" id={picker}>
         {picker === "templates" ? <>
-          <QueryStatus q={templates} what="templates" />
+          <QueryStatus q={templates} what={t("home.templatesWhat")} />
           {templates.data && <TemplateGallery templates={templates.data} busy={create.isPending} onPick={setPreview} />}
         </> : <PackGallery projectId={PROJECT_ID} />}
       </TabPanel>
       {create.error && <p className="error-text">{(create.error as Error).message}</p>}
-      <h3>…or bring one from OpenAI Agent Builder, Flowise, Langflow, n8n or another agent framework</h3>
+      <h3>{t("home.orImport")}</h3>
       <FileImport projectId={PROJECT_ID} onDone={onImported} />
       {imported && (
         <div className="notes small" data-testid="import-notes">
-          <p>Imported <b>{imported.name}</b>{imported.format ? ` from ${FORMAT_LABELS[imported.format] ?? imported.format}` : ""}.
-            {imported.report.length ? " Check these before running it:" : " Everything carried over."}</p>
+          <p>{rich("home.imported", { name: <b>{imported.name}</b>,
+            from: imported.format ? t("home.importedFrom", { format: FORMAT_LABELS[imported.format] ?? imported.format }) : "" })}
+            {imported.report.length ? t("home.checkThese") : t("home.carriedOver")}</p>
           <ul>{imported.report.map((r) => <li key={r}>{r}</li>)}</ul>
-          <Link to={`/workflows/${imported.id}`} className="button primary">Open {imported.name}</Link>
+          <Link to={`/workflows/${imported.id}`} className="button primary">{t("home.open", { name: imported.name })}</Link>
         </div>
       )}
     </section>
@@ -149,20 +152,20 @@ export function HomePage() {
 
   return (
     <div className="page home">
-      <PageHeader title="Workflows" description={`Everything built in ${PROJECT_NAME}.`}
+      <PageHeader title={t("nav.workflows")} description={t("home.description", { project: PROJECT_NAME })}
         actions={canBuild ? <>
-          <a className="button" href="#new-workflow">+ New workflow</a>
+          <a className="button" href="#new-workflow">{t("home.newWorkflowButton")}</a>
           <button type="button" data-testid="start-tour" disabled={tour.isPending} onClick={startGuided}
-            title="Run a ready-made workflow, then build on it in four short steps">Guided build</button>
+            title={t("home.guidedTitle")}>{t("home.guided")}</button>
         </> : undefined} />
       <Invitations />
       {!canBuild && (
-        <p className="muted" data-testid="read-only-note">You can view workflows and runs here; your role ({projectRole(me)}) cannot create or edit them.</p>
+        <p className="muted" data-testid="read-only-note">{t("home.readOnly", { role: projectRole(me) })}</p>
       )}
       {canBuild && <SetupBanner />}
       {canBuild && fresh && copilotOn && <BuildPrompt ready={ready} health={health} copilot={copilot.data} lead />}
       {guided}
-      {fresh ? <>{newWorkflow}<h2 className="home-list-title">Your workflows</h2><WorkflowList /></> : <><WorkflowList />{newWorkflow}</>}
+      {fresh ? <>{newWorkflow}<h2 className="home-list-title">{t("home.yourWorkflows")}</h2><WorkflowList /></> : <><WorkflowList />{newWorkflow}</>}
       {preview && (
         <TemplatePreview template={preview} defaultModel={model} ready={ready} health={health} busy={create.isPending}
           onClose={() => setPreview(null)}
@@ -179,6 +182,7 @@ export function HomePage() {
 function BuildPrompt({ ready, health, copilot, lead = false }: {
   ready: boolean | undefined; health: ModelHealth | undefined; copilot: CopilotSettingsOut | undefined; lead?: boolean;
 }) {
+  const t = useT();
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [text, setText] = useState("");
@@ -206,22 +210,22 @@ function BuildPrompt({ ready, health, copilot, lead = false }: {
   return (
     <form className={`build-prompt${lead ? " lead" : ""}`} onSubmit={submit} data-testid="build-prompt">
       {lead
-        ? <h2><label htmlFor="build-prompt-text">What do you want to build?</label></h2>
-        : <label htmlFor="build-prompt-text"><b>Describe it, and the Copilot builds it</b></label>}
+        ? <h2><label htmlFor="build-prompt-text">{t("home.whatBuild")}</label></h2>
+        : <label htmlFor="build-prompt-text"><b>{t("home.describeIt")}</b></label>}
       <textarea id="build-prompt-text" rows={lead ? 3 : 2} value={text} onChange={(e) => setText(e.target.value)}
-        placeholder="e.g. Read support emails, sort them by topic, draft a reply and ask me before sending it"
+        placeholder={t("home.buildPlaceholder")}
         onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) submit(); }} />
       <div className="row gap">
         <button type="submit" className="primary" disabled={!text.trim() || build.isPending} data-testid="build-prompt-go">
-          {build.isPending ? "Creating…" : "Build it with the Copilot"}</button>
-        <span className="muted small">It proposes the blocks; you review each change before it is applied.</span>
+          {build.isPending ? t("home.creating") : t("home.buildIt")}</button>
+        <span className="muted small">{t("home.buildNote")}</span>
       </div>
       {gate && (
-        <ModelGate what="The Copilot" testId="build-model-gate" health={health} onCancel={() => setGate(false)}
+        <ModelGate what={t("home.theCopilot")} testId="build-model-gate" health={health} onCancel={() => setGate(false)}
           onAnyway={copilot?.resolved || health?.model ? go : undefined}>
           {!copilot?.resolved && !health?.model && (
             <p className="small muted" data-testid="build-model-gate-copilot">
-              Or give the Copilot a model of its own in <Link to="/settings/copilot">Settings › Copilot</Link>.</p>
+              {rich("home.copilotModel", { link: <Link to="/settings/copilot">{t("home.copilotSettings")}</Link> })}</p>
           )}
         </ModelGate>
       )}
@@ -233,6 +237,7 @@ function BuildPrompt({ ready, health, copilot, lead = false }: {
 /** Until the project has a default model: a prompt to choose one (any provider, or a local model); then the model,
  * and whether it answers. */
 function SetupBanner() {
+  const t = useT();
   const setup = useSetup();
   const dm = setup.data?.default_model;
   const health = useModelHealth(null, Boolean(dm)); // a dead local server or a missing key shows here, not at a run
@@ -240,15 +245,16 @@ function SetupBanner() {
   if (setup.data.done) {
     return dm ? (
       <p className="muted small" data-testid="default-model">
-        New workflows use <code>{dm.model}</code> <ModelStatus health={health.data} />. <Link to="/settings/models">Change</Link>
+        {rich("home.defaultModel", { model: <code>{dm.model}</code>, status: <ModelStatus health={health.data} /> })}{" "}
+        <Link to="/settings/models">{t("home.change")}</Link>
       </p>
     ) : null;
   }
   return (
     <section className="guided" data-testid="setup-banner">
-      <h2>Set up your model</h2>
-      <p className="muted">Choose the AI model your workflows use: Claude, GPT, Gemini, Mistral, Groq, DeepSeek, Grok, or a local model with Ollama, LM Studio, vLLM or llama.cpp.</p>
-      <Link to="/settings/models" className="button primary">Choose a model</Link>
+      <h2>{t("home.setupModel")}</h2>
+      <p className="muted">{t("home.setupModelBody")}</p>
+      <Link to="/settings/models" className="button primary">{t("home.chooseModel")}</Link>
     </section>
   );
 }
@@ -256,6 +262,7 @@ function SetupBanner() {
 
 /** Organisations that invited you while you belong to another one: joining is your choice (S11). */
 function Invitations() {
+  const t = useT();
   const invitations = useQuery({ queryKey: ["invitations"], queryFn: () => apiFetch<Invitation[]>("/me/invitations") });
   const answer = useMutation({
     mutationFn: ({ org, accept }: { org: string; accept: boolean }) =>
@@ -268,9 +275,9 @@ function Invitations() {
     <section className="guided" data-testid="invitations">
       {invitations.data.map((i) => (
         <p key={i.org_id} className="row gap">
-          <span>You are invited to join <b>{i.org_name}</b> as {i.role}.</span>
-          <button type="button" className="primary" onClick={() => answer.mutate({ org: i.org_id, accept: true })}>Join</button>
-          <button type="button" onClick={() => answer.mutate({ org: i.org_id, accept: false })}>Decline</button>
+          <span>{rich("home.invited", { org: <b>{i.org_name}</b>, role: i.role })}</span>
+          <button type="button" className="primary" onClick={() => answer.mutate({ org: i.org_id, accept: true })}>{t("home.join")}</button>
+          <button type="button" onClick={() => answer.mutate({ org: i.org_id, accept: false })}>{t("home.decline")}</button>
         </p>
       ))}
       {answer.error && <p className="error-text">{(answer.error as Error).message}</p>}
@@ -280,12 +287,13 @@ function Invitations() {
 
 /** The outcome wizards (HELP-8): a new project sees them as cards, the others a link. */
 function JobWizards({ fresh }: { fresh: boolean }) {
+  const t = useT();
   const recipes = useRecipes();
   if (!recipes.data?.length) return null;
-  if (!fresh) return <p className="small" data-testid="home-wizards-link"><Link to="/wizards">Set up a job in a few questions</Link>: a support inbox, answers from your documents, a morning report, approvals, form submissions.</p>;
+  if (!fresh) return <p className="small" data-testid="home-wizards-link">{rich("home.wizardsLink", { link: <Link to="/wizards">{t("home.wizards")}</Link> })}</p>;
   return (
     <div data-testid="home-wizards">
-      <h3>Set up a job in a few questions</h3>
+      <h3>{t("home.wizards")}</h3>
       <WizardCards recipes={recipes.data} />
     </div>
   );

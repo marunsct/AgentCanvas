@@ -1,5 +1,6 @@
 /** Bulk runs of an app (HELP-7): a CSV file, one run a row, and links to one run's summary page. Everything here is
  * under `/apps/{id}`, so the run-only `user` role may use it; each person sees only their own bulk runs. */
+import { t } from "../i18n";
 import { API_BASE, apiDownload, apiFetch, authFetch, failed } from "../api/client";
 import type { BatchOut, BatchPreview, SummaryLinkMade } from "../api/generated";
 
@@ -51,11 +52,11 @@ export function progress(b: Pick<BatchOut, "counts" | "total" | "status">): { do
   const n = (k: string) => c[k] ?? 0;
   const done = n("success") + n("error") + n("cancelled") + n("waiting");
   const parts = [
-    n("success") && `${n("success")} done`, n("running") && `${n("running")} running`,
-    n("waiting") && `${n("waiting")} waiting for approval`, n("error") && `${n("error")} failed`,
-    n("queued") && `${n("queued")} to go`, n("cancelled") && `${n("cancelled")} stopped`,
+    n("success") && t("bulk.count.success", { n: n("success") }), n("running") && t("bulk.count.running", { n: n("running") }),
+    n("waiting") && t("bulk.count.waiting", { n: n("waiting") }), n("error") && t("bulk.count.error", { n: n("error") }),
+    n("queued") && t("bulk.count.queued", { n: n("queued") }), n("cancelled") && t("bulk.count.cancelled", { n: n("cancelled") }),
   ].filter(Boolean);
-  return { done, label: `${parts.join(" · ") || "nothing yet"} (of ${b.total})` };
+  return { done, label: t("bulk.progress", { parts: parts.join(" · ") || t("bulk.nothingYet"), total: b.total }) };
 }
 
 /** Field -> column, with "not filled" dropped. */
