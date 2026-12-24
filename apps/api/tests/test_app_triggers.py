@@ -90,6 +90,8 @@ async def test_the_first_poll_starts_nothing_and_keeps_the_newest_item_to_map_fr
     assert sample["body"]["title"] == "Newest" and sample["content_type"] == "application/json"
     listed = (await cclient.get(f"/v1/workflows/{wf}/triggers")).json()[0]
     assert listed["primed"] is True and listed["polled_at"] is not None
+    live = (await cclient.get("/v1/projects/prj_default/live")).json()  # the Live page lists it with the others
+    assert [t["kind"] for w in live if w["id"] == wf for t in w["triggers"]] == ["app"]
     # polled at most once an interval
     assert await app.state.app_triggers.tick(T0 + timedelta(seconds=30)) == []
 

@@ -57,7 +57,7 @@ class LiveDeploymentOut(BaseModel):
 
 class LiveTriggerOut(BaseModel):
     id: str
-    kind: Literal["webhook", "cron"]
+    kind: Literal["webhook", "cron", "email", "form", "app"]
     enabled: bool
     deployment_id: str | None = Field(description="the deployment whose version it runs; none: the draft")
     schedule: str | None = Field(None, description="cron: the schedule")
