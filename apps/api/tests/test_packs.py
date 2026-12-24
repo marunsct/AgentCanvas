@@ -198,7 +198,7 @@ def test_paths_that_leave_the_pack_are_refused(name):
     ("name", "why"),
     [("workspace/secrets.py", "brings files into"), ("workspace/tools/x.so", "only text files"),
      ("workspace/.env", "brings files into"), ("evil.sh", "not a file a pack holds"),
-     ("workspace/tools/big.py", "larger than")],
+     ("workspace/tools/big.py", "larger than"), ("workspace/flows/wf_other/tools/x.py", "own workflow's folder")],
 )  # fmt: skip
 def test_only_text_files_in_the_code_folders(name, why):
     data = b"#" * 1_100_000 if "big" in name else b"x = 1\n"

@@ -414,6 +414,8 @@ def _workspace_path(rel: str, data: bytes) -> str:
     parts = rel.split("/")
     if parts[0] not in CODE_ROOTS or len(parts) < 2:
         raise _refuse(f"workspace/{rel[:200]}: a pack brings files into {', '.join(CODE_ROOTS)} only")
+    if parts[0] == "flows" and rel != "flows/__init__.py" and parts[1] != KEY:  # never another workflow's folder
+        raise _refuse(f"workspace/{rel[:200]}: a pack brings files into its own workflow's folder, flows/{KEY}/")
     suffix = Path(rel).suffix
     if suffix not in TEXT_SUFFIXES and parts[-1] not in TEXT_SUFFIXES:
         raise _refuse(f"workspace/{rel[:200]}: only text files ({', '.join(sorted(TEXT_SUFFIXES))})")

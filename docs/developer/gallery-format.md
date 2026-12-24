@@ -73,7 +73,10 @@ A pack is refused, with a message saying why, when:
 
 Importing executes nothing. The review lists the code a pack brings (workspace Python files, Python evaluators, app
 connectors that start a program on the server, framework agents); importing a pack with code needs `accept_code`
-and the `code.edit` permission. A file the project already has is kept.
+and the `code.edit` permission. That code runs later, when the workflow runs or (an event handler) when its event
+arrives. A file the project already has is kept, and a pack writes into `flows/` only its own workflow's folder.
+With `AGENTCANVAS_SCRIPT_EXECUTION=inprocess` (development), the server imports custom block modules to read their
+settings, as it does for every workspace file; the other modes only read them.
 
 Secret values never go in a pack: the export empties any configuration value whose key names a secret (`api_key`,
 `token`, `password`, `secret`, `authorization`) unless it is a `{"$secret": NAME}` reference or a `{{ template }}`.

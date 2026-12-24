@@ -156,7 +156,7 @@ export function PackReview({ projectId, source, onClose }: { projectId: string; 
             {code.length > 0 && (
               <section className="notes" data-testid="pack-code">
                 <h3>Code it brings</h3>
-                <p className="small">Importing runs nothing, but this code runs when the workflow does. Read it first.</p>
+                <p className="small">Importing runs nothing, but this code runs when the workflow does (an event handler, when its event arrives). Read it first.</p>
                 <ul className="small">{code.map((c) => <li key={c}><code>{c}</code></li>)}</ul>
                 {files.filter((f) => f.code && f.content).map((f) => (
                   <details key={f.path} className="small"><summary><code>{f.path}</code></summary><pre className="json small pack-code">{f.content}</pre></details>
