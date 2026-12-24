@@ -5,7 +5,7 @@ import { maturaMode } from "./auth";
 import { apiFetch } from "./client";
 import { canOrg, setProjectRole, type Role } from "./session";
 import type { AdapterManifest, AgentFrameworkOut, ModelInfo, NodeManifest, ProviderInfo, SetupOut, TemplateInfo, WorkflowPage } from "./types";
-import type { InterruptOut, McpConnector, ModelHealth, ModelOption, WorkspaceOut } from "./generated";
+import type { InterruptOut, McpConnector, ModelHealth, ModelOption, WaitingItem, WorkspaceOut } from "./generated";
 
 /** The project the app works in, chosen at startup (see `chooseProject`); a live binding, so pages read the choice. */
 export let PROJECT_ID = "prj_default";
@@ -235,6 +235,11 @@ export function useInbox(batch: string | null = null) {
     queryKey: batch ? ["inbox", "batch", batch] : ["inbox"], refetchInterval: 5000,
     queryFn: () => apiFetch<InboxItem[]>(batch ? `/inbox?batch_id=${encodeURIComponent(batch)}&limit=500` : "/inbox"),
   });
+}
+
+/** What a step names the signed-in person for (Waiting for me): all that someone who only runs apps sees of an Inbox. */
+export function useWaiting() {
+  return useQuery({ queryKey: ["waiting"], refetchInterval: 10_000, queryFn: () => apiFetch<WaitingItem[]>("/waiting") });
 }
 
 /** Inbox items withdrawn because their conversation moved on past the question (its state was edited, it went back

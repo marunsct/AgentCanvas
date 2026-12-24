@@ -41,6 +41,19 @@ describe("the app bar for someone who only runs apps (HELP-6)", () => {
     expect(screen.getByTestId("me")).toBeTruthy();
   });
 
+  it("counts what waits for them by name, and asks for nothing else they may not read", async () => {
+    const { apiFetch } = await import("../api/client");
+    vi.mocked(apiFetch).mockClear();
+    vi.mocked(apiFetch).mockImplementation(async (path: string) =>
+      (path === "/waiting" ? [{ id: "i", kind: "approval", title: "Refunds" }] : []) as never);
+    useMe.setState({ me: me("user", ["apps.use"]), loaded: true });
+    shell();
+    await waitFor(() => expect(screen.getByTestId("waiting-link").textContent).toBe("Waiting for me1"));
+    expect(screen.queryByTestId("inbox-link")).toBeNull();
+    expect(vi.mocked(apiFetch).mock.calls.map(([path]) => path)).toEqual(["/waiting"]);
+    vi.mocked(apiFetch).mockImplementation(async () => [] as never);
+  });
+
   it("gives everyone else Apps beside the other pages", () => {
     useMe.setState({ me: me("builder", ["apps.use", "workspace.read", "workflow.edit"]), loaded: true });
     shell();

@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { lazy, Suspense, useState } from "react";
-import { createBrowserRouter, createRoutesFromElements, Link, Navigate, Outlet, Route, RouterProvider } from "react-router";
+import { createBrowserRouter, createRoutesFromElements, Link, Navigate, Outlet, Route, RouterProvider, useLocation } from "react-router";
 import { DialogHost } from "../ui/dialog";
 import { GlobalErrors } from "../ui/GlobalErrors";
 import { shouldRetry } from "../api/retry";
@@ -14,6 +14,7 @@ import { ShortcutKey } from "./ShortcutKey";
 const EditorPage = lazy(() => import("../editor/EditorPage").then((m) => ({ default: m.EditorPage })));
 const EventsPage = lazy(() => import("../events/EventsPage").then((m) => ({ default: m.EventsPage })));
 const InboxPage = lazy(() => import("../inbox/InboxPage").then((m) => ({ default: m.InboxPage })));
+const WaitingPage = lazy(() => import("../inbox/WaitingPage").then((m) => ({ default: m.WaitingPage })));
 const MemoryPage = lazy(() => import("../memory/MemoryPage").then((m) => ({ default: m.MemoryPage })));
 const TablesPage = lazy(() => import("../tables/TablesPage").then((m) => ({ default: m.TablesPage })));
 const KnowledgePage = lazy(() => import("../knowledge/KnowledgePage").then((m) => ({ default: m.KnowledgePage })));
@@ -51,6 +52,13 @@ function Home() {
   return runOnly() ? <Navigate to="/apps" replace /> : <HomePage />;
 }
 
+/** The Inbox. A notice's link leads here for everyone it was sent to: someone who only runs apps gets the page with
+ * what waits for them instead. */
+function InboxOrWaiting() {
+  const { search } = useLocation();
+  return runOnly() ? <Navigate to={`/waiting${search}`} replace /> : <InboxPage />;
+}
+
 /** What every signed-in page sits in: the "?" key, the page's error boundary and the loading fallback. */
 function Root() {
   return (
@@ -81,7 +89,8 @@ const routes = createRoutesFromElements(
       <Route path="/playground" element={<PlaygroundPage />} />
       <Route path="/runs" element={<RunsPage />} />
       <Route path="/live" element={<LivePage />} />
-      <Route path="/inbox" element={<InboxPage />} />
+      <Route path="/inbox" element={<InboxOrWaiting />} />
+      <Route path="/waiting" element={<WaitingPage />} />
       <Route path="/memory" element={<MemoryPage />} />
       <Route path="/knowledge" element={<KnowledgePage />} />
       <Route path="/wizards/:key?" element={<WizardsPage />} />

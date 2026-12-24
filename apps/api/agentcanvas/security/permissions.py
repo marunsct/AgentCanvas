@@ -57,7 +57,12 @@ def _p(key: str, level: str, label: str, description: str) -> tuple[str, Permiss
 
 PERMISSIONS: dict[str, Permission] = dict(
     [
-        _p("apps.use", "user", "Use apps", "open the apps shared with you and run them"),
+        _p(
+            "apps.use",
+            "user",
+            "Use apps",
+            "open the apps shared with you, run them, and decide what names you",
+        ),
         _p(
             "workspace.read",
             "viewer",
@@ -401,7 +406,7 @@ def required(method: str, path: str) -> str | None:
             return perm
     if path == "/me" or path.startswith("/me/"):
         return None
-    if path == "/apps" or path.startswith("/apps/"):
+    if path in ("/apps", "/waiting") or path.startswith(("/apps/", "/waiting/")):  # /waiting: what names the caller
         return "apps.use"
     if path.startswith("/org/"):
         if method in READS:

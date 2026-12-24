@@ -81,6 +81,7 @@ SECURITY_ACTIONS = frozenset({
     # which Drive folder or S3 bucket a knowledge base copies files from (with the service connection or the keys)
     "create_knowledge_source", "update_knowledge_source", "delete_knowledge_source",
     "decide", "resume_thread", "api_resume", "share_resume",  # approvals of paused runs (inbox, canvas, API, share)
+    "decide_mine",  # the same, by someone who only runs apps and whom the step names (Waiting for me)
     "decide_by_link",  # an approval decided with the link an approval e-mail carried
     "slack_interaction",  # an approval decided with a Slack button (HELP-5a)
     "put_slack_channel", "delete_slack_channel",  # a deployment's Slack app: a way in, its bot token (HELP-5a)

@@ -29,6 +29,7 @@ from agentcanvas.errors import Conflict, Forbidden, NotFound
 from agentcanvas.ir.models import Workflow
 
 ROLES = ("reviewer", "builder", "admin")
+RUN_ONLY = "user"  # runs the apps shared with them; decides only what names them (`entitled`)
 
 
 class Approvers(BaseModel):
@@ -133,6 +134,14 @@ async def member(session: AsyncSession, who: Decider) -> Member:
         .where(ScimGroupMember.user_id == who.user_id, ScimGroup.org_id == who.org_id)
     )
     return Member(who.user_id, who.role, (email or "").strip().lower(), {g.casefold() for g in groups.all()})
+
+
+def entitled(policy: Approvers, role: str | None, perms: Iterable[str]) -> bool:
+    """Whether someone with this role and these permissions in the item's project may decide at all (whether they may
+    decide this item is `refusal`'s to say): those with `inbox.decide`, and a person who only runs apps when the step
+    names people or groups. A viewer was given a role that reads and does not decide, so naming one is not enough."""
+    held = set(perms)
+    return "inbox.decide" in held or (role == RUN_ONLY and "apps.use" in held and bool(policy.people or policy.groups))
 
 
 def refusal(
