@@ -147,6 +147,18 @@ def narrowed(perms: frozenset[str], scopes: Iterable[str] | None) -> frozenset[s
     return perms if scopes is None else perms & frozenset(scopes)
 
 
+def within(role: str, scopes: Iterable[str] | None) -> str:
+    """The role a token scoped to `scopes` acts as, for checks that read the role itself (an admin may override a
+    release gate, use a service connection): the highest built-in role up to `role` whose every permission the
+    scopes hold, so a narrowed admin token is no admin there (SEC-5). Unscoped (None): `role`; the least: viewer,
+    which only names the lowest rank, the permissions still come from the scopes (`narrowed`)."""
+    if scopes is None or role not in RANK:
+        return role
+    held = frozenset(scopes)
+    fits = [r for r in ROLES if RANK[r] <= RANK[role] and RANK[r] >= RANK["viewer"] and builtin(r) <= held]
+    return max(fits, key=RANK.__getitem__, default="viewer" if RANK[role] >= RANK["viewer"] else role)
+
+
 def builtin(role: str) -> frozenset[str]:
     """The permissions of a built-in role (none for an unknown one)."""
     rank = RANK.get(role)

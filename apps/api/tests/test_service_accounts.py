@@ -437,3 +437,26 @@ async def test_service_account_rows_are_the_organisations(app, client):
     async with app.state.db.sessionmaker() as s:
         row = await s.get(ServiceAccount, account["id"])
         assert row is not None and row.org_id == "org_default" and row.user_id == account["id"]
+
+
+def test_a_scoped_token_acts_as_no_higher_a_role_than_its_scopes_cover():
+    """Checks that read the role itself (an admin may override a release gate, use a service connection) see the
+    highest built-in role the scopes fully hold, never the account's own when the scopes are narrower."""
+    from agentcanvas.security.permissions import builtin, within
+
+    assert within("admin", None) == "admin"  # unscoped: the role
+    assert within("admin", builtin("admin")) == "admin"
+    assert within("admin", builtin("builder")) == "builder"
+    assert within("admin", ["workspace.read", "deployment.publish"]) == "viewer"
+    assert within("builder", builtin("admin")) == "builder"  # scopes never raise a role
+    assert within("admin", ["operator"]) == "viewer"
+
+
+async def test_a_narrowed_admin_account_is_no_admin_in_the_routes(client):
+    account = await _account(client, role="admin", scopes=["workspace.read", "workflow.edit", "deployment.publish"])
+    me = (await client.get("/v1/me", headers=bearer((await _token(client, account))["token"]))).json()
+    assert me["role"] != "admin", me
+    whole = await _account(client, name="whole", role="admin")
+    assert (await client.get("/v1/me", headers=bearer((await _token(client, whole))["token"]))).json()[
+        "role"
+    ] == "admin"

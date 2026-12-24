@@ -206,7 +206,8 @@ async def _caller(
         if org and org != caller.org_id:
             raise Forbidden(f"this API token acts in organisation '{caller.org_id}' only")
         return CurrentUser(
-            id=caller.user_id, org_id=caller.org_id, role=caller.role, email=caller.email,
+            id=caller.user_id, org_id=caller.org_id, email=caller.email,
+            role=permissions.within(caller.role, caller.scopes),  # a narrowed admin token is no admin (SEC-5)
             memberships={caller.org_id: caller.role}, token_id=caller.token_id,
             member_role=caller.member_role or caller.role, token_role=caller.token_role or None,
             custom_role=caller.custom_role, service_account_id=caller.service_account_id, scopes=caller.scopes,
@@ -449,7 +450,7 @@ async def org_scope(
         here = access.permissions_in(owner[1]) or frozenset()
         perms = here if perms is None else perms & here
     if found:
-        user.role = project_access_.lowest(found)
+        user.role = permissions.within(project_access_.lowest(found), user.scopes)
         own, _ = await org_state(request, session, user.org_id)
         user.project_permissions = permissions.separated(perms or frozenset(), user.role, roles.separate_publish(own))
 
