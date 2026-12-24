@@ -22,6 +22,7 @@ vi.mock("./inputForm", async (original) => {
 const { RunPanel } = await import("./RunPanel");
 const { useRun } = await import("./runStore");
 const { useEditor } = await import("../editor/store");
+const { useInputDrafts } = await import("./InputForm");
 
 const brief = (channels: Channel[]) => normalize({
   id: "wf_1", name: "brief", metadata: { sample_input: { question: "Which energy grows fastest?", topics: ["solar", "wind"] } },
@@ -40,6 +41,7 @@ beforeEach(() => {
   useEditor.setState({ wf: brief(CHANNELS), diagnostics: [], pending: [], inflight: false, breakpoints: [], pins: {}, mocks: {} });
   useRun.setState({ threadId: null, runId: null, running: false, starting: false, stopping: false, error: null, output: {}, finalOutput: null, warnings: [] });
   session.startRun.mockClear();
+  useInputDrafts.setState({ byWf: {} }); // what an earlier test typed
 });
 afterEach(cleanup);
 
@@ -64,6 +66,15 @@ describe("the run input form", () => {
     fireEvent.click(screen.getByRole("radio", { name: "Form" }));
     expect((screen.getByLabelText(/^question/) as HTMLTextAreaElement).value).toBe("Cold drinks?");
     expect((screen.getByLabelText(/^topics/) as HTMLTextAreaElement).value).toBe("juice");
+  });
+
+  it("keeps what was typed when the Run tab is closed and opened again (HELP-10)", () => {
+    mount();
+    fireEvent.change(screen.getByLabelText(/^question/), { target: { value: "Is wind cheaper than coal?" } });
+    cleanup();
+    mount();
+    expect((screen.getByLabelText(/^question/) as HTMLTextAreaElement).value).toBe("Is wind cheaper than coal?");
+    expect(JSON.parse(sessionStorage.getItem("agentcanvas.inputDrafts") ?? "{}").wf_1.question).toBe("Is wind cheaper than coal?");
   });
 
   it("follows a state field added after it was shown", () => {

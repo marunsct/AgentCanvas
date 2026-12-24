@@ -1,11 +1,14 @@
-/** Saved test cases (M6-T9): list, run against the draft, see which assertion failed. */
+/** Saved test cases (M6-T9): list, run against the draft, see which assertion failed; and (HELP-10) a new one from an
+ * input typed in the workflow's input form, the same form as the Run tab's. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { apiFetch } from "../api/client";
-import type { CaseResult, TestCaseOut, TestRunOut } from "../api/generated";
+import type { CaseResult, TestCaseIn, TestCaseOut, TestRunOut } from "../api/generated";
 import { useCan } from "../api/session";
 import { useEditor } from "../editor/store";
-import { confirmDialog } from "../ui/dialog";
+import type { WF } from "../ir/model";
+import { InputModeToggle, useInputForm } from "../run/InputForm";
+import { confirmDialog, toast } from "../ui/dialog";
 import { QueryStatus } from "../ui/QueryStatus";
 
 export function TestsPanel() {
@@ -59,6 +62,7 @@ export function TestsPanel() {
         </form>
       )}
       {record.error && <p className="error-text small">{(record.error as Error).message}</p>}
+      {canBuild && <NewTestCase wf={wf} onAdded={() => void qc.invalidateQueries({ queryKey: key })} />}
       <ul className="case-list">
         {list.map((c) => (
           <CaseRow key={c.id} c={c} onDelete={!canBuild ? undefined : async () => {
@@ -83,5 +87,40 @@ function CaseRow({ c, onDelete }: { c: TestCaseOut; onDelete?: () => void }) {
       </div>
       {r && !r.passed && <ul className="failures">{(r.failures ?? []).map((f, i) => <li key={i} className="error-text small">{f}</li>)}</ul>}
     </li>
+  );
+}
+
+const OUTCOMES: { status: NonNullable<NonNullable<TestCaseIn["expect"]>["status"]>; label: string }[] = [
+  { status: "success", label: "finishes" }, { status: "interrupted", label: "stops to ask a person" }, { status: "error", label: "fails" },
+];
+
+/** A test case from an input typed here: "this input must finish" (or stop for a person, or fail). */
+function NewTestCase({ wf, onAdded }: { wf: WF; onAdded: () => void }) {
+  const [json, setJson] = useState(false);
+  const [name, setName] = useState("");
+  const [status, setStatus] = useState<(typeof OUTCOMES)[number]["status"]>("success");
+  const form = useInputForm(wf, { json, id: "case", label: "test case input" });
+  const add = useMutation({
+    mutationFn: (body: TestCaseIn) => apiFetch(`/workflows/${wf.id}/test-cases`, { method: "POST", json: body }),
+    onSuccess: (_, body) => { toast(`Test case “${body.name}” added`); setName(""); onAdded(); },
+  });
+  const blocker = !name.trim() ? "Give the test case a name" : form.problem;
+  return (
+    <details className="new-test-case" data-testid="new-test-case">
+      <summary className="small">+ New test case from an input</summary>
+      <label className="small">Name <input value={name} onChange={(e) => setName(e.target.value)} aria-label="test case name" /></label>
+      <InputModeToggle json={json} onChange={setJson} label="test case input as" />
+      {form.view}
+      <label className="small">The run must{" "}
+        <select aria-label="what the run must do" value={status} onChange={(e) => setStatus(e.target.value as typeof status)}>
+          {OUTCOMES.map((o) => <option key={o.status} value={o.status}>{o.label}</option>)}
+        </select>
+      </label>
+      <button type="button" className="small" disabled={Boolean(blocker) || add.isPending} title={blocker ?? undefined}
+        onClick={() => form.input && add.mutate({ name: name.trim(), input: form.input, expect: { status } })}>
+        {add.isPending ? "Adding…" : "Add test case"}
+      </button>
+      {add.error && <p className="error-text small" role="alert">{(add.error as Error).message}</p>}
+    </details>
   );
 }

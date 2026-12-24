@@ -1396,3 +1396,6 @@ ul.plain.files { max-height: none; }
 .publish-done p { margin: 0 0 4px; }
 .next-steps { margin: 0; padding-left: 18px; }
 .next-steps li { margin: 2px 0; }
+/* HELP-10: the schedule's and a new test case's input form */
+.schedule-input, .new-test-case { display: grid; gap: 6px; margin: 6px 0; }
+.new-test-case > summary { cursor: pointer; }

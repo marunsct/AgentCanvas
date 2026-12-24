@@ -8,14 +8,15 @@ Its top line lists the models the run will use and whether each answers now (**A
 add it, **Not reachable**): a block that follows the project's model shows the project's model. A missing key or a
 stopped local server shows here, before the run, rather than as its error.
 
-- **Form** mode: a field for each input of the workflow (its state fields with *io* `in` or `inout`), typed by the
+- **Form** mode: a field for each input of the workflow (its data fields with *in / out* `in` or `inout`), typed by the
   field's type (text, number, yes/no, a list with one item per line, JSON for an object) and with the field's
   description under it. Fields the steps also write are under **More fields** and sent only once filled in. A
   workflow made from a template starts with the template's sample input, so **▶ Run** works at once; fields you add
-  to the state later appear in the form.
+  later appear in the form. What you type is kept for the workflow while the browser tab is open: closing the Run
+  tab, opening the Publish drawer or another panel loses nothing, and a new schedule or test case starts from it.
 - **JSON** mode: the same input as JSON, for lists of objects or values the form does not cover; switching between
   Form and JSON keeps what you typed.
-- **Chat** mode: for workflows built around the `messages` channel. Type a message and **Send**; each message
+- **Chat** mode: for workflows built around the `messages` data field. Type a message and **Send**; each message
   continues the same conversation (thread). A template's chat starts with its sample message in the box.
 - **File and image inputs**: a workflow input typed *file* or *image* ([File and image fields](canvas.md#file-and-image-fields))
   gets a box under the input: **Attach a file** or drop one on it. Images show a preview; the box refuses a file that is
@@ -294,6 +295,8 @@ masked as `***`; list fields under **Hide these fields from traces** in the Work
 ## Save a run as a test
 
 After a run, **Save as test case** in the Run tab records the input and the expected status, route and output.
+Or, on the **Test cases** tab, **+ New test case from an input**: name it, fill in the same input form as the Run
+tab's (or its JSON) and say whether the run must finish, stop to ask a person, or fail.
 The **Test cases** tab runs all saved cases (**▶ Run tests**) against the draft or any version. **Record as test**
 turns a recorded run (including a production run) into a deterministic regression test that replays the model
 and tool answers instead of calling them. See [Publish and integrate](publish.md#tests-before-you-ship).

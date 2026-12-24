@@ -16,6 +16,10 @@ vi.mock("../api/client", () => ({
 }));
 
 const { TriggersSection } = await import("./TriggersSection");
+const { zoneProblem } = await import("./ScheduleTrigger");
+const { useEditor } = await import("../editor/store");
+const { useInputDrafts } = await import("../run/InputForm");
+const { normalize } = await import("../ir/model");
 
 afterEach(cleanup);
 
@@ -83,5 +87,42 @@ describe("TriggersSection (C-10)", () => {
     expect(await screen.findByText("run prod v1.0.0")).toBeTruthy();
     expect(screen.queryByTestId("trigger-draft-note")).toBeNull();
     deployments = [];
+  });
+
+  it("waits for a schedule, a time zone and an input it can read before + Schedule (HELP-10)", async () => {
+    expect(zoneProblem("Europe/Berlin")).toBeNull();
+    expect(zoneProblem("")).toBeNull(); // empty: UTC
+    expect(zoneProblem("Mars/Olympus")).toContain("is not a time zone");
+    render(<QueryClientProvider client={new QueryClient()}><TriggersSection wfId="wf_1" /></QueryClientProvider>);
+    const add = await screen.findByTestId("add-schedule") as HTMLButtonElement;
+    expect(add.disabled).toBe(false);
+    fireEvent.change(screen.getByLabelText("cron time zone"), { target: { value: "Mars/Olympus" } });
+    expect(add.disabled).toBe(true);
+    expect(screen.getByTestId("cron-preview").textContent).toContain("“Mars/Olympus” is not a time zone");
+    fireEvent.change(screen.getByLabelText("cron time zone"), { target: { value: "UTC" } });
+    fireEvent.change(screen.getByLabelText("cron schedule"), { target: { value: "99 * * * *" } });
+    expect(add.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("cron schedule"), { target: { value: "0 8 * * *" } });
+    fireEvent.change(screen.getByLabelText("cron input"), { target: { value: "{not json" } });
+    expect(add.disabled).toBe(true);
+    expect(screen.getByRole("alert").textContent).toContain("The input is not JSON");
+  });
+
+  it("asks for a schedule's input with the workflow's own form, filled with what the Run tab tried", async () => {
+    useInputDrafts.setState({ byWf: { wf_1: { audience: "the board" } } });
+    useEditor.setState({ wf: normalize({ id: "wf_1", name: "report", state: { channels: [
+      { name: "audience", type: { type: "string" }, io: "in", description: "Who reads the report" }] } }) });
+    render(<QueryClientProvider client={new QueryClient()}><TriggersSection wfId="wf_1" /></QueryClientProvider>);
+    const box = await screen.findByLabelText(/^audience/) as HTMLTextAreaElement;
+    expect(box.value).toBe("the board");
+    expect(screen.getByText("Who reads the report")).toBeTruthy();
+    fireEvent.change(box, { target: { value: "the team" } });
+    fireEvent.click(screen.getByTestId("add-schedule"));
+    const { apiFetch } = await import("../api/client");
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/workflows/wf_1/triggers", expect.objectContaining({
+      json: expect.objectContaining({ config: expect.objectContaining({ input: { audience: "the team" } }) }),
+    })));
+    expect(useInputDrafts.getState().byWf.wf_1.audience).toBe("the team"); // the Run tab sees it too
+    useEditor.setState({ wf: null });
   });
 });
