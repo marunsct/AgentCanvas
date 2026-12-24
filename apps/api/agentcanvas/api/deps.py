@@ -524,6 +524,7 @@ ROLE_EXCEPTIONS = {
     ("PUT", "/projects/{project_id}/workspace"): "admin",  # which Matura workspace a project lives in
     ("GET", "/projects/{project_id}/spending-caps"): "admin",  # spending caps are the (project) admin's control
     ("PUT", "/projects/{project_id}/spending-caps"): "admin",
+    ("PUT", "/projects/{project_id}/run-limit"): "admin",  # its share of the organisation's run queue (OPS-4)
     ("PUT", "/projects/{project_id}/members"): "admin",  # who works in a project: its admins (E-10)
     ("DELETE", "/projects/{project_id}/members/{member_id}"): "admin",
     # a release's approvers: admins, or the roles the environment's rule names (services/releases.py checks which)

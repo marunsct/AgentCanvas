@@ -60,6 +60,7 @@ from agentcanvas.api.v1 import (
     releases,
     roles,
     run_notify,
+    run_queue,
     runs,
     saml,
     secrets,
@@ -105,6 +106,7 @@ signed_in.include_router(designs.router)
 signed_in.include_router(bridges.router)
 signed_in.include_router(copilot.router)
 signed_in.include_router(runs.router)
+signed_in.include_router(run_queue.router)  # the run queue, and projects' and deployments' own limits (OPS-4)
 signed_in.include_router(digests.router)
 signed_in.include_router(tools.router)
 signed_in.include_router(memory.router)

@@ -6,6 +6,13 @@ nothing set by the organisation) every run starts at once. With a limit, a run b
 priority first (1 high, 0 normal, -1 low), then oldest (a handed-over run counts from the run it continues:
 `Run.queue_key`). The queue lives in the database, so every server sees the same one.
 
+**Fair queueing (OPS-4).** A project may have a runs-at-once limit of its own
+(`Project.settings["max_concurrent_runs"]`), and so may a deployment (`Deployment.max_concurrent_runs`), for everyone
+together; each binds its runs whether or not the organisation has a limit. Free slots go round the projects: highest
+priority first, then each project's oldest waiting run, then each project's second oldest, and so on (a project with
+many waiting runs does not hold the others back; its runs going count as its first turns), then oldest. A run whose
+project or deployment is at its own limit is passed over for the runs behind it.
+
 Each server makes one admission pass per organisation at a time for all its waiting runs (not one per waiting run):
 it reads the busy count and the queue's order once, and gives the free slots at the head of the queue to its own
 runs there; the runs of another server at the head keep their slots until that server's pass takes them. On
@@ -36,7 +43,7 @@ from typing import Any, Literal
 
 from sqlalchemy import and_, func, or_, select, update
 
-from agentcanvas.db.models import Project, Run, Thread, WorkflowRow
+from agentcanvas.db.models import Deployment, Project, Run, Thread, WorkflowRow
 from agentcanvas.log import get_logger
 
 log = get_logger(__name__)
@@ -46,6 +53,34 @@ PRIORITIES: dict[str, int] = {"high": 1, "normal": 0, "low": -1}
 NAMES: dict[int, Priority] = {1: "high", 0: "normal", -1: "low"}
 LimitOf = Callable[[str | None], Awaitable[int]]  # project id -> the organisation's limit (0: none)
 ADMISSION_LOCK = 0x6163_7175  # Postgres advisory lock class ("acqu"); the second key is the organisation's hash
+PROJECT_KEY = "max_concurrent_runs"  # in `Project.settings`: the project's own runs-at-once limit (OPS-4)
+
+
+def project_quota(settings: dict[str, Any] | None) -> int:
+    """A project's own runs-at-once limit from its settings; 0: none."""
+    value = (settings or {}).get(PROJECT_KEY)
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
+
+
+@dataclass(frozen=True)
+class _Queued:
+    run_id: str
+    priority: int
+    key: str  # its age: the id of the run it continues, else its own (ids grow with time)
+    project_id: str | None
+    deployment_id: str | None
+
+
+def fair_order(queue: list[_Queued], running: dict[str | None, int] | None = None) -> list[_Queued]:
+    """The order waiting runs get slots in: highest priority, then round the projects (each one's oldest, then each
+    one's second oldest, ...), then oldest. `running`: each project's runs holding a slot already, which count as its
+    first turns (a project with three runs going waits behind one with none)."""
+    turn: dict[str, int] = {}
+    seen: dict[str | None, int] = dict(running or {})
+    for q in sorted(queue, key=lambda q: (q.key, q.run_id)):
+        seen[q.project_id] = seen.get(q.project_id, 0) + 1
+        turn[q.run_id] = seen[q.project_id]
+    return sorted(queue, key=lambda q: (-q.priority, turn[q.run_id], q.key, q.run_id))
 
 
 def priority_of(given: str | None, origin: str) -> int:
@@ -75,8 +110,9 @@ class _Waiter:
     run_id: str
     project_id: str | None
     on_queued: Callable[[dict[str, Any]], Awaitable[None]]
+    quota: bool = False  # its project or deployment has a runs-at-once limit of its own
     admitted: asyncio.Future[None] = field(default_factory=lambda: asyncio.get_running_loop().create_future())
-    shown: tuple[int, bool] | None = None  # the place it was last told (and whether this server's limit held it)
+    shown: tuple[int, str] | None = None  # the place it was last told, and whose limit held it ("": the organisation's)
     full_since: float | None = None  # since when only this server's own limit has held it back
 
 
@@ -154,28 +190,30 @@ class Admission:
         on_queued: Callable[[dict[str, Any]], Awaitable[None]],
         pending: Callable[[], dict[str, Any]] | None = None,
         caller: str | None = None,
+        deployment_id: str | None = None,
     ) -> None:
         """Return when the run may go: at once without a limit, else once it has a slot. `on_queued` is told the
         run's place in the queue when it has to wait, and again when its place changes. `pending`: what the run
         was started with, kept on its row while it waits (a hand-over starts it again with it), made only then.
         `caller`: the run of the organisation this one was called by (runtime/nesting.py): while it holds a slot,
         this run works within it instead of waiting behind it. Raises QueueTimeout after `max_wait_s` without a
-        slot."""
+        slot. `deployment_id`: the deployment it runs, whose own limit binds it too."""
         if org_id is None:
             return
         limit = await self.limit_of(project_id)
-        if limit <= 0 and not self.cap:
+        quota = any(await self.quotas(project_id, deployment_id))
+        if limit <= 0 and not self.cap and not quota:
             return
         # within its caller's slot: it takes no slot of the organisation's nor of this server's (its caller waits)
         if caller is not None and await self._holds_slot(caller, org_id):
             return
-        if limit <= 0 and self._take(run_id):  # no organisation limit and room on this server
+        if limit <= 0 and not quota and self._take(run_id):  # no organisation limit and room on this server
             return
         kept = pending() if pending else None
         async with self.db.sessionmaker() as s:
             await s.execute(update(Run).where(Run.id == run_id).values(queued=True, pending=kept))
             await s.commit()
-        w = _Waiter(run_id, project_id, on_queued)
+        w = _Waiter(run_id, project_id, on_queued, quota=quota)
         self._waiting.setdefault(org_id, {})[run_id] = w
         self._serve(org_id)
         began, outcome = time.perf_counter(), "stopped"
@@ -206,6 +244,20 @@ class Admission:
                     hook(time.perf_counter() - began, outcome)
                 except Exception:
                     log.exception("admission.hook_failed", run_id=run_id)
+
+    async def quotas(self, project_id: str | None, deployment_id: str | None) -> tuple[int, int]:
+        """The runs-at-once limits of the project and of the deployment themselves (0: none)."""
+        if project_id is None and deployment_id is None:
+            return 0, 0
+        async with self.db.sessionmaker() as s:
+            settings = await s.scalar(select(Project.settings).where(Project.id == project_id)) if project_id else None
+            dep = (
+                await s.scalar(select(Deployment.max_concurrent_runs).where(Deployment.id == deployment_id))
+                if deployment_id
+                else None
+            )
+            await s.commit()
+        return project_quota(settings), dep or 0
 
     async def _holds_slot(self, run_id: str, org_id: str) -> bool:
         async with self.db.sessionmaker() as s:
@@ -261,28 +313,18 @@ class Admission:
             if not mine:
                 return
             limit = await self.limit_of(next(iter(mine.values())).project_id) or 0
+            fair = limit > 0 or any(w.quota for w in mine.values())
             places: dict[str, int] = {}
             moving: list[str] = []
             held: list[str] = []
+            bound: dict[str, tuple[str, int]] = {}  # runs their project's or deployment's own limit holds back
             async with self.db.sessionmaker() as s:
-                if limit <= 0:  # no organisation limit (or it was lifted while they waited): all go
+                if not fair:  # no organisation limit (or it was lifted while they waited), nor one of their own
                     go = list(mine)
                 else:
                     await self.lock(s, org_id)
-                    in_org = self._in_org(org_id)
-                    busy = await s.scalar(
-                        select(func.count()).select_from(in_org.where(Run.queued.is_(False), self._alive()).subquery())
-                    )
-                    # this server's own runs count however late their heartbeat is: they are waiting right here
-                    waiting = in_org.where(Run.queued.is_(True), or_(self._alive(), Run.id.in_(list(mine))))
-                    order = (Run.priority.desc(), func.coalesce(Run.queue_key, Run.id), Run.id)
-                    queue = list((await s.scalars(waiting.order_by(*order))).all())
-                    free = limit - (busy or 0)
-                    places = {run_id: i + 1 for i, run_id in enumerate(queue) if run_id in mine}
-                    # the free slots go to the head of the queue; a run of this server there takes its slot, and
-                    # one that is no longer waiting (stopped, swept) has nothing to wait for
-                    go = [r for r in mine if r not in places or places[r] <= free]
-                go, held, moving = self._room_for(go, places, mine, by_org=limit > 0)
+                    go, places, bound = await self._pass(s, org_id, limit, mine)
+                go, held, moving = self._room_for(go, places, mine, by_org=fair)
                 if go:
                     await s.execute(
                         update(Run).where(Run.id.in_(go), Run.queued.is_(True)).values(queued=False, pending=None)
@@ -297,11 +339,15 @@ class Admission:
             run_id: {"position": i + 1, "limit": self.cap, "server": True} for i, run_id in enumerate(held)
         }  # its organisation has a slot for it, this server not
         for run_id, place in places.items():
-            if run_id not in go and run_id not in moving and run_id not in notices:
-                notices[run_id] = {"position": place, "limit": limit}
+            if run_id in mine and run_id not in go and run_id not in moving and run_id not in notices:
+                if run_id in bound:  # its project's or deployment's own limit: {"project": True} or {"deployment": ...}
+                    of, quota = bound[run_id]
+                    notices[run_id] = {"position": place, "limit": quota, of: True}
+                else:
+                    notices[run_id] = {"position": place, "limit": limit}
         for run_id, value in notices.items():
             w = mine[run_id]
-            shown = (value["position"], bool(value.get("server")))
+            shown = (value["position"], next((k for k in ("server", "project", "deployment") if value.get(k)), ""))
             if w.shown == shown:
                 continue
             w.shown = shown
@@ -309,6 +355,61 @@ class Admission:
                 await w.on_queued(value)
             except Exception:
                 log.exception("admission.notify_failed", run_id=run_id)
+
+    async def _pass(
+        self, s: Any, org_id: str, limit: int, mine: dict[str, _Waiter]
+    ) -> tuple[list[str], dict[str, int], dict[str, tuple[str, int]]]:
+        """Which of this server's waiting runs get a slot now (fair queueing, see the module's doc), every run's place
+        in the queue, and the runs their own project's or deployment's limit holds back (with which and its value)."""
+        cols = (Run.id, WorkflowRow.project_id, Thread.deployment_id)
+        in_org = self._in_org(org_id).with_only_columns(*cols)
+        busy = (await s.execute(in_org.where(Run.queued.is_(False), self._alive()))).all()
+        # this server's own runs count however late their heartbeat is: they are waiting right here
+        waiting = in_org.add_columns(Run.priority, func.coalesce(Run.queue_key, Run.id))
+        waiting = waiting.where(Run.queued.is_(True), or_(self._alive(), Run.id.in_(list(mine))))
+        queue = [_Queued(r[0], r[3] or 0, r[4], r[1], r[2]) for r in (await s.execute(waiting)).all()]
+        projects = {q.project_id for q in queue if q.project_id}
+        deployments = {q.deployment_id for q in queue if q.deployment_id}
+        own = select(Project.id, Project.settings).where(Project.id.in_(projects))
+        p_quota = {pid: project_quota(settings) for pid, settings in (await s.execute(own)).all()}
+        d_quota = {
+            did: n or 0
+            for did, n in (
+                await s.execute(
+                    select(Deployment.id, Deployment.max_concurrent_runs).where(Deployment.id.in_(deployments))
+                )
+            )
+        }
+        free = limit - len(busy) if limit > 0 else len(queue)
+        p_busy: dict[str | None, int] = {}
+        d_busy: dict[str | None, int] = {}
+        for _, pid, did in busy:
+            p_busy[pid] = p_busy.get(pid, 0) + 1
+            d_busy[did] = d_busy.get(did, 0) + 1
+        places: dict[str, int] = {}
+        bound: dict[str, tuple[str, int]] = {}
+        granted: set[str] = set()
+        for i, q in enumerate(fair_order(queue, dict(p_busy))):
+            places[q.run_id] = i + 1
+            pq, dq = p_quota.get(q.project_id or "", 0), d_quota.get(q.deployment_id or "", 0)
+            if pq and p_busy.get(q.project_id, 0) >= pq:
+                bound[q.run_id] = ("project", pq)
+                continue
+            if dq and d_busy.get(q.deployment_id, 0) >= dq:
+                bound[q.run_id] = ("deployment", dq)
+                continue
+            if free <= 0:  # the rest wait for the organisation's slots
+                continue
+            # the free slots go to the head of the queue; a run of another server there keeps its slot until that
+            # server's pass gives it out
+            free -= 1
+            p_busy[q.project_id] = p_busy.get(q.project_id, 0) + 1
+            d_busy[q.deployment_id] = d_busy.get(q.deployment_id, 0) + 1
+            granted.add(q.run_id)
+        # a run of this server there takes its slot, and one that is no longer waiting (stopped, swept) has nothing to
+        # wait for
+        go = [r for r in mine if r not in places or r in granted]
+        return go, places, bound
 
     def _room_for(
         self, wanted: list[str], places: dict[str, int], mine: dict[str, _Waiter], *, by_org: bool
