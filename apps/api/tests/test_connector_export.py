@@ -112,6 +112,19 @@ def test_org_settings_fill_the_address_and_a_missing_one_stays_visible():
     assert missing is not None and missing["url"] == "https://<sub>.acme.test/v1/things"
 
 
+def test_an_app_nobody_set_up_still_exports_and_says_what_to_fill_in():
+    """Its address holds `<subdomain>`: the export failed (E004, not a host name) instead of saying what is missing."""
+    ticket = {"connector": "zendesk", "action": "add_comment", "output": "posted",
+              "arguments": {"ticket_id": "1", "text": "Hi"}}  # fmt: skip
+    wf = workflow(channels=[ch("posted", "object")], nodes=[("note", "connector.action", ticket)],
+                  flow=[("START", "note"), ("note", "END")])  # fmt: skip
+    low = lowering.lower(wf)
+    (tool,) = [r for r in low.resources if r.type == "tool.http"]
+    assert tool.config["url"].startswith("https://<subdomain>.zendesk.com/")  # goes nowhere until it is filled in
+    assert not [d for d in validate(low) if d.severity == "error"]
+    assert "put your own subdomain in the export's addresses" in "\n".join(lowering.gaps(low))
+
+
 def test_actions_built_by_code_are_left_out_and_listed():
     from agentcanvas.connectors.manifest import builtin
 
