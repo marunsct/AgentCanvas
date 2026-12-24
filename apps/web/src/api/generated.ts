@@ -2076,6 +2076,26 @@ export type Id51 = string;
 export type MaxRegression2 = number | null;
 export type UpdatedAt7 = string;
 export type WorkflowId7 = string;
+export type Id52 = "github" | "gitlab" | "bitbucket" | "azure";
+export type Label16 = string;
+export type RepoHint = string;
+/**
+ * a self-managed server's address may be given
+ */
+export type SelfManaged = boolean;
+/**
+ * the project secret a link uses by default
+ */
+export type TokenSecret = string;
+/**
+ * the server's GitHub App can be used by this organisation
+ */
+export type GithubApp = boolean;
+/**
+ * where the App is registered ('' = github.com)
+ */
+export type GithubAppHost = string;
+export type Hosts = GitHostOut[];
 /**
  * created from the default branch if it is new
  */
@@ -2085,24 +2105,36 @@ export type Branch = string;
  */
 export type Folder1 = string;
 /**
+ * a self-managed server's https address ('' = the cloud)
+ */
+export type Host3 = string;
+/**
  * the commit message
  */
 export type Message12 = string | null;
+/**
+ * the Git host (DEV-8)
+ */
+export type Provider1 = "github" | "gitlab" | "bitbucket" | "azure";
 /**
  * owner/name of the repository
  */
 export type Repo = string;
 export type Target3 = "local" | "server" | "kubernetes" | "cloudrun" | "aws" | "azure";
 /**
- * project secret
+ * project secret (default: GITHUB_TOKEN, GITLAB_TOKEN, BITBUCKET_TOKEN or AZURE_DEVOPS_TOKEN)
  */
-export type TokenSecret = string;
+export type TokenSecret1 = string | null;
 export type Version10 = string | null;
 export type Branch1 = string;
 export type Commit = string;
 export type CreatedBranch = boolean;
 export type Files5 = number;
 export type Url2 = string;
+/**
+ * pat: a token in a project secret; app: the server's GitHub App (GitHub)
+ */
+export type Auth2 = "pat" | "app";
 /**
  * open or update the pull request on every publish, every version, or never
  */
@@ -2116,17 +2148,31 @@ export type Branch2 = string;
  */
 export type Folder2 = string;
 /**
- * owner/name of the repository
+ * a self-managed server's https address (GitHub Enterprise Server, GitLab, Azure DevOps Server); '' = the provider's cloud
+ */
+export type Host4 = string;
+/**
+ * the Git host
+ */
+export type Provider2 = "github" | "gitlab" | "bitbucket" | "azure";
+/**
+ * owner/name (GitLab: group/…/project; Azure DevOps: organisation/project/repository)
  */
 export type Repo1 = string;
 export type Target4 = "local" | "server" | "kubernetes" | "cloudrun" | "aws" | "azure";
 /**
- * project secret
+ * project secret holding the token (default: GITHUB_TOKEN, GITLAB_TOKEN, BITBUCKET_TOKEN or AZURE_DEVOPS_TOKEN)
  */
-export type TokenSecret1 = string;
+export type TokenSecret2 = string | null;
+export type Auth3 = "pat" | "app";
 export type Auto1 = "off" | "publish" | "version";
 export type Branch3 = string;
 export type Folder3 = string;
+export type Host5 = string;
+/**
+ * auth app: the GitHub App's installation on the repository
+ */
+export type InstallationId = number | null;
 export type LastError = string | null;
 export type LastSyncedAt = string | null;
 /**
@@ -2135,9 +2181,10 @@ export type LastSyncedAt = string | null;
 export type LastVersion = string | null;
 export type PrNumber = number | null;
 export type PrUrl = string | null;
+export type Provider3 = "github" | "gitlab" | "bitbucket" | "azure";
 export type Repo2 = string;
 export type Target5 = string;
-export type TokenSecret2 = string;
+export type TokenSecret3 = string;
 export type Error8 = string | null;
 export type PrNumber1 = number | null;
 export type PrUrl1 = string | null;
@@ -2156,15 +2203,15 @@ export type Name43 = string;
 /**
  * presidio: a Presidio analyzer; bedrock: an Amazon Bedrock guardrail; azure: an Azure AI Content Safety resource; webhook: your own checking service
  */
-export type Provider1 = "presidio" | "bedrock" | "azure" | "webhook";
+export type Provider4 = "presidio" | "bedrock" | "azure" | "webhook";
 export type CreatedAt24 = string;
-export type Id52 = string;
+export type Id53 = string;
 export type Name44 = string;
 /**
  * what it still needs before it can be used, in plain words
  */
 export type Needs1 = string | null;
-export type Provider2 = string;
+export type Provider5 = string;
 /**
  * the provider in plain words
  */
@@ -2212,11 +2259,11 @@ export type DeploymentId4 = string | null;
  */
 export type Guard1 = string;
 export type GuardId = string | null;
-export type Id53 = string;
+export type Id54 = string;
 export type LatencyMs1 = number | null;
 export type Outcome1 = "pass" | "flagged" | "redacted" | "blocked" | "error";
 export type ProjectId3 = string | null;
-export type Provider3 = string;
+export type Provider6 = string;
 export type RunId6 = string | null;
 /**
  * org: an organisation guard; block: a workflow's safety block
@@ -2299,7 +2346,7 @@ export type Reasons = string[];
  */
 export type Text5 = string;
 export type Detail5 = string;
-export type Label16 = string;
+export type Label17 = string;
 export type Name46 = string;
 export type Markdown = string;
 export type Page1 = string;
@@ -2311,7 +2358,7 @@ export type Title6 = string;
  *
  * @minItems 1
  */
-export type Hosts = [string, ...string[]];
+export type Hosts1 = [string, ...string[]];
 export type Name47 = string;
 /**
  * path prefixes to match (empty: every path)
@@ -2330,7 +2377,7 @@ export type Detail6 = string;
 export type Environment4 = string | null;
 export type Version12 = string | null;
 export type Who = string | null;
-export type Id54 = string | null;
+export type Id55 = string | null;
 export type Source11 = DataSource | UrlSource | FileSource;
 export type Type12 = "image";
 /**
@@ -2360,7 +2407,7 @@ export type Diagnostics3 = Diagnostic[];
  * langflow, flowise, n8n, agentspec or openai_agents
  */
 export type Format2 = string;
-export type Id55 = string;
+export type Id56 = string;
 export type IrHash2 = string;
 export type Name50 = string;
 export type ProjectId4 = string;
@@ -2386,7 +2433,7 @@ export type Deciders1 = string | null;
 export type Decision1 = {
   [k: string]: unknown;
 } | null;
-export type Id56 = string;
+export type Id57 = string;
 export type Kind13 = string;
 /**
  * whether you may decide it (who it names, approving your own runs)
@@ -2416,7 +2463,7 @@ export type Role4 = string;
 export type Annotations = AnnotationOut[];
 export type CreatedAt27 = string;
 export type Error10 = string | null;
-export type Id57 = string;
+export type Id58 = string;
 export type Input5 = {
   [k: string]: unknown;
 } | null;
@@ -2433,7 +2480,7 @@ export type Comment6 = string;
 export type CreatedAt28 = string;
 export type CreatedBy3 = string | null;
 export type Evaluator6 = string;
-export type Id58 = string;
+export type Id59 = string;
 export type JudgeCostUsd2 = number;
 export type JudgeTokens = number;
 export type Passed2 = boolean;
@@ -2448,7 +2495,7 @@ export type Scores3 = ScoreOut[];
 export type Status15 = string;
 export type ThreadId8 = string;
 export type CreatedAt29 = string;
-export type Id59 = string;
+export type Id60 = string;
 export type QueueId1 = string;
 export type Reason7 = string;
 export type ReviewedByMe1 = boolean;
@@ -2478,7 +2525,7 @@ export type CreatedBy4 = string | null;
  * none: never expires
  */
 export type ExpiresAt5 = string | null;
-export type Id60 = string;
+export type Id61 = string;
 /**
  * the last call made with it, to the minute
  */
@@ -2511,7 +2558,7 @@ export type Chunks1 = number;
 export type CreatedAt31 = string;
 export type Description15 = string;
 export type Documents = number;
-export type Id61 = string;
+export type Id62 = string;
 export type Name54 = string;
 export type ProjectId6 = string;
 export type EveryHours = number | null;
@@ -2606,7 +2653,7 @@ export type CreatedAt32 = string;
  */
 export type DraftChanged = boolean;
 export type Environment5 = string;
-export type Id62 = string;
+export type Id63 = string;
 /**
  * the deployment as an MCP server (Streamable HTTP)
  */
@@ -2632,7 +2679,7 @@ export type SharePath = string | null;
 export type DeploymentId5 = string | null;
 export type Enabled5 = boolean;
 export type Failures2 = number;
-export type Id63 = string;
+export type Id64 = string;
 export type Kind15 = "webhook" | "cron";
 /**
  * cron: why its last run could not start
@@ -2667,11 +2714,11 @@ export type Url3 = string | null;
  * where the browser goes next: the identity provider's sign-out, or the app
  */
 export type Redirect = string;
-export type Auth2 = "none" | "key" | "oauth";
+export type Auth4 = "none" | "key" | "oauth";
 export type Category2 = string;
 export type Description17 = string;
 export type Docs2 = string;
-export type Id64 = string;
+export type Id65 = string;
 export type Local1 = boolean;
 export type Name56 = string;
 export type Publisher = "official" | "vendor" | "community";
@@ -2709,7 +2756,7 @@ export type ReadOnly = boolean;
  */
 export type CustomRole = string | null;
 export type Email1 = string;
-export type Id65 = string;
+export type Id66 = string;
 export type OrgId1 = string;
 /**
  * what you may do in the organisation (a project may give you more)
@@ -2808,11 +2855,11 @@ export type Model10 = string | null;
 /**
  * the provider's name, e.g. LM Studio (local)
  */
-export type Provider4 = string | null;
+export type Provider7 = string | null;
 export type Status19 = "ready" | "no_key" | "unreachable" | "unknown" | "not_set";
 export type ContextWindow = number | null;
-export type Id66 = string;
-export type Label17 = string;
+export type Id67 = string;
+export type Label18 = string;
 export type PriceAboveTokens = number | null;
 export type PriceCacheReadPerMtok = number | null;
 export type PriceCacheWritePerMtok = number | null;
@@ -2820,7 +2867,7 @@ export type PriceInAbovePerMtok = number | null;
 export type PriceInPerMtok = number | null;
 export type PriceOutAbovePerMtok = number | null;
 export type PriceOutPerMtok = number | null;
-export type Provider5 = string;
+export type Provider8 = string;
 export type Reasoning = boolean;
 export type Retires = string | null;
 export type Sampling1 = boolean;
@@ -2830,13 +2877,13 @@ export type Vision = boolean;
 /**
  * provider:model, or 'builtin' for the built-in embedding
  */
-export type Id67 = string;
-export type Label18 = string;
+export type Id68 = string;
+export type Label19 = string;
 export type Local3 = boolean;
 /**
  * the provider's name, e.g. LM Studio (local)
  */
-export type Provider6 = string;
+export type Provider9 = string;
 /**
  * {"$secret": NAME}: the key the block names
  */
@@ -2857,7 +2904,7 @@ export type Block = string;
  * provider:model
  */
 export type Model12 = string;
-export type Provider7 = string;
+export type Provider10 = string;
 export type ProviderLabel1 = string;
 export type Role8 = "model" | "backup" | "cheapest of" | "project default";
 /**
@@ -2892,7 +2939,7 @@ export type Type13 = string;
 export type Inputs = PortSpec[];
 export type Interrupts1 = boolean;
 export type Kind16 = "runtime" | "resource" | "middleware" | "trigger";
-export type Label19 = string;
+export type Label20 = string;
 export type ListReadFields = string[];
 export type ListWriteFields = string[];
 export type Outputs = PortSpec[];
@@ -3254,7 +3301,7 @@ export type Fields2 =
 /**
  * an existing rule's id: keeps its address when `url` is left out
  */
-export type Id68 = string | null;
+export type Id69 = string | null;
 /**
  * a line of your own at the top of each message
  */
@@ -3415,7 +3462,7 @@ export type DeploymentId7 = string | null;
 export type Enabled7 = boolean;
 export type Events2 = string[];
 export type Fields3 = string[];
-export type Id69 = string;
+export type Id70 = string;
 export type Note1 = string;
 /**
  * where it goes, as may be shown (e-mail addresses, or a URL's host)
@@ -3875,7 +3922,7 @@ export type CreatedAt34 = string;
 export type DeploymentId8 = string;
 export type Evaluator7 = string;
 export type EvaluatorId1 = string;
-export type Id70 = string;
+export type Id71 = string;
 /**
  * scored runs a window needs before rules apply
  */
@@ -3901,7 +3948,7 @@ export type Role9 = string;
 export type SupportUntil1 = string | null;
 export type UserId6 = string;
 export type CreatedAt35 = string;
-export type Id71 = string;
+export type Id72 = string;
 export type Name61 = string;
 /**
  * the most actions (e-mails sent, web requests) one run may make
@@ -3971,7 +4018,7 @@ export type CreatedAt36 = string;
  * when its deletion (asked for by its admin) happens
  */
 export type DeleteAfter1 = string | null;
-export type Id72 = string;
+export type Id73 = string;
 export type Members = number;
 export type MembersList = OperatorMember[];
 export type Name62 = string;
@@ -4178,7 +4225,7 @@ export type Projects1 = string[];
 /**
  * pii, injection or moderation (built in), or an outside service
  */
-export type Provider8 = "pii" | "injection" | "moderation" | "presidio" | "bedrock" | "azure" | "webhook";
+export type Provider11 = "pii" | "injection" | "moderation" | "presidio" | "bedrock" | "azure" | "webhook";
 /**
  * input: what people send in; output: what the AI sends out (its answers, and what steps send); tool_result: what tools give an agent; retrieval: what knowledge searches find
  */
@@ -4337,7 +4384,7 @@ export type Environments1 =
  * when its service cannot answer: true lets the text through, false (safer) stops it
  */
 export type FailOpen1 = boolean;
-export type Id73 = string;
+export type Id74 = string;
 /**
  * shown when it blocks something, e.g. No customer data in answers
  */
@@ -4351,7 +4398,7 @@ export type Projects2 = string[];
 /**
  * pii, injection or moderation (built in), or an outside service
  */
-export type Provider9 = "pii" | "injection" | "moderation" | "presidio" | "bedrock" | "azure" | "webhook";
+export type Provider12 = "pii" | "injection" | "moderation" | "presidio" | "bedrock" | "azure" | "webhook";
 export type ProviderLabel2 = string;
 /**
  * input: what people send in; output: what the AI sends out (its answers, and what steps send); tool_result: what tools give an agent; retrieval: what knowledge searches find
@@ -4663,7 +4710,7 @@ export type RetentionDays1 = number | null;
  */
 export type SsoGroupsEditable = boolean;
 export type CreatedAt38 = string;
-export type Id74 = string;
+export type Id75 = string;
 export type Members1 = number;
 export type Name68 = string;
 export type Projects3 = number;
@@ -4677,7 +4724,7 @@ export type Status23 = "active" | "suspended" | "deleting" | "deleted" | "closed
 export type AdminOnly = boolean;
 export type Description23 = string;
 export type Key3 = string;
-export type Label20 = string;
+export type Label21 = string;
 /**
  * the weakest built-in role that has it
  */
@@ -4727,7 +4774,7 @@ export type Enabled14 = boolean;
  * enforce only when publishing to these (empty: always, also in the editor)
  */
 export type Environments5 = string[];
-export type Id75 = string;
+export type Id76 = string;
 /**
  * CEL: which elements the policy is about
  */
@@ -4753,12 +4800,12 @@ export type Blockers = {
 export type Emulated = {
   [k: string]: unknown;
 }[];
-export type Label21 = string;
+export type Label22 = string;
 export type Ok7 = boolean;
 export type Configurable = boolean;
 export type Docs4 = string;
-export type Id76 = string;
-export type Label22 = string;
+export type Id77 = string;
+export type Label23 = string;
 export type Scheme = string;
 /**
  * generated: AgentCanvas makes it, to paste into the app; vendor: the app shows it
@@ -4773,7 +4820,7 @@ export type Url5 = string;
 /**
  * none: it answers without credentials; oauth: each person signs in (Connect); header: it wants a key in a header
  */
-export type Auth3 = "none" | "oauth" | "header";
+export type Auth5 = "none" | "oauth" | "header";
 /**
  * oauth: automatic = AgentCanvas registers itself; admin = an admin enters an OAuth app's client id and secret in Settings > Connections first
  */
@@ -4825,7 +4872,7 @@ export type Email7 = string | null;
  */
 export type Group1 = string | null;
 export type GroupId = string | null;
-export type Id77 = string;
+export type Id78 = string;
 export type Kind17 = "user" | "group";
 /**
  * the built-in role (a custom role's base)
@@ -4833,7 +4880,7 @@ export type Kind17 = "user" | "group";
 export type Role11 = "admin" | "builder" | "reviewer" | "viewer" | "user";
 export type UserId7 = string | null;
 export type CreatedAt41 = string;
-export type Id78 = string;
+export type Id79 = string;
 export type Name74 = string;
 /**
  * your role in this project
@@ -4879,10 +4926,10 @@ export type Tests2 = number[] | null;
 export type BaseUrl5 = string | null;
 export type BaseUrlRequired = boolean;
 export type Example3 = string;
-export type Id79 = string;
+export type Id80 = string;
 export type Installed1 = boolean;
 export type KeyEnv = string | null;
-export type Label23 = string;
+export type Label24 = string;
 export type Local4 = boolean;
 export type Module = string;
 export type Notes4 = string;
@@ -4920,7 +4967,7 @@ export type Branch4 = string;
 export type Changed3 = boolean;
 export type Commit1 = string;
 export type CreatedBranch1 = boolean;
-export type Label24 = string;
+export type Label25 = string;
 export type Note3 = string | null;
 export type PrCreated = boolean;
 export type PrNumber2 = number | null;
@@ -5127,7 +5174,7 @@ export type Failed3 = boolean;
  */
 export type ThumbsDown = boolean;
 export type CreatedAt42 = string;
-export type Id80 = string;
+export type Id81 = string;
 export type Instructions1 = string;
 export type Name77 = string;
 export type ReviewersPerItem1 = number;
@@ -5327,7 +5374,7 @@ export type Name78 = string | null;
 export type ReviewersPerItem2 = number | null;
 export type Content8 = string;
 export type Encryptedvalue3 = string | null;
-export type Id81 = string;
+export type Id82 = string;
 export type Metadata13 = {
   [k: string]: unknown;
 } | null;
@@ -5493,7 +5540,7 @@ export type GalleryId = string | null;
  * headers the server says it needs
  */
 export type Headers2 = RegistryHeader[];
-export type Host3 = string;
+export type Host6 = string;
 /**
  * the registry name, e.g. com.example/crm (its namespace is the publisher)
  */
@@ -5652,7 +5699,7 @@ export type Version20 = string | null;
  */
 export type OverlapHours = number;
 export type CreatedAt43 = string;
-export type Id82 = string;
+export type Id83 = string;
 /**
  * the run that added it
  */
@@ -5683,7 +5730,7 @@ export type RequiredApprovals2 = number;
 export type Context5 = Context1[] | null;
 export type Content9 = string;
 export type Encryptedvalue4 = string | null;
-export type Id83 = string;
+export type Id84 = string;
 export type Metadata15 = {
   [k: string]: unknown;
 } | null;
@@ -5691,14 +5738,14 @@ export type Name85 = string | null;
 export type Role14 = "system";
 export type Subagentrunid4 = string | null;
 export type Content10 = string | (TextPart | ImagePart | AudioPart | VideoPart | DocumentPart)[];
-export type Id84 = string | null;
+export type Id85 = string | null;
 export type Text7 = string;
 export type Type15 = "text";
-export type Id85 = string | null;
+export type Id86 = string | null;
 export type Source15 = DataSource | UrlSource | FileSource;
 export type Type16 = "video";
 export type Encryptedvalue5 = string | null;
-export type Id86 = string;
+export type Id87 = string;
 export type Metadata18 = {
   [k: string]: unknown;
 } | null;
@@ -5708,7 +5755,7 @@ export type Subagentrunid5 = string | null;
 export type Content11 = string | (TextPart | ImagePart | AudioPart | VideoPart | DocumentPart)[];
 export type Encryptedvalue6 = string | null;
 export type Error15 = string | null;
-export type Id87 = string;
+export type Id88 = string;
 export type Metadata19 = {
   [k: string]: unknown;
 } | null;
@@ -5811,7 +5858,7 @@ export type Until = string | null;
 export type WorkflowId14 = string | null;
 export type CreatedAt45 = string;
 export type CreatedBy5 = string | null;
-export type Id88 = string;
+export type Id89 = string;
 export type Reason12 = string;
 export type ReleasedAt = string | null;
 export type ReleasedBy1 = string | null;
@@ -5827,7 +5874,7 @@ export type Until1 = string | null;
 export type CostUsd7 = number;
 export type EndedAt3 = string | null;
 export type Error17 = string | null;
-export type Id89 = string;
+export type Id90 = string;
 export type IrHash3 = string;
 export type Mode5 = string;
 /**
@@ -5982,7 +6029,7 @@ export type Prefix3 = string | null;
 /**
  * the project's id; null: the organisation
  */
-export type Id90 = string | null;
+export type Id91 = string | null;
 export type Name88 = string;
 export type RunId14 = string;
 export type Scores4 = ScoreOut[];
@@ -6017,7 +6064,7 @@ export type Name89 = string;
  */
 export type ApiKey9 = string | null;
 export type BaseUrl6 = string | null;
-export type Provider10 = string;
+export type Provider13 = string;
 export type Error20 = string | null;
 /**
  * model names, without the provider prefix
@@ -6029,7 +6076,7 @@ export type Ok8 = boolean;
  */
 export type Env = string;
 export type Group2 = string;
-export type Label25 = string;
+export type Label26 = string;
 export type Value11 = string;
 export type CreatedAt49 = string;
 /**
@@ -6037,7 +6084,7 @@ export type CreatedAt49 = string;
  */
 export type Current2 = boolean;
 export type ExpiresAt7 = string | null;
-export type Id91 = string;
+export type Id92 = string;
 export type Ip1 = string | null;
 export type LastSeenAt = string;
 /**
@@ -6261,7 +6308,7 @@ export type Fallbacks = number;
 /**
  * null: runs of no person
  */
-export type Id92 = string | null;
+export type Id93 = string | null;
 export type Name90 = string;
 export type Runs8 = number;
 export type TokensIn2 = number;
@@ -6300,7 +6347,7 @@ export type Fallbacks2 = number;
 /**
  * null: runs of no person
  */
-export type Id93 = string | null;
+export type Id94 = string | null;
 export type Name91 = string;
 export type Runs10 = number;
 export type TokensIn4 = number;
@@ -6317,7 +6364,7 @@ export type Fallbacks3 = number;
 /**
  * null: runs of no person
  */
-export type Id94 = string | null;
+export type Id95 = string | null;
 export type Name92 = string;
 export type Runs11 = number;
 export type TokensIn5 = number;
@@ -6346,7 +6393,7 @@ export type Fallbacks5 = number;
 /**
  * null: runs of no person
  */
-export type Id95 = string | null;
+export type Id96 = string | null;
 export type Name93 = string;
 export type ProjectId8 = string;
 export type Runs13 = number;
@@ -6460,7 +6507,7 @@ export type Address1 = string | null;
 export type Drift = {
   [k: string]: unknown;
 } | null;
-export type Label26 = string;
+export type Label27 = string;
 export type Name95 = string;
 /**
  * app connectors: drop a changed tool, or fail the run
@@ -6482,7 +6529,7 @@ export type CreatedAt51 = string;
  * the email of who made the version, or their id
  */
 export type CreatedBy6 = string | null;
-export type Id96 = string;
+export type Id97 = string;
 export type Message19 = string;
 export type Semver5 = string;
 export type WorkspaceCommit = string | null;
@@ -6500,7 +6547,7 @@ export type Columns1 = string[];
 export type Name96 = string;
 export type Columns2 = string[];
 export type CreatedAt52 = string;
-export type Id97 = string;
+export type Id98 = string;
 export type Name97 = string;
 /**
  * how many rows it has
@@ -6516,7 +6563,7 @@ export type BlockCount = number;
 export type Category4 = string | null;
 export type Description34 = string;
 export type Difficulty = ("beginner" | "intermediate" | "advanced") | null;
-export type Id98 = string;
+export type Id99 = string;
 /**
  * what it adds beside the workflow, e.g. '2 workspace files', 'a dataset'
  */
@@ -6588,7 +6635,7 @@ export type Context8 = {
   [k: string]: unknown;
 } | null;
 export type CreatedAt53 = string;
-export type Id99 = string;
+export type Id100 = string;
 export type Name102 = string;
 export type Channel3 = string;
 export type Error21 = string | null;
@@ -6612,7 +6659,7 @@ export type CreatedAt54 = string;
  * set when the conversation came through a deployment's API
  */
 export type DeploymentId13 = string | null;
-export type Id100 = string;
+export type Id101 = string;
 export type LastEndedAt = string | null;
 export type LastError3 = string | null;
 export type LastRunId1 = string | null;
@@ -6639,10 +6686,10 @@ export type Detail8 = {
   [k: string]: unknown;
 } | null;
 export type DurationMs2 = number | null;
-export type Id101 = string;
+export type Id102 = string;
 export type Kind20 =
   "run" | "group" | "step" | "agent" | "model" | "tool" | "message" | "part" | "interrupt" | "error" | "note";
-export type Label27 = string;
+export type Label28 = string;
 /**
  * milliseconds since the run began
  */
@@ -6665,7 +6712,7 @@ export type WorkflowId19 = string;
 export type CreatedAt55 = string;
 export type Email9 = string;
 export type ExpiresAt8 = string | null;
-export type Id102 = string;
+export type Id103 = string;
 export type LastUsedAt2 = string | null;
 export type Name103 = string;
 /**
@@ -6694,7 +6741,7 @@ export type Role20 = ("admin" | "builder" | "reviewer" | "viewer" | "user") | nu
 export type CreatedAt56 = string;
 export type Email10 = string;
 export type ExpiresAt9 = string | null;
-export type Id103 = string;
+export type Id104 = string;
 export type LastUsedAt3 = string | null;
 export type Name105 = string;
 /**
@@ -6740,7 +6787,7 @@ export type Enabled21 = boolean;
  * cron: runs that could not start in a row
  */
 export type Failures3 = number;
-export type Id104 = string;
+export type Id105 = string;
 export type Kind22 = string;
 /**
  * cron: why its last run could not start, if it failed
@@ -6800,7 +6847,7 @@ export type Enabled22 = boolean;
  * cron: runs that could not start in a row
  */
 export type Failures4 = number;
-export type Id105 = string;
+export type Id106 = string;
 export type Kind24 = string;
 /**
  * cron: why its last run could not start, if it failed
@@ -6903,7 +6950,7 @@ export type Workflows2 = number;
 export type CopilotChanges = CopilotChange[];
 export type CreatedAt59 = string;
 export type CreatedBy7 = string | null;
-export type Id106 = string;
+export type Id107 = string;
 export type IrHash4 = string;
 export type Message20 = string;
 export type Semver6 = string;
@@ -6916,7 +6963,7 @@ export type Message21 = string;
 export type CopilotChanges1 = CopilotChange[];
 export type CreatedAt60 = string;
 export type CreatedBy8 = string | null;
-export type Id107 = string;
+export type Id108 = string;
 export type IrHash5 = string;
 export type Message22 = string;
 export type Semver7 = string;
@@ -6925,7 +6972,7 @@ export type Attempts1 = number;
 export type CreatedAt61 = string;
 export type DeliveredAt1 = string | null;
 export type EventId = string;
-export type Id108 = string;
+export type Id109 = string;
 export type LastError6 = string | null;
 /**
  * the HTTP status the receiver last answered
@@ -7063,7 +7110,7 @@ export type Url12 = string;
 export type Active6 = boolean;
 export type CreatedAt62 = string;
 export type Description37 = string;
-export type Id109 = string;
+export type Id110 = string;
 /**
  * only this project's events; null: every project's
  */
@@ -7196,7 +7243,7 @@ export type Url14 = string | null;
 export type Active8 = boolean;
 export type CreatedAt63 = string;
 export type Description39 = string;
-export type Id110 = string;
+export type Id111 = string;
 /**
  * only this project's events; null: every project's
  */
@@ -7354,34 +7401,34 @@ export type Tools7 =
       string
     ];
 export type Deployments = LiveDeploymentOut[];
-export type Id111 = string;
+export type Id112 = string;
 export type Name107 = string;
 export type Triggers3 = LiveTriggerOut[];
 export type UpdatedAt22 = string;
 export type Version24 = number;
 export type CreatedAt64 = string;
 export type Diagnostics5 = Diagnostic[];
-export type Id112 = string;
+export type Id113 = string;
 export type IrHash6 = string;
 export type Name108 = string;
 export type ProjectId14 = string;
 export type UpdatedAt23 = string;
 export type Version25 = number;
-export type Id113 = string;
+export type Id114 = string;
 export type Name109 = string;
 export type UpdatedAt24 = string;
 export type Version26 = number;
 export type Items3 = WorkflowSummary[];
 export type NextCursor2 = string | null;
 export type Name110 = string;
-export type Id114 = string;
+export type Id115 = string;
 export type IsDefault = boolean;
 export type Name111 = string;
 /**
  * default: the latest version
  */
 export type Version27 = number | null;
-export type Id115 = string;
+export type Id116 = string;
 export type Kind25 = string;
 /**
  * what the content is, read from its first bytes
@@ -7593,6 +7640,8 @@ export interface ApiSchemas {
   GateIn?: GateIn;
   GateOut?: GateOut;
   GeneratedBy?: GeneratedBy1;
+  GitHostOut?: GitHostOut;
+  GitHostsOut?: GitHostsOut;
   GitHubPushIn?: GitHubPushIn;
   GitHubPushOut?: GitHubPushOut;
   GitLinkIn?: GitLinkIn;
@@ -10766,15 +10815,37 @@ export interface GeneratedBy1 {
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "GitHostOut".
+ */
+export interface GitHostOut {
+  id: Id52;
+  label: Label16;
+  repo_hint: RepoHint;
+  self_managed: SelfManaged;
+  token_secret: TokenSecret;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "GitHostsOut".
+ */
+export interface GitHostsOut {
+  github_app: GithubApp;
+  github_app_host?: GithubAppHost;
+  hosts: Hosts;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
  * via the `definition` "GitHubPushIn".
  */
 export interface GitHubPushIn {
   branch: Branch;
   folder?: Folder1;
+  host?: Host3;
   message?: Message12;
+  provider?: Provider1;
   repo: Repo;
   target?: Target3;
-  token_secret?: TokenSecret;
+  token_secret?: TokenSecret1;
   version?: Version10;
 }
 /**
@@ -10793,29 +10864,36 @@ export interface GitHubPushOut {
  * via the `definition` "GitLinkIn".
  */
 export interface GitLinkIn {
+  auth?: Auth2;
   auto?: Auto;
   branch: Branch2;
   folder?: Folder2;
+  host?: Host4;
+  provider?: Provider2;
   repo: Repo1;
   target?: Target4;
-  token_secret?: TokenSecret1;
+  token_secret?: TokenSecret2;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
  * via the `definition` "GitLinkOut".
  */
 export interface GitLinkOut {
+  auth?: Auth3;
   auto: Auto1;
   branch: Branch3;
   folder: Folder3;
+  host?: Host5;
+  installation_id?: InstallationId;
   last_error?: LastError;
   last_synced_at?: LastSyncedAt;
   last_version?: LastVersion;
   pr_number?: PrNumber;
   pr_url?: PrUrl;
+  provider?: Provider3;
   repo: Repo2;
   target: Target5;
-  token_secret: TokenSecret2;
+  token_secret: TokenSecret3;
 }
 /**
  * What opening the pull request after a publish or a saved version did (`error`: it did not, and why).
@@ -10852,7 +10930,7 @@ export interface Roles {
 export interface GuardConnectionIn {
   config?: Config8;
   name: Name43;
-  provider: Provider1;
+  provider: Provider4;
   secret?: Secret2;
 }
 /**
@@ -10874,10 +10952,10 @@ export interface Secret2 {
 export interface GuardConnectionOut {
   config: Config9;
   created_at: CreatedAt24;
-  id: Id52;
+  id: Id53;
   name: Name44;
   needs: Needs1;
-  provider: Provider2;
+  provider: Provider5;
   provider_label: ProviderLabel;
   secrets_set: SecretsSet1;
   status: Status13;
@@ -10918,11 +10996,11 @@ export interface GuardEventOut {
   deployment_id: DeploymentId4;
   guard: Guard1;
   guard_id: GuardId;
-  id: Id53;
+  id: Id54;
   latency_ms: LatencyMs1;
   outcome: Outcome1;
   project_id: ProjectId3;
-  provider: Provider3;
+  provider: Provider6;
   run_id: RunId6;
   source: Source10;
   stage: Stage1;
@@ -11001,7 +11079,7 @@ export interface GuardTryOut {
  */
 export interface Guardrail {
   detail?: Detail5;
-  label: Label16;
+  label: Label17;
   name: Name46;
 }
 /**
@@ -11027,7 +11105,7 @@ export interface GuidePageRef {
  */
 export interface HeaderRule {
   headers: Headers;
-  hosts: Hosts;
+  hosts: Hosts1;
   name: Name47;
   paths?: Paths;
 }
@@ -11075,7 +11153,7 @@ export interface HistoryEntry {
  * via the `definition` "ImagePart".
  */
 export interface ImagePart {
-  id?: Id54;
+  id?: Id55;
   metadata?: unknown;
   source: Source11;
   type?: Type12;
@@ -11135,7 +11213,7 @@ export interface Imported {
   created_at: CreatedAt25;
   diagnostics: Diagnostics3;
   format: Format2;
-  id: Id55;
+  id: Id56;
   ir: Ir2;
   ir_hash: IrHash2;
   /**
@@ -11180,7 +11258,7 @@ export interface InterruptOut {
   decided_at: DecidedAt1;
   deciders?: Deciders1;
   decision: Decision1;
-  id: Id56;
+  id: Id57;
   kind: Kind13;
   may_decide?: MayDecide;
   node_label?: NodeLabel;
@@ -11214,7 +11292,7 @@ export interface ItemDetail {
   annotations: Annotations;
   created_at: CreatedAt27;
   error: Error10;
-  id: Id57;
+  id: Id58;
   input: Input5;
   output: Output3;
   queue_id: QueueId;
@@ -11236,7 +11314,7 @@ export interface ScoreOut {
   created_at: CreatedAt28;
   created_by: CreatedBy3;
   evaluator: Evaluator6;
-  id: Id58;
+  id: Id59;
   judge_cost_usd: JudgeCostUsd2;
   judge_tokens: JudgeTokens;
   passed: Passed2;
@@ -11251,7 +11329,7 @@ export interface ScoreOut {
  */
 export interface ItemOut {
   created_at: CreatedAt29;
-  id: Id59;
+  id: Id60;
   queue_id: QueueId1;
   reason: Reason7;
   reviewed_by_me: ReviewedByMe1;
@@ -11277,7 +11355,7 @@ export interface KeyCreated {
   created_at: CreatedAt30;
   created_by: CreatedBy4;
   expires_at: ExpiresAt5;
-  id: Id60;
+  id: Id61;
   last_used_at: LastUsedAt1;
   name: Name51;
   prefix: Prefix1;
@@ -11324,7 +11402,7 @@ export interface KnowledgeBaseOut {
   description: Description15;
   documents: Documents;
   embedding: Embedding1;
-  id: Id61;
+  id: Id62;
   name: Name54;
   project_id: ProjectId6;
   recrawl: RecrawlOut;
@@ -11457,7 +11535,7 @@ export interface LiveDeploymentOut {
   created_at: CreatedAt32;
   draft_changed: DraftChanged;
   environment: Environment5;
-  id: Id62;
+  id: Id63;
   mcp_url: McpUrl;
   policy_drift?: PolicyDrift;
   semver: Semver4;
@@ -11480,7 +11558,7 @@ export interface LiveTriggerOut {
   deployment_id: DeploymentId5;
   enabled: Enabled5;
   failures?: Failures2;
-  id: Id63;
+  id: Id64;
   kind: Kind15;
   last_error?: LastError1;
   last_fired?: LastFired;
@@ -11503,12 +11581,12 @@ export interface LogoutOut {
  * via the `definition` "McpConnector".
  */
 export interface McpConnector {
-  auth?: Auth2;
+  auth?: Auth4;
   category: Category2;
   config: Config11;
   description: Description17;
   docs?: Docs2;
-  id: Id64;
+  id: Id65;
   local?: Local1;
   name: Name56;
   publisher?: Publisher;
@@ -11561,7 +11639,7 @@ export interface McpToolInfo {
 export interface MeOut {
   custom_role?: CustomRole;
   email: Email1;
-  id: Id65;
+  id: Id66;
   memberships: Memberships;
   org_id: OrgId1;
   org_names?: OrgNames;
@@ -11684,7 +11762,7 @@ export interface ModelHealth {
   detail: Detail7;
   local?: Local2;
   model?: Model10;
-  provider?: Provider4;
+  provider?: Provider7;
   status: Status19;
 }
 /**
@@ -11693,8 +11771,8 @@ export interface ModelHealth {
  */
 export interface ModelInfo {
   context_window?: ContextWindow;
-  id: Id66;
-  label: Label17;
+  id: Id67;
+  label: Label18;
   price_above_tokens?: PriceAboveTokens;
   price_cache_read_per_mtok?: PriceCacheReadPerMtok;
   price_cache_write_per_mtok?: PriceCacheWritePerMtok;
@@ -11702,7 +11780,7 @@ export interface ModelInfo {
   price_in_per_mtok?: PriceInPerMtok;
   price_out_above_per_mtok?: PriceOutAbovePerMtok;
   price_out_per_mtok?: PriceOutPerMtok;
-  provider: Provider5;
+  provider: Provider8;
   reasoning?: Reasoning;
   retires?: Retires;
   sampling?: Sampling1;
@@ -11715,10 +11793,10 @@ export interface ModelInfo {
  * via the `definition` "ModelOption".
  */
 export interface ModelOption {
-  id: Id67;
-  label: Label18;
+  id: Id68;
+  label: Label19;
   local?: Local3;
-  provider: Provider6;
+  provider: Provider9;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -11737,7 +11815,7 @@ export interface ModelUse {
   address?: Address;
   block: Block;
   model: Model12;
-  provider: Provider7;
+  provider: Provider10;
   provider_label: ProviderLabel1;
   role?: Role8;
   used_by?: UsedBy1;
@@ -11780,7 +11858,7 @@ export interface NodeManifest {
   inputs?: Inputs;
   interrupts?: Interrupts1;
   kind: Kind16;
-  label: Label19;
+  label: Label20;
   list_read_fields?: ListReadFields;
   list_write_fields?: ListWriteFields;
   outputs?: Outputs;
@@ -11879,7 +11957,7 @@ export interface NotifyRuleIn {
   enabled?: Enabled6;
   events: Events1;
   fields?: Fields2;
-  id?: Id68;
+  id?: Id69;
   note?: Note;
   to?: To2;
   trigger_id?: TriggerId;
@@ -11897,7 +11975,7 @@ export interface NotifyRuleOut {
   enabled: Enabled7;
   events: Events2;
   fields: Fields3;
-  id: Id69;
+  id: Id70;
   /**
    * the latest message and how it went
    */
@@ -12021,7 +12099,7 @@ export interface OnlineOut {
   evaluator: Evaluator7;
   evaluator_id: EvaluatorId1;
   filter?: FilterIn;
-  id: Id70;
+  id: Id71;
   min_samples?: MinSamples1;
   sampling?: Sampling3;
   window_minutes?: WindowMinutes1;
@@ -12057,7 +12135,7 @@ export interface OperatorMember {
  */
 export interface OperatorProject {
   created_at: CreatedAt35;
-  id: Id71;
+  id: Id72;
   name: Name61;
 }
 /**
@@ -12097,7 +12175,7 @@ export interface OrgConnectorIn {
 export interface OrgDetail {
   created_at: CreatedAt36;
   delete_after: DeleteAfter1;
-  id: Id72;
+  id: Id73;
   limits: Limits;
   members: Members;
   members_list: MembersList;
@@ -12157,7 +12235,7 @@ export interface OrgGuardIn {
   fail_open?: FailOpen;
   name: Name63;
   projects?: Projects1;
-  provider: Provider8;
+  provider: Provider11;
   settings?: GuardSettings1;
   stage: Stage2;
 }
@@ -12183,10 +12261,10 @@ export interface OrgGuardOut {
   enabled?: Enabled12;
   environments?: Environments1;
   fail_open?: FailOpen1;
-  id: Id73;
+  id: Id74;
   name: Name64;
   projects?: Projects2;
-  provider: Provider9;
+  provider: Provider12;
   provider_label: ProviderLabel2;
   settings?: GuardSettings2;
   stage: Stage3;
@@ -12373,7 +12451,7 @@ export interface OrgLimitsOut1 {
  */
 export interface OrgSummary {
   created_at: CreatedAt38;
-  id: Id74;
+  id: Id75;
   members: Members1;
   name: Name68;
   projects: Projects3;
@@ -12387,7 +12465,7 @@ export interface PermissionOut {
   admin_only: AdminOnly;
   description: Description23;
   key: Key3;
-  label: Label20;
+  label: Label21;
   level: Level;
 }
 /**
@@ -12431,7 +12509,7 @@ export interface PolicyOut {
   description: Description26;
   enabled: Enabled14;
   environments: Environments5;
-  id: Id75;
+  id: Id76;
   match: Match1;
   name: Name72;
   require: Require1;
@@ -12447,7 +12525,7 @@ export interface PortabilityOut {
   adapter: Adapter;
   blockers: Blockers;
   emulated: Emulated;
-  label: Label21;
+  label: Label22;
   ok: Ok7;
 }
 /**
@@ -12457,8 +12535,8 @@ export interface PortabilityOut {
 export interface PresetOut {
   configurable: Configurable;
   docs: Docs4;
-  id: Id76;
-  label: Label22;
+  id: Id77;
+  label: Label23;
   scheme: Scheme;
   secret: Secret4;
   secret_label: SecretLabel;
@@ -12476,7 +12554,7 @@ export interface ProbeIn {
  * via the `definition` "ProbeOut".
  */
 export interface ProbeOut {
-  auth: Auth3;
+  auth: Auth5;
   client?: Client;
   headers?: Headers1;
   issuer?: Issuer5;
@@ -12604,7 +12682,7 @@ export interface ProjectMemberOut {
   email: Email7;
   group: Group1;
   group_id: GroupId;
-  id: Id77;
+  id: Id78;
   kind: Kind17;
   role: Role11;
   user_id: UserId7;
@@ -12615,7 +12693,7 @@ export interface ProjectMemberOut {
  */
 export interface ProjectOut {
   created_at: CreatedAt41;
-  id: Id78;
+  id: Id79;
   name: Name74;
   role?: Role12;
   workspace_id?: WorkspaceId1;
@@ -12666,10 +12744,10 @@ export interface ProviderInfo {
   base_url?: BaseUrl5;
   base_url_required?: BaseUrlRequired;
   example?: Example3;
-  id: Id79;
+  id: Id80;
   installed?: Installed1;
   key_env?: KeyEnv;
-  label: Label23;
+  label: Label24;
   local?: Local4;
   module: Module;
   notes?: Notes4;
@@ -12724,7 +12802,7 @@ export interface PushOut {
   changed: Changed3;
   commit: Commit1;
   created_branch: CreatedBranch1;
-  label: Label24;
+  label: Label25;
   note?: Note3;
   pr_created?: PrCreated;
   pr_number?: PrNumber2;
@@ -12763,7 +12841,7 @@ export interface ScoresBelow {
 export interface QueueOut {
   agreement?: Agreement;
   created_at: CreatedAt42;
-  id: Id80;
+  id: Id81;
   instructions?: Instructions1;
   name: Name77;
   progress: Progress;
@@ -12815,7 +12893,7 @@ export interface Quotas1 {
 export interface ReasoningMessage {
   content: Content8;
   encryptedValue?: Encryptedvalue3;
-  id: Id81;
+  id: Id82;
   metadata?: Metadata13;
   role?: Role13;
   subagentRunId?: Subagentrunid3;
@@ -12916,7 +12994,7 @@ export interface RegistryServer {
   description: Description28;
   gallery_id?: GalleryId;
   headers?: Headers2;
-  host: Host3;
+  host: Host6;
   name: Name81;
   own_domain: OwnDomain;
   publisher: Publisher1;
@@ -13102,7 +13180,7 @@ export interface RotateIn {
  */
 export interface RowOut {
   created_at: CreatedAt43;
-  id: Id82;
+  id: Id83;
   run_id: RunId11;
   step: Step2;
   values: Values1;
@@ -13163,7 +13241,7 @@ export interface RunAgentInput {
 export interface SystemMessage {
   content: Content9;
   encryptedValue?: Encryptedvalue4;
-  id: Id83;
+  id: Id84;
   metadata?: Metadata15;
   name?: Name85;
   role?: Role14;
@@ -13179,7 +13257,7 @@ export interface SystemMessage {
 export interface UserMessage {
   content: Content10;
   encryptedValue?: Encryptedvalue5;
-  id: Id86;
+  id: Id87;
   metadata?: Metadata18;
   name?: Name86;
   role?: Role15;
@@ -13193,7 +13271,7 @@ export interface UserMessage {
  * via the `definition` "TextPart".
  */
 export interface TextPart {
-  id?: Id84;
+  id?: Id85;
   metadata?: unknown;
   text: Text7;
   type?: Type15;
@@ -13206,7 +13284,7 @@ export interface TextPart {
  * via the `definition` "VideoPart".
  */
 export interface VideoPart {
-  id?: Id85;
+  id?: Id86;
   metadata?: unknown;
   source: Source15;
   type?: Type16;
@@ -13223,7 +13301,7 @@ export interface ToolMessage {
   content: Content11;
   encryptedValue?: Encryptedvalue6;
   error?: Error15;
-  id: Id87;
+  id: Id88;
   metadata?: Metadata19;
   role?: Role16;
   subagentRunId?: Subagentrunid6;
@@ -13321,7 +13399,7 @@ export interface RunHoldIn {
 export interface RunHoldOut {
   created_at: CreatedAt45;
   created_by: CreatedBy5;
-  id: Id88;
+  id: Id89;
   reason: Reason12;
   released_at?: ReleasedAt;
   released_by?: ReleasedBy1;
@@ -13341,7 +13419,7 @@ export interface RunOut {
   cost_usd?: CostUsd7;
   ended_at: EndedAt3;
   error: Error17;
-  id: Id89;
+  id: Id90;
   ir_hash: IrHash3;
   mode: Mode5;
   queued?: Queued1;
@@ -13511,7 +13589,7 @@ export interface ScimStatus {
  */
 export interface ScopeCaps {
   day: CapUse;
-  id: Id90;
+  id: Id91;
   month: CapUse;
   name: Name88;
   own: Own;
@@ -13587,7 +13665,7 @@ export interface SecretOut {
 export interface ServerModelsIn {
   api_key?: ApiKey9;
   base_url?: BaseUrl6;
-  provider: Provider10;
+  provider: Provider13;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -13605,7 +13683,7 @@ export interface ServerModelsOut {
 export interface ServerSetting {
   env: Env;
   group: Group2;
-  label: Label25;
+  label: Label26;
   value: Value11;
 }
 /**
@@ -13616,7 +13694,7 @@ export interface SessionOut {
   created_at: CreatedAt49;
   current: Current2;
   expires_at: ExpiresAt7;
-  id: Id91;
+  id: Id92;
   ip: Ip1;
   last_seen_at: LastSeenAt;
   method: Method;
@@ -13777,7 +13855,7 @@ export interface SpendDeployment {
   cache_hits: CacheHits;
   cost_usd: CostUsd8;
   fallbacks: Fallbacks;
-  id: Id92;
+  id: Id93;
   name: Name90;
   runs: Runs8;
   tokens_in: TokensIn2;
@@ -13827,7 +13905,7 @@ export interface SpendPerson {
   cost_usd: CostUsd10;
   email: Email8;
   fallbacks: Fallbacks2;
-  id: Id93;
+  id: Id94;
   name: Name91;
   runs: Runs10;
   tokens_in: TokensIn4;
@@ -13841,7 +13919,7 @@ export interface SpendProject {
   cache_hits: CacheHits3;
   cost_usd: CostUsd11;
   fallbacks: Fallbacks3;
-  id: Id94;
+  id: Id95;
   name: Name92;
   runs: Runs11;
   tokens_in: TokensIn5;
@@ -13867,7 +13945,7 @@ export interface SpendWorkflow {
   cache_hits: CacheHits5;
   cost_usd: CostUsd13;
   fallbacks: Fallbacks5;
-  id: Id95;
+  id: Id96;
   name: Name93;
   project_id: ProjectId8;
   runs: Runs13;
@@ -14043,7 +14121,7 @@ export interface SystemRecordOut {
 export interface ToolInfo {
   address?: Address1;
   drift?: Drift;
-  label: Label26;
+  label: Label27;
   name: Name95;
   on_tool_change?: OnToolChange;
   pinned?: Pinned;
@@ -14057,7 +14135,7 @@ export interface ToolInfo {
 export interface VersionInfo {
   created_at: CreatedAt51;
   created_by: CreatedBy6;
-  id: Id96;
+  id: Id97;
   message: Message19;
   semver: Semver5;
   workspace_commit: WorkspaceCommit;
@@ -14077,7 +14155,7 @@ export interface TableIn {
 export interface TableOut {
   columns: Columns2;
   created_at: CreatedAt52;
-  id: Id97;
+  id: Id98;
   name: Name97;
   rows: Rows2;
   updated_at: UpdatedAt18;
@@ -14099,7 +14177,7 @@ export interface TemplateInfo {
   category?: Category4;
   description: Description34;
   difficulty?: Difficulty;
-  id: Id98;
+  id: Id99;
   kit?: Kit;
   name: Name99;
   needs?: TemplateNeeds;
@@ -14185,7 +14263,7 @@ export interface TestCaseOut {
   context?: Context8;
   created_at: CreatedAt53;
   expect?: Expect;
-  id: Id99;
+  id: Id100;
   input?: Input9;
   last_result?: CaseResult | null;
   mocks?: Mocks4;
@@ -14251,7 +14329,7 @@ export interface ThreadOut {
   cost_usd?: CostUsd14;
   created_at: CreatedAt54;
   deployment_id?: DeploymentId13;
-  id: Id100;
+  id: Id101;
   last_ended_at?: LastEndedAt;
   last_error?: LastError3;
   last_run_id?: LastRunId1;
@@ -14291,9 +14369,9 @@ export interface TrajectoryNode {
   children?: Children;
   detail?: Detail8;
   duration_ms?: DurationMs2;
-  id: Id101;
+  id: Id102;
   kind: Kind20;
-  label: Label27;
+  label: Label28;
   start_ms?: StartMs;
   started_at?: StartedAt5;
   status?: Status32;
@@ -14307,7 +14385,7 @@ export interface TokenCreated {
   created_at: CreatedAt55;
   email: Email9;
   expires_at: ExpiresAt8;
-  id: Id102;
+  id: Id103;
   last_used_at: LastUsedAt2;
   name: Name103;
   prefix: Prefix4;
@@ -14333,7 +14411,7 @@ export interface TokenOut {
   created_at: CreatedAt56;
   email: Email10;
   expires_at: ExpiresAt9;
-  id: Id103;
+  id: Id104;
   last_used_at: LastUsedAt3;
   name: Name105;
   prefix: Prefix5;
@@ -14393,7 +14471,7 @@ export interface TriggerCreated {
   deployment_id: DeploymentId14;
   enabled: Enabled21;
   failures?: Failures3;
-  id: Id104;
+  id: Id105;
   kind: Kind22;
   last_error?: LastError4;
   last_fired?: LastFired1;
@@ -14434,7 +14512,7 @@ export interface TriggerOut {
   deployment_id: DeploymentId16;
   enabled: Enabled22;
   failures?: Failures4;
-  id: Id105;
+  id: Id106;
   kind: Kind24;
   last_error?: LastError5;
   last_fired?: LastFired2;
@@ -14514,7 +14592,7 @@ export interface VersionDetail {
   copilot_changes?: CopilotChanges;
   created_at: CreatedAt59;
   created_by: CreatedBy7;
-  id: Id106;
+  id: Id107;
   ir: Ir4;
   ir_hash: IrHash4;
   layout: Layout3;
@@ -14544,7 +14622,7 @@ export interface VersionOut {
   copilot_changes?: CopilotChanges1;
   created_at: CreatedAt60;
   created_by: CreatedBy8;
-  id: Id107;
+  id: Id108;
   ir_hash: IrHash5;
   message: Message22;
   semver: Semver7;
@@ -14559,7 +14637,7 @@ export interface WebhookDeliveryOut {
   created_at: CreatedAt61;
   delivered_at: DeliveredAt1;
   event_id: EventId;
-  id: Id108;
+  id: Id109;
   last_error: LastError6;
   last_status: LastStatus1;
   next_at: NextAt1;
@@ -14600,7 +14678,7 @@ export interface WebhookOut {
   active: Active6;
   created_at: CreatedAt62;
   description: Description37;
-  id: Id109;
+  id: Id110;
   project_id: ProjectId11;
   types: Types2;
   updated_at: UpdatedAt20;
@@ -14628,7 +14706,7 @@ export interface WebhookSaved {
   active: Active8;
   created_at: CreatedAt63;
   description: Description39;
-  id: Id110;
+  id: Id111;
   project_id: ProjectId13;
   secret?: Secret9;
   types: Types4;
@@ -14652,7 +14730,7 @@ export interface WorkflowIn {
  */
 export interface WorkflowLiveOut {
   deployments: Deployments;
-  id: Id111;
+  id: Id112;
   /**
    * its newest run, not counting tests and experiments
    */
@@ -14669,7 +14747,7 @@ export interface WorkflowLiveOut {
 export interface WorkflowOut {
   created_at: CreatedAt64;
   diagnostics: Diagnostics5;
-  id: Id112;
+  id: Id113;
   ir: Ir5;
   ir_hash: IrHash6;
   /**
@@ -14701,7 +14779,7 @@ export interface WorkflowPage {
  * via the `definition` "WorkflowSummary".
  */
 export interface WorkflowSummary {
-  id: Id113;
+  id: Id114;
   name: Name109;
   updated_at: UpdatedAt24;
   version: Version26;
@@ -14718,7 +14796,7 @@ export interface WorkflowPatch {
  * via the `definition` "WorkspaceOut".
  */
 export interface WorkspaceOut {
-  id: Id114;
+  id: Id115;
   is_default: IsDefault;
   name: Name111;
 }
@@ -14736,7 +14814,7 @@ export interface PushIn {
  * via the `definition` "agentcanvas__api__v1__files__FileOut".
  */
 export interface FileOut1 {
-  id: Id115;
+  id: Id116;
   kind?: Kind25;
   media_type: MediaType;
   name: Name112;
