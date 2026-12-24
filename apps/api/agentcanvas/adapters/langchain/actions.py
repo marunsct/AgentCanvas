@@ -106,6 +106,9 @@ class Prepared:
     shown: dict[str, Any]
     summary: str
     connection: str | None = None
+    # the params that are written text (an e-mail's subject and body, a message, a request's body): what the server's
+    # output guards check before it is sent (AIQ-02b). None: every param
+    texts: tuple[str, ...] | None = None
 
 
 @dataclass
@@ -212,6 +215,11 @@ class ActionGateway:
 
     async def stopped(self, run_id: str | None) -> bool:
         return False
+
+    async def screen(self, prepared: Prepared, ctx: ActionContext) -> Prepared:
+        """What the step is about to send, as it may be sent: the server checks its written text with the
+        organisation's output guards (raise `ActionRefused` when one blocks it). Here: unchanged."""
+        return prepared
 
     async def record(self, entry: dict[str, Any]) -> None:
         """Keep what a live action did (the server: its audit log)."""
@@ -399,6 +407,12 @@ async def perform(kind: str, config: dict[str, Any], state: Any, ctx: ActionCont
         if ctx.mode == "live":
             await ctx.gateway.record({**base, "status": "refused", "error": refusal})
         raise ActionRefused(refusal)
+    try:  # the server's organisation guards see what is about to be sent (AIQ-02b), in a preview too
+        prepared = await ctx.gateway.screen(prepared, ctx)
+    except ActionRefused as exc:
+        if ctx.mode == "live":
+            await ctx.gateway.record({**base, "status": "refused", "error": str(exc)})
+        raise
     connection: Connection | None = None
     if prepared.connection:
         connection = await ctx.gateway.connection(prepared.connection)
@@ -635,6 +649,7 @@ class HttpAction(ActionProvider):
             shown=shown({"method": method, "url": url, "query": query, "headers": headers, "body": body}),
             summary=f"send {method} {where}",
             connection=connection,
+            texts=("query", "body"),
         )
 
     def preview(self, prepared: Prepared, connection: Connection | None) -> dict[str, Any]:
@@ -816,6 +831,7 @@ class EmailAction(ActionProvider):
             ),
             summary=f"send an e-mail to {first}: “{subject[:80]}”",
             connection=connection,
+            texts=("subject", "body"),
         )
 
     def preview(self, prepared: Prepared, connection: Connection | None) -> dict[str, Any]:
@@ -1168,6 +1184,7 @@ class MessageAction(ActionProvider):
             ),
             summary=f"post a message to '{connection}'{f' ({channel})' if channel else ''}: “{_cut(about, 80)}”",
             connection=connection,
+            texts=("plain", "slack"),
         )
 
     def preview(self, prepared: Prepared, connection: Connection | None) -> dict[str, Any]:
@@ -1307,6 +1324,7 @@ class RowAction(ActionProvider):
             shown=shown({"table": table or None, "row": values}),
             summary=f"add a row to {where}",
             connection=connection,
+            texts=("values",),
         )
 
     def preview(self, prepared: Prepared, connection: Connection | None) -> dict[str, Any]:
