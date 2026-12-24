@@ -268,3 +268,14 @@ async def test_background_jobs_count_failed_rounds_and_keep_their_last_success(a
     assert seen[1] == (failures + 1, 1.0)  # the failed round was counted and is not a success
     assert seen[2][0] == failures + 1 and (seen[2][1] or 0) >= started  # the next round finished
     assert value("agentcanvas_job_failures_total") == failures + 1
+
+
+def test_an_environments_own_secret_values_are_masked_in_log_lines(monkeypatch):
+    """DEV-2: a value set for one environment only is masked like a project secret."""
+    from agentcanvas.log import hide_secret_values
+    from agentcanvas.services import projects
+
+    registry = type("R", (), {"secrets": {}, "environment_secrets": {"p": {"staging": {"KEY": "sk-staging-only"}}}})()
+    monkeypatch.setattr(projects, "CURRENT", registry)
+    out = hide_secret_values(None, "info", {"event": "called with sk-staging-only"})
+    assert "sk-staging-only" not in out["event"], out
