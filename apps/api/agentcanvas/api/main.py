@@ -78,6 +78,7 @@ from agentcanvas.services.files import FileStore
 from agentcanvas.services.incidents import IncidentJob
 from agentcanvas.services.knowledge import CrawlJob, Searcher, knowledge_embedder
 from agentcanvas.services.knowledge_sync import SyncJob
+from agentcanvas.services.app_triggers import PollScheduler
 from agentcanvas.services.mail_in import MailPoller
 from agentcanvas.services.matura import MaturaFeed
 from agentcanvas.services.notifier import NotifierJob
@@ -376,7 +377,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.run_holds = RunHolds(db, ttl=0 if settings.env == "test" else run_hold.TTL_S)
 
             async def held(start: StartCheck) -> list[dict[str, Any]]:
-                if not start.handed_over:  # a run handed over was admitted when it started: Stop all runs stops it
+                # a run handed over was admitted when it started (Stop all runs stops it); a trigger's that never began
+                # is admitted again, as the trigger's new runs are
+                if not start.handed_over or start.readmitted:
                     await app.state.run_holds.refuse(start.org_id, start.workflow.id, start.deployment_id)
                 return []
 
@@ -463,6 +466,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.cron.start_failed_hooks.append(app.state.run_notify.could_not_start)
             # HELP-4: e-mail triggers that read a mailbox (each mailbox by one replica a round)
             app.state.mail = MailPoller(db, runner, app.state.keyring, settings, settings.mail_poll_s or 60)
+            # COMP-5: app triggers (a new e-mail, row, issue or deal in a connected app), each by one replica a poll
+            app.state.app_triggers = PollScheduler(
+                db, runner, app.state.keyring, settings.app_trigger_interval_s or 60, settings.app_trigger_max_items
+            )
+            app.state.app_triggers.start_failed_hooks.append(app.state.run_notify.could_not_start)
             app.state.ratelimit = RateLimiter(db)
             app.state.retention = RetentionJob(
                 db, runner, settings.retention_days, settings.retention_interval_s,
@@ -511,6 +519,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     app.state.cron.start()
                     if settings.mail_poll_s > 0:
                         app.state.mail.start()
+                    if settings.app_trigger_interval_s > 0 and settings.connectors_enabled:
+                        app.state.app_triggers.start()
                     app.state.timers.start()
                     app.state.handover.start()
                     app.state.online.start()
@@ -563,6 +573,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     await app.state.dispatch.stop()  # a draining server takes no more runs
                 await app.state.cron.stop()
                 await app.state.mail.stop()
+                await app.state.app_triggers.stop()
                 await app.state.timers.stop()
                 await app.state.retention.stop()
                 await app.state.incidents.stop()

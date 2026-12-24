@@ -457,6 +457,10 @@ class StartCheck:
     resume: bool
     input: dict[str, Any] | None = None
     changes: dict[str, Any] = field(default_factory=dict)
+    trigger_id: str | None = None  # the trigger that started it
+    # a trigger's run that waited in the run queue and is handed over: it never began, so whether its trigger would
+    # start it now (holds, policies) is checked again, though it is handed over
+    readmitted: bool = False
 
 
 class Runner:
@@ -659,6 +663,7 @@ class Runner:
         client_context: list[dict[str, str]] | None = None,
         trigger_id: str | None = None,
         environment: str | None = None,
+        readmit: bool = False,
     ) -> RunHandle:
         """Start a run. `context=None` reuses the context of the last run on `context_from` (default: this thread).
         A deployment's run takes only files given to that deployment (`visitor_hash`: a share link's visitor, whose
@@ -672,7 +677,9 @@ class Runner:
         conversation belongs to (kept for erasure and export requests). `client_tools` and `client_context`: the
         tools the caller's application runs itself and what it tells the agents (AG-UI, `RunSpec`). `environment`:
         whose secrets, variables and connections a draft run uses (DEV-2); a deployment's run always uses its
-        deployment's environment, whatever is given."""
+        deployment's environment, whatever is given. `trigger_id`: the trigger that starts it (kept on its row, so a
+        hand-over knows it); `readmit`: a hand-over of a trigger's run that never began (it waited in the run
+        queue): holds and policies are checked again, as for the trigger's new runs."""
         if self.draining:
             raise Unavailable("this server is restarting; retry the request", retry_after=5)
         adapter = self.adapter_for(wf)
@@ -742,6 +749,7 @@ class Runner:
                 check = StartCheck(
                     workflow=routed, run_id=run_id, org_id=org_id, project_id=project_id, deployment_id=deployment_id,
                     origin=origin, handed_over=handed_over, resume=resume is not None, input=input,
+                    trigger_id=trigger_id, readmitted=handed_over and readmit and trigger_id is not None,
                 )  # fmt: skip
                 notes = [ev for start_check in self.start_checks for ev in await start_check(check)]
                 input = check.changes.get("input", input)  # the organisation's input guards hid what they found
@@ -766,6 +774,7 @@ class Runner:
                     priority=priority_of(priority, origin),
                     queue_key=queue_key,
                     event_depth=event_depth,
+                    trigger_id=trigger_id,
                 )
                 s.add(row)
                 decided: list[str] = []
@@ -1011,6 +1020,7 @@ class Runner:
             check = StartCheck(
                 workflow=wf, run_id=run_id, org_id=org_id, project_id=project_id, deployment_id=thread.deployment_id,
                 origin=row.origin or "user", handed_over=True, resume=answer is not None, input=kept.get("input"),
+                trigger_id=d.get("trigger_id") or row.trigger_id,
             )  # fmt: skip
             for start_check in self.start_checks:
                 await start_check(check)
@@ -1034,7 +1044,7 @@ class Runner:
             event_depth=row.event_depth or 0, handed_over=False, routing=list(d.get("routing") or []),
             notes=list(d.get("notes") or []), guards=check.changes.get("guards"), project_id=project_id,
             priority=row.priority or 0, fresh=bool(d.get("fresh")), caller_run_id=d.get("caller_run_id"),
-            trigger_id=d.get("trigger_id"), decided=list(kept.get("decided") or []),
+            trigger_id=d.get("trigger_id") or row.trigger_id, decided=list(kept.get("decided") or []),
             requested_by=d.get("requested_by"), environment=d.get("environment"),
             models=check.changes.get("models"), opened=opened,
         )  # fmt: skip

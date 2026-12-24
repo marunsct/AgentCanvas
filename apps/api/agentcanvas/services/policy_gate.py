@@ -198,7 +198,7 @@ class PolicyGate:
         return found
 
     async def __call__(self, start: Any) -> list[dict[str, Any]]:
-        if start.handed_over:
+        if start.handed_over and not getattr(start, "readmitted", False):  # admitted when it started
             return []
         environment = await self.environment(start.deployment_id)
         found = await self.check(
