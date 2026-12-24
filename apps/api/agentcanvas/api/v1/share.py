@@ -48,6 +48,7 @@ from agentcanvas.ir.files import file_refs
 from agentcanvas.ir.models import Workflow
 from agentcanvas.log import get_logger
 from agentcanvas.observability import counted_stream
+from agentcanvas.runtime import streaming
 from agentcanvas.runtime.runner import RunHandle
 from agentcanvas.runtime.types import ResumeSpec
 from agentcanvas.services import annotation, approvers, enduser_limits, networks
@@ -395,33 +396,15 @@ async def _visitor_context(session: AsyncSession, dep: Deployment, wf: Workflow,
 APPROVAL_WAIT = "This needs approval from the people who run this assistant before it can continue."
 # a Wait step: the run continues later with no visitor connected, so this transcript does not show what follows
 WAIT_NOTE = "This assistant waits before it goes on, and does the rest on its own later; that is not shown here."
-GUARD_PREFIX = "guard."
-STREAMED = ("core.llm", "core.agent")  # steps whose written text is the answer when they finish the run
+GUARD_PREFIX, STREAMED = streaming.GUARD_PREFIX, streaming.STREAMED
+SORRY = "Sorry, something went wrong. Please try again."
+GUARD_BLOCKED = "This answer was withheld by the safety rules of the people who run this assistant."
 
 
-def _answer_steps(wf: Workflow) -> set[str]:
-    """The steps whose text may reach a visitor as it is written: AI steps and agents that finish the run. None when
-    the workflow has a safety block anywhere (subflows included): text written before the check must not leak, so
-    the visitor gets only the final, checked answer. Text of earlier steps (drafts, classifiers, tool reasoning)
-    is never streamed."""
-    found_guard = False
-
-    def walk(value: Any) -> None:
-        nonlocal found_guard
-        if isinstance(value, dict):
-            if isinstance(value.get("type"), str) and value["type"].startswith(GUARD_PREFIX):
-                found_guard = True
-            for v in value.values():
-                walk(v)
-        elif isinstance(value, list):
-            for v in value:
-                walk(v)
-
-    walk(wf.model_dump(mode="json"))
-    if found_guard:
-        return set()
-    last = {e.source.node for e in wf.edges if e.kind == "flow" and e.target.node == "END"}
-    return {n.id for n in wf.nodes if n.type in STREAMED and n.id in last}
+def _answer_steps(wf: Workflow, h: Any = None) -> set[str]:
+    """The steps whose text may reach a visitor as it is written (runtime/streaming.py `answer_steps`): none when a
+    safety block or an organisation output guard checks the answer first."""
+    return streaming.answer_steps(wf, h)
 
 
 Record = Callable[[dict[str, Any]], Awaitable[None]]  # keeps a message in the visitor's saved conversation (G-15)
@@ -431,7 +414,7 @@ def _visitor_events(h: RunHandle, runner: Any, shape: InputShape, wf: Workflow, 
     """The run's stream as a visitor may see it: the answer text as it is written (`_answer_steps` only), then the
     final answer or the question a pause asks; step names, state and error details stay inside. What the visitor is
     told is also kept (`record`), so a reload shows the same conversation."""
-    streamed = _answer_steps(wf)
+    streamed = _answer_steps(wf, h)
     written: list[str] = []
 
     async def gen() -> AsyncIterator[str]:
@@ -475,7 +458,7 @@ def _visitor_events(h: RunHandle, runner: Any, shape: InputShape, wf: Workflow, 
             elif kind == "RUN_ERROR":
                 busy = ev.get("code") == "redeploy"
                 message = "The service restarted; please send your message again." if busy else (
-                    "Sorry, something went wrong. Please try again."
+                    GUARD_BLOCKED if ev.get("code") == "guard_blocked" else SORRY
                 )  # fmt: skip
                 await record({"role": "assistant", "run_id": h.run_id, "text": message, "error": True})
                 yield sse({"type": "RUN_ERROR", "runId": h.run_id, "message": message})

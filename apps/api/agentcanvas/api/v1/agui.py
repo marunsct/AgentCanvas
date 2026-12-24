@@ -53,7 +53,7 @@ from agentcanvas.errors import Conflict, InvalidInput
 from agentcanvas.ir.contract import contract
 from agentcanvas.ir.models import Workflow
 from agentcanvas.observability import counted_stream
-from agentcanvas.runtime import agui, nesting
+from agentcanvas.runtime import agui, nesting, streaming
 from agentcanvas.runtime.types import CLIENT_TOOL, ResumeSpec
 from agentcanvas.services import approvers, enduser_limits
 from agentcanvas.services.data_subjects import end_user_label
@@ -327,7 +327,8 @@ async def api_ag_ui(
     reducers = {ch.name for ch in wf.state.channels if ch.reducer != "replace"}  # their updates are partial
     shown_input = {k: v for k, v in (run_input or {}).items() if k in fields}
     tr = agui.Translator(
-        thread_id=body.thread_id, run_id=body.run_id, agentcanvas_run_id=h.run_id, shown=_answer_steps(wf),
+        thread_id=body.thread_id, run_id=body.run_id, agentcanvas_run_id=h.run_id, shown=_answer_steps(wf, h),
+        guarded=streaming.guarded(wf, h),
         fields=fields, reducers=reducers, snapshot=shown_input if run_input is not None else None,
         answer=lambda out: answer_text(out, shape), ask=lambda i: _interrupt(i, wf), warnings=warnings,
     )  # fmt: skip
