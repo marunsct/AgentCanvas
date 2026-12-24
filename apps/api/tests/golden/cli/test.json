@@ -1,0 +1,42 @@
+{
+  "command": "test",
+  "exit_code": 0,
+  "failed": 0,
+  "ok": true,
+  "workflows": [
+    {
+      "failed": 0,
+      "passed": 2,
+      "results": [
+        {
+          "duration_ms": 0,
+          "failures": [],
+          "id": "<id>",
+          "name": "hello",
+          "passed": true,
+          "route": [
+            "n_g"
+          ],
+          "run_id": "<id>",
+          "status": "success",
+          "thread_id": "<id>"
+        },
+        {
+          "duration_ms": 0,
+          "failures": [],
+          "id": "<id>",
+          "name": "another",
+          "passed": true,
+          "route": [
+            "n_g"
+          ],
+          "run_id": "<id>",
+          "status": "success",
+          "thread_id": "<id>"
+        }
+      ],
+      "workflow": "greeter",
+      "workflow_id": "<id>"
+    }
+  ]
+}

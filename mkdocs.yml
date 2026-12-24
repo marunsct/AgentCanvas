@@ -58,6 +58,7 @@ nav:
               - Slack: user-guide/connectors/slack.md
           - Export and deploy: user-guide/export.md
           - Projects as code: user-guide/projects-as-code.md
+          - Command line: user-guide/cli.md
           - API reference: user-guide/api.md
       - Settings and administration:
           - Settings and moving around: user-guide/settings.md

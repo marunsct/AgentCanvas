@@ -35,6 +35,8 @@ jobs:
       # the API clients, generated from that openapi.json (make clients): committed as generated, and type-checked
       - run: uv run python scripts/gen_clients.py && git diff --exit-code ../../packages/client-python ../../packages/client-ts
       - run: uv run ruff check ../../packages/client-python --config pyproject.toml && uv run pyright -p ../../packages/client-python
+      # the command line on that client (packages/cli; tests/test_cli.py runs it against the API)
+      - run: uv run ruff check ../../packages/cli --config pyproject.toml && uv run ruff format --check ../../packages/cli && uv run pyright -p ../../packages/cli
 
   api:
     runs-on: ubuntu-latest

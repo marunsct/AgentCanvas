@@ -52,6 +52,9 @@ PLACES = (
     Place("infra/.env.prod.example", _p(r"(^API_IMAGE=\S+:)" + V + r"()$"), "compose prod's API image"),
     Place("infra/.env.prod.example", _p(r"(^WEB_IMAGE=\S+:)" + V + r"()$"), "compose prod's web image"),
     Place("docs/user-guide/index.md", _p(r"(as of \*\*v)" + V + r"(\*\*)"), "the user guide's version"),
+    Place("packages/cli/pyproject.toml", _p(r'(^\[project\][^\[]*?^version = ")' + V + r'(")'), "the command line"),
+    Place("packages/cli/pyproject.toml", _p(r'(^dependencies = \["agentcanvas-client==)' + V + r'(")'), "its client"),
+    Place("packages/cli/agentcanvas_cli/__init__.py", _p(r'(^__version__ = ")' + V + r'(")'), "the CLI's --version"),
 )
 CHART = "infra/helm/agentcanvas/Chart.yaml"
 CHART_VERSION = _p(r"(^version: )" + V + r"()$")  # the chart's own version: set to the release's by `cut`

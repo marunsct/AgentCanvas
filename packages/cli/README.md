@@ -1,0 +1,28 @@
+# agentcanvas (command line)
+
+The AgentCanvas command line for CI pipelines and terminals: keep a project as files (`pull`, `push`), check workflows
+(`validate`, `test`, `eval`) and release them (`publish`, `promote`, `rollback`), follow runs (`runs tail`) and export
+them (`export`). Every command answers text or, with `--output json`, one JSON document, and its exit code says how it
+went: 0 done, 1 a check failed or the server refused, 2 asked wrongly, 3 not signed in or not allowed, 4 the server
+could not be reached or failed.
+
+It is built on the generated Python client (`packages/client-python`) and needs Python 3.11+. Not on PyPI yet:
+install it from a checkout of the release your server runs.
+
+```bash
+pip install ./packages/client-python ./packages/cli
+export AGENTCANVAS_URL=https://agentcanvas.example.com/api AGENTCANVAS_TOKEN=act_…
+agentcanvas pull support/ -p Support
+agentcanvas push support/ --apply
+```
+
+The user guide's page, docs/user-guide/cli.md, has every command, sign-in in CI with a service account (no stored
+secret) and a pipeline example.
+
+## Working on it
+
+`agentcanvas_cli/main.py` holds the commands and the parser (stdlib argparse), `config.py` where the address and
+credentials come from, `files.py` the manifest folder (it never writes outside it). `apps/api/tests/test_cli.py` runs
+the command line against the API in process, with golden JSON answers in `apps/api/tests/golden/cli`
+(`UPDATE_GOLDEN=1` rewrites them). `make lint` checks it (ruff, pyright strict). The version moves with the release
+(`scripts/release.py`).

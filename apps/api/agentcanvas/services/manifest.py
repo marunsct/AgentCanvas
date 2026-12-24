@@ -7,7 +7,8 @@ The manifest is a set of text files (a zip when downloaded):
     workflows/<slug>/workflow.ir.json       the draft, as the Git round trip writes it (`gitsync.ir_bytes`)
     workflows/<slug>/layout.json            where its steps sit on the canvas
     workflows/<slug>/tests.json             saved test cases
-    workflows/<slug>/triggers.yaml          schedules, webhooks, e-mail and forms (no secret, token or address)
+    workflows/<slug>/triggers.yaml          schedules, webhooks, e-mail, forms and app events (no secret, token or
+                                            address)
     workflows/<slug>/gate.yaml              release gates, by environment
     workflows/<slug>/datasets.yaml          datasets (name, description, file) ...
     workflows/<slug>/datasets/<file>.jsonl  ... and their examples, one per line
@@ -798,11 +799,12 @@ def dump_json_list(items: list[Any]) -> str:
 # ---- triggers
 TRIGGER_NAME = "name"  # a trigger made from a manifest keeps its name in its config
 DERIVED = ("auth", "preset")  # an e-mail trigger's, set from its source
+KINDS_OF_TRIGGER = ("webhook", "cron", "email", "form", "app")  # what a manifest carries (not channels)
 
 
 class TriggerSpec(BaseModel):
     name: str = Field(min_length=1, max_length=100, pattern=r"^[a-z0-9][a-z0-9-]*$")
-    kind: Literal["webhook", "cron", "email", "form"]
+    kind: Literal["webhook", "cron", "email", "form", "app"]
     environment: str | None = Field(default=None, pattern=ENV.pattern)
     enabled: bool = True
     config: dict[str, Any] = Field(default_factory=dict)
@@ -819,7 +821,7 @@ class TriggerKind(Kind):
     key, order = "trigger", 50
 
     async def _rows(self, ctx: Ctx, wf_id: str) -> dict[str, Trigger]:
-        q = select(Trigger).where(Trigger.workflow_id == wf_id, Trigger.kind.in_(("webhook", "cron", "email", "form")))
+        q = select(Trigger).where(Trigger.workflow_id == wf_id, Trigger.kind.in_(KINDS_OF_TRIGGER))
         rows = (await ctx.session.scalars(q.order_by(Trigger.created_at, Trigger.id))).all()
         envs = await self._envs(ctx, [r.deployment_id for r in rows if r.deployment_id])
         named = {str(r.config[TRIGGER_NAME]) for r in rows if (r.config or {}).get(TRIGGER_NAME)}
@@ -906,7 +908,7 @@ class TriggerKind(Kind):
             if await _deployment(ctx, ctx.wf_id(split(item.name)[0]), env) is None:
                 return f"waits for a deployment in {env}: publish the workflow there, then apply again"
         if item.action == "update" and _replaced(item.before, item.after):
-            item.note = "replaced" + (": a new address and secret" if item.after["kind"] != "cron" else "")
+            item.note = "replaced" + (": a new address and secret" if item.after["kind"] not in ("cron", "app") else "")
         elif item.action == "create" and item.after["kind"] in ("webhook", "email"):
             item.note = "a new address"
         return await super().skipped(ctx, item, prune)
@@ -949,7 +951,9 @@ class TriggerKind(Kind):
             elif spec["kind"] == "email" and changed - {"input_mapping"}:
                 given = {k: v for k, v in config.items() if k not in ("source", "connection_id", "input_mapping")}
                 row, _ = await svc.update(row.id, TriggerPatch(config=given))
-            if spec["kind"] in ("email", "webhook") and "input_mapping" in changed:
+            elif spec["kind"] == "app" and "params" in changed:  # other items: it starts afresh
+                row, _ = await svc.update(row.id, TriggerPatch(config={"params": config.get("params") or {}}))
+            if spec["kind"] in ("email", "webhook", "app") and "input_mapping" in changed:
                 row, _ = await svc.update(row.id, TriggerPatch(input_mapping=config.get("input_mapping")))
             if spec["kind"] == "webhook" and "keep_types" in changed:  # not a setting of its own anywhere else
                 row.config = {**row.config, "keep_types": bool(a.get("keep_types", True))}
@@ -967,6 +971,7 @@ def _public(config: dict[str, Any]) -> dict[str, Any]:
 
 def _trigger_normal(spec: Any) -> Any:
     """A trigger spec with the defaults its kind fills in, so a manifest may leave them out."""
+    from agentcanvas.services.app_triggers import AppConfig
     from agentcanvas.services.triggers import CronConfig, FormConfig, WebhookConfig
 
     if spec is None:
@@ -977,6 +982,8 @@ def _trigger_normal(spec: Any) -> Any:
             config = CronConfig.model_validate(config).model_dump()
         elif spec["kind"] == "form":
             config = FormConfig.model_validate(config).model_dump()
+        elif spec["kind"] == "app":
+            config = AppConfig.model_validate(config).model_dump()
         elif spec["kind"] == "webhook":
             hook = WebhookConfig.model_validate(config).checked()
             config = hook.model_dump(exclude_none=True) | ({"hmac": hook.hmac.model_dump()} if hook.hmac else {})
@@ -1000,6 +1007,8 @@ def _replaced(before: Any, after: Any) -> bool:
         mutable = {"input_mapping", "keep_types"}
     elif a["kind"] == "email":
         mutable = keys - {"source", "connection"}
+    elif a["kind"] == "app":  # another app, event or identity is another trigger
+        mutable = {"params", "input_mapping"}
     else:
         mutable = keys
     return any(key_of(bc.get(k)) != key_of(ac.get(k)) for k in keys - mutable)
