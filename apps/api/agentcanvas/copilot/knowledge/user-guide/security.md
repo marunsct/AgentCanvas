@@ -154,11 +154,27 @@ Operators can add a kernel of the sandbox's own (gVisor, Kata), a stricter secco
 ## Audit log
 
 Every successful change is recorded: who made it (a person, a token, a deployment key or SCIM), what it touched,
-when and from which address. Approvals record a hash of exactly what was approved. Reads and failed attempts are
-not recorded. Admins read it under **Settings › Audit log** ([Audit log](accounts.md#audit-log)); rows are kept 400
+when and from which address. Approvals record a hash of exactly what was approved. So is every sign-in: a web
+sign-in when its session starts, and the first request of each identity provider's token on each server (`sign_in`,
+with the first characters of the token's SHA-256, never the token). A sign-in refused in an organisation (not a
+member, the IP allow-list, multi-factor, an organisation being deleted, or a bad token sent with that organisation's
+`X-Org-Id`) is recorded there as `sign_in_refused`, with the reason and what credential was tried; the same refusal
+from the same address counts once a minute. Other failed attempts are not recorded.
+
+**Reads.** Which reads are recorded is a setting: `AGENTCANVAS_AUDIT_READS` for the server, the least for every
+organisation, and **Reads in the audit log** under **Settings › Organisation › General** for an organisation that
+wants more ([What an organisation may override](settings.md#what-an-organisation-may-override)). `off` (the default)
+records none; `sensitive` records reading a run's details, events or trace, a conversation's state, history or
+checkpoints, downloading a file or a table, exporting a dataset, reading long-term memories, the audit log itself,
+everyone's API tokens, a service account's tokens, a deployment's keys and a project's secret names; `all` records
+every read of a signed-in person or token. A read entry has `detail.read`. Reads are not written on the request's
+path: each server keeps them for at most two seconds and writes them in one go, and someone reading the same thing
+again within a minute adds nothing (the entry counts the repeats it saw before it was written). A server that is
+killed loses at most those two seconds of reads; one that stops normally writes them first. A person's data export
+is always recorded, before the data is sent. Admins read it under **Settings › Audit log** ([Audit log](accounts.md#audit-log)); rows are kept 400
 days by default (`AGENTCANVAS_AUDIT_RETENTION_DAYS`). Security-relevant entries (publishing, keys, share links,
 secrets, approvals, members, settings and policies, the kill switch, deletions), or every entry, can also be
-forwarded to your SIEM as signed CloudEvents or to Splunk's HTTP Event Collector, reliably: they are queued in the
+forwarded (with the sensitive reads and the sign-ins) to your SIEM as signed CloudEvents or to Splunk's HTTP Event Collector, reliably: they are queued in the
 database with the entry and retried until delivered
 ([Security events and audit forwarding](deploy.md#security-events-and-audit-forwarding)).
 
@@ -229,6 +245,27 @@ below is the services **you** choose, each of which processes data under your ow
 
 Details are in [Retention, restore and disaster recovery](operations.md#retention-restore-and-disaster-recovery).
 
+**Legal holds** keep data that would otherwise go while a legal matter is open. Under **Settings › Organisation ›
+General › Legal holds** (admins, or a custom role given **Legal holds**, `legal.hold`) hold the whole organisation, a
+project, a workflow, a deployment, a member (by user id, also one who has left) or a deployment's end user (by the
+`user_id` the deployment API was sent, in every deployment), with a reason; release it the same way, with a reason.
+Holds are never deleted, so the list (`GET /v1/org/legal-holds?released=true`) also shows what was held when, and
+placing and releasing are in the audit log. While a hold is on:
+
+- retention leaves what it covers: the conversations of a held project, workflow or deployment, started by a held
+  member or of a held end user, with their runs and checkpoints; a held project's or member's files (with an end user
+  held, every file given to a deployment); a held project's event log; guard decisions of what is held; long-term
+  memories whose namespace names a held member or end user. The audit log of an organisation with any hold on is not
+  expired at all, and a hold on the whole organisation stops every deletion retention would make in it;
+- erasing a held member or end user, or anyone in a held organisation, is refused (409, `legal-hold`); erasing
+  someone else keeps what a hold covers and says how many conversations and files it kept (`held`);
+- deleting a held conversation, workflow or project (or one inside a held scope) is refused (409), and so is deleting
+  the organisation while any hold is on. A hold can be placed during a deletion's grace period: the deletion then
+  waits, the organisation staying suspended, until the last hold is released.
+
+Holds stop no runs and change nobody's access; what arrives while a hold is on is held too. The API:
+`GET`/`POST /v1/org/legal-holds` and `POST /v1/org/legal-holds/{id}/release`.
+
 **Erasing one person's data** is one action for a member ([Your data](#your-data)). What they added to datasets,
 knowledge bases and workspaces is the project's and stays; remove it by hand if it names them.
 
@@ -236,7 +273,8 @@ knowledge bases and workspaces is the project's and stays; remove it by hand if 
 
 What AgentCanvas offers to answer data-protection requests (GDPR Art. 15, 17, 20 and 28(3)(g)) and to return or
 delete an organisation's data when it leaves. Every action is for admins and is recorded in the audit log with
-counts, never the content; exports are recorded too, though reads otherwise are not.
+counts, never the content; exports are recorded too, whatever the reads setting. A legal hold comes first (Art.
+17(3)(e)): erasing what one keeps is refused (see [Retention and deletion](#retention-and-deletion)).
 
 | Request | How |
 |---|---|

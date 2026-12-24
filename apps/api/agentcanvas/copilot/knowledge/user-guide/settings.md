@@ -89,6 +89,7 @@ runs the server decides how much an organisation may ask of it.
 | Long-term memories kept (`AGENTCANVAS_MEMORY_RETENTION_DAYS`) | choose any number of days, or forever | |
 | Spending caps a day and a month (`AGENTCANVAS_MAX_COST_USD_DAY`, `_MONTH`, in USD; no cap by default) | set a lower cap, or one when the server has none | set one above the server's |
 | Cap alert share (`AGENTCANVAS_COST_WARN_PERCENT`, 80) | choose any percent from 1 to 100 | |
+| Reads in the audit log (`AGENTCANVAS_AUDIT_READS`, off) | record more: sensitive reads, or every read ([Audit log](security.md#audit-log)) | record fewer than the server does |
 
 **Runs at once and the run queue.** With a limit, a run past it waits in the organisation's queue instead of starting,
 on every server alike: the run panel says "Waiting for a free run slot" and its place in line. The next free slot goes
@@ -161,7 +162,9 @@ steps, so a mistake can be undone:
    organisation record as proof of the deletion.
 
 During the grace period an admin can still sign in, see when it happens (`GET /v1/org/deletion`), export the
-organisation (above) and click **Take the deletion back** (`DELETE /v1/org/deletion`); everyone else is refused.
+organisation (above), place or release a legal hold, and click **Take the deletion back** (`DELETE /v1/org/deletion`);
+everyone else is refused. An organisation with a legal hold on cannot be deleted (409), and a deletion that is due
+waits, suspended, until its last hold is released ([Retention and deletion](security.md#retention-and-deletion)).
 Taken back, the organisation opens again as it was, but the runs that were stopped stay stopped. Once the job has started, the deletion can no longer be taken back.
 
 With Matura, organisations are removed in Matura instead, and the button answers 409. When Matura's grace period is
