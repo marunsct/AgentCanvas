@@ -14593,6 +14593,411 @@
         "title": "LegalHoldPage",
         "type": "object"
       },
+      "LibraryBlock": {
+        "properties": {
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "import_path": {
+            "default": "",
+            "description": "org.tools.<module>:<function>, org.scripts.<module>:run, \u2026",
+            "title": "Import Path",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "tool",
+              "block",
+              "script"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "javascript for a .mjs script",
+            "title": "Language"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a custom block's type (org.<name>)",
+            "title": "Type"
+          }
+        },
+        "required": [
+          "kind",
+          "name"
+        ],
+        "title": "LibraryBlock",
+        "type": "object"
+      },
+      "LibraryPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LibraryVersionOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "LibraryPage",
+        "type": "object"
+      },
+      "LibraryPinIn": {
+        "properties": {
+          "tag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the version to pin; null: pin none (the org/ copy is removed)",
+            "title": "Tag"
+          }
+        },
+        "required": [
+          "tag"
+        ],
+        "title": "LibraryPinIn",
+        "type": "object"
+      },
+      "LibraryPinOut": {
+        "properties": {
+          "available": {
+            "default": true,
+            "description": "the pinned version is still in the library (else: removed since)",
+            "title": "Available",
+            "type": "boolean"
+          },
+          "blocks": {
+            "description": "what the pinned version offers",
+            "items": {
+              "$ref": "#/components/schemas/LibraryBlock"
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Digest"
+          },
+          "latest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the library's newest version",
+            "title": "Latest"
+          },
+          "missing_requirements": {
+            "description": "of those, the ones the project's requirements.txt does not list",
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Requirements",
+            "type": "array"
+          },
+          "modified": {
+            "default": false,
+            "description": "the files under org/ are not the pinned version's any more",
+            "title": "Modified",
+            "type": "boolean"
+          },
+          "requirements": {
+            "description": "Python packages the library's code needs (org/requirements.txt)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Requirements",
+            "type": "array"
+          },
+          "tag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the version this project pins (null: none)",
+            "title": "Tag"
+          },
+          "update_available": {
+            "default": false,
+            "description": "a newer version than the pinned one is in the library",
+            "title": "Update Available",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "tag"
+        ],
+        "title": "LibraryPinOut",
+        "type": "object"
+      },
+      "LibraryPublishIn": {
+        "properties": {
+          "base": {
+            "anyOf": [
+              {
+                "maxLength": 63,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": "latest",
+            "description": "start from this version's files ('latest': the newest version; null: from no files)",
+            "title": "Base"
+          },
+          "files": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "library files to add or replace, by their path in the library (text)",
+            "title": "Files",
+            "type": "object"
+          },
+          "message": {
+            "default": "",
+            "description": "what changed, shown with the version",
+            "maxLength": 2000,
+            "title": "Message",
+            "type": "string"
+          },
+          "paths": {
+            "description": "files of this project's workspace to add or replace, by their path there (tools/, nodes/ or scripts/, or a workflow's own flows/<workflow>/tools/ \u2026): they keep their path inside the library",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Paths",
+            "type": "array"
+          },
+          "remove": {
+            "description": "library files the new version leaves out",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Remove",
+            "type": "array"
+          },
+          "tag": {
+            "description": "the new version's tag, e.g. v3 or 2.1.0 (used once)",
+            "maxLength": 63,
+            "minLength": 1,
+            "title": "Tag",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tag"
+        ],
+        "title": "LibraryPublishIn",
+        "type": "object"
+      },
+      "LibraryVersionFiles": {
+        "properties": {
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/LibraryBlock"
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "contents": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "each file's text, by its path in the library",
+            "title": "Contents",
+            "type": "object"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "digest": {
+            "description": "sha256 over its files: the same files, the same digest",
+            "title": "Digest",
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "size": {
+            "description": "bytes of all its files",
+            "title": "Size",
+            "type": "integer"
+          },
+          "source": {
+            "additionalProperties": true,
+            "description": "the project and files it was published from",
+            "title": "Source",
+            "type": "object"
+          },
+          "tag": {
+            "title": "Tag",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tag",
+          "message",
+          "digest",
+          "size",
+          "files",
+          "blocks",
+          "created_by",
+          "created_at",
+          "contents"
+        ],
+        "title": "LibraryVersionFiles",
+        "type": "object"
+      },
+      "LibraryVersionOut": {
+        "properties": {
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/LibraryBlock"
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "digest": {
+            "description": "sha256 over its files: the same files, the same digest",
+            "title": "Digest",
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "size": {
+            "description": "bytes of all its files",
+            "title": "Size",
+            "type": "integer"
+          },
+          "source": {
+            "additionalProperties": true,
+            "description": "the project and files it was published from",
+            "title": "Source",
+            "type": "object"
+          },
+          "tag": {
+            "title": "Tag",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tag",
+          "message",
+          "digest",
+          "size",
+          "files",
+          "blocks",
+          "created_by",
+          "created_at"
+        ],
+        "title": "LibraryVersionOut",
+        "type": "object"
+      },
       "LinkDecision": {
         "properties": {
           "reason": {
@@ -24872,7 +25277,7 @@
               "minLength": 1,
               "type": "string"
             },
-            "maxItems": 26,
+            "maxItems": 27,
             "title": "Denies",
             "type": "array"
           },
@@ -24894,7 +25299,7 @@
               "minLength": 1,
               "type": "string"
             },
-            "maxItems": 26,
+            "maxItems": 27,
             "title": "Grants",
             "type": "array"
           },
@@ -24933,7 +25338,7 @@
               "minLength": 1,
               "type": "string"
             },
-            "maxItems": 26,
+            "maxItems": 27,
             "title": "Denies",
             "type": "array"
           },
@@ -24949,7 +25354,7 @@
               "minLength": 1,
               "type": "string"
             },
-            "maxItems": 26,
+            "maxItems": 27,
             "title": "Grants",
             "type": "array"
           },
@@ -28603,7 +29008,7 @@
                   "maxLength": 40,
                   "type": "string"
                 },
-                "maxItems": 26,
+                "maxItems": 27,
                 "type": "array"
               },
               {
@@ -28966,7 +29371,7 @@
                   "maxLength": 40,
                   "type": "string"
                 },
-                "maxItems": 26,
+                "maxItems": 27,
                 "type": "array"
               },
               {
@@ -33547,7 +33952,7 @@
                   "maxLength": 40,
                   "type": "string"
                 },
-                "maxItems": 26,
+                "maxItems": 27,
                 "type": "array"
               },
               {
@@ -33706,7 +34111,7 @@
                   "maxLength": 40,
                   "type": "string"
                 },
-                "maxItems": 27,
+                "maxItems": 28,
                 "type": "array"
               },
               {
@@ -59238,6 +59643,247 @@
         ]
       }
     },
+    "/v1/org/library": {
+      "get": {
+        "description": "The organisation library's versions, newest first, with the blocks, tools and scripts each one offers.",
+        "operationId": "list_library_versions_v1_org_library_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Library Versions",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/v1/org/library/{library_tag}": {
+      "delete": {
+        "description": "Remove a version from the library (one published by mistake). Projects that pinned it keep their copy and run\nas before; they can no longer pin it again.",
+        "operationId": "delete_library_version_v1_org_library__library_tag__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "library_tag",
+            "required": true,
+            "schema": {
+              "title": "Library Tag",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Library Version",
+        "tags": [
+          "library"
+        ]
+      },
+      "get": {
+        "description": "One version with its files' text: read the code before pinning it.",
+        "operationId": "get_library_version_v1_org_library__library_tag__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "library_tag",
+            "required": true,
+            "schema": {
+              "title": "Library Tag",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryVersionFiles"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Library Version",
+        "tags": [
+          "library"
+        ]
+      }
+    },
     "/v1/org/members": {
       "get": {
         "description": "The organisation's members; a page at a time with `limit` and `cursor` (`X-Next-Cursor`, `Link`).",
@@ -66255,6 +66901,252 @@
         "summary": "Put Knowledge Defaults",
         "tags": [
           "knowledge"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/library": {
+      "get": {
+        "description": "Which version of the organisation library this project pins, what it offers, and whether a newer one is out.",
+        "operationId": "get_library_pin_v1_projects__project_id__library_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryPinOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Library Pin",
+        "tags": [
+          "library"
+        ]
+      },
+      "put": {
+        "description": "Pin a version of the organisation library in this project: its files replace the workspace's `org/` folder as\none commit (null: the folder goes). Workflows then use its blocks, tools and scripts; they keep this version's code\nuntil another one is pinned.",
+        "operationId": "pin_library_v1_projects__project_id__library_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibraryPinIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryPinOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Pin Library",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/library/versions": {
+      "post": {
+        "description": "Publish a new version of the organisation library: the base version's files, with this project's `paths` and\nthe `files` given added or replaced and `remove` left out. Library code imports the library (`org.\u2026`) or its\nneighbours relatively, never a project's own code; a version is never changed after. Projects keep the version\nthey pin until someone pins this one there.",
+        "operationId": "publish_library_version_v1_projects__project_id__library_versions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibraryPublishIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryVersionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Publish Library Version",
+        "tags": [
+          "library"
         ]
       }
     },

@@ -1151,6 +1151,16 @@ export class AgentCanvasClient extends BaseClient {
     return this.request("DELETE", "/v1/knowledge/{kb_id}/sources/{source_id}", { ...options, path: { kb_id: kbId, source_id: sourceId } });
   }
 
+  /**
+   * Delete Library Version (`DELETE /v1/org/library/{library_tag}`).
+   *
+   * Remove a version from the library (one published by mistake). Projects that pinned it keep their copy and run
+   * as before; they can no longer pin it again.
+   */
+  deleteLibraryVersion(libraryTag: string, options: CallOptions = {}): Promise<null> {
+    return this.request("DELETE", "/v1/org/library/{library_tag}", { ...options, path: { library_tag: libraryTag } });
+  }
+
   /** Delete Online (`DELETE /v1/online-evaluators/{oev_id}`). */
   deleteOnline(oevId: string, options: CallOptions = {}): Promise<null> {
     return this.request("DELETE", "/v1/online-evaluators/{oev_id}", { ...options, path: { oev_id: oevId } });
@@ -1912,6 +1922,24 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /**
+   * Get Library Pin (`GET /v1/projects/{project_id}/library`).
+   *
+   * Which version of the organisation library this project pins, what it offers, and whether a newer one is out.
+   */
+  getLibraryPin(projectId: string, options: CallOptions = {}): Promise<S.LibraryPinOut> {
+    return this.request("GET", "/v1/projects/{project_id}/library", { ...options, path: { project_id: projectId } });
+  }
+
+  /**
+   * Get Library Version (`GET /v1/org/library/{library_tag}`).
+   *
+   * One version with its files' text: read the code before pinning it.
+   */
+  getLibraryVersion(libraryTag: string, options: CallOptions = {}): Promise<S.LibraryVersionFiles> {
+    return this.request("GET", "/v1/org/library/{library_tag}", { ...options, path: { library_tag: libraryTag } });
+  }
+
+  /**
    * Get Link (`GET /v1/workflows/{wf_id}/git`).
    *
    * The workflow's Git connection (null when it has none).
@@ -2651,6 +2679,20 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /**
+   * List Library Versions (`GET /v1/org/library`).
+   *
+   * The organisation library's versions, newest first, with the blocks, tools and scripts each one offers.
+   */
+  listLibraryVersions(options: CallOptions & { query?: { limit?: number; cursor?: string | null } } = {}): Promise<S.LibraryPage> {
+    return this.request("GET", "/v1/org/library", { ...options });
+  }
+
+  /** Every item of `listLibraryVersions`, a page (`limit` items) at a time. */
+  iterListLibraryVersions(options: CallOptions & { query?: { limit?: number } } = {}): AsyncGenerator<S.LibraryVersionOut> {
+    return this.paginate("GET", "/v1/org/library", { ...options }, true);
+  }
+
+  /**
    * List Members (`GET /v1/org/members`).
    *
    * The organisation's members; a page at a time with `limit` and `cursor` (`X-Next-Cursor`, `Link`).
@@ -3362,6 +3404,17 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /**
+   * Pin Library (`PUT /v1/projects/{project_id}/library`).
+   *
+   * Pin a version of the organisation library in this project: its files replace the workspace's `org/` folder as
+   * one commit (null: the folder goes). Workflows then use its blocks, tools and scripts; they keep this version's code
+   * until another one is pinned.
+   */
+  pinLibrary(projectId: string, body: S.LibraryPinIn, options: CallOptions = {}): Promise<S.LibraryPinOut> {
+    return this.request("PUT", "/v1/projects/{project_id}/library", { ...options, path: { project_id: projectId }, body, bodyKind: "json" });
+  }
+
+  /**
    * Plan Manifest (`POST /v1/projects/{project_id}/manifest/plan`).
    *
    * What applying these files would change, item by item, with what apply would leave and why. Changes nothing:
@@ -3461,6 +3514,18 @@ export class AgentCanvasClient extends BaseClient {
    */
   publish(wfId: string, body: S.PublishIn, options: KeyedOptions = {}): Promise<S.PublishOut> {
     return this.request("POST", "/v1/workflows/{wf_id}/publish", { ...options, path: { wf_id: wfId }, body, bodyKind: "json", keyed: true });
+  }
+
+  /**
+   * Publish Library Version (`POST /v1/projects/{project_id}/library/versions`).
+   *
+   * Publish a new version of the organisation library: the base version's files, with this project's `paths` and
+   * the `files` given added or replaced and `remove` left out. Library code imports the library (`org.…`) or its
+   * neighbours relatively, never a project's own code; a version is never changed after. Projects keep the version
+   * they pin until someone pins this one there.
+   */
+  publishLibraryVersion(projectId: string, body: S.LibraryPublishIn, options: CallOptions = {}): Promise<S.LibraryVersionOut> {
+    return this.request("POST", "/v1/projects/{project_id}/library/versions", { ...options, path: { project_id: projectId }, body, bodyKind: "json" });
   }
 
   /**
