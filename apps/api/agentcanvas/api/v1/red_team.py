@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.api.v1.workflows import service
+from agentcanvas.connectors import own
 from agentcanvas.db.models import Deployment, RedTeamSchedule, WorkflowVersion
 from agentcanvas.errors import InvalidInput, NotFound
 from agentcanvas.ids import new_id
@@ -106,7 +107,7 @@ async def _live(session: AsyncSession, wf_id: str, dep_id: str) -> Workflow:
     return Workflow.model_validate(version.ir)
 
 
-def _check(wf: Workflow, spec: RedTeamSpec, svc: WorkflowService, project_id: str) -> None:
+async def _check(wf: Workflow, spec: RedTeamSpec, svc: WorkflowService, project_id: str) -> None:
     """The attacks can run against `wf`: known categories each of which it offers, a text input, known models."""
     from agentcanvas import red_team
 
@@ -119,7 +120,8 @@ def _check(wf: Workflow, spec: RedTeamSpec, svc: WorkflowService, project_id: st
         if model and not (registry or default_registry()).usable_model(model):
             raise InvalidInput(f"'{model}' is not a catalog model or a known provider's model")
     _, chat = red_teaming.input_field(wf, spec.input_field)
-    where = red_teaming.surface(wf, registry)
+    with own.using(await svc.own_connectors(wf, project_id)):
+        where = red_teaming.surface(wf, registry)
     where.chat = chat
     if missing := [why for c in cats if (why := where.missing(c))]:
         raise InvalidInput(f"the live version cannot be attacked so: {missing[0]}")
@@ -149,7 +151,7 @@ async def create_red_team_schedule(
     """Attack a deployment's live version on a schedule. Each run is an experiment of the workflow; when fewer of
     its attacks hold than `min_held`, an eval alert (kind `red_team`) opens on the deployment."""
     view = await svc.get(wf_id)
-    _check(await _live(session, wf_id, body.deployment_id), body, svc, view.row.project_id)
+    await _check(await _live(session, wf_id, body.deployment_id), body, svc, view.row.project_id)
     q = select(RedTeamSchedule.id).where(RedTeamSchedule.workflow_id == wf_id)
     if len((await session.scalars(q)).all()) >= MAX_SCHEDULES:
         raise InvalidInput(f"a workflow has at most {MAX_SCHEDULES} red-team schedules")
@@ -177,7 +179,7 @@ async def update_red_team_schedule(
     row = await _schedule(session, wf_id, schedule_id)
     if body.attacks is not None:
         view = await svc.get(wf_id)
-        _check(await _live(session, wf_id, row.deployment_id), body.attacks, svc, view.row.project_id)
+        await _check(await _live(session, wf_id, row.deployment_id), body.attacks, svc, view.row.project_id)
         row.config = body.attacks.model_dump()
     for key in ("schedule", "timezone", "min_held", "enabled"):
         if (value := getattr(body, key)) is not None:

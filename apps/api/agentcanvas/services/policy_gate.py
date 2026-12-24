@@ -16,7 +16,8 @@ with 422 `policy-refused`, naming the policies. Anything else broken (a `warn` p
 run go on, and the run's first events include one `ac.policy` event that names each breach. Business connectors are
 checked where they are called (`connectors.setup`), since workflows reach them by id.
 
-Results are kept per (rules revision, workflow content, environment, workspace code), so a published version called
+Results are kept per (rules revision, workflow content, environment, workspace code, the organisation's own connectors
+it uses), so a published version called
 many times is checked once per server until a policy or list changes; the rules are read at most every `ttl` seconds.
 A run handed over from a stopped server is not checked again: it was admitted when it started.
 """
@@ -34,6 +35,7 @@ from typing import Any
 
 from sqlalchemy import select
 
+from agentcanvas.connectors import own
 from agentcanvas.db.models import Deployment, Organization, OrgPolicy
 from agentcanvas.errors import WorkflowHasErrors
 from agentcanvas.ir.canonical import ir_hash
@@ -182,7 +184,15 @@ class PolicyGate:
         code = ""
         if self.revision is not None and project_id is not None:
             code = await asyncio.to_thread(self.revision, project_id)
-        key = f"{org_id}:{rules.revision}:{ir_hash(wf)}:{environment}:{code}"
+        async with self.db.sessionmaker() as s:  # what a block of the organisation's own connector may do
+            mine = await own.load(s, org_id, wf)
+        with own.using(mine):
+            return await self._check(wf, rules, org_id, project_id, environment, code)
+
+    async def _check(
+        self, wf: Workflow, rules: Rules, org_id: str, project_id: str | None, environment: str, code: str
+    ) -> list[Breach]:
+        key = f"{org_id}:{rules.revision}:{ir_hash(wf)}:{environment}:{code}:{own.stamp(wf)}"
         if key in self._results:
             self._results.move_to_end(key)
             return self._results[key]

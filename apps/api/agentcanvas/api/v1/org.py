@@ -1177,7 +1177,9 @@ class RunPolicyOut(BaseModel):
     connectors: list[str] = Field(description="[]: every connector is approved")
     blocked: list[str] = Field(default_factory=list, description="models refused whatever the approved list says")
     mode: Literal["warn", "block"]
-    gallery: list[str] = Field(description="the connector gallery's and the business connectors' ids, to pick from")
+    gallery: list[str] = Field(
+        description="the ids to pick from: the connector gallery's, the business connectors' and the organisation's own"
+    )
     python_packages: list[str] = Field(
         default_factory=list, description="approved Python packages for the sandbox (name, or name==version)"
     )
@@ -1186,10 +1188,15 @@ class RunPolicyOut(BaseModel):
     )
 
 
-def _run_policy_out(lists: allow_lists.AllowLists, request: Request) -> RunPolicyOut:
+async def _run_policy_out(
+    lists: allow_lists.AllowLists, request: Request, session: AsyncSession, org_id: str
+) -> RunPolicyOut:
+    from agentcanvas.db.models import OrgConnector
     from agentcanvas.registry import load_connector_manifests, load_gallery
 
     ids = [str(c["id"]) for c in load_gallery()["connectors"]] + list(load_connector_manifests())
+    ids += (await session.scalars(  # and the organisation's own connectors
+        select(OrgConnector.connector_id).where(OrgConnector.org_id == org_id))).all()  # fmt: skip
     return RunPolicyOut(models=lists.models, connectors=lists.connectors, blocked=lists.blocked, mode=lists.mode,
                         gallery=sorted(set(ids)), python_packages=lists.python_packages,
                         packages_mode=request.app.state.settings.sandbox_dependencies)  # fmt: skip
@@ -1204,7 +1211,7 @@ async def get_run_policy(
     org = await session.get(Organization, user.org_id)
     if org is None:
         raise NotFound(f"organisation '{user.org_id}' not found")
-    return _run_policy_out(allow_lists.of(org.settings), request)
+    return await _run_policy_out(allow_lists.of(org.settings), request, session, user.org_id)
 
 
 @router.put("/run-policy", response_model=RunPolicyOut)
@@ -1237,7 +1244,7 @@ async def put_run_policy(
     _rules_changed(request, user.org_id)
     note(request, target=f"org_id={user.org_id}", models=lists.models, connectors=lists.connectors,
          blocked=lists.blocked, mode=lists.mode, python_packages=lists.python_packages)  # fmt: skip
-    return _run_policy_out(lists, request)
+    return await _run_policy_out(lists, request, session, user.org_id)
 
 
 class SpendTotal(BaseModel):

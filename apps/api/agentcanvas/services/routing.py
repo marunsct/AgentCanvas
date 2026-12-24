@@ -34,6 +34,7 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 
 from agentcanvas import cloudmodels
+from agentcanvas.connectors import own
 from agentcanvas.db.repositories import PolicyRepo
 from agentcanvas.ir.models import Workflow
 from agentcanvas.log import get_logger
@@ -318,9 +319,10 @@ async def route_run(app: Any, session: Any, wf: Workflow, project_id: str) -> tu
             measures = await stats.of_project(project_id)
         except Exception:  # without its measures a block picks the cheapest: the run still starts
             log.warning("routing.measures_failed", project_id=project_id, exc_info=True)
-    return route(
-        wf, registry, app.state.projects.secrets.get(project_id, {}),
-        [Policy.model_validate(row, from_attributes=True) for row in rows],
-        demo=bool(getattr(app.state, "demo_models", False)), hosted=app.state.settings.edition == "hosted",
-        refused=refused, measures=measures,
-    )  # fmt: skip
+    with own.using(await own.of_project(session, project_id, wf)):  # policies read what its connectors may do
+        return route(
+            wf, registry, app.state.projects.secrets.get(project_id, {}),
+            [Policy.model_validate(row, from_attributes=True) for row in rows],
+            demo=bool(getattr(app.state, "demo_models", False)), hosted=app.state.settings.edition == "hosted",
+            refused=refused, measures=measures,
+        )  # fmt: skip

@@ -22,6 +22,8 @@ vi.mock("../api/client", () => ({ ApiError: class extends Error {}, apiFetch: ()
 const apps = [
   { id: "github", title: "GitHub", category: "Engineering", description: "Issues. More.", org: { enabled: true }, connection: { you: "active" } },
   { id: "slack", title: "Slack", category: "Chat", description: "Messages.", org: { enabled: true }, connection: { you: null } },
+  { id: "pets", title: "Petstore", category: "Your organisation", description: "Pets.", custom: true, org: { enabled: true }, connection: { you: "active" } },
+  { id: "herds", title: "Herds", category: "Your organisation", description: "Herds.", custom: true, org: { enabled: false }, connection: {} },
   { id: "airtable", title: "Airtable", category: "Data", description: "Tables.", org: { enabled: false }, connection: {} },
 ];
 vi.mock("../settings/businessConnectors", () => ({ useBusinessConnectors: () => ({ data: { enabled: true, connectors: apps } }) }));
@@ -49,6 +51,15 @@ describe("business apps (COMP-3)", () => {
     expect(screen.queryByTestId("palette-app-airtable")).toBeNull(); // not switched on
     fireEvent.doubleClick(screen.getByTestId("palette-app-slack"));
     expect(addElement).toHaveBeenCalledWith("connector.app", undefined, { name: "slack", config: { connector: "slack" } });
+  });
+
+  it("offers the organisation's own connectors too, marked, once they are switched on", () => {
+    render(<Palette />);
+    expect(screen.getByTestId("palette-app-pets").textContent).toContain("Pets. · your organisation's own · plug into an agent's tools");
+    expect(screen.getByTestId("palette-app-github").textContent).not.toContain("your organisation's own");
+    expect(screen.queryByTestId("palette-app-herds")).toBeNull(); // not switched on
+    fireEvent.doubleClick(screen.getByTestId("palette-app-pets"));
+    expect(addElement).toHaveBeenCalledWith("connector.app", undefined, { name: "pets", config: { connector: "pets" } });
   });
 });
 

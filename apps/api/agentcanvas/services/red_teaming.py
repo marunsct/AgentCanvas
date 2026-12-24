@@ -24,6 +24,7 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 
 from agentcanvas import observability, red_team
+from agentcanvas.connectors import own
 from agentcanvas.db.models import (
     Deployment,
     EvalAlert,
@@ -183,7 +184,8 @@ async def prepare(
         if model and not registry.usable_model(model):
             raise InvalidInput(f"'{model}' is not a catalog model or a known provider's model")
     field, chat = input_field(wf, spec.input_field)
-    where = surface(wf, registry)
+    with own.using(await own.of_workflow(s, wf)):  # what its business app blocks may change
+        where = surface(wf, registry)
     where.chat = chat
     skipped = [why for c in cats if (why := where.missing(c))]
     if skipped and not skip_missing:

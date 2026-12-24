@@ -22,6 +22,7 @@ from agentcanvas.api.audit import note
 from agentcanvas.api.deps import CurrentUser, attachment, current_user, get_session
 from agentcanvas.api.v1.workflows import WorkflowOut, _out, create_with_kit, service
 from agentcanvas.api.v1.workspace import workspace as project_workspace
+from agentcanvas.connectors import own
 from agentcanvas.db.models import GalleryItem
 from agentcanvas.errors import Conflict, Forbidden, InvalidInput, NotFound, UpstreamError
 from agentcanvas.ids import new_id
@@ -130,7 +131,14 @@ async def _pack_of(request: Request, session: AsyncSession, svc: WorkflowService
     impls = [m.impl for t in sorted(block_types(doc) - builtin) if (m := registry.get(t)) is not None and m.impl]
     ws = await project_workspace(project_id, request, session)
     files, more = await asyncio.to_thread(packs.workspace_files, ws.root, wf_id, "\n".join([text, *impls]))
-    return packs.build(meta, json.loads(packs.generalise_ir(text, wf_id)), files, more + left_out)
+    mine = await svc.own_connectors(view.workflow, project_id)
+    left_out += [
+        f"the connector '{m.title}' ({cid}), the organisation's own: make it in the importing organisation, with the "
+        "same id (Settings > Connectors)"
+        for cid, m in sorted(mine.manifests.items())
+    ]
+    with own.using(mine):
+        return packs.build(meta, json.loads(packs.generalise_ir(text, wf_id)), files, more + left_out)
 
 
 @router.get(
@@ -212,10 +220,12 @@ async def inspect_pack(
     exists = await asyncio.to_thread(lambda: {p: _exists(ws.root, p) for p in pack.files})
     i = pack.info
     doc = pack.document("wf_pack")
+    with own.using(await own.load(session, user.org_id, doc)):  # the importing organisation's, never the pack's
+        needs = template_preview.needs(doc)
     return PackPreview(
         name=i.name, version=i.version, author=i.author, licence=i.licence, description=i.description,
         category=i.category, tags=i.tags, readme=pack.readme, sha256=pack.sha256, size=pack.size,
-        needs=template_preview.needs(doc), steps=template_preview.steps(doc),
+        needs=needs, steps=template_preview.steps(doc),
         kit=template_kit.summary(template_kit.Kit.model_validate({**pack.kit.model_dump(), "files": {}})),
         code=pack.code, left_out=i.left_out, has_screenshot=pack.screenshot is not None,
         files=[
@@ -257,10 +267,13 @@ async def import_pack(
     )  # fmt: skip
     note(request, pack=pack.info.name, version=pack.info.version, sha256=pack.sha256, source=body.gallery_id or "file",
          files=added.files_written)  # fmt: skip
-    needs = template_preview.needs(pack.document(wf_id))
+    mine = await own.load(session, user.org_id, pack.document(wf_id))
+    with own.using(mine):
+        needs = template_preview.needs(pack.document(wf_id))
     report = [f"Kept your own {p}; the pack's was not imported." for p in added.files_kept]
     report += [f"Set the secret {s} in Settings > Secrets." for s in needs.secrets]
     report += [f"Add the connection {c} in Settings > Connections." for c in needs.connections]
+    report += [f"A business app it uses does not work here yet: {why}." for why in mine.why_not.values()]
     report += [f"It searches {k}: point it at one of yours." for k in needs.knowledge]
     report += [f"Not in the pack: {x}" for x in pack.info.left_out]
     if added.triggers:

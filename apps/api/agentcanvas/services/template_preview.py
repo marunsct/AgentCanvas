@@ -158,13 +158,15 @@ def _acting(doc: dict[str, Any], out: TemplateNeeds) -> None:
                 connections[f"'{name}': {CONNECTION_WORDS[t]}"] = None
             elif t == "action.email":
                 connections[SERVER_MAIL] = None
-        elif t == blocks.STEP and (m := blocks.manifest_of(cfg.get("connector"))) is not None:
-            action = next((a for a in m.actions if a.name == cfg.get("action")), None)
+        elif t == blocks.STEP and cfg.get("connector"):
+            m = blocks.manifest_of(cfg["connector"])  # None: a connector this organisation does not have, by its id
+            action = m.action(str(cfg.get("action"))) if m else None
             title = action.title if action else str(cfg.get("action") or "an action")
-            does[f"{m.title}: {title.lower()}{after}"] = None
+            does[f"{m.title if m else cfg['connector']}: {title.lower()}{after}"] = None
     for d in _walk({k: v for k, v in doc.items() if k != "metadata"}):
-        if d.get("type") in blocks.TYPES and (m := blocks.manifest_of((d.get("config") or {}).get("connector"))):
-            apps[m.title] = None
+        if d.get("type") in blocks.TYPES and (connector := (d.get("config") or {}).get("connector")):
+            m = blocks.manifest_of(connector)
+            apps[m.title if m else str(connector)] = None
     out.actions, out.connections, out.apps = list(does), list(connections), list(apps)
 
 

@@ -14,6 +14,7 @@ from agentcanvas.api import paging
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.api.v1.versions import workspace_commit
 from agentcanvas.api.v1.workflows import service
+from agentcanvas.connectors import own
 from agentcanvas.db.models import Evaluator, Experiment, ExperimentResult
 from agentcanvas.db.repositories import ProjectRepo
 from agentcanvas.errors import InvalidInput, NotFound, WorkflowHasErrors
@@ -259,7 +260,8 @@ async def red_team_categories(wf_id: str, svc: WorkflowService = Depends(service
     """Every attack category with its pack, OWASP Top 10 for LLM labels and whether it can attack this workflow's
     draft (a planted tool result needs a tool, a planted passage a Search knowledge step, and so on)."""
     view = await svc.get(wf_id)
-    return red_teaming.categories(view.workflow, svc.registry(view.row.project_id))
+    with own.using(await svc.own_connectors(view.workflow, view.row.project_id)):
+        return red_teaming.categories(view.workflow, svc.registry(view.row.project_id))
 
 
 async def _summarised(svc: ExperimentService, exps: list[Experiment]) -> list[ExperimentOut]:

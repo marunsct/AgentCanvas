@@ -19,7 +19,7 @@ export interface ConnectorContext { connector?: string; action?: string }
 const context = (props: { registry: { formContext?: unknown } }): ConnectorContext =>
   ((props.registry.formContext ?? {}) as ConnectorContext);
 
-/** The app: the server's business apps, those switched off marked. */
+/** The app: the server's business apps and the organisation's own connectors, those switched off marked. */
 export function ConnectorWidget(props: WidgetProps) {
   const { id, value, onChange, disabled, readonly } = props;
   const list = useBusinessConnectors();
@@ -30,8 +30,8 @@ export function ConnectorWidget(props: WidgetProps) {
       <select id={id} value={typeof value === "string" ? value : ""} disabled={disabled || readonly} aria-label="app"
         className={known ? "" : "invalid"} onChange={(e) => onChange(e.target.value || undefined)}>
         <option value="">— choose an app —</option>
-        {!known && <option value={value as string}>{value as string} (not on this server)</option>}
-        {apps.map((c) => <option key={c.id} value={c.id}>{c.title}{c.org.enabled ? "" : " (not switched on)"}</option>)}
+        {!known && <option value={value as string}>{value as string} (not a connector of this server or your organisation)</option>}
+        {apps.map((c) => <option key={c.id} value={c.id}>{c.title}{c.custom ? " (your organisation's own)" : ""}{c.org.enabled ? "" : " (not switched on)"}</option>)}
       </select>
       {list.data && !list.data.enabled && <p className="small error-text">Business connectors are switched off on this server.</p>}
     </>

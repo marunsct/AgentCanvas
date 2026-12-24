@@ -16,6 +16,7 @@ from agentcanvas import agentspec, importers
 from agentcanvas.adapters import framework_adapter
 from agentcanvas.api.deps import CurrentUser, current_user, get_session, get_settings_dep, if_match
 from agentcanvas.api.v1.workspace import _off_loop
+from agentcanvas.connectors import own
 from agentcanvas.db.models import CostAlert, Run, SpendArchive, Thread, WorkflowRow
 from agentcanvas.db.retry import retrying
 from agentcanvas.errors import InvalidInput
@@ -527,4 +528,5 @@ async def refactor_inline(wf_id: str, body: InlineRequest, svc: WorkflowService 
 async def get_blast_radius(wf_id: str, svc: WorkflowService = Depends(service)) -> BlastRadius:
     """What each step can do to the outside world and whether a human gates it (FR-X-02)."""
     view = await svc.get(wf_id)
-    return blast_radius(view.workflow, svc.registry(view.row.project_id))
+    with own.using(await svc.own_connectors(view.workflow, view.row.project_id)):
+        return blast_radius(view.workflow, svc.registry(view.row.project_id))

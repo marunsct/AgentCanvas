@@ -5659,7 +5659,7 @@ export interface RunPolicyOut {
   blocked?: string[];
   /** []: every connector is approved */
   connectors: string[];
-  /** the connector gallery's and the business connectors' ids, to pick from */
+  /** the ids to pick from: the connector gallery's, the business connectors' and the organisation's own */
   gallery: string[];
   mode: "warn" | "block";
   /** []: every model is approved */
