@@ -10,8 +10,10 @@ run's start, its steps and its outcome, which arrive when it ends (OPS-2b stream
 
 **Workers.** Every server that runs runs (`all` and `worker`) runs `DispatchJob`: woken by the notice (LISTEN), or
 every `AGENTCANVAS_DISPATCH_POLL_S` when no notice came (a connection pooler in transaction mode drops them), it
-claims dispatched runs with a conditional UPDATE, so exactly one server takes each, highest priority then oldest
-first, and only as many as it has room for (`AGENTCANVAS_MAX_RUNS_PER_SERVER`). It runs each under the id its caller
+claims dispatched runs with a conditional UPDATE, so exactly one server takes each, in the run queue's fair order
+(`runtime/admission.py`, OPS-4: highest priority first, then round the projects, each one's oldest, then each one's
+second oldest, its runs going counting as its first turns, then oldest), and only as many as it has room for
+(`AGENTCANVAS_MAX_RUNS_PER_SERVER`). It runs each under the id its caller
 holds (`Runner.adopt`); what changes over time (the organisation suspended since, the project's secrets, the guards
 that apply) is read again there. A run that cannot start there ends `error` with the reason.
 
@@ -33,15 +35,17 @@ from typing import Any
 from sqlalchemy import func, or_, select, update
 
 from agentcanvas import observability
-from agentcanvas.db.models import InterruptTask, Run, Thread
+from agentcanvas.db.models import InterruptTask, Run, Thread, WorkflowRow
 from agentcanvas.errors import DomainError, Unavailable
 from agentcanvas.log import get_logger
+from agentcanvas.runtime.admission import _Queued, fair_order
 from agentcanvas.services.approvers import still_waits
 
 log = get_logger(__name__)
 
 CHANNEL = "agentcanvas_dispatch"  # Postgres NOTIFY channel: a run id (dispatched) or "stop" (a run was marked)
 BATCH = 50  # runs claimed in one round at most
+WINDOW = 1000  # dispatched runs a round shares out fairly (the head of the queue by priority, then age)
 # a run only its server's own limit holds back moves to a server with room after this many dispatch rounds of waiting
 MOVE_AFTER_POLLS = 5
 NOT_STARTED = "it could not start on a worker: {reason}; start the run again"
@@ -51,6 +55,36 @@ def unclaimed() -> tuple[Any, ...]:
     """A dispatched run no server took yet: `running` (its conversation is taken) and waiting for a hand-over. Runs a
     restart handed over are `interrupted` instead (services/redeploy.py)."""
     return (Run.status == "running", Run.handover.is_(True))
+
+
+async def next_runs(s: Any, n: int) -> list[str]:
+    """The `n` dispatched runs to take next, in the run queue's fair order (`fair_order`, as the admission queue
+    gives slots): highest priority, then round the projects (each one's runs going count as its first turns), then
+    oldest. Only the first `WINDOW` by priority and age are shared out."""
+    age = func.coalesce(Run.queue_key, Run.id)
+    q = (
+        select(Run.id, Run.priority, age, WorkflowRow.project_id, Thread.deployment_id)
+        .join(Thread, Thread.id == Run.thread_id)
+        .join(WorkflowRow, WorkflowRow.id == Thread.workflow_id)
+        .where(*unclaimed(), Run.stop_requested.is_(False))
+        .order_by(Run.priority.desc(), age, Run.id)
+        .limit(WINDOW)
+    )
+    queue = [_Queued(r[0], r[1] or 0, r[2], r[3], r[4]) for r in (await s.execute(q)).all()]
+    projects = sorted({x.project_id for x in queue if x.project_id})
+    going = (
+        select(WorkflowRow.project_id, func.count())
+        .select_from(Run)
+        .join(Thread, Thread.id == Run.thread_id)
+        .join(WorkflowRow, WorkflowRow.id == Thread.workflow_id)
+        .where(
+            Run.status == "running", Run.handover.is_(False), Run.queued.is_(False),
+            WorkflowRow.project_id.in_(projects),
+        )
+        .group_by(WorkflowRow.project_id)
+    )  # fmt: skip
+    running: dict[str | None, int] = {pid: n for pid, n in (await s.execute(going)).all()} if projects else {}
+    return [x.run_id for x in fair_order(queue, running)][:n]
 
 
 async def notify(s: Any, payload: str) -> None:
@@ -203,9 +237,7 @@ class DispatchJob:
         if self.runner.draining or room == 0:
             return taken
         async with self.db.sessionmaker() as s:
-            order = (Run.priority.desc(), func.coalesce(Run.queue_key, Run.id), Run.id)
-            q = select(Run.id).where(*unclaimed(), Run.stop_requested.is_(False)).order_by(*order)
-            ids = list((await s.scalars(q.limit(min(room or BATCH, BATCH)))).all())
+            ids = await next_runs(s, min(room or BATCH, BATCH))
             await s.commit()
         for run_id in ids:
             if self.runner.draining or self.runner.room() == 0:
