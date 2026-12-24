@@ -30,7 +30,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import select, text
+from sqlalchemy import text
 from sqlalchemy.engine import make_url
 
 from agentcanvas.ops import archive
@@ -86,19 +86,28 @@ def dump_database(url: str, out: Path) -> str:
     return "postgresql"
 
 
-async def facts(db: Any) -> dict[str, Any]:
-    """The database revision and the keys its data keys need (ids only)."""
-    from agentcanvas.db.models import OrgDataKey, Project
+async def facts(db: Any, *, heads: bool) -> dict[str, Any]:
+    """The database revision, the keys its data keys need (ids only) and, with `heads`, each project's published
+    workspace commit. Read with plain SQL, each on its own: a pre-upgrade backup runs this release's code on the
+    previous release's database, which may lack a column."""
 
-    async with db.sessionmaker() as s:
-        revision = (await s.execute(text("SELECT version_num FROM alembic_version"))).scalars().first() or ""
-        rows = (await s.execute(select(OrgDataKey.master_key_id, OrgDataKey.master_spec))).all()
-        heads = dict((await s.execute(select(Project.id, Project.workspace_head))).all())
+    async def rows(sql: str) -> list[Any]:
+        try:
+            async with db.sessionmaker() as s:
+                return list((await s.execute(text(sql))).all())
+        except Exception:  # noqa: BLE001 - an older schema: what it lacks was not there to back up
+            return []
+
+    revision = next((r[0] for r in await rows("SELECT version_num FROM alembic_version")), "")
+    keys = await rows("SELECT master_key_id, master_spec FROM org_data_key")
+    if not keys:
+        keys = [(r[0], None) for r in await rows("SELECT master_key_id FROM org_data_key")]
+    found = await rows("SELECT id, workspace_head FROM project WHERE workspace_head IS NOT NULL") if heads else []
     return {
         "revision": revision,
-        "wrapped_by": sorted({r[0] for r in rows if not r[1]}),
-        "own_keys": sorted({r[1] for r in rows if r[1]}),
-        "heads": {p: h for p, h in heads.items() if h},
+        "wrapped_by": sorted({r[0] for r in keys if not r[1]}),
+        "own_keys": sorted({r[1] for r in keys if r[1]}),
+        "heads": {r[0]: r[1] for r in found},
     }
 
 
@@ -123,7 +132,7 @@ async def run(
                 kind = "sqlite" if url.startswith("sqlite") else "postgresql"
             else:
                 kind = await asyncio.to_thread(dump_database, url, dump_file)
-            known = await facts(db)
+            known = await facts(db, heads=settings.workspace_storage == "object")
             ws_file = work / f"{name}{WORKSPACES}"
             if settings.workspace_storage == "object":
                 store = blob.from_settings(settings)
