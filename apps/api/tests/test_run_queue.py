@@ -552,8 +552,12 @@ async def test_operators_can_see_the_queue(app, api_client, limited):
     assert (await api_client.get(f"/v1/runs/{second}")).json()["queued"] is False
 
     timeouts = sample("agentcanvas_run_queue_timeouts_total")
-    runner.admission.max_wait_s = 0.2
     third = await _start_slow(app, api_client, limited)
+    for _ in range(200):  # "running" also while it waits: only a run that holds the slot keeps the next one out
+        if (await run_row(app, third)).queued is False:
+            break
+        await asyncio.sleep(0.05)
+    runner.admission.max_wait_s = 0.2  # now, or a slow machine lets the third give up and the fourth has its slot
     fourth = await _start(api_client, limited, 0)
     assert (await asyncio.wait_for(runner.wait(fourth), 10)).status == "error"
     assert sample("agentcanvas_run_queue_timeouts_total") == timeouts + 1

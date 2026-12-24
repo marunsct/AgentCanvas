@@ -58,6 +58,12 @@ LOG = [
 ]  # fmt: skip
 
 
+@pytest.fixture(autouse=True)
+def elsewhere(tmp_path, monkeypatch):
+    """The doctor makes the folders the settings name: the planted ones are relative, and landed in the repository."""
+    monkeypatch.chdir(tmp_path)
+
+
 @pytest.fixture
 def world() -> httpx.MockTransport:
     def answer(request: httpx.Request) -> httpx.Response:

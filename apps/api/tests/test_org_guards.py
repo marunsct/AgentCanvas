@@ -421,7 +421,8 @@ async def test_a_plain_yes_needs_no_guard_and_an_edit_is_checked(app, api_client
         return last["threadId"], last["interrupts"][0]
 
     thread, asked = await paused()
-    assert "0958" not in json.dumps(asked) and "[REDACTED_PHONE]" in json.dumps(asked["payload"])
+    told = json.dumps({k: v for k, v in asked.items() if k != "id"})  # the id is random hex: it may hold any digits
+    assert "0958" not in told and "[REDACTED_PHONE]" in json.dumps(asked["payload"])
     bad = await api_client.post(f"/v1/threads/{thread}/resume",
                                 json={"value": {"approved": True, "value": "ask ada@example.com"}})  # fmt: skip
     assert bad.status_code == 422 and "'In'" in bad.json()["detail"], bad.text
