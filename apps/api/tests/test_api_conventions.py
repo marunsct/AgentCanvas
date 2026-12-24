@@ -114,6 +114,8 @@ KEYED = {
     ("post", "/v1/workflows/{wf_id}/publish"),
     ("post", "/v1/workflows/{wf_id}/promote"),
     ("post", "/v1/deployments/{dep_id}/rollback"),
+    ("post", "/v1/projects/{project_id}/manifest/apply"),
+    ("post", "/v1/projects/import"),
 }
 # the calls counted against a deployment's or a webhook's rate limit
 COUNTED_PREFIXES = ("/v1/deployments/{dep_id}/runs", "/v1/deployments/{dep_id}/threads", "/v1/hooks/")

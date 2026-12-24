@@ -38,6 +38,7 @@ from agentcanvas.api.v1 import (
     guide,
     knowledge,
     live,
+    manifest,
     matura,
     mcp_registry,
     memory,
@@ -92,6 +93,7 @@ signed_in.include_router(connections.router)
 signed_in.include_router(connectors.router)
 signed_in.include_router(tokens.router)
 signed_in.include_router(service_accounts.router)  # identities that are not people (SEC-5)
+signed_in.include_router(manifest.router)  # projects as code (DEV-5): before projects, for /projects/import
 signed_in.include_router(projects.router)
 signed_in.include_router(live.router)
 signed_in.include_router(model_choices.router)
