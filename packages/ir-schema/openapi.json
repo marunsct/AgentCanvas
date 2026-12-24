@@ -76961,7 +76961,7 @@
     },
     "/v1/workflows/{wf_id}/export.zip": {
       "get": {
-        "description": "The workflow (draft, or `?version=`) as a deployable project of its framework (or `?framework=`), with the\ndeploy kit for `target` when it is a LangGraph service.",
+        "description": "The workflow (draft, or `?version=`) as a deployable project of its framework (or `?framework=`), with the\ndeploy kit for `target` (every framework but the Echo demo engine; M6-T2/T3, S16, DEV-11).",
         "operationId": "export_zip_v1_workflows__wf_id__export_zip_get",
         "parameters": [
           {
@@ -77082,7 +77082,7 @@
     },
     "/v1/workflows/{wf_id}/export/plan": {
       "get": {
-        "description": "What deploying the export to `target` will need, before downloading it.",
+        "description": "What deploying the export to `target` will need, before downloading it (S16; every framework's, DEV-11).",
         "operationId": "export_plan_v1_workflows__wf_id__export_plan_get",
         "parameters": [
           {

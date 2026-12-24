@@ -32,11 +32,24 @@ Or call `GET /v1/workflows/{id}/export.zip?target=<target>&version=<x.y.z>`, and
 A database is needed when the workflow pauses for people (approvals, questions), keeps memories, or continues chats
 across messages. Without one, the service keeps conversations in a SQLite file on one machine.
 
-A workflow on another framework (OpenAI Agents SDK, CrewAI, Google ADK, Pydantic AI, Agno, Microsoft Agent
-Framework, Strands, LlamaIndex or Mastra) exports as a project of that framework instead (the targets above are for
-LangGraph workflows): the generated flow, a command-line runner and offline tests. **Framework** in the export dialog
-can also write the same workflow for another installed framework; see
-[Export for any framework](frameworks.md#what-each-framework-can-do).
+Every framework gets these targets. A workflow on another framework (OpenAI Agents SDK, CrewAI, Google ADK, Pydantic
+AI, Agno, Microsoft Agent Framework, Strands, LlamaIndex or Mastra) exports as a project of that framework: the
+generated flow, a command-line runner and offline tests, and with them the same service, deploy files, guides,
+`make doctor` and `make smoke` as a LangGraph export. **Framework** in the export dialog can also write the same
+workflow for another installed framework; see [Export for any framework](frameworks.md#what-each-framework-can-do).
+
+How the service differs by framework:
+
+| Framework | The service | Where a paused run waits |
+|---|---|---|
+| LangGraph | `src/<name>/app.py` (FastAPI) | Postgres (`DATABASE_URL`), else a SQLite file |
+| OpenAI Agents SDK, CrewAI, Google ADK, Pydantic AI, Agno, Microsoft Agent Framework, Strands, LlamaIndex | `src/<name>/app.py` (FastAPI) | Postgres (`DATABASE_URL`), else files in `RUNS_DIR` |
+| Mastra | `src/server.ts` on Node.js 22.18 or later, no extra packages | files in `RUNS_DIR`, so the deploy files run one copy of the service |
+
+A flow of another framework starts afresh on each run: a thread is one run and its pauses, and a new run on a thread
+that waits for an answer is refused until `/resume` answers it. Its `DEMO_MODE` scripts one reply per model block
+(a value the step's schema accepts when the step has a typed answer), and `make doctor ARGS=--live` calls each model
+block's OpenAI-compatible address. A Mastra export keeps its doctor, smoke and settings in `kit/`.
 
 ## Take one AI agent to Claude Managed Agents
 
@@ -175,7 +188,7 @@ the agent's settings instead (see [Choosing a framework](frameworks.md#design-an
 | `docs/1-PREREQUISITES.md` … `4-VERIFY-AND-OPERATE.md` | The four guides: what you need, setup, deploy, then check, scale, upgrade, roll back, back up and rotate keys |
 | `Makefile` | `make doctor`, `setup`, `test`, `gate`, `run`, `deploy`, `smoke`, `logs` |
 | `.env.example` | Every setting, each with where to get it |
-| `src/<name>/app.py` | The service (below) |
+| `src/<name>/app.py` (Mastra: `src/server.ts`) | The service (below) |
 | `deploy/<target>/` | Deploy files for the target you chose, and only those |
 | `Dockerfile` | Port 8000, a non-root user, a health check, pinned base images |
 | `tests/` | The saved test cases (with scripted model replies) and the service's own tests, all offline |
@@ -232,7 +245,7 @@ only the base URL and the key:
 | `POST /v1/deployments/<name>/runs/stream` | The same run as Server-Sent Events |
 | `POST /v1/deployments/<name>/threads/<id>/resume` | Answers an approval or a question: `{"value": ..., "interrupt_id": ...}`. The id may be left out while one pause waits; with several waiting (steps on parallel branches) the call is refused with `409` |
 | `POST /v1/deployments/<name>/runs/<id>/feedback` | A thumbs up or down (logged, and written to `FEEDBACK_FILE` if set) |
-| `GET /healthz`, `GET /docs` | Health and the interactive API page |
+| `GET /healthz`, `GET /docs` | Health and the interactive API page (a Mastra service has no `/docs`) |
 
 Every call except `/healthz` and `/docs` needs `Authorization: Bearer <key>`, one of the comma-separated
 `API_KEYS`. `<name>` can be anything. The MCP and A2A addresses of an AgentCanvas deployment
