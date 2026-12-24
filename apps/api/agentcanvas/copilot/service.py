@@ -35,6 +35,7 @@ from agentcanvas.copilot.tools import (
 )
 from agentcanvas.ids import new_id
 from agentcanvas.ir.models import Workflow
+from agentcanvas.model_errors import safe_failure
 from agentcanvas.registry import adapters as adapter_manifests
 from agentcanvas.registry import billed_tokens
 
@@ -197,6 +198,55 @@ def context_window(model: ResolvedModel, registry: Any) -> int:
     return model.context_tokens or DEFAULT_WINDOW
 
 
+def is_local(model: ResolvedModel, registry: Any) -> bool:
+    """A model on this machine or network: its server queues requests, so a call may wait long for its turn."""
+    provider = registry.provider(model.model.partition(":")[0]) if registry is not None else None
+    base_url = model.config.get("base_url")
+    return bool(provider and provider.local) or (isinstance(base_url, str) and local_address(base_url))
+
+
+def call_limit(model: ResolvedModel, registry: Any) -> float:
+    """How long one model call may take, in seconds: a local server's queue gets much longer than a cloud model."""
+    return LOCAL_CALL_TIMEOUT_S if is_local(model, registry) else CALL_TIMEOUT_S
+
+
+def late(limit: float, local: bool) -> str:
+    """What the person is told when a model call did not answer within `limit` seconds."""
+    minutes = f"{limit / 60:g} minute{'s' if limit != 60 else ''}"
+    if local:
+        return (
+            f"the model did not answer within {minutes}; a local server may still be busy with other requests: "
+            "try again in a while"
+        )
+    return f"the model did not answer within {minutes}; try again, or choose another model"
+
+
+SMALL_WINDOW = 16_000  # tokens: the instructions, the slim guide and the tools alone fill most of such a window
+
+
+def window_problem(window: int) -> str | None:
+    """Why the Copilot cannot work in a model's context window, said before any call (None: it fits). At 16k
+    tokens or less the fixed part of every turn leaves no room for the workflow, the conversation and the answer,
+    and a local server cuts what does not fit without saying so."""
+    if window > SMALL_WINDOW:
+        return None
+    return (
+        f"the Copilot's model has a context window of about {window:,} tokens, too small for the Copilot's "
+        "instructions and tools: choose a model with a larger window, or for a local model raise its context size "
+        "on the server and in Copilot settings (32,000 tokens or more)"
+    )
+
+
+def sized(model: ResolvedModel, registry: Any) -> ResolvedModel:
+    """The model with the context window the Copilot fits its requests into asked of an Ollama server (`num_ctx`):
+    Ollama otherwise serves its own default of a few thousand tokens and silently drops the start of a longer
+    request (the guide and the instructions). Other providers serve their whole window; a setting of the
+    model's own is kept."""
+    if model.model.partition(":")[0] != "ollama" or "num_ctx" in model.config:
+        return model
+    return model.model_copy(update={"config": {**model.config, "num_ctx": context_window(model, registry)}})
+
+
 @dataclass(frozen=True)
 class Budget:
     """How much of the model's context window each part of a turn may take, in characters. A 32k local model gets
@@ -276,6 +326,7 @@ class CopilotTurn:
         project_notes: str = "",
         saved: Any = None,
     ):
+        model = sized(model, ctx.registry)  # an Ollama server is asked for the window the turn is fitted to
         self.models, self.resources, self.model, self.pack, self.ctx = models, resources, model, pack, ctx
         self.history, self.proposals, self.usage = history, proposals, usage
         self.token_cap, self.base_version, self.project_notes = token_cap, base_version, project_notes
@@ -289,10 +340,7 @@ class CopilotTurn:
         self._start = 0  # where this turn's own messages (model replies, tool results) start
         self._partial = ""  # the text of the reply being written, kept if the person stops the turn
         self._on_text: Callable[[str], None] = lambda piece: None
-        provider = ctx.registry.provider(model.model.partition(":")[0]) if ctx.registry is not None else None
-        base_url = model.config.get("base_url")
-        # a model on this machine or network: its server queues requests, so a call may wait long for its turn
-        self.local = bool(provider and provider.local) or (isinstance(base_url, str) and local_address(base_url))
+        self.local = is_local(model, ctx.registry)  # its server queues requests: a call may wait long for its turn
 
     def _context(self, mode: Mode) -> str:
         """Per-turn facts: the workflow as data, its problems, the brief and the earlier proposals' outcomes."""
@@ -346,7 +394,22 @@ class CopilotTurn:
     def _over_cap(self) -> bool:
         return billed_tokens(self.usage) >= self.token_cap
 
+    def refused(self) -> list[dict[str, Any]] | None:
+        """The turn's events when the model's window cannot hold a turn: said at once, no model call made."""
+        problem = window_problem(self.budget.window)
+        if problem is None:
+            return None
+        return [
+            {"type": "start", "model": self.model.model, "origin": self.model.origin},
+            {"type": "error", "message": problem},
+            {"type": "done", "usage": dict(self.usage), "cap": self.token_cap},
+        ]
+
     async def run(self, text: str, mode: Mode) -> AsyncIterator[dict[str, Any]]:
+        if (events := self.refused()) is not None:
+            for event in events:
+                yield event
+            return
         allowed = list(TOOLS) if mode == "build" else READ_ONLY
         tools = [TOOLS[n].spec() for n in allowed]
         messages = self._messages(text, mode)
@@ -469,8 +532,8 @@ class CopilotTurn:
             }
         except CallTimeout as exc:
             yield {"type": "error", "message": str(exc)}
-        except Exception as exc:  # noqa: BLE001 - a provider error ends the turn with a readable message
-            yield {"type": "error", "message": f"the model call failed: {type(exc).__name__}: {exc}"[:MAX_ERROR]}
+        except Exception as exc:  # noqa: BLE001 - a provider error ends the turn with a plain message (the log has it)
+            yield {"type": "error", "message": safe_failure(exc, where="copilot", model=self.model.model)}
 
     async def _streamed(self, call: Awaitable[dict[str, Any]]) -> AsyncIterator[str | dict[str, Any]]:
         """The text of a model call as it is written (str pieces), then its reply (a dict). Stopped (the person
@@ -538,13 +601,7 @@ class CopilotTurn:
             except TimeoutError:
                 if self.local or self._partial or attempt == 2:
                     break
-        minutes = f"{limit / 60:g} minute{'s' if limit != 60 else ''}"
-        if self.local:
-            raise CallTimeout(
-                f"the model did not answer within {minutes}; a local server may still be busy with other requests: "
-                "try again in a while"
-            )
-        raise CallTimeout(f"the model did not answer within {minutes}; try again, or choose another model")
+        raise CallTimeout(late(limit, self.local))
 
     def _heard(self, piece: str) -> None:
         self._partial += piece

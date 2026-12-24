@@ -67,6 +67,31 @@ async def test_a_file_that_changed_since_leaves_the_workflow_and_the_proposal_as
     assert r.status_code == 200 and await state(api_client, wf_id) == (2, "accepted", 1)
 
 
+async def test_a_draft_that_cannot_be_saved_puts_the_written_files_back(app, api_client, monkeypatch):
+    """AIQ-12: the files are written before the draft is saved; a save that failed then (another writer won the
+    version, a database error) left them in the workspace while the canvas and the proposal stayed as they were."""
+    from agentcanvas.db.repositories import WorkflowRepo
+    from agentcanvas.errors import Conflict
+
+    wf_id, proposal, path = await propose(app, api_client)
+    ws = app.state.projects.workspace("prj_default")
+    ws.write("scripts/keep.py", "K = 1\n", "a person's own file")
+
+    async def lost(*a, **kw):
+        raise Conflict("workflow was modified by someone else; reload and retry")
+
+    monkeypatch.setattr(WorkflowRepo, "save_ir", lost)
+    url = f"/v1/workflows/{wf_id}/copilot/proposals/{proposal['id']}/accept"
+    r = await api_client.post(url, json={}, headers={"If-Match": "1"})
+    assert r.status_code == 409, r.text
+    monkeypatch.undo()
+    assert not (ws.root / path).exists()  # the new file is gone again
+    assert (ws.root / "scripts/keep.py").read_text() == "K = 1\n"
+    assert await state(api_client, wf_id) == (1, "pending", 0)
+    r = await api_client.post(url, json={}, headers={"If-Match": "1"})  # and Accept works when tried again
+    assert r.status_code == 200 and (ws.root / path).read_text() == "X = 1\n"
+
+
 async def test_a_draft_changed_elsewhere_is_refused_without_saving_anything(app, api_client):
     wf_id, proposal, _ = await propose(app, api_client, files=False)
     rename = [{"op": "UpdateMeta", "name": "Renamed in another tab"}]

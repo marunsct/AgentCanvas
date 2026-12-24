@@ -379,9 +379,11 @@ class AgentSpecImported(WorkflowOut):
 
 @router.get("/workflows/{wf_id}/agent-spec", response_model=AgentSpecExport)
 async def export_agent_spec(wf_id: str, svc: WorkflowService = Depends(service)) -> AgentSpecExport:
-    """The workflow as an Open Agent Spec flow, with what Agent Spec cannot express."""
+    """The workflow as an Open Agent Spec flow, with what Agent Spec cannot express. A model block that follows the
+    project's model exports with that model, as the other exports do."""
     view = await svc.get(wf_id)
-    spec, report = agentspec.export_flow(view.workflow, view.row.layout)
+    wf = await svc.for_export(view.workflow, view.row.project_id)
+    spec, report = agentspec.export_flow(wf, view.row.layout)
     return AgentSpecExport(spec=spec, report=report)
 
 

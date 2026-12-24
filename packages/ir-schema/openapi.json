@@ -71517,7 +71517,7 @@
     },
     "/v1/workflows/{wf_id}/agent-spec": {
       "get": {
-        "description": "The workflow as an Open Agent Spec flow, with what Agent Spec cannot express.",
+        "description": "The workflow as an Open Agent Spec flow, with what Agent Spec cannot express. A model block that follows the\nproject's model exports with that model, as the other exports do.",
         "operationId": "export_agent_spec_v1_workflows__wf_id__agent_spec_get",
         "parameters": [
           {
@@ -71593,7 +71593,7 @@
     },
     "/v1/workflows/{wf_id}/agents/{node_id}/code": {
       "get": {
-        "description": "An Agent block as a native agent for `framework` (default: the block's engine): the code that runs.",
+        "description": "An Agent block as a native agent for `framework` (default: the block's engine): the code that runs, with the\nproject's model where the block's model follows it (as the export).",
         "operationId": "agent_code_v1_workflows__wf_id__agents__node_id__code_get",
         "parameters": [
           {

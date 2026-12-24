@@ -78,5 +78,13 @@ describe("reviewing a proposal", () => {
     expect(lineDiff("a\nb\nc", "a\nB\nc\nd")).toEqual([
       { kind: " ", text: "a" }, { kind: "-", text: "b" }, { kind: "+", text: "B" }, { kind: " ", text: "c" }, { kind: "+", text: "d" },
     ]);
+    expect(lineDiff("a\nb", "a\nb\n")).toEqual([{ kind: " ", text: "a" }, { kind: " ", text: "b" }, { kind: "+", text: "" }]);
+  });
+
+  it("diffs a long file with a small change instead of showing it whole (AIQ-12)", () => {
+    const before = Array.from({ length: 5_000 }, (_, i) => `x = ${i}`).join("\n");
+    const lines = lineDiff(before, before.replace("x = 2500\n", "x = 'changed'\n"));
+    expect(lines).not.toBeNull();
+    expect(lines!.filter((l) => l.kind !== " ").map((l) => `${l.kind}${l.text}`)).toEqual(["-x = 2500", "+x = 'changed'"]);
   });
 });

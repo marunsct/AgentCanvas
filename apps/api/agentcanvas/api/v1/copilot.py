@@ -15,7 +15,7 @@ import hashlib
 import json
 import re
 from collections import OrderedDict
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
@@ -33,11 +33,12 @@ from agentcanvas.api.v1.runs import _context as run_context
 from agentcanvas.api.v1.workflows import CommandResult
 from agentcanvas.api.v1.workflows import _out as _workflow_out
 from agentcanvas.api.v1.workspace import _off_loop
+from agentcanvas.copilot import service as copilot_service
 from agentcanvas.copilot import settings as copilot_settings
 from agentcanvas.copilot.ask_runs import ask_runs
 from agentcanvas.copilot.pack import Pack, build_pack
 from agentcanvas.copilot.runs import RunAccess, RunFinder
-from agentcanvas.copilot.service import CopilotTurn, diff
+from agentcanvas.copilot.service import CopilotTurn, context_window, diff, sized, window_problem
 from agentcanvas.copilot.settings import CopilotSettings, ResolvedModel
 from agentcanvas.copilot.tools import ToolContext, carry_pending
 from agentcanvas.db.models import CopilotConversation, TestCase, WorkflowRow
@@ -47,6 +48,7 @@ from agentcanvas.ids import new_id
 from agentcanvas.ir.commands import CommandError, apply_batch, parse_commands
 from agentcanvas.ir.models import Workflow
 from agentcanvas.log import get_logger
+from agentcanvas.model_errors import safe_failure
 from agentcanvas.observability import counted_stream
 from agentcanvas.registry import ModelOverlay, Registry, billed_tokens, default_registry, use_models
 from agentcanvas.runtime.runner import tokens_of, usage_cost
@@ -219,12 +221,13 @@ async def get_conversation(
     project = await ProjectRepo(session).require(view.row.project_id)
     cs = copilot_settings.load(project.settings)
     conv = await _conversation(session, wf_id, user.id)
+    registry = svc.registry(view.row.project_id) or default_registry()
     try:
         m = await _model(svc, view, project.settings or {}, cs, override=conv.model if conv else None)
-        model = ModelInfoOut(model=m.model, origin=m.origin)
+        # a window too small for a turn is said before the person types (the turn refuses it too)
+        model = ModelInfoOut(model=m.model, origin=m.origin, problem=window_problem(context_window(m, registry)))
     except InvalidInput as exc:
         model = ModelInfoOut(problem=str(exc))
-    registry = svc.registry(view.row.project_id) or default_registry()
     return ConversationOut(
         id=conv.id if conv else None,
         enabled=cs.enabled,
@@ -395,13 +398,17 @@ async def _start_turn(
             out = await _checklist(request, s, settings, wf_id, await _email(s, user))
         return out.model_dump(mode="json")
 
+    async def exported(wf: Workflow) -> Workflow:  # the stream outlives this request's session
+        async with db.sessionmaker() as s:
+            return await WorkflowService(s, settings, request.app.state.projects.registry).for_export(wf, project_id)
+
     await remote.fresh(project_id)  # the Copilot reads the workspace's code
     ctx = ToolContext(
         workflow=view.workflow, registry=registry, templates=templates, validate=validate, brief=conv.brief,
         runs=runs, run_finder=RunFinder(request.app.state.run_search, project_id),
         secret_names=sorted(request.app.state.projects.secrets.get(project_id, {})),
         allow_real_runs=body.allow_real_runs, workspace=request.app.state.projects.workspace(project_id),
-        knowledge=knowledge_bases, go_live=go_live_list,
+        knowledge=knowledge_bases, go_live=go_live_list, exported=exported,
     )  # fmt: skip
     carry_pending(ctx, list(conv.proposals or []))
     factory = getattr(request.app.state, "resources_factory", None)
@@ -516,7 +523,7 @@ async def _start_turn(
         except Exception as exc:  # the stream still ends with `error` and `done`, never just stops
             if done:
                 raise
-            failed = {"type": "error", "message": f"the Copilot failed: {type(exc).__name__}: {exc}"[:300]}
+            failed = {"type": "error", "message": safe_failure(exc, where="copilot", prefix="the Copilot failed")}
             yield f"data: {json.dumps(failed)}\n\n"
             yield f"data: {json.dumps({'type': 'done', 'usage': dict(turn.usage), 'cap': turn.token_cap})}\n\n"
         finally:
@@ -578,7 +585,10 @@ async def decide_proposal(
         kept_tests, kept_files = _kept(match, body)
         await _check_files(request, session, wf_id, kept_files)
         await _save_extras(session, wf_id, match, kept_tests, body.notes, user)
-        await _write_files(request, session, wf_id, match, kept_files, user)
+        undo = await _write_files(request, session, wf_id, match, kept_files, user)
+        async with _undone_on_failure(undo):
+            await session.commit()
+        return Response(status_code=204)
     await session.commit()
     return Response(status_code=204)
 
@@ -645,14 +655,26 @@ async def accept_proposal(
     _decide(match, decision, user)
     conv.proposals = proposals
     await _save_extras(session, wf_id, match, kept_tests, body.notes, user)
-    await _write_files(request, session, wf_id, match, kept_files, user)  # the last step that can fail before saving
-    if new is not None:
-        view = await svc._save(wf_id, new, version)  # commits everything above with it
-        response.headers["ETag"] = f'"{view.row.version}"'
-        result = CommandResult(**_workflow_out(view).model_dump(), inverse=inverse)
-    else:
-        await session.commit()
+    undo = await _write_files(request, session, wf_id, match, kept_files, user)
+    async with _undone_on_failure(undo):  # saving the draft fails: the files written go back as they were
+        if new is not None:
+            view = await svc._save(wf_id, new, version)  # commits everything above with it
+            response.headers["ETag"] = f'"{view.row.version}"'
+            result = CommandResult(**_workflow_out(view).model_dump(), inverse=inverse)
+        else:
+            await session.commit()
     return AcceptOut(workflow=result)
+
+
+@contextlib.asynccontextmanager
+async def _undone_on_failure(undo: Callable[[], Awaitable[None]]) -> AsyncIterator[None]:
+    """What follows the file writes (the draft's save, the commit) fails: the files are put back, so an accept is
+    all or nothing, its workspace files included."""
+    try:
+        yield
+    except BaseException:
+        await asyncio.shield(undo())
+        raise
 
 
 async def _open_proposal(
@@ -738,28 +760,35 @@ async def _write_files(
     match: dict[str, Any],
     files: list[dict[str, Any]],
     user: CurrentUser,
-) -> None:
+) -> Callable[[], Awaitable[None]]:
     """One commit per file, credited to the person who accepted. A write that fails puts back the files already
-    written (as the proposal found them), so nothing is half done."""
-    if not files:
-        return
-    row = await WorkflowRepo(session).require(wf_id)
-    ws = request.app.state.projects.workspace(row.project_id)
-    who = user.email or user.id
+    written (as the proposal found them), so nothing is half done. Returns what puts them all back, for a failure
+    after the writes (saving the draft)."""
     written: list[dict[str, Any]] = []
-    try:
-        for f in files:
-            message = f"Copilot: {match.get('summary') or 'change'} ({f['path']}, accepted by {who})"[:300]
-            await _off_loop(ws, lambda f=f, message=message: ws.write(f["path"], f["content"], message))
-            written.append(f)
-    except Exception:
+
+    async def undo() -> None:
         for f in reversed(written):
             with contextlib.suppress(Exception):
                 if f.get("before") is None:
                     await _off_loop(ws, lambda f=f: ws.delete(f["path"]))
                 else:
                     await _off_loop(ws, lambda f=f: ws.write(f["path"], f["before"], f"Copilot: undo {f['path']}"))
+        written.clear()
+
+    if not files:
+        return undo
+    row = await WorkflowRepo(session).require(wf_id)
+    ws = request.app.state.projects.workspace(row.project_id)
+    who = user.email or user.id
+    try:
+        for f in files:
+            message = f"Copilot: {match.get('summary') or 'change'} ({f['path']}, accepted by {who})"[:300]
+            await _off_loop(ws, lambda f=f, message=message: ws.write(f["path"], f["content"], message))
+            written.append(f)
+    except Exception:
+        await undo()
         raise
+    return undo
 
 
 async def _save_extras(
@@ -1120,6 +1149,9 @@ async def code_help(
     caps = request.app.state.spend_caps
     await caps.refuse(view.row.project_id)
     model = await _model(svc, view, project.settings or {}, cs, "ask" if body.action == "explain" else "build")
+    registry = svc.registry(view.row.project_id) or default_registry()
+    model = sized(model, registry)  # Ollama: the whole window
+    limit, local = copilot_service.call_limit(model, registry), copilot_service.is_local(model, registry)
     overlay = await _pricing(request, svc, view.row.project_id, model.model)
     factory = getattr(request.app.state, "resources_factory", None)
     resources = (
@@ -1130,11 +1162,16 @@ async def code_help(
     usage: dict[str, int] = {}
     try:
         with use_models(overlay):
-            reply = await request.app.state.models.chat(
-                resources, model.model, code_prompt(body), [], usage=usage, config=model.config
+            reply = await asyncio.wait_for(
+                request.app.state.models.chat(
+                    resources, model.model, code_prompt(body), [], usage=usage, config=model.config
+                ),
+                limit,
             )
+    except TimeoutError as exc:  # a model that never answers no longer holds the request (and a worker) for ever
+        raise InvalidInput(copilot_service.late(limit, local)) from exc
     except Exception as exc:
-        raise InvalidInput(f"the model call failed: {type(exc).__name__}: {exc}"[:500]) from exc
+        raise InvalidInput(safe_failure(exc, where="code_help", model=model.model)) from exc
     finally:  # a failed call may have used tokens too
         if usage:
             cost = usage_cost(model.model, usage, overlay)
@@ -1201,6 +1238,7 @@ async def ask_about_runs(
         raise InvalidInput(
             "the Copilot needs a model: finish first-run setup or choose one in the project's Copilot settings"
         ) from None
+    model = sized(model, registry)  # Ollama: the whole window
     overlay = await _pricing(request, svc, project_id, model.model)
     await session.commit()  # no transaction held open while the model answers
     factory = getattr(request.app.state, "resources_factory", None)
@@ -1213,7 +1251,8 @@ async def ask_about_runs(
         with use_models(overlay):
             out = await ask_runs(
                 request.app.state.models, resources, model, finder, body.question.strip(), usage=usage,
-                token_cap=cs.token_cap, workflow=workflow,
+                token_cap=cs.token_cap, workflow=workflow, timeout=copilot_service.call_limit(model, registry),
+                local=copilot_service.is_local(model, registry),
             )  # fmt: skip
     finally:  # a failed call may have used tokens too
         cost = usage_cost(model.model, usage, overlay) if usage else None

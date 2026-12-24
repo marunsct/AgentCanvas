@@ -1,7 +1,7 @@
 /** Copilot help in the code editor (S17): write code from a description, explain it, or fix it. The answer comes
  * back as a diff to accept or reject; accepting puts it in the editor as an unsaved (undoable) change. */
 import { useMutation } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { apiFetch } from "../api/client";
 import type { CodeHelpOut } from "../api/generated";
 import { can } from "../api/session";
@@ -21,6 +21,8 @@ export function CodeHelp({ workflowId, path, content, diagnostics, selection, on
 }) {
   const [instruction, setInstruction] = useState("");
   const [answer, setAnswer] = useState<(CodeHelpOut & { action: Action; base: string }) | null>(null);
+  // once per answer, not on every keystroke in the editor beside it
+  const diff = useMemo(() => (answer?.code != null ? lineDiff(answer.base, answer.code) : null), [answer]);
   const ask = useMutation({
     mutationFn: (action: Action) =>
       apiFetch<CodeHelpOut>(`/workflows/${workflowId}/copilot/code`, {
@@ -63,7 +65,7 @@ export function CodeHelp({ workflowId, path, content, diagnostics, selection, on
           {answer.code !== null && (
             <>
               <pre className="code-diff" data-testid="code-diff" aria-label="proposed changes">
-                {lineDiff(answer.base, answer.code).map((l, i) => (
+                {(diff ?? []).map((l, i) => (
                   <div key={i} className={`diff-${l.kind}`}>{l.kind === "add" ? "+ " : l.kind === "del" ? "- " : "  "}{l.text}</div>
                 ))}
               </pre>

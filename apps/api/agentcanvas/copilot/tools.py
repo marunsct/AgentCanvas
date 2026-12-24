@@ -22,13 +22,13 @@ from agentcanvas import designs
 from agentcanvas.copilot import docs, rules, skillbook
 from agentcanvas.copilot.pack import block_summary
 from agentcanvas.copilot.runs import RunAccess, RunFinder
-from agentcanvas.ir.commands import Command, CommandError, CommandList, apply_batch, parse_commands
+from agentcanvas.ir.commands import Command, CommandError, CommandList, UpdateResource, apply_batch, parse_commands
 from agentcanvas.ir.models import Workflow
 from agentcanvas.registry import Registry
 from agentcanvas.registry import adapters as adapter_manifests
 from agentcanvas.services.knowledge import used_knowledge_bases
 from agentcanvas.services.testcases import Expect
-from agentcanvas.services.workflows import without_gallery
+from agentcanvas.services.workflows import PROJECT_MODEL, without_gallery
 from agentcanvas.validation import Diagnostic
 from agentcanvas.validation.blast import RISKY, stubbed_in_dry_run
 from agentcanvas.validation.help import diagnostic_help
@@ -58,6 +58,8 @@ class Proposal:
 
 KnowledgeLister = Callable[[], Awaitable[list[dict[str, Any]]]]
 GoLiveReader = Callable[[], Awaitable[dict[str, Any]]]  # the saved draft's Go-live checklist (services/go_live.py)
+# the workflow as an export gets it (`WorkflowService.for_export`): the project's model where a block follows it
+Exporter = Callable[[Workflow], Awaitable[Workflow]]
 
 
 @dataclass
@@ -78,6 +80,7 @@ class ToolContext:
     carried: dict[str, Any] | None = None  # the open proposal this turn started from: its id and what it added
     knowledge: KnowledgeLister | None = None  # the project's knowledge bases: names, counts, model; never contents
     go_live: GoLiveReader | None = None  # what is left before the workflow goes live (HELP-8)
+    exported: Exporter | None = None  # export_plan reads the workflow as the Export box would export it
     test_runs: int = 0  # run_test and reproduce_run calls this turn (each runs the workflow): see MAX_TEST_RUNS
     result_limit: int = MAX_RESULT  # characters of one tool result: less for a model with a small context window
 
@@ -265,23 +268,59 @@ async def propose_changes(ctx: ToolContext, args: dict[str, Any]) -> dict[str, A
             "ok": False,
             "error": f'never put secrets in config ({", ".join(leaked)}): use {{"$secret": "NAME"}} references',
         }
+    commands, unfollowed = _own_model(ctx.workflow, commands)
     try:
         new, _ = apply_batch(ctx.workflow, commands)
     except CommandError as exc:
         return {"ok": False, "error": str(exc)}
     ctx.workflow = new
-    ctx.proposal.commands.extend(c.model_dump(mode="json", exclude_none=True) for c in commands)
+    ctx.proposal.commands.extend(c.model_dump(mode="json", exclude_none=True) for c in commands)  # a patch keeps null
     if summary := str(args.get("summary") or "").strip():
         ctx.proposal.summary.append(summary)
     diags = await ctx.validate(new)
     errors = [d for d in diags if d.severity == "error"]
-    return {
+    out: dict[str, Any] = {
         "ok": True,
         "applied": len(commands),
         "errors": _diagnostics(errors),
         "warnings": _diagnostics([d for d in diags if d.severity != "error"])[:15],
         "note": "fix the errors with more commands" if errors else "the workflow has no errors",
     }
+    if unfollowed:
+        out["model_note"] = (
+            f"{', '.join(unfollowed)} followed the project's model (Settings > Models) and now uses the model you "
+            f"set instead (`{PROJECT_MODEL}` cleared). Tell the person; to keep following the project's model, "
+            "leave a block's model unchanged"
+        )
+    return out
+
+
+def _own_model(wf: Workflow, commands: list[Command]) -> tuple[list[Command], list[str]]:
+    """Commands that give a model block following the project's model (`use_project_model`) a model of its own
+    also stop it following: otherwise the change has no effect (runs, checks and exports use the project's model)
+    and the person accepts a proposal that changes nothing. Returns the commands and the blocks' names."""
+    out: list[Command] = []
+    names: list[str] = []
+    current = wf
+    for i, given in enumerate(commands):
+        c = given
+        config = c.patch.get("config") if isinstance(c, UpdateResource) else None
+        if isinstance(c, UpdateResource) and isinstance(config, dict) and config.get("model"):
+            res = next((r for r in current.resources if r.id == c.id), None)
+            if (
+                res is not None
+                and res.type == "model.chat"
+                and res.config.get(PROJECT_MODEL)
+                and (PROJECT_MODEL not in config)
+            ):
+                c = c.model_copy(update={"patch": {**c.patch, "config": {**config, PROJECT_MODEL: None}}})
+                names.append(res.name)
+        out.append(c)
+        try:
+            current, _ = apply_batch(current, [c])
+        except (CommandError, ValueError):  # apply_batch reports it for the whole batch
+            return [*out, *commands[i + 1 :]], names
+    return out, names
 
 
 async def set_brief(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
@@ -568,13 +607,16 @@ async def export_plan(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
         return {"ok": False, "error": f"no deploy target '{target}'; one of {', '.join(deploykit.TARGETS)}"}
     if framework != wf.framework:  # the same workflow written for another framework, as the Export box does
         wf = wf.model_copy(update={"framework": framework})
+    checked = wf  # the validator puts the project's model in itself
+    if ctx.exported is not None:  # as the export gets it: the project's model where a block follows it
+        wf = await ctx.exported(wf)
     fit = adapter_manifests.portability(wf, [m])[0]
     gaps = [f"{b['name']} ({b['type']}): {m.label} cannot run it" for b in fit["blockers"]]
     gaps += [f"{b['name']} ({b['type']}) is emulated: {b['note'] or 'it behaves differently'}" for b in fit["emulated"]]
     for n in _flat(wf)[0]:
         if n.type in designs.DESIGN_TYPES and str(n.engine) in designs.AGENT_FRAMEWORKS:
             gaps += [f"{n.name}: {p}" for p in designs.export_problems(str(n.engine), designs.design_for(wf, n))]
-    found = await ctx.validate(wf)
+    found = await ctx.validate(checked)
     errors = [d for d in found if d.severity == "error"]
     # what the export would leave out or stop on: model providers, structured output, backups, cache, budget
     gaps += [d.message for d in found if d.code in EXPORT_GAPS][:12]

@@ -2,6 +2,7 @@
  * which (a wire needs the step it connects), and the canvas preview of the ones ticked, removed blocks included. */
 import { applyLocal, type Command } from "../ir/commands";
 import type { WF } from "../ir/model";
+import { lineDiff as diffLines } from "../workspace/diff";
 
 export interface ReviewDiff { added: string[]; changed: string[]; removed: string[] }
 
@@ -76,22 +77,13 @@ export function shortValue(v: unknown, max = 80): string {
 }
 
 /** A line diff of a changed file: each line kept (" "), removed ("-") or added ("+"). A very long file comes back
- * as null (shown whole instead). */
-export function lineDiff(before: string, after: string, maxLines = 2_000): { kind: " " | "-" | "+"; text: string }[] | null {
-  const a = before.split("\n"), b = after.split("\n");
-  if (a.length > maxLines || b.length > maxLines) return null;
-  const lcs = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
-  for (let i = a.length - 1; i >= 0; i--) {
-    for (let j = b.length - 1; j >= 0; j--) lcs[i][j] = a[i] === b[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
-  }
-  const out: { kind: " " | "-" | "+"; text: string }[] = [];
-  let i = 0, j = 0;
-  while (i < a.length || j < b.length) {
-    if (i < a.length && j < b.length && a[i] === b[j]) { out.push({ kind: " ", text: a[i] }); i++; j++; }
-    else if (i < a.length && (j >= b.length || lcs[i + 1][j] >= lcs[i][j + 1])) { out.push({ kind: "-", text: a[i] }); i++; }
-    else { out.push({ kind: "+", text: b[j] }); j++; }
-  }
-  return out;
+ * as null (shown whole instead). The work grows with the size of the change (workspace/diff.ts), so a long file
+ * with a small change is quick. */
+export function lineDiff(before: string, after: string, maxLines = 20_000): { kind: " " | "-" | "+"; text: string }[] | null {
+  if (before.split("\n").length > maxLines || after.split("\n").length > maxLines) return null;
+  const sign = { same: " ", del: "-", add: "+" } as const;
+  // the Copilot's files: a last line without a newline is still a line (`a\nb` and `a\nb\n` differ by one)
+  return diffLines(before + "\n", after + "\n").map((l) => ({ kind: sign[l.kind], text: l.text }));
 }
 
 const CHANNEL = "channel:"; // the workflow's fields share the id space below under this prefix

@@ -27,9 +27,11 @@ from langchain_core.outputs import LLMResult
 from langchain_core.tools import StructuredTool
 from langgraph.errors import GraphRecursionError
 
-from agentcanvas.copilot.service import MAX_ERROR, MAX_STEPS, ROLE, CopilotTurn, Mode, _now
+from agentcanvas.copilot import service
+from agentcanvas.copilot.service import MAX_STEPS, ROLE, CallTimeout, CopilotTurn, Mode, _now, late
 from agentcanvas.copilot.skillbook import skills
 from agentcanvas.copilot.tools import MAX_CALLS_PER_REPLY, READ_ONLY, TOOLS, compact_workflow, result_text, run_tool
+from agentcanvas.model_errors import safe_failure
 from agentcanvas.registry import token_counts
 from agentcanvas.runtime.runner import add_call
 
@@ -113,6 +115,31 @@ class _CapToolCalls(AgentMiddleware):
         return self._capped(await handler(request))
 
 
+class _TimeLimit(AgentMiddleware):
+    """Each model call within the loop's time limit (service.CALL_TIMEOUT_S, LOCAL_CALL_TIMEOUT_S for a model on
+    this machine or network): a cloud model that has said nothing in time is asked once more; a local server is
+    given much longer and never asked twice (it queues requests). Then CallTimeout ends the turn in plain words."""
+
+    def __init__(self, turn: DeepAgentTurn):
+        super().__init__()
+        self.turn = turn
+
+    def wrap_model_call(self, request: Any, handler: Callable[[Any], Any]) -> Any:
+        return handler(request)
+
+    async def awrap_model_call(self, request: Any, handler: Callable[[Any], Awaitable[Any]]) -> Any:
+        local = self.turn.local
+        limit = service.LOCAL_CALL_TIMEOUT_S if local else service.CALL_TIMEOUT_S
+        for attempt in (1, 2):
+            self.turn._partial = ""
+            try:
+                return await asyncio.wait_for(handler(request), limit)
+            except TimeoutError:
+                if local or self.turn._partial or attempt == 2:
+                    break
+        raise CallTimeout(late(limit, local))
+
+
 class DeepAgentTurn(CopilotTurn):
     """One answer to one message on Deep Agents; same constructor, attributes and events as `CopilotTurn`, plus
     `text_delta` (text as it is generated) and `todos` (the agent's plan)."""
@@ -130,7 +157,7 @@ class DeepAgentTurn(CopilotTurn):
                     })  # fmt: skip
                     events.extend(self.ctx.events)
                     self.ctx.events.clear()
-                return result_text(result)
+                return result_text(result, self.ctx.result_limit)  # less for a small window, as the loop
 
             return call
 
@@ -163,10 +190,14 @@ class DeepAgentTurn(CopilotTurn):
         return files
 
     async def run(self, text: str, mode: Mode) -> AsyncIterator[dict[str, Any]]:
+        if (refused := self.refused()) is not None:
+            for event in refused:
+                yield event
+            return
         allowed = list(TOOLS) if mode == "build" else READ_ONLY
         events: list[dict[str, Any]] = []
-        system = (
-            ROLE + "\n" + self.pack.text + "\n\n" + self._context(mode)
+        system = (  # the full knowledge pack when it fits the model's window comfortably, else the slim one
+            ROLE + "\n" + self._knowledge() + "\n\n" + self._context(mode)
             + "\n\nThe full workflow is also in your files as /workflow.json (the copy above may be cut short). "
             "For a task of several steps, keep a short plan with write_todos and tick items off as you go."
         )  # fmt: skip
@@ -178,6 +209,7 @@ class DeepAgentTurn(CopilotTurn):
             ModelCallLimitMiddleware(run_limit=MAX_STEPS, exit_behavior="end"),
             _HideTools({SHELL, *(set(TOOLS) - set(allowed))}),
             _CapToolCalls(),
+            _TimeLimit(self),
         ]
         agent = create_deep_agent(
             model=self.resources.model("copilot", {**self.model.config, "model": self.model.model}),
@@ -209,6 +241,7 @@ class DeepAgentTurn(CopilotTurn):
                         piece = _text(msg.content)
                         if piece:
                             streamed += piece
+                            self._partial += piece  # the time limit asks a model that has begun no second time
                             yield {"type": "text_delta", "text": piece}
                     continue
                 for node, update in (chunk or {}).items():
@@ -242,10 +275,12 @@ class DeepAgentTurn(CopilotTurn):
         except (asyncio.CancelledError, GeneratorExit):  # Stop, or the connection went: keep what was said
             self.stopped([*said, streamed.strip()] if streamed.strip() else said)
             raise
+        except CallTimeout as exc:
+            yield {"type": "error", "message": str(exc)}
         except GraphRecursionError:
             yield {"type": "error", "message": "the Copilot stopped after too many steps; ask it to continue"}
-        except Exception as exc:  # noqa: BLE001 - a provider error ends the turn with a readable message
-            yield {"type": "error", "message": f"the model call failed: {type(exc).__name__}: {exc}"[:MAX_ERROR]}
+        except Exception as exc:  # noqa: BLE001 - a provider error ends the turn with a plain message (the log has it)
+            yield {"type": "error", "message": safe_failure(exc, where="copilot", model=self.model.model)}
         finally:
             await stream.aclose()
             self._count(meter, counted)
