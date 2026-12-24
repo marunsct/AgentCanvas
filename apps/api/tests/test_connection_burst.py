@@ -215,6 +215,20 @@ async def test_waiting_for_a_run_leaves_it_the_last_connection(app, api_client):
     assert r.json()["result"]["status"]["state"] == "TASK_STATE_CANCELED"
 
 
+async def test_deleting_a_conversation_leaves_its_run_the_last_connection(app, api_client):
+    """The run is stopped first and saves its end: the request that waits for it must not hold the last one."""
+    wf = await make(api_client, SLOW)
+    body = {"input": {"seconds": 30}, "thread_id": "th_last", "stream": False}
+    r = await api_client.post(f"/v1/workflows/{wf}/runs/stream", json=body)
+    assert r.status_code == 202, r.text
+    run_id = r.json()["run_id"]
+    await _running(app, run_id)
+    async with one_connection_left(app.state.db):
+        r = await api_client.delete("/v1/threads/th_last")
+        assert r.status_code == 204, r.text
+    assert (await api_client.get(f"/v1/runs/{run_id}")).status_code == 404
+
+
 async def test_a_schedule_stopped_as_it_starts_gives_its_minute_back(app, api_client, monkeypatch):
     """The claim is given back by another task (shielded from the stop): its caller must not hold the last one."""
     start = await schedule(app, api_client)

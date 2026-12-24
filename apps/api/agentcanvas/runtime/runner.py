@@ -599,6 +599,7 @@ class Runner:
         ending = [h for h in self.handles.values() if h.thread_id in wanted and h.finishing and not h.done.is_set()]
         stopping += [h.done.wait() for h in ending]
         if stopping:
+            await held.release("waiting for runs to stop")  # they need a connection to save their end
             try:
                 await asyncio.wait_for(asyncio.gather(*stopping), timeout=wait_s)
             except TimeoutError:
