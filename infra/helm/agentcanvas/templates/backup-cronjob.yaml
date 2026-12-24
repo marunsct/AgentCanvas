@@ -28,6 +28,7 @@ spec:
           labels:
             {{- include "agentcanvas.labels" . | nindent 12 }}
             app.kubernetes.io/component: backup
+            {{- with include "agentcanvas.identityLabels" . }}{{ . | nindent 12 }}{{- end }}
         spec:
           {{- include "agentcanvas.backupPod" (dict "root" . "label" "") | nindent 10 }}
 {{- end }}

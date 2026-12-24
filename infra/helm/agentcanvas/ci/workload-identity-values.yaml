@@ -1,0 +1,11 @@
+# On top of test-values.yaml: AKS Workload Identity (the Azure reference architecture, infra/terraform/azure). The
+# API's service account names the managed identity, and every pod that runs as it carries the label the webhook looks
+# for; backups and the pre-upgrade dump are on so their pods are rendered too.
+api:
+  serviceAccount:
+    create: true
+    annotations: { azure.workload.identity/client-id: "00000000-0000-0000-0000-000000000000" }
+    podLabels: { azure.workload.identity/use: "true" }
+worker: { enabled: true }
+backup: { enabled: true }
+migrations: { preDump: true }

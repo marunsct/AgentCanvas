@@ -117,6 +117,10 @@ api:
     create: false
     name: ""          # default with create: <release>-agentcanvas-api
     annotations: {}
+    # labels for every pod that runs as this account (API, workers, backups, restore, helm test): AKS Workload
+    # Identity needs azure.workload.identity/use: "true" on the pod, beside the account's
+    # azure.workload.identity/client-id annotation
+    podLabels: {}
   nodeSelector: {}
   tolerations: []
   affinity: {}

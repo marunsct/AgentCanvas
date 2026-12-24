@@ -318,6 +318,38 @@ def _pod(doc: dict[str, Any]) -> dict[str, Any]:
     return spec["template"]["spec"]
 
 
+def _pod_labels(doc: dict[str, Any]) -> dict[str, str]:
+    if doc["kind"] == "Pod":
+        return doc["metadata"]["labels"]
+    spec = doc["spec"]["jobTemplate"]["spec"] if doc["kind"] == "CronJob" else doc["spec"]
+    return spec["template"]["metadata"]["labels"]
+
+
+@needs_helm
+def test_every_pod_with_the_apis_cloud_identity_carries_its_pod_labels():
+    """OPS-11: AKS Workload Identity mutates only pods labelled azure.workload.identity/use, so the label goes on every
+    pod that runs as the API's service account (API, workers, backup, pre-upgrade dump, helm test), never on the
+    others (web, sandbox, egress, migrations), and never into a Deployment's selector (that would orphan its pods)."""
+    docs = docs_of(CI_VALUES, CHART / "ci" / "workload-identity-values.yaml")
+    label = "azure.workload.identity/use"
+    with_account, without = set(), set()
+    for d in docs:
+        if d["kind"] not in POD_KINDS:
+            continue
+        name = f"{d['kind']}/{d['metadata']['name']}"
+        spec = d["spec"] if d["kind"] == "Pod" else _pod(d)
+        (with_account if spec.get("serviceAccountName") else without).add(name)
+        assert (_pod_labels(d).get(label) == "true") == bool(spec.get("serviceAccountName")), name
+        if d["kind"] == "Deployment":
+            assert label not in d["spec"]["selector"]["matchLabels"], name
+    assert {"Deployment/agentcanvas-api", "Deployment/agentcanvas-worker", "Pod/agentcanvas-doctor"} <= with_account
+    assert any(n.startswith("CronJob/") for n in with_account) and any(n.startswith("Job/") for n in with_account)
+    assert "Deployment/agentcanvas-web" in without
+    # no service account of the chart's or the user's: no labels, whatever podLabels says
+    docs = docs_of(CI_VALUES, sets=("api.serviceAccount.podLabels.team=a",))
+    assert all("team" not in _pod_labels(d) for d in docs if d["kind"] in POD_KINDS)
+
+
 @needs_helm
 def test_backups_go_to_a_bucket_and_one_is_made_before_each_upgrades_migrations():
     """OPS-6: backup.target s3 sends the nightly backup (and with migrations.preDump a pre-upgrade one, a hook before
