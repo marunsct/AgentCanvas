@@ -51,6 +51,7 @@ from agentcanvas.services.data_subjects import memories_in
 from agentcanvas.services.files import file_bytes
 from agentcanvas.storage import blob
 from agentcanvas.storage.rows import part_key
+from agentcanvas.workspace import remote
 
 log = get_logger(__name__)
 
@@ -329,6 +330,8 @@ class ExportBuilder:
             counts["files"] = await self._files(zf, org_id)
             async with self.db.sessionmaker() as s:
                 projects = list((await s.scalars(select(Project.id).where(Project.org_id == org_id))).all())
+            for project_id in projects:  # AGENTCANVAS_WORKSPACE_STORAGE=object: this server's copies are the newest
+                await remote.fresh(project_id)
             counts["workspace_files"] = await asyncio.to_thread(self._workspaces, zf, projects)
             manifest = {
                 "format": FORMAT, "organisation": org_id, "export_id": export_id,

@@ -25,15 +25,17 @@ from agentcanvas.registry.adapters import AdapterManifest
 from agentcanvas.services import template_kit, template_preview
 from agentcanvas.services.workflows import list_templates, runs_in, template_gallery
 from agentcanvas.settings import Settings
+from agentcanvas.workspace import remote
 
 router = APIRouter(tags=["catalog"])
 _jinja = SandboxedEnvironment()
 
 
 @router.get("/node-types", response_model=list[NodeManifest])
-def node_types(request: Request, project_id: str | None = None) -> list[NodeManifest]:
+async def node_types(request: Request, project_id: str | None = None) -> list[NodeManifest]:
     """Built-in node types, plus the project's workspace custom nodes when `project_id` is given."""
     if project_id:
+        await remote.fresh(project_id)
         return request.app.state.projects.registry(project_id).all()
     return default_registry().all()
 
