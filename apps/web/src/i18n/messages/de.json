@@ -232,6 +232,7 @@
  "rollout.ownAlert": "seine eigenen Bewertungen verletzen die Alarmregeln eines Online-Bewerters",
  "rollout.tooEarly": "Zu wenig Daten für ein Urteil: {what}.",
  "rollout.waitingScores": "Bisher ist keine Regel verletzt, aber für ein Urteil über alle gibt es zu wenig Daten: {what}. Bis dahin geht er nicht von selbst weiter.",
+ "safety.toolResultsLangGraph": "Eine Schutzregel für das, was Werkzeuge einem Agenten liefern, wirkt nur in LangGraph-Workflows. In Workflows anderer Frameworks erreicht die Antwort eines Werkzeugs den Agenten ungeprüft; dort sehen die Schutzregeln, womit ein Lauf beginnt und was er antwortet.",
  "share.aiNotice": "Sie chatten mit einem KI-Assistenten. Antworten können falsch sein.",
  "share.assistant": "Assistent:",
  "share.bad": "Schlechte Antwort",

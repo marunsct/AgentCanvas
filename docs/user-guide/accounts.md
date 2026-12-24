@@ -446,7 +446,7 @@ them out. Each guard checks one thing at one stage:
 |---|---|---|
 | **What people send in** (`input`) | What a run starts with (the newest message of a conversation), before the run is saved | The run does not start: `422` `policy-refused`, naming the guard in `policies` (code `E140` in `errors`), like a policy. Refused runs send the `run.refused` [event](events.md). |
 | **What the AI sends out** (`output`) | The run's answer before it leaves (the newest AI message of a conversation), and what a step is about to send: an e-mail, a message, a row, a web request | The run ends with an error (`guard_blocked`) that names the guard; a share link's visitor sees a polite message. A step is not sent and its run stops, naming the guard. |
-| **What tools give an agent** (`tool_result`) | Each tool's or app connector's answer, before the agent reads it | The agent is told the answer was withheld, and carries on. |
+| **What tools give an agent** (`tool_result`) | Each tool's or app connector's answer, before the agent reads it. **LangGraph workflows only**: in the other frameworks a tool's answer reaches the agent unchecked | The agent is told the answer was withheld, and carries on. |
 | **What knowledge searches find** (`retrieval`) | Each passage a knowledge search finds | The passage is left out. |
 
 **Checks with** the built-in checks (personal data, prompt injection, harmful content: the same as the safety

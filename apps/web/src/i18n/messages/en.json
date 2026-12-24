@@ -232,6 +232,7 @@
  "rollout.ownAlert": "its own scores break an online evaluator's alert rules",
  "rollout.tooEarly": "Too little data to judge: {what}.",
  "rollout.waitingScores": "No rule is broken so far, but there is too little data to judge them all: {what}. It does not move on by itself until then.",
+ "safety.toolResultsLangGraph": "A guard on what tools give an agent works in LangGraph workflows only. In workflows of other frameworks a tool's answer reaches the agent unchecked; there the guards see what a run starts with and what it answers.",
  "share.aiNotice": "You are chatting with an AI assistant. Answers can be wrong.",
  "share.assistant": "Assistant:",
  "share.bad": "Bad answer",

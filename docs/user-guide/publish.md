@@ -114,7 +114,8 @@ the draft, before the first publish). The Copilot reads the same list in Ask and
   back: a version you rolled back from is skipped. **History** lists every publish, promotion and rollback, with who
   asked and who approved, and **Roll back to this** picks one of them. A rollback needs no new approval (the version
   was released there before) and runs only the quick checks (validation, policies, secrets), so it is fast when
-  something is wrong.
+  something is wrong. Where a release rule or a release gate protects the environment, a rollback reaches the last 5
+  versions it served and any it served in the last 30 days; promote an older one instead, past the gate and approvers.
 
 #### Release rules and approvals
 
@@ -127,7 +128,7 @@ takes releases as before.
 | Who approves | admins (of the organisation or the project) always; add builders or reviewers if you like |
 | Self-approval | off (the default): the person who asks cannot approve their own release |
 | Versions come from | only versions released to that environment may be promoted here; publishing the draft is refused |
-| Draft may be published here | off: only promoted versions |
+| Draft may be published here | off: only promoted versions, and only ones an environment of the workflow has served: a version you just saved has to go through another environment first (unless the organisation has only this one) |
 | A request expires after | hours (default 168, a week) |
 
 When an environment needs approval, **Publish** or **Promote** pins the version and answers *waiting for approval*

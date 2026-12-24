@@ -231,7 +231,8 @@ async def rollback(
 ) -> RollbackOut:
     """Point the deployment back at a version it served before (by default the release before this one), in one
     call: its keys, share link and endpoints stay. No new approval (the version was released here before); the quick
-    checks run (validation, policies, secrets)."""
+    checks run (validation, policies, secrets). Where a release rule or gate protects the environment, only to one of
+    the last 5 versions it served, or one it served in the last 30 days: promote an older one."""
     body = body or RollbackIn()
     rel = ReleaseService(session)
     dep = await DeploymentService(session).require(dep_id)
@@ -239,7 +240,7 @@ async def rollback(
     if not dep.active:
         raise Conflict("this deployment is unpublished: publish it again instead")
     view = await svc.get(dep.workflow_id)
-    version = await rel.rollback_target(dep, body.version)
+    version = await rel.rollback_target(dep, body.version, user.org_id)
     checked = await releases.check(
         session, checker(request, session, svc, dep.workflow_id, view.row.project_id, user),
         wf_id=dep.workflow_id, project_id=view.row.project_id, org_id=user.org_id,

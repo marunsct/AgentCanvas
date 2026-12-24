@@ -6,6 +6,7 @@ import { useState } from "react";
 import { apiFetch } from "../api/client";
 import type { GuardConnectionOut, GuardEventsOut, GuardOptionsOut, GuardTestOut, GuardTryOut, OrgGuardOut, OrgSettingsOut } from "../api/generated";
 import { useCanOrg } from "../api/session";
+import { useT } from "../i18n";
 import { confirmDialog, toast } from "../ui/dialog";
 import { QueryStatus } from "../ui/QueryStatus";
 
@@ -87,6 +88,7 @@ export function OrgSafety() {
 }
 
 function OrgGuards() {
+  const t = useT();
   const qc = useQueryClient();
   const admin = useCanOrg("admin");
   const list = useQuery({ queryKey: GUARDS, queryFn: () => apiFetch<OrgGuardOut[]>("/org/guards") });
@@ -115,6 +117,7 @@ function OrgGuards() {
         (its answers, and what steps e-mail, post or send to web services), what tools give an agent and what knowledge
         searches find. A guard that stops a run names itself; it never shows the text it checked.
       </p>
+      {list.data?.some((g) => g.stage === "tool_result" && g.enabled !== false) && <p className="callout small" data-testid="tool-guard-note">{t("safety.toolResultsLangGraph")}</p>}
       <QueryStatus q={list} what="the organisation's guards" />
       {list.data && list.data.length === 0 && <p className="empty-state">No guards yet: runs are checked only by the safety blocks in their workflows.</p>}
       {list.data && list.data.length > 0 && (
