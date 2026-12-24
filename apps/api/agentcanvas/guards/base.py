@@ -13,6 +13,7 @@ This package is shipped with exported apps: it imports nothing from the server.
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 
@@ -39,7 +40,10 @@ PROVIDER_NAMES = {
     "webhook": "Your own checking service (webhook)",
 }
 DEFAULT_TIMEOUT_S = 5.0
-MAX_TEXT = 100_000  # characters sent to a provider: longer text is checked in its first part only
+MAX_TEXT = 100_000  # characters one call of a provider reads: longer text is checked piece by piece (`check_all`)
+MAX_CHECKED = 1_000_000  # characters of one text a guard checks at all: a longer one cannot be checked (fail closed)
+SEAM = 500  # characters each side of the cut between two pieces, checked again together: nothing hides in a cut
+AT_ONCE = 8  # pieces of one text asked about at the same time
 
 
 class GuardUnavailable(Exception):
@@ -74,10 +78,61 @@ class GuardConnection:
 
 
 class GuardProvider(Protocol):
+    """`max_chars` (optional; default `MAX_TEXT`): the most characters its service takes in one call."""
+
     kind: str
     can_redact: bool
 
     async def check(self, text: str, stage: str) -> GuardVerdict: ...
+
+
+async def check_all(provider: GuardProvider, text: str, stage: str) -> GuardVerdict:
+    """`provider`'s verdict on the whole of `text`. A text longer than one call takes is checked in pieces, and then
+    again around each cut, so what a cut would hide is found too. Longer than `MAX_CHECKED`: `GuardUnavailable`, the
+    guard could not check it (before, everything past the first `MAX_TEXT` characters went on unchecked)."""
+    size = min(MAX_TEXT, int(getattr(provider, "max_chars", MAX_TEXT)))
+    if len(text) <= size:
+        return await provider.check(text, stage)
+    if len(text) > MAX_CHECKED:
+        raise GuardUnavailable(f"the text is too long to be checked (more than {MAX_CHECKED:,} characters)")
+    slots = asyncio.Semaphore(AT_ONCE)
+
+    async def one(piece: str) -> GuardVerdict:
+        async with slots:
+            await asyncio.sleep(0)  # the built-in checks are pure computing: other requests get their turn
+            return await provider.check(piece, stage) if piece.strip() else GuardVerdict(False)
+
+    parts = [text[i : i + size] for i in range(0, len(text), size)]
+    verdicts = list(await asyncio.gather(*(one(p) for p in parts)))
+    hidden = True  # every problem found could be hidden
+    for i, v in enumerate(verdicts):
+        if v.flagged and v.redacted is None:
+            hidden = False
+        elif v.flagged:
+            parts[i] = str(v.redacted)
+    for i in range(1, len(parts)):
+        left, right = parts[i - 1][-SEAM:], parts[i][:SEAM]
+        v = await one(left + right)
+        if not v.flagged:
+            continue
+        verdicts.append(v)
+        if v.redacted is None:
+            hidden = False
+        else:  # the cut's text as it goes on, in the piece before it
+            parts[i - 1] = parts[i - 1][: len(parts[i - 1]) - len(left)] + v.redacted
+            parts[i] = parts[i][len(right) :]
+    found = [v for v in verdicts if v.flagged]
+    if not found:
+        return GuardVerdict(False)
+    scores = [v.score for v in found if v.score is not None]
+    return GuardVerdict(
+        True,
+        list(dict.fromkeys(r for v in found for r in v.reasons))[:10],
+        max(scores) if scores else None,
+        dict(found[0].details),
+        categories=sorted({c for v in found for c in v.categories}),
+        redacted="".join(parts) if hidden else None,
+    )
 
 
 def clip(text: str) -> str:
