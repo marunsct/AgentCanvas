@@ -388,6 +388,26 @@ def test_a_ci_job_trades_its_identity_token_for_a_service_account_token():
     assert code == 2 and "id-token: write" in err
 
 
+async def test_saved_prompts_are_pulled_and_pushed_as_files(api_client, cli, tmp_path):
+    """AIQ-10: a project's saved prompts are files under prompts/, which push brings back with new versions."""
+    made = await api_client.post(f"/v1/projects/{P}/prompts", json={"name": "greet", "text": "Hello {{ state.who }}"})
+    assert made.status_code == 201, made.text
+    folder = tmp_path / "prompts-project"
+    code, pulled = await cli.ajson("pull", str(folder))
+    assert code == 0 and "prompts/greet.yaml" in pulled["written"]
+    path = folder / "prompts/greet.yaml"
+    doc = yaml.safe_load(path.read_text())
+    doc["versions"].append({"version": 2, "text": "Hi {{ state.who }}"})
+    doc["labels"] = {"production": 2}
+    path.write_text(yaml.safe_dump(doc))
+    code, done = await cli.ajson("push", str(folder), "--apply")
+    assert code == 0 and [(i["kind"], i["name"], i["action"]) for i in done["applied"]] == [
+        ("prompt", "greet", "update")
+    ]
+    got = (await api_client.get(f"/v1/projects/{P}/prompts/greet")).json()
+    assert (got["latest"], got["labels"]) == (2, {"production": 2})
+
+
 def test_pull_never_writes_outside_its_folder(tmp_path):
     for path in (
         "../escape.txt",
