@@ -23,6 +23,10 @@ schedules run them, and what the knowledge base holds must not depend on who pre
 keys in the project secrets they name (Signature Version 4, `storage/sigv4.py`; never the server's own AWS keys), and
 connect through the pinned client (no cloud metadata address; public addresses only on the hosted edition).
 
+A connector source may mirror permissions (COMP-8, `services/knowledge_acl.py`): each sync then also reads who may
+read each of its files there and keeps it on the file's document, so a run finds only what the person it acts for may
+open. A file whose permissions cannot be read is hidden until a sync can read them.
+
 A sync is claimed by moving `claimed_at` forward in one conditional UPDATE, as the re-crawl claims a knowledge base:
 across replicas one sync of a source runs at a time; a claim older than `LEASE` with no end (the server stopped) can
 be taken again.
@@ -53,7 +57,7 @@ from agentcanvas.db.repositories import ScopeRepo
 from agentcanvas.errors import Conflict, DomainError, InvalidInput, NotFound
 from agentcanvas.ids import new_id
 from agentcanvas.log import get_logger
-from agentcanvas.services import offboarding
+from agentcanvas.services import knowledge_acl, offboarding
 from agentcanvas.services.knowledge import SUFFIXES, EmbedderFactory, KnowledgeService, extract
 from agentcanvas.storage import blob
 
@@ -202,6 +206,10 @@ class Lister:
     async def fetch(self, item: Item, max_bytes: int) -> tuple[bytes, str]:
         raise NotImplementedError
 
+    async def permissions(self, items: list[Item]) -> dict[str, list[str] | None]:
+        """Who may read each item there (COMP-8): item id -> principals, or None when it could not be read."""
+        raise InvalidInput("this source cannot say who may read its files")
+
     async def aclose(self) -> None:
         return None
 
@@ -249,6 +257,11 @@ class ConnectorLister(Lister):
             self.connector_id, self.config, item.data, identity="service", max_bytes=max_bytes
         )
         return data, content_type
+
+    async def permissions(self, items: list[Item]) -> dict[str, list[str] | None]:
+        return await connectors.item_permissions(
+            self.connector_id, self.config, [i.data for i in items], identity="service"
+        )
 
 
 class S3Lister(Lister):
@@ -370,18 +383,32 @@ class KnowledgeSync:
             raise InvalidInput(f"{manifest.title} cannot be a knowledge source")
         return connectors.check_config(manifest, config if isinstance(config, dict) else {})
 
+    async def can_mirror(self, kb_id: str, connector: str) -> None:
+        """Refuse permission mirroring for a source that cannot say who may read its files (an S3 bucket, a connector
+        without a permissions request)."""
+        if connector == S3:
+            raise InvalidInput("an S3 bucket has no per-file readers to mirror: leave mirror_permissions off")
+        org_id = await ScopeRepo(self.s).org_of("knowledge_base", kb_id)
+        manifest, _ = await connectors.setup(org_id or "", connector)
+        if manifest.knowledge is None or manifest.knowledge.permissions is None:
+            raise InvalidInput(f"{manifest.title} cannot say who may read its files: its permissions are not mirrored")
+
     async def create(
         self, kb_id: str, connector: str, config: Any, *, name: str = "", every_hours: int | None = None,
-        user_id: str | None = None,
+        user_id: str | None = None, mirror_permissions: bool = False, service_access: str = "everyone",
     ) -> KnowledgeSource:  # fmt: skip
         checked = await self.check(kb_id, connector, config)
         _hours(every_hours)
+        _access(service_access)
+        if mirror_permissions:
+            await self.can_mirror(kb_id, connector)
         n = await self.s.scalar(select(func.count()).where(KnowledgeSource.kb_id == kb_id))
         if (n or 0) >= MAX_SOURCES:
             raise InvalidInput(f"a knowledge base follows at most {MAX_SOURCES} sources")
         src = KnowledgeSource(
             id=new_id("ksrc"), kb_id=kb_id, connector=connector, name=(name or _label(connector, checked))[:200],
-            config=checked, every_hours=every_hours, created_by=user_id,
+            config=checked, every_hours=every_hours, created_by=user_id, mirror_permissions=mirror_permissions,
+            service_access=service_access,
         )  # fmt: skip
         self.s.add(src)
         await self.s.commit()
@@ -389,11 +416,23 @@ class KnowledgeSync:
 
     async def update(
         self, kb_id: str, source_id: str, *, name: str | None = None, config: Any = None,
-        every_hours: int | None = None, set_every_hours: bool = False,
+        every_hours: int | None = None, set_every_hours: bool = False, mirror_permissions: bool | None = None,
+        service_access: str | None = None,
     ) -> KnowledgeSource:  # fmt: skip
         """Rename, change how often it syncs, or follow another folder (the next sync then removes what the old one
-        added and adds the new one's files)."""
+        added and adds the new one's files). Switching permission mirroring on hides the source's documents from
+        everyone until the next sync reads who may read them; switching it off shows them to everyone at once."""
         src = await self.source(kb_id, source_id)
+        if mirror_permissions or service_access is not None:
+            if mirror_permissions:
+                await self.can_mirror(kb_id, src.connector)
+            _access(service_access or src.service_access)
+            src = await self.source(kb_id, source_id)
+        mirror_was, access_was = src.mirror_permissions, src.service_access
+        if mirror_permissions is not None:
+            src.mirror_permissions = mirror_permissions
+        if service_access is not None:
+            src.service_access = service_access
         if config is not None:
             src.config = await self.check(kb_id, src.connector, config)
         if name is not None:
@@ -402,8 +441,32 @@ class KnowledgeSync:
             _hours(every_hours)
             src.every_hours = every_hours
         src.updated_at = datetime.now(UTC)
+        if (src.mirror_permissions, src.service_access) != (mirror_was, access_was):
+            await self._relist(kb_id, src, mirror_was)
         await self.s.commit()
         return src
+
+    async def _relist(self, kb_id: str, src: KnowledgeSource, mirrored: bool) -> None:
+        """Bring the source's documents' access lists in line with its settings, at once: none when it mirrors no
+        permissions; when it starts to, no one's but `service` (where allowed) until a sync reads them; when only
+        `service_access` changed, `service` added or taken away. The knowledge base's version moves, so searches
+        see it."""
+        docs = (
+            await self.s.execute(
+                select(KnowledgeDocument.id, KnowledgeDocument.acl).where(KnowledgeDocument.source_id == src.id)
+            )
+        ).all()
+        for doc_id, acl in docs:
+            if not src.mirror_permissions:
+                new = None
+            elif not mirrored:
+                new = knowledge_acl.with_service([], src.service_access)
+            else:
+                new = knowledge_acl.with_service(acl if isinstance(acl, list) else [], src.service_access)
+            if new != acl:
+                done = sql_update(KnowledgeDocument).where(KnowledgeDocument.id == doc_id).values(acl=new)
+                await self.s.execute(done)
+        await self.kn._touch(await self.kn.get(kb_id))
 
     async def delete(self, kb_id: str, source_id: str) -> int:
         """Stop following the source and remove the documents it added; how many were removed."""
@@ -461,7 +524,8 @@ class KnowledgeSync:
                     if manifest.knowledge is None:
                         raise InvalidInput(f"{manifest.title} cannot be a knowledge source")
                     lister = ConnectorLister(connector, config, manifest.knowledge)
-                await self._sync(kb_id, src.id, lister, result)
+                access = src.service_access if src.mirror_permissions else None
+                await self._sync(kb_id, src.id, lister, result, access)
         except DomainError as exc:  # ConnectorError, a connection to make again, the listing too large
             await self.s.rollback()
             result.error = str(exc)[:500]
@@ -477,15 +541,20 @@ class KnowledgeSync:
         await self.s.commit()
         return summary
 
-    async def _sync(self, kb_id: str, source_id: str, lister: Lister, result: Result) -> None:
+    async def _sync(
+        self, kb_id: str, source_id: str, lister: Lister, result: Result, access: str | None = None
+    ) -> None:
+        """`access`: the source's `service_access` when it mirrors permissions, else None."""
         items = await lister.items()
         listed = {i.id: i for i in items}
         rows = await self.s.execute(
             select(KnowledgeDocument.id, KnowledgeDocument.external_id, KnowledgeDocument.external_rev,
-                   KnowledgeDocument.sha256).where(KnowledgeDocument.source_id == source_id)
+                   KnowledgeDocument.sha256, KnowledgeDocument.acl).where(KnowledgeDocument.source_id == source_id)
         )  # fmt: skip
         # plain values, not rows: a failed add rolls back, which expires every loaded row
-        have = {r.external_id: (r.id, r.external_rev, r.sha256) for r in rows.all()}
+        found = rows.all()
+        have = {r.external_id: (r.id, r.external_rev, r.sha256) for r in found}
+        acls_now = {r.external_id: r.acl for r in found}
         for ext, (doc_id, _, _) in have.items():  # gone from the source: removed here (cheap, so first)
             if ext not in listed:
                 await self.kn.remove(kb_id, doc_id, synced=True)
@@ -504,12 +573,42 @@ class KnowledgeSync:
         todo.sort(key=lambda i: i.id in have)  # new files first, then changed ones
         if len(todo) > MAX_SYNC_FILES:
             todo, result.more = todo[:MAX_SYNC_FILES], True
+        acls: dict[str, list[str]] = {}
+        if access is not None:
+            fetching = {i.id for i in todo}
+            kept = [i for i in items if i.id in have or i.id in fetching]
+            acls = await self._permissions(kb_id, lister, kept, have, acls_now, access, result)
         for item in todo:
-            await self._one(kb_id, source_id, lister, item, have.get(item.id), result)
+            await self._one(kb_id, source_id, lister, item, have.get(item.id), result, acls.get(item.id))
+
+    async def _permissions(
+        self, kb_id: str, lister: Lister, items: list[Item], have: dict[str, tuple[str, str | None, str]],
+        acls_now: dict[str, Any], access: str, result: Result,
+    ) -> dict[str, list[str]]:  # fmt: skip
+        """Read who may read each file there (COMP-8) and bring the documents already here in line; the lists for the
+        files about to be fetched are returned. A file whose permissions cannot be read gets a list that names no
+        one (but `service`, where allowed): hidden until a sync can read them."""
+        found = await lister.permissions(items) if items else {}
+        acls: dict[str, list[str]] = {}
+        for item in items:
+            got = found.get(item.id)
+            if got is None:
+                result.fail(item.title, "could not read who may open it there: hidden until a sync can")
+            acls[item.id] = knowledge_acl.with_service(got or [], access)
+        changed = False
+        for ext, (doc_id, _, _) in have.items():
+            if ext in acls and acls[ext] != acls_now.get(ext):
+                await self.s.execute(
+                    sql_update(KnowledgeDocument).where(KnowledgeDocument.id == doc_id).values(acl=acls[ext])
+                )
+                changed = True
+        if changed:
+            await self.kn._touch(await self.kn.get(kb_id))  # searches read the new lists at once
+        return acls
 
     async def _one(
         self, kb_id: str, source_id: str, lister: Lister, item: Item, known: tuple[str, str | None, str] | None,
-        result: Result,
+        result: Result, acl: list[str] | None = None,
     ) -> None:  # fmt: skip
         try:
             data, content_type = await lister.fetch(item, self.max_bytes)
@@ -526,7 +625,7 @@ class KnowledgeSync:
                 return
             doc = await self.kn.add(
                 kb_id, title=title, text=text, kind="synced", name=item.title, url=item.url, commit=False,
-                source_id=source_id, external_id=None if known else item.id, external_rev=item.rev,
+                source_id=source_id, external_id=None if known else item.id, external_rev=item.rev, acl=acl,
             )  # fmt: skip
             if known is not None:  # replaces the old document in the same transaction
                 old = await self.kn.document(kb_id, known[0])
@@ -542,6 +641,11 @@ class KnowledgeSync:
             result.added += 1
         else:
             result.updated += 1
+
+
+def _access(service_access: str) -> None:
+    if service_access not in knowledge_acl.SERVICE_ACCESS:
+        raise InvalidInput("service_access is everyone or all")
 
 
 def _hours(every_hours: int | None) -> None:

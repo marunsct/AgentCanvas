@@ -14,7 +14,7 @@ from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.db.models import KnowledgeBase, KnowledgeDocument
 from agentcanvas.db.repositories import ProjectRepo
 from agentcanvas.errors import Forbidden, InvalidInput
-from agentcanvas.services import model_defaults
+from agentcanvas.services import knowledge_acl, model_defaults
 from agentcanvas.services.knowledge import (
     MAX_FILE_BYTES,
     Chunking,
@@ -438,15 +438,22 @@ async def list_chunks(kb_id: str, doc_id: str, s: KnowledgeService = Depends(svc
 
 @router.post("/knowledge/{kb_id}/search", response_model=SearchOut)
 async def search_knowledge(
-    kb_id: str, body: SearchIn, request: Request, s: KnowledgeService = Depends(svc)
+    kb_id: str,
+    body: SearchIn,
+    request: Request,
+    s: KnowledgeService = Depends(svc),
+    user: CurrentUser = Depends(current_user),
 ) -> SearchOut:
-    """What a Search knowledge block with these settings would find."""
+    """What a Search knowledge block with these settings would find in a run you start: of the documents synced with
+    their permissions, only those you may open in the app (COMP-8)."""
     kb = await s.get(kb_id)
     state = request.app.state
+    reader = await knowledge_acl.principals(s.s, user.org_id, user.id) if await s.mirrored(kb) else None
     found = await s.search(
         kb, body.query, mode=body.mode, top_k=body.top_k, min_score=body.min_score, filter=body.filter,
         rerank=body.rerank, complete=getattr(state, "rerank_complete", None),
         public_only=state.settings.edition == "hosted", transport=getattr(state, "rerank_transport", None),
+        reader=reader,
     )  # fmt: skip
     return SearchOut(results=[SearchResult(chunk_id=r.pop("id"), **r) for r in found])
 
@@ -476,12 +483,24 @@ class SourceIn(BaseModel):
     every_hours: int | None = Field(
         default=None, ge=1, le=MAX_EVERY_HOURS, description="sync this often; null: by hand only"
     )
+    mirror_permissions: bool = Field(
+        default=False,
+        description="runs a person started find only the files that person may open in the app (not for s3)",
+    )
+    service_access: Literal["everyone", "all"] = Field(
+        default="everyone",
+        description="with mirror_permissions, what runs no person started find: files everyone may read, or all",
+    )
 
 
 class SourcePatch(BaseModel):
     name: str | None = Field(default=None, max_length=200)
     config: dict[str, Any] | None = Field(default=None, description="follow another folder or bucket prefix")
     every_hours: int | None = Field(default=None, ge=1, le=MAX_EVERY_HOURS, description="null: by hand only")
+    mirror_permissions: bool | None = Field(
+        default=None, description="on: its documents are hidden until the next sync reads who may open them"
+    )
+    service_access: Literal["everyone", "all"] | None = Field(default=None)
 
 
 class SyncResult(BaseModel):
@@ -503,6 +522,8 @@ class SourceOut(BaseModel):
     name: str
     config: dict[str, Any]
     every_hours: int | None
+    mirror_permissions: bool = Field(description="searches find only what the person a run acts for may open there")
+    service_access: str = Field(description="what runs no person started find: everyone (files) or all")
     documents: int
     running: bool = Field(description="a sync started and has not ended")
     last: SyncResult | None
@@ -514,7 +535,8 @@ def _source(src: Any, documents: int) -> SourceOut:
     running = src.claimed_at is not None and (src.synced_at is None or src.synced_at < src.claimed_at)
     return SourceOut(
         id=src.id, kb_id=src.kb_id, connector=src.connector, name=src.name, config=src.config or {},
-        every_hours=src.every_hours, documents=documents, running=running,
+        every_hours=src.every_hours, mirror_permissions=bool(src.mirror_permissions),
+        service_access=src.service_access or "everyone", documents=documents, running=running,
         last=SyncResult.model_validate(src.last) if src.last else None, synced_at=src.synced_at,
         created_at=src.created_at,
     )  # fmt: skip
@@ -547,9 +569,11 @@ async def create_knowledge_source(
     syncs: Sync now, or every `every_hours` hours."""
     _may_follow(user, body.connector)
     src = await sync.create(
-        kb_id, body.connector, body.config, name=body.name, every_hours=body.every_hours, user_id=user.id
-    )
-    note(request, target=f"kb_id={kb_id}", source=src.id, connector=src.connector)
+        kb_id, body.connector, body.config, name=body.name, every_hours=body.every_hours, user_id=user.id,
+        mirror_permissions=body.mirror_permissions, service_access=body.service_access,
+    )  # fmt: skip
+    note(request, target=f"kb_id={kb_id}", source=src.id, connector=src.connector,
+         mirror_permissions=src.mirror_permissions, service_access=src.service_access)  # fmt: skip
     return _source(src, 0)
 
 
@@ -562,15 +586,19 @@ async def update_knowledge_source(
     sync: KnowledgeSync = Depends(sync_svc),
     user: CurrentUser = Depends(current_user),
 ) -> SourceOut:
-    """Rename the source, change how often it syncs, or (admins, for an app) follow another folder."""
+    """Rename the source, change how often it syncs, or (admins, for an app) follow another folder or change whether
+    it mirrors permissions (switched on, its documents are hidden until the next sync reads who may open them)."""
     src = await sync.source(kb_id, source_id)
-    if body.config is not None:
+    access = body.mirror_permissions is not None or body.service_access is not None
+    if body.config is not None or access:
         _may_follow(user, src.connector)
     src = await sync.update(
         kb_id, source_id, name=body.name, config=body.config, every_hours=body.every_hours,
-        set_every_hours="every_hours" in body.model_fields_set,
+        set_every_hours="every_hours" in body.model_fields_set, mirror_permissions=body.mirror_permissions,
+        service_access=body.service_access,
     )  # fmt: skip
-    note(request, target=f"kb_id={kb_id}", source=source_id, config_changed=body.config is not None)
+    extra = {"mirror_permissions": src.mirror_permissions, "service_access": src.service_access} if access else {}
+    note(request, target=f"kb_id={kb_id}", source=source_id, config_changed=body.config is not None, **extra)
     return _source(src, await sync.documents(source_id))
 
 
