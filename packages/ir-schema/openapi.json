@@ -82,7 +82,7 @@
         "properties": {
           "config": {
             "additionalProperties": true,
-            "description": "smtp: host, port, security (starttls|tls|none), username, from. http_auth: scheme (bearer|api_key|basic), hosts (where the key may be sent), header (api_key), username (basic), test_url. slack_webhook, teams_webhook: channel (shown only). slack_bot: channel (where steps post unless they say). webhook: allow_private_network. The host of a webhook's address is kept as host.",
+            "description": "smtp: host, port, security (starttls|tls|none), username, from. http_auth: scheme (bearer|api_key|basic), hosts (where the key may be sent), header (api_key), username (basic), test_url. slack_webhook, teams_webhook: channel (shown only). slack_bot: channel (where steps post unless they say). webhook: allow_private_network. imap: host, port, security (tls|starttls), username, address (where people send mail; the user name when it is an address). The host of a webhook's address is kept as host.",
             "title": "Config",
             "type": "object"
           },
@@ -100,14 +100,15 @@
             "title": "Environment"
           },
           "kind": {
-            "description": "smtp: an e-mail server; http_auth: how to sign in to a web API; slack_webhook: a Slack incoming webhook; slack_bot: a Slack app's bot token; teams_webhook: a Teams workflow webhook; webhook: any address that takes messages and rows as JSON (Zapier, Make, Power Automate\u2026)",
+            "description": "smtp: an e-mail server; http_auth: how to sign in to a web API; slack_webhook: a Slack incoming webhook; slack_bot: a Slack app's bot token; teams_webhook: a Teams workflow webhook; webhook: any address that takes messages and rows as JSON (Zapier, Make, Power Automate\u2026); imap: a mailbox e-mail triggers read",
             "enum": [
               "smtp",
               "http_auth",
               "slack_webhook",
               "slack_bot",
               "teams_webhook",
-              "webhook"
+              "webhook",
+              "imap"
             ],
             "title": "Kind",
             "type": "string"
@@ -124,7 +125,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "smtp: password; http_auth: token (bearer, api_key) or password (basic); slack_webhook, teams_webhook: url; slack_bot: token (xoxb-\u2026); webhook: url and an optional token (sent as a bearer token)",
+            "description": "smtp: password; http_auth: token (bearer, api_key) or password (basic); slack_webhook, teams_webhook: url; slack_bot: token (xoxb-\u2026); webhook: url and an optional token (sent as a bearer token); imap: password",
             "title": "Secret",
             "type": "object"
           }
@@ -1632,6 +1633,42 @@
           "model_id"
         ],
         "title": "ApprovalIn",
+        "type": "object"
+      },
+      "ApprovalOut": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "comment": {
+            "default": "",
+            "title": "Comment",
+            "type": "string"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "email",
+          "at"
+        ],
+        "title": "ApprovalOut",
         "type": "object"
       },
       "ApproveOut": {
@@ -8785,6 +8822,50 @@
         "title": "FormField",
         "type": "object"
       },
+      "FormInfo": {
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/TriggerFormField"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "submit_label": {
+            "title": "Submit Label",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "description",
+          "submit_label",
+          "fields"
+        ],
+        "title": "FormInfo",
+        "type": "object"
+      },
+      "FormSent": {
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "title": "FormSent",
+        "type": "object"
+      },
       "FormShape": {
         "properties": {
           "attachments": {
@@ -8813,6 +8894,25 @@
           }
         },
         "title": "FormShape",
+        "type": "object"
+      },
+      "FormSubmit": {
+        "properties": {
+          "values": {
+            "additionalProperties": true,
+            "description": "field -> value; files as [{name, data}]",
+            "title": "Values",
+            "type": "object"
+          },
+          "website": {
+            "default": "",
+            "description": "leave empty: a field people do not see",
+            "maxLength": 500,
+            "title": "Website",
+            "type": "string"
+          }
+        },
+        "title": "FormSubmit",
         "type": "object"
       },
       "FoundRun": {
@@ -12924,6 +13024,43 @@
         "title": "MessageIn",
         "type": "object"
       },
+      "ModelApprovalOut": {
+        "properties": {
+          "blocked": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Blocked",
+            "type": "array"
+          },
+          "listed": {
+            "description": "the organisation keeps an approved list (false: every model is approved)",
+            "title": "Listed",
+            "type": "boolean"
+          },
+          "mode": {
+            "description": "block: runs using a model not allowed are refused; warn: they note it",
+            "title": "Mode",
+            "type": "string"
+          },
+          "models": {
+            "description": "the approved list's entries, as Settings > Policies shows them",
+            "items": {
+              "type": "string"
+            },
+            "title": "Models",
+            "type": "array"
+          }
+        },
+        "required": [
+          "listed",
+          "models",
+          "blocked",
+          "mode"
+        ],
+        "title": "ModelApprovalOut",
+        "type": "object"
+      },
       "ModelDefaultsIn": {
         "description": "Leave a purpose out to keep its default; null clears it (the project's model, or built-in embeddings).",
         "properties": {
@@ -16539,7 +16676,7 @@
       "OrgModelsOut": {
         "properties": {
           "approval": {
-            "$ref": "#/components/schemas/agentcanvas__api__v1__org_models__ApprovalOut"
+            "$ref": "#/components/schemas/ModelApprovalOut"
           },
           "models": {
             "items": {
@@ -19642,7 +19779,7 @@
           },
           "approvals": {
             "items": {
-              "$ref": "#/components/schemas/agentcanvas__services__releases__ApprovalOut"
+              "$ref": "#/components/schemas/ApprovalOut"
             },
             "title": "Approvals",
             "type": "array"
@@ -27862,6 +27999,18 @@
       },
       "TriggerCreated": {
         "properties": {
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "e-mail from a mailbox: the address people send mail to",
+            "title": "Address"
+          },
           "config": {
             "additionalProperties": true,
             "title": "Config",
@@ -27892,6 +28041,18 @@
             "description": "cron: runs that could not start in a row",
             "title": "Failures",
             "type": "integer"
+          },
+          "form_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "forms: the page's path (`/f/<token>`), for builders only: the link is the key",
+            "title": "Form Url"
           },
           "id": {
             "title": "Id",
@@ -28023,7 +28184,7 @@
                 "type": "null"
               }
             ],
-            "description": "webhooks: where to POST (a secret address shows its token only when made: `secret_url`)",
+            "description": "webhooks and e-mail a mail service posts: where to POST (a secret address shows its token only when made: `secret_url`)",
             "title": "Url"
           },
           "warnings": {
@@ -28044,6 +28205,77 @@
           "created_at"
         ],
         "title": "TriggerCreated",
+        "type": "object"
+      },
+      "TriggerFormField": {
+        "properties": {
+          "accept": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "file fields: the kinds of file it takes, e.g. image/*",
+            "title": "Accept"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "file": {
+            "default": false,
+            "title": "File",
+            "type": "boolean"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what people see; the field's name when none is set",
+            "title": "Label"
+          },
+          "multiple": {
+            "default": false,
+            "title": "Multiple",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reducer": {
+            "default": "replace",
+            "description": "add_messages: a conversation's field, sent as one message",
+            "title": "Reducer",
+            "type": "string"
+          },
+          "type": {
+            "additionalProperties": true,
+            "description": "the field's JSON Schema (`title`: its label)",
+            "title": "Type",
+            "type": "object"
+          }
+        },
+        "required": [
+          "name",
+          "type"
+        ],
+        "title": "TriggerFormField",
         "type": "object"
       },
       "TriggerIn": {
@@ -28067,7 +28299,9 @@
           "kind": {
             "enum": [
               "webhook",
-              "cron"
+              "cron",
+              "email",
+              "form"
             ],
             "title": "Kind",
             "type": "string"
@@ -28082,7 +28316,7 @@
                 "type": "null"
               }
             ],
-            "description": "webhooks with auth=preset: the app's signing secret (or SendGrid's public key); never shown again",
+            "description": "webhooks with auth=preset (and e-mail from Mailgun): the app's signing secret (or SendGrid's public key); never shown again",
             "title": "Secret"
           }
         },
@@ -28094,6 +28328,18 @@
       },
       "TriggerOut": {
         "properties": {
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "e-mail from a mailbox: the address people send mail to",
+            "title": "Address"
+          },
           "config": {
             "additionalProperties": true,
             "title": "Config",
@@ -28124,6 +28370,18 @@
             "description": "cron: runs that could not start in a row",
             "title": "Failures",
             "type": "integer"
+          },
+          "form_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "forms: the page's path (`/f/<token>`), for builders only: the link is the key",
+            "title": "Form Url"
           },
           "id": {
             "title": "Id",
@@ -28232,7 +28490,7 @@
                 "type": "null"
               }
             ],
-            "description": "webhooks: where to POST (a secret address shows its token only when made: `secret_url`)",
+            "description": "webhooks and e-mail a mail service posts: where to POST (a secret address shows its token only when made: `secret_url`)",
             "title": "Url"
           },
           "warnings": {
@@ -28257,6 +28515,19 @@
       },
       "TriggerPatch": {
         "properties": {
+          "config": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "e-mail: senders, folder, skip_automatic; forms: the page's wording and fields (each given setting replaces the one kept)",
+            "title": "Config"
+          },
           "enabled": {
             "anyOf": [
               {
@@ -28280,12 +28551,12 @@
                 "type": "null"
               }
             ],
-            "description": "webhooks: replace the mapping (null: the body is the input)",
+            "description": "webhooks and e-mail: replace the mapping (null: the body or e-mail is the input)",
             "title": "Input Mapping"
           },
           "rotate_secret": {
             "default": false,
-            "description": "webhooks: make a new secret, token or password (shown once)",
+            "description": "webhooks: make a new secret, token or password (shown once); forms: a new link",
             "title": "Rotate Secret",
             "type": "boolean"
           },
@@ -29974,43 +30245,6 @@
         "title": "PushIn",
         "type": "object"
       },
-      "agentcanvas__api__v1__org_models__ApprovalOut": {
-        "properties": {
-          "blocked": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Blocked",
-            "type": "array"
-          },
-          "listed": {
-            "description": "the organisation keeps an approved list (false: every model is approved)",
-            "title": "Listed",
-            "type": "boolean"
-          },
-          "mode": {
-            "description": "block: runs using a model not allowed are refused; warn: they note it",
-            "title": "Mode",
-            "type": "string"
-          },
-          "models": {
-            "description": "the approved list's entries, as Settings > Policies shows them",
-            "items": {
-              "type": "string"
-            },
-            "title": "Models",
-            "type": "array"
-          }
-        },
-        "required": [
-          "listed",
-          "models",
-          "blocked",
-          "mode"
-        ],
-        "title": "ApprovalOut",
-        "type": "object"
-      },
       "agentcanvas__api__v1__setup__TestOut": {
         "properties": {
           "error": {
@@ -30112,42 +30346,6 @@
           "name"
         ],
         "title": "ToolCall",
-        "type": "object"
-      },
-      "agentcanvas__services__releases__ApprovalOut": {
-        "properties": {
-          "at": {
-            "format": "date-time",
-            "title": "At",
-            "type": "string"
-          },
-          "comment": {
-            "default": "",
-            "title": "Comment",
-            "type": "string"
-          },
-          "email": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Email"
-          },
-          "user_id": {
-            "title": "User Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "user_id",
-          "email",
-          "at"
-        ],
-        "title": "ApprovalOut",
         "type": "object"
       }
     },
@@ -39013,6 +39211,120 @@
         "summary": "Check Expression",
         "tags": [
           "catalog"
+        ]
+      }
+    },
+    "/v1/forms/{token}": {
+      "get": {
+        "description": "What a form asks for: its title, wording and fields (each with its label and type).",
+        "operationId": "get_form_v1_forms__token__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FormInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "summary": "Get Form",
+        "tags": [
+          "forms"
+        ]
+      },
+      "post": {
+        "description": "Send a form: its fields start a run of the workflow (the answer says only that it was received).",
+        "operationId": "submit_form_v1_forms__token__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FormSubmit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FormSent"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "summary": "Submit Form",
+        "tags": [
+          "forms"
         ]
       }
     },
@@ -60114,7 +60426,7 @@
         ]
       },
       "patch": {
-        "description": "Switch a trigger on or off; for a webhook, set the app's signing secret, make a new secret (shown in this\nanswer only), or change its input mapping.",
+        "description": "Switch a trigger on or off; for a webhook, set the app's signing secret, make a new secret (shown in this\nanswer only), or change its input mapping; for an e-mail trigger, its mapping and which mail it takes; for a\nform, its page, or a new link (the old one stops working).",
         "operationId": "enable_trigger_v1_triggers__trigger_id__patch",
         "parameters": [
           {
@@ -60200,7 +60512,7 @@
     },
     "/v1/triggers/{trigger_id}/listen": {
       "post": {
-        "description": "Keep the webhook's next delivery (for ten minutes) as a sample instead of running it, or stop listening.",
+        "description": "Keep the webhook's next delivery, or the next e-mail, (for ten minutes) as a sample instead of running it, or\nstop listening.",
         "operationId": "listen_trigger_v1_triggers__trigger_id__listen_post",
         "parameters": [
           {
