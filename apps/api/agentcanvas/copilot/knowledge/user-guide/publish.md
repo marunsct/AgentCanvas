@@ -50,7 +50,13 @@ Publishing first runs a checklist, and refuses on a failure:
 | release gate | the evaluation meets the environment's gate, if one is set |
 | system record | always (a reminder, never a refusal): lists the notes of the environment's [AI-system record](#ai-system-record), once someone has filled it in |
 
-The deployment's first **API key** is shown **once**, when the deployment is created. Store it safely.
+After a publish the drawer says the version is live and offers what usually comes next: a webhook or schedule
+([Triggers](#triggers)), result and failure messages ([Results and alerts](#results-and-alerts)), a share link and the
+**Live** page. A link to a workflow with `?publish=triggers` (or `api`, `share`, `notify`, `export`) opens the drawer
+on that tab.
+
+The deployment's first **API key** is shown **once**, when the deployment is created. Store it safely. Beside it is a
+`curl` command for a first call, with the workflow's sample input.
 **Unpublish** removes the deployment and revokes its keys; publishing it again makes a new key.
 
 ### Environments and promotion
