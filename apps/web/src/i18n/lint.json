@@ -32,6 +32,8 @@
     "release/FieldMapper.tsx",
     "release/GoLive.tsx",
     "release/PackExport.tsx",
+    "release/PublishDrawer.tsx",
+    "release/PublishSection.tsx",
     "release/RolloutSection.tsx",
     "release/SystemRecordSection.tsx",
     "release/TeamsSection.tsx",
