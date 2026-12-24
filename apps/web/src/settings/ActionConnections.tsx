@@ -11,6 +11,8 @@ import { useCan } from "../api/session";
 import { ACTION_CONNECTIONS, useActionConnections } from "../inspector/ActionFields";
 import { confirmDialog, toast } from "../ui/dialog";
 import { QueryStatus } from "../ui/QueryStatus";
+import { useT } from "../i18n";
+import { WhichPage } from "./WhichPage";
 
 export type Kind = "smtp" | "imap" | "http_auth" | "slack_webhook" | "slack_bot" | "teams_webhook" | "webhook";
 
@@ -104,6 +106,7 @@ function where(c: ActionConnectionOut): string {
 const STATUS: Record<string, string> = { ok: "Tested: works", failed: "Last test failed", untested: "Not tested yet" };
 
 export function ActionConnections() {
+  const t = useT();
   const qc = useQueryClient();
   const canBuild = useCan("builder");
   const base = `/projects/${PROJECT_ID}/action-connections`;
@@ -131,7 +134,7 @@ export function ActionConnections() {
   const edit = (c: ActionConnectionOut | null) => { setEditing(c); setDraft(c ? toDraft(c) : { ...EMPTY }); save.reset(); };
   return (
     <section className="settings-card" aria-label="connections">
-      <h2>Connections</h2>
+      <h2>{t("settings.nav.action-connections")}</h2>
       <p className="muted small">
         Where the steps that act send from: a mail server (Send email), how to sign in to a web service (HTTP request),
         and Slack, Teams or a webhook (Post message, Add row). Keys, passwords and webhook addresses are stored
@@ -139,6 +142,7 @@ export function ActionConnections() {
         can be for one environment only: a deployment there uses it instead of the one for every environment with the
         same name, so prod can post to the real channel and dev to a test one.
       </p>
+      <WhichPage here="mail" />
       <QueryStatus q={list} what="the project's connections" />
       {list.data && list.data.length === 0 && <p className="empty-state">No connections yet. A Send email step without one uses the server's mail server, if it has one.</p>}
       {list.data && list.data.length > 0 && (

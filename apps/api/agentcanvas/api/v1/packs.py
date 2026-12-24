@@ -272,7 +272,7 @@ async def import_pack(
         needs = template_preview.needs(pack.document(wf_id))
     report = [f"Kept your own {p}; the pack's was not imported." for p in added.files_kept]
     report += [f"Set the secret {s} in Settings > Secrets." for s in needs.secrets]
-    report += [f"Add the connection {c} in Settings > Connections." for c in needs.connections]
+    report += [f"Add the connection {c} in Settings > Mailboxes and webhooks." for c in needs.connections]
     report += [f"A business app it uses does not work here yet: {why}." for why in mine.why_not.values()]
     report += [f"It searches {k}: point it at one of yours." for k in needs.knowledge]
     report += [f"Not in the pack: {x}" for x in pack.info.left_out]

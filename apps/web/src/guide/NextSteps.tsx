@@ -20,8 +20,8 @@ export function NextSteps({ onPublish, compact = false }: { onPublish?: (tab: Pu
       </li>
       <li>
         <b>Connect what it uses.</b> A mail server, a web API's sign-in, Slack or Teams in{" "}
-        <Link to="/settings/action-connections" data-testid="next-connections">Connections</Link>; Gmail, Google Sheets,
-        Drive, Jira, HubSpot, Slack or GitHub in <Link to="/settings/connectors" data-testid="next-connectors">Connectors</Link>.
+        <Link to="/settings/action-connections" data-testid="next-connections">Mailboxes and webhooks</Link>; Gmail, Google Sheets,
+        Drive, Jira, HubSpot, Slack or GitHub in <Link to="/settings/connectors" data-testid="next-connectors">Business connectors</Link>.
       </li>
       <li>
         <b>Start it from outside.</b> {publish("triggers", "A webhook or a schedule", "/guide/publish#triggers")}: any app

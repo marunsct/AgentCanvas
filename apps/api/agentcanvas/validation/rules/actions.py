@@ -162,7 +162,7 @@ def connection_problems(wf: Workflow, known: dict[str, str], *, publishing: bool
                         f"'{n.name}': this project has no connection named '{name}'",
                         node_id=n.id,
                         path="config.connection",
-                        hint="add it under Settings > Connections, or pick another one",
+                        hint="add it under Settings > Mailboxes and webhooks, or pick another one",
                     )
                 )
             elif name not in known:
@@ -173,8 +173,8 @@ def connection_problems(wf: Workflow, known: dict[str, str], *, publishing: bool
                         "test runs only preview it, a real run would fail",
                         node_id=n.id,
                         path="config.connection",
-                        hint="add it under Settings > Connections with that name (publishing needs it), or pick "
-                        "another one",
+                        hint="add it under Settings > Mailboxes and webhooks with that name (publishing needs it), or "
+                        "pick another one",
                     )
                 )
             elif kinds and known[name] not in kinds:

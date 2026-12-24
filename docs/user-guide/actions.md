@@ -144,7 +144,7 @@ first 20,000 characters of an answer ([Security](security.md#steps-that-act)).
 
 ## Connections
 
-Connections are kept per project under **Settings › Project › Connections**. Builders and admins add, test, change and
+Connections are kept per project under **Settings › Project › Mailboxes and webhooks**. Builders and admins add, test, change and
 delete them; everyone in the project can see which exist. The form says where to find what each kind needs.
 
 - **E-mail (SMTP server):** the mail server's host and port, encryption (STARTTLS on port 587 or TLS on 465), the

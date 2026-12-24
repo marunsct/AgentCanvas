@@ -12,6 +12,7 @@
     "inbox/ValueEditor.tsx",
     "inbox/ValueView.tsx",
     "settings/NotificationSettings.tsx",
+    "settings/WhichPage.tsx",
     "settings/YourNotices.tsx",
     "share/SharePage.tsx",
     "share/ShareForm.tsx",
@@ -22,5 +23,5 @@
     "alt", "anyway", "aria-description", "aria-label", "aria-valuetext", "body", "confirm", "description", "label",
     "placeholder", "submitLabel", "text", "title", "what"
   ],
-  "complete": ["approve.", "app.", "apps.", "bulk.", "common.", "form.", "inbox.", "notify.", "result.", "share.", "summary.", "time.", "voice.", "wizard."]
+  "complete": ["approve.", "app.", "apps.", "bulk.", "common.", "form.", "inbox.", "notify.", "result.", "share.", "summary.", "time.", "voice.", "wizard.", "settings."]
 }

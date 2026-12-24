@@ -191,7 +191,7 @@ async def test_probing_says_how_a_server_signs_in(api_client, monkeypatch):
     assert signed["auth"] == "oauth" and signed["client"] == "automatic" and signed["ready"] is True
     world.dcr = False  # no dynamic registration, no client metadata documents: an admin enters a client first
     admin = (await api_client.post("/v1/mcp-registry/probe", json={"url": MCP})).json()
-    assert admin["client"] == "admin" and admin["ready"] is False and "Settings > Connections" in admin["note"]
+    assert admin["client"] == "admin" and admin["ready"] is False and "Settings > My app sign-ins" in admin["note"]
     assert all(m == "GET" for m, _ in world.calls)  # asks, never registers or signs in
 
     def keyed(request: httpx.Request) -> httpx.Response:

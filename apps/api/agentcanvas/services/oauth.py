@@ -312,7 +312,7 @@ class Connections:
                 raise InvalidInput(
                     f"the sign-in credentials an admin entered for {host_of(meta.issuer)} are for {allowed}, not "
                     f"{host_of(meta.resource)}. An admin allows this server by entering them again with its address "
-                    "(Settings > Connections > Sign-in credentials)"
+                    "(Settings > My app sign-ins > Sign-in credentials)"
                 )
             secret = fernet.decrypt(found.client_secret_enc).decode() if found.client_secret_enc else None
             return found.client_id, secret

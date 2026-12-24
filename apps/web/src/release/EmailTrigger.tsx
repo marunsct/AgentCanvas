@@ -1,5 +1,5 @@
 /** E-mail triggers (HELP-4): each e-mail that arrives starts a run. The mail comes from a mailbox the project connects
- * (IMAP, Settings › Connections) or from a mail service that posts it (a Mailgun route, SendGrid Inbound Parse,
+ * (IMAP, Settings › Mailboxes and webhooks) or from a mail service that posts it (a Mailgun route, SendGrid Inbound Parse,
  * Postmark inbound). Which part of the e-mail fills each input field is picked from a list, never written; the
  * address to send mail to (or to paste into the mail service) is shown with a Copy button. */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -142,7 +142,7 @@ export function NewEmailTrigger({ onCreate, wf }: {
         )}
       </div>
       {source === "imap" && Array.isArray(connections.data) && mailboxes.length === 0 && (
-        <p className="small warn-text">No mailbox yet: add one under <a href="/settings/action-connections">Settings › Connections</a> (kind “Mailbox (IMAP)”), then come back.</p>
+        <p className="small warn-text">No mailbox yet: add one under <a href="/settings/action-connections">Settings › Mailboxes and webhooks</a> (kind “Mailbox (IMAP)”), then come back.</p>
       )}
       {source === "imap" && mailboxes.length > 0 && <p className="small muted">Mail that arrives from now on is read about once a minute and left unread. Forward or send mail to the mailbox to start runs.</p>}
       {source !== "imap" && <p className="small muted">{PASTE[source]}</p>}

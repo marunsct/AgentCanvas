@@ -50,7 +50,7 @@ export function CommandPalette({ onRun, onCopilot }: { onRun: () => void; onCopi
         { id: "evaluate", label: "Evaluate this workflow (datasets, experiments)", hint: "navigate", run: () => navigate(`/workflows/${wf.id}/evaluation`) },
         { id: "red-team", label: "Red team this workflow", hint: "navigate", run: () => navigate(`/workflows/${wf.id}/evaluation?tab=experiments&red_team=1`) },
       ] : []),
-      { id: "connections", label: "Connections: mail server, web APIs, Slack, Teams", hint: "settings", run: () => navigate("/settings/action-connections") },
+      { id: "connections", label: "Mailboxes and webhooks: mail server, web APIs, Slack, Teams", hint: "settings", run: () => navigate("/settings/action-connections") },
       { id: "connectors", label: "Business apps: Gmail, Sheets, Drive, Jira, HubSpot, Slack, GitHub", hint: "settings", run: () => navigate("/settings/connectors") },
       { id: "tables", label: "Open Tables (the rows steps write)", hint: "navigate", run: () => navigate("/tables") },
       { id: "reset-run", label: "Clear run overlay", hint: "action", run: () => useRun.getState().setThread(null) },

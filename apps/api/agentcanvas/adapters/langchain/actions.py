@@ -438,7 +438,7 @@ async def perform(kind: str, config: dict[str, Any], state: Any, ctx: ActionCont
         }
     if prepared.connection and connection is None:
         raise ActionError(
-            f"the connection '{prepared.connection}' does not exist in this project (Settings > Connections)"
+            f"the connection '{prepared.connection}' does not exist in this project (Settings > Mailboxes and webhooks)"
         )
     if await ctx.gateway.stopped(ctx.run_id):
         raise ActionRefused(f"'{ctx.name}' was not run: this run is being stopped")
@@ -1063,7 +1063,9 @@ def webhook_of(connection: Connection) -> tuple[str, str, dict[str, str]]:
     url = str(connection.secret.get("url") or "")
     parts = urlsplit(url)
     if parts.scheme not in ("https", "http") or not parts.hostname:
-        raise ActionError(f"the connection '{connection.name}' has no web address: enter it in Settings > Connections")
+        raise ActionError(
+            f"the connection '{connection.name}' has no web address: enter it in Settings > Mailboxes and webhooks"
+        )
     if parts.scheme == "http" and not connection.config.get("allow_private_network"):
         raise ActionRefused(f"the connection '{connection.name}' has a plain http address: use its https address")
     token = str(connection.secret.get("token") or "")
@@ -1084,9 +1086,9 @@ SLACK_TS = re.compile(r"^\d{1,12}\.\d{1,9}$")
 SLACK_ERRORS = {
     "not_in_channel": "the bot is not in that channel: invite it first (in Slack: /invite @your-bot)",
     "channel_not_found": "Slack has no channel by that name that the bot can see: check it, or use its ID (C0…)",
-    "invalid_auth": "Slack did not accept the bot token: enter it again in Settings > Connections",
-    "not_authed": "Slack did not accept the bot token: enter it again in Settings > Connections",
-    "token_revoked": "the bot token was revoked: enter a new one in Settings > Connections",
+    "invalid_auth": "Slack did not accept the bot token: enter it again in Settings > Mailboxes and webhooks",
+    "not_authed": "Slack did not accept the bot token: enter it again in Settings > Mailboxes and webhooks",
+    "token_revoked": "the bot token was revoked: enter a new one in Settings > Mailboxes and webhooks",
     "account_inactive": "the bot's Slack account is deactivated",
     "missing_scope": "the Slack app needs the chat:write permission (scope): add it and reinstall the app",
     "is_archived": "that channel is archived",

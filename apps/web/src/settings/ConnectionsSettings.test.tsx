@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const calls: { path: string; init?: { method?: string; json?: unknown } }[] = [];
@@ -19,7 +20,7 @@ vi.mock("../api/client", () => ({
 }));
 
 const { ConnectionsSettings } = await import("./ConnectionsSettings");
-const show = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><ConnectionsSettings /></QueryClientProvider>);
+const show = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter><ConnectionsSettings /></MemoryRouter></QueryClientProvider>);
 
 beforeEach(() => { calls.length = 0; admin = true; });
 afterEach(cleanup);

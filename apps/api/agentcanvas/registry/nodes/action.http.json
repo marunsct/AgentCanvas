@@ -36,7 +36,7 @@
         "title": "Sign in with",
         "format": "action_connection",
         "maxLength": 100,
-        "description": "A connection that holds the service's key or password (Settings › Connections). Leave empty for a service that needs no sign-in."
+        "description": "A connection that holds the service's key or password (Settings › Mailboxes and webhooks). Leave empty for a service that needs no sign-in."
       },
       "body": {
         "type": "object",

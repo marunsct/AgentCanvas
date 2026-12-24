@@ -169,7 +169,7 @@ async def _connections(
             id="connections",
             title=title,
             status="todo",
-            why=f"Not in Settings > Connections: {', '.join(missing)}.",
+            why=f"Not in Settings > Mailboxes and webhooks: {', '.join(missing)}.",
             fix=open_,
         )
     if mails and not notifier.smtp_ready(settings):
