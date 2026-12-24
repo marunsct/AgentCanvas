@@ -299,12 +299,27 @@ class WorkflowService:
             wf, project_id, hosted=settings.edition == "hosted", environment=environment
         )
         found += self._provider_keys(wf, project_id, environment)
+        found += await self._library(wf, project_id)
         found += await self._connectors(wf, project_id)
         found += await self._action_connections(wf, project_id, environment)
         if not any(r.type == "mcp.server" for r in wf.resources):
             return sorted(found, key=lambda d: SEVERITY_ORDER[d.severity])
         drift = await self._tool_drift(wf)
         return sorted(found + drift, key=lambda d: SEVERITY_ORDER[d.severity]) if drift else found
+
+    async def _library(self, wf: Workflow, project_id: str | None) -> list[Diagnostic]:
+        """E150: the organisation library's code the workflow uses and the project does not pin (DEV-9b)."""
+        from agentcanvas.services import projects
+        from agentcanvas.workspace import library
+
+        if not project_id or projects.CURRENT is None or f'"{library.LIBRARY_DIR}.' not in wf.model_dump_json():
+            return []
+        reg = projects.CURRENT
+
+        def check() -> list[Diagnostic]:
+            return library.check_workflow(wf, reg.workspace(project_id).root, reg.catalog(project_id))
+
+        return await asyncio.to_thread(check)
 
     async def _action_connections(
         self, wf: Workflow, project_id: str | None, environment: str | None = None
