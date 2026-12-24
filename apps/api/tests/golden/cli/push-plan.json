@@ -1,0 +1,30 @@
+{
+  "applied": null,
+  "changes": 1,
+  "command": "push",
+  "exit_code": 1,
+  "ok": false,
+  "plan": {
+    "items": [
+      {
+        "action": "update",
+        "diff": [
+          {
+            "after": "30 8 * * 1-5",
+            "before": "0 9 * * 1-5",
+            "path": "config.schedule"
+          }
+        ],
+        "kind": "trigger",
+        "name": "greeter/cron",
+        "note": "replaced",
+        "skipped": null
+      }
+    ],
+    "plan_hash": "<hash>",
+    "prune": false,
+    "summary": null,
+    "warnings": []
+  },
+  "project_id": "prj_default"
+}

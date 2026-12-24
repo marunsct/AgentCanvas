@@ -1,0 +1,420 @@
+"""The `agentcanvas` command line (DEV-6b, packages/cli) against the API in process: pull, push (plan, apply, drift),
+validate, test, eval, publish, promote, rollback, runs tail and export, each with its exit code and JSON answer
+(some against golden files: UPDATE_GOLDEN=1 rewrites them). Sign-in (a saved token, a CI job's identity token traded
+for a service account's), exit codes for refusals and unreachable servers, and a hostile manifest are checked against
+scripted answers (httpx.MockTransport). No network.
+
+The CLI is synchronous: here it runs in a worker thread, its requests carried to the app on the test's event loop."""
+
+from __future__ import annotations
+
+import asyncio
+import io
+import json
+import re
+import stat
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+import yaml
+from test_manifest import rich_project
+from test_publish import greeter, set_greeting
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path[:0] = [str(ROOT / "packages" / "cli"), str(ROOT / "packages" / "client-python")]
+from agentcanvas_cli import files as cli_files  # noqa: E402
+from agentcanvas_cli.main import main  # noqa: E402
+from agentcanvas_client._runtime import SyncBase  # noqa: E402
+
+GOLDEN = Path(__file__).parent / "golden" / "cli"
+P = "prj_default"
+
+
+class Bridge(httpx.BaseTransport):
+    """The sync client's requests, answered by the app on the test's event loop (the CLI runs in another thread)."""
+
+    def __init__(self, app, loop: asyncio.AbstractEventLoop):
+        self.inner, self.loop = httpx.ASGITransport(app=app), loop
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        body = request.read()
+
+        async def go() -> tuple[int, list[tuple[bytes, bytes]], bytes]:
+            req = httpx.Request(request.method, request.url, headers=request.headers, content=body)
+            resp = await self.inner.handle_async_request(req)
+            content = await resp.aread()
+            return resp.status_code, resp.headers.raw, content
+
+        status, headers, content = asyncio.run_coroutine_threadsafe(go(), self.loop).result(timeout=120)
+        headers = [(k, v) for k, v in headers if k.lower() not in (b"content-encoding", b"content-length")]
+        return httpx.Response(status, headers=headers, content=content)
+
+
+class Cli:
+    def __init__(self, transport: httpx.BaseTransport, env: dict[str, str]):
+        self.transport, self.env = transport, env
+
+    def run(self, *argv: str, stdin: str | None = None, **env: str) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        code = main(
+            list(argv),
+            env={**self.env, **env},
+            stdout=out,
+            stderr=err,
+            transport=self.transport,
+            stdin=io.StringIO(stdin) if stdin is not None else None,
+            sleep=lambda s: time.sleep(0.05),
+        )
+        return code, out.getvalue(), err.getvalue()
+
+    def json(self, *argv: str, **env: str) -> tuple[int, dict[str, Any]]:
+        code, out, err = self.run("--output", "json", *argv, **env)
+        assert out, err
+        return code, json.loads(out)
+
+    async def ajson(self, *argv: str, **env: str) -> tuple[int, dict[str, Any]]:
+        return await asyncio.to_thread(self.json, *argv, **env)
+
+    async def arun(self, *argv: str, **env: str) -> tuple[int, str, str]:
+        return await asyncio.to_thread(self.run, *argv, **env)
+
+
+@pytest.fixture
+async def cli(app, tmp_path):
+    env = {
+        "AGENTCANVAS_URL": "http://test",
+        "AGENTCANVAS_CONFIG": str(tmp_path / "cfg" / "config.json"),
+        "AGENTCANVAS_PROJECT": P,
+    }
+    return Cli(Bridge(app, asyncio.get_running_loop()), env)
+
+
+def scripted(handler) -> Cli:
+    return Cli(
+        httpx.MockTransport(handler),
+        {"AGENTCANVAS_URL": "https://ac.example/api", "AGENTCANVAS_CONFIG": "/nonexistent/x.json"},
+    )
+
+
+def normal(doc: Any) -> Any:
+    """Ids, times, hashes and durations replaced, for golden files."""
+    text = json.dumps(doc, indent=2, sort_keys=True)
+    text = re.sub(r'"[a-z]{2,4}_[0-9A-Z]{26}"', '"<id>"', text)
+    text = re.sub(r'"\d{4}-\d\d-\d\dT[\d:.]+(Z|[+-]\d\d:\d\d)?"', '"<time>"', text)
+    text = re.sub(r'"[0-9a-f]{64}"', '"<hash>"', text)
+    text = re.sub(r'"duration_ms": \d+', '"duration_ms": 0', text)
+    return json.loads(text)
+
+
+def golden(name: str, doc: Any) -> None:
+    import os
+
+    path = GOLDEN / f"{name}.json"
+    got = json.dumps(normal(doc), indent=2, sort_keys=True) + "\n"
+    if os.environ.get("UPDATE_GOLDEN"):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(got)
+    assert got == path.read_text(), f"{name}: the CLI's JSON answer changed (UPDATE_GOLDEN=1 rewrites it)"
+
+
+# --------------------------------------------------------------------------------------- in process ----
+async def test_pull_edit_plan_apply_and_drift(api_client, cli, tmp_path):
+    wf, hook_secret = await rich_project(api_client)
+    folder = tmp_path / "support"
+    code, pulled = await cli.ajson("pull", str(folder))
+    assert code == 0 and pulled["project_id"] == P and "agentcanvas.yaml" in pulled["written"]
+    assert (folder / "workflows/greeter/workflow.ir.json").is_file()
+    assert hook_secret not in "".join(p.read_text() for p in folder.rglob("*") if p.is_file())
+    (folder / "README.md").write_text("ours\n")  # never sent, never touched
+
+    code, plan = await cli.ajson("push", str(folder), "--check")
+    assert code == 0 and plan["changes"] == 0 and plan["applied"] is None  # the folder is the project
+
+    triggers = folder / "workflows/greeter/triggers.yaml"
+    assert yaml.safe_load(triggers.read_text())[0]["config"]["schedule"] == "0 9 * * 1-5"
+    triggers.write_text(triggers.read_text().replace("0 9 * * 1-5", "30 8 * * 1-5"))
+    code, plan = await cli.ajson("push", str(folder), "--check")
+    assert code == 1 and plan["ok"] is False and plan["changes"] == 1  # drift: the files and the project differ
+    changed = [i for i in plan["plan"]["items"] if i["action"] != "none"]  # other kinds may join the manifest
+    golden("push-plan", plan | {"plan": plan["plan"] | {"items": changed, "summary": None}})
+    code, out, _ = await cli.arun("push", str(folder))
+    assert code == 0 and "~ trigger greeter/cron" in out and "config.schedule" in out and "plan " in out
+
+    code, stale = await cli.ajson("push", str(folder), "--apply", "--plan-hash", "0" * 64)
+    assert code == 1 and stale["error"]["code"] == "plan-changed" and stale["applied"] is None
+    code, done = await cli.ajson(
+        "push", str(folder), "--apply", "--plan-hash", plan["plan"]["plan_hash"], "--idempotency-key", "ci-run-7"
+    )
+    assert code == 0 and [(i["name"], i["action"]) for i in done["applied"]] == [("greeter/cron", "update")]
+    listed = (await api_client.get(f"/v1/workflows/{wf}/triggers")).json()
+    assert {t["kind"]: t["config"].get("schedule") for t in listed}["cron"] == "30 8 * * 1-5"
+    assert (await cli.ajson("push", str(folder), "--check"))[0] == 0
+    code, again = await cli.ajson("push", str(folder), "--apply")
+    assert code == 0 and again["applied"] == []
+
+    # the project moves on: pull brings it back, and --clean removes what it no longer has
+    await api_client.delete(
+        f"/v1/workflows/{wf}/test-cases/{(await api_client.get(f'/v1/workflows/{wf}/test-cases')).json()[0]['id']}"
+    )
+    (folder / "workflows/greeter/notes.yaml").write_text("x: 1\n")
+    code, pulled = await cli.ajson("pull", str(folder))
+    assert code == 0 and pulled["written"] == ["workflows/greeter/tests.json"]
+    assert pulled["stale"] == ["workflows/greeter/notes.yaml"] and pulled["removed"] == []
+    code, pulled = await cli.ajson("pull", str(folder), "--clean")
+    assert (
+        pulled["removed"] == ["workflows/greeter/notes.yaml"] and not (folder / "workflows/greeter/notes.yaml").exists()
+    )
+    assert (folder / "README.md").read_text() == "ours\n"
+
+    code, _, err = await cli.arun("push", str(tmp_path / "empty"))
+    assert code == 2 and "not a project's folder" in err
+
+
+async def test_validate_test_eval_publish_promote_rollback_export(api_client, cli, tmp_path):
+    wf, _ = await rich_project(api_client)
+    code, valid = await cli.ajson("validate")
+    assert code == 0 and valid["workflows"][0]["workflow"] == "greeter" and valid["errors"] == 0
+
+    code, tested = await cli.ajson("test", "-w", "greeter")
+    assert code == 0 and tested["failed"] == 0
+    golden("test", tested)
+    bad = {"name": "wrong", "input": {"who": "Ada"}, "expect": {"channels": {"out": "Goodbye Ada"}}}
+    assert (await api_client.post(f"/v1/workflows/{wf}/test-cases", json=bad)).status_code == 201
+    code, out, err = await cli.arun("test")
+    assert code == 1 and "FAIL wrong" in err and "1 failed" in err
+    await api_client.delete(
+        f"/v1/workflows/{wf}/test-cases/"
+        + next(c["id"] for c in (await api_client.get(f"/v1/workflows/{wf}/test-cases")).json() if c["name"] == "wrong")
+    )
+
+    code, scored = await cli.ajson("eval", "-w", "greeter", "--dataset", "Smoke tests", "--min-score", "exact=0.9")
+    assert code == 0 and scored["scores"] == {"exact": 1.0} and scored["experiment"]["status"] == "done", scored
+    await set_greeting(api_client, wf, "Goodbye")  # the draft gets worse
+    code, scored = await cli.ajson("eval", "-w", wf, "-d", "Smoke tests", "--min-score", "0.5")
+    assert code == 1 and scored["failures"] == ["exact: 0.000 is below 0.5"]
+    assert (await cli.ajson("eval", "-w", "greeter", "-d", "Smoke tests", "--min-score", "2"))[0] == 2
+    assert (await cli.ajson("eval", "-w", "greeter", "-d", "nope"))[0] == 2
+
+    # the release gate on prod refuses the worse draft: a failed check, with the checklist
+    code, refused = await cli.ajson("publish", "-w", "greeter")
+    assert code == 1 and refused["error"]["status"] == 422 and refused["error"]["checklist"]
+    await set_greeting(api_client, wf, "Hello")
+    key_file = tmp_path / "prod.key"
+    code, out, _ = await cli.arun("publish", "-w", "greeter", "--key-file", str(key_file), "-m", "first")
+    assert code == 0 and "is live in prod" in out and str(key_file) in out
+    key = key_file.read_text().strip()
+    assert key and key not in out and stat.S_IMODE(key_file.stat().st_mode) == 0o600
+    cur = (await api_client.get(f"/v1/workflows/{wf}")).json()
+    ir = greeter(wf, "Hello")
+    ir["nodes"][0]["name"] = "say_hello"  # another version, the same answers
+    r = await api_client.put(f"/v1/workflows/{wf}", json={"ir": ir}, headers={"If-Match": str(cur["version"])})
+    assert r.status_code == 200, r.text
+    await api_client.request("DELETE", f"/v1/workflows/{wf}/gates/prod")
+    code, second = await cli.ajson("publish", "-w", "greeter", "--idempotency-key", "release-2")
+    assert code == 0, second
+    assert code == 0 and second["status"] == "released" and second["api_key_file"] is None
+    again = await cli.ajson("publish", "-w", "greeter", "--idempotency-key", "release-2")  # a retried job: once
+    assert again[1]["deployment"]["semver"] == second["deployment"]["semver"]
+
+    code, promoted = await cli.ajson("promote", "-w", "greeter", "--from", "prod", "--to", "staging")
+    assert code == 0 and promoted["deployment"]["version_id"] == second["deployment"]["version_id"]
+    assert (await cli.ajson("promote", "-w", "greeter", "--to", "staging"))[0] == 2  # from what?
+
+    code, back = await cli.ajson("rollback", "-w", "greeter", "-e", "prod")
+    assert code == 0 and back["release"]["action"] == "rollback"
+    assert back["deployment"]["semver"] != second["deployment"]["semver"]
+    assert (await cli.ajson("rollback", "-w", "greeter", "-e", "nowhere"))[0] == 2
+
+    code, exported = await cli.ajson("export", "-w", "greeter", str(tmp_path / "greeter.zip"))
+    assert code == 0 and (tmp_path / "greeter.zip").read_bytes()[:2] == b"PK" and exported["bytes"] > 100
+
+
+async def test_runs_tail_follows_a_run_to_its_end(app, api_client, cli):
+    wf, _ = await rich_project(api_client)
+    await api_client.request("DELETE", f"/v1/workflows/{wf}/gates/prod")
+    pub = (await api_client.post(f"/v1/workflows/{wf}/publish", json={})).json()
+    started = await api_client.post(
+        f"/v1/deployments/{pub['deployment']['id']}/runs",
+        json={"input": {"who": "Ada"}},
+        headers={"Authorization": f"Bearer {pub['api_key']}"},
+    )
+    assert started.status_code in (200, 202), started.text
+    run_id = started.json()["run_id"]
+    code, out, _ = await cli.arun("--output", "json", "runs", "tail", run_id)
+    lines = [json.loads(line) for line in out.splitlines()]
+    assert code == 0 and lines[-1]["status"] == "success" and lines[-1]["command"] == "runs tail"
+    assert any(line.get("event", {}).get("type") == "RUN_FINISHED" for line in lines[:-1]) or lines[-1]["events"] == 0
+    code, _, err = await cli.arun("runs", "tail", "run_missing")
+    assert code == 1 and "404" in err
+
+
+async def test_workflows_are_named_by_folder_name_or_id(api_client, cli):
+    wf, _ = await rich_project(api_client)
+    for given in ("greeter", "Greeter", wf):
+        assert (await cli.ajson("validate", "-w", given))[0] == 0
+    code, out = await cli.ajson("validate", "-w", "nope")
+    assert code == 2 and "it has: greeter" in out["error"]["detail"]
+    await api_client.post(f"/v1/projects/{P}/workflows", json={"name": "Greeter"})
+    code, out = await cli.ajson("validate", "-w", "greeter")
+    assert code == 2 and "give its id" in out["error"]["detail"]
+    code, out = await cli.ajson("validate", AGENTCANVAS_PROJECT="Default project")
+    assert code == 0 and len(out["workflows"]) == 2
+
+
+# ------------------------------------------------------------------------------------ scripted answers ----
+def test_exit_codes_say_what_went_wrong(monkeypatch):
+    monkeypatch.setattr(SyncBase, "_sleep", lambda self, s: None)
+
+    def answer(status: int):
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                status, json={"type": "about:blank", "title": "Nope", "detail": "no", "status": status}
+            )
+
+        return scripted(handler)
+
+    assert answer(401).run("whoami")[0] == 3
+    assert answer(403).run("validate", "-p", "prj_x")[0] == 3
+    assert answer(404).run("validate", "-p", "prj_x", "-w", "wf_x")[0] == 1
+    assert answer(503).run("whoami")[0] == 4
+
+    def down(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused", request=request)
+
+    code, out, err = scripted(down).run("--output", "json", "whoami")
+    assert code == 4 and json.loads(out)["error"]["code"] == "unreachable"
+    assert answer(200).run("frobnicate")[0] == 2
+    assert answer(200).run("publish")[0] == 2  # -w is required
+    code, _, err = Cli(httpx.MockTransport(down), {"AGENTCANVAS_CONFIG": "/nonexistent/x.json"}).run("whoami")
+    assert code == 2 and "AGENTCANVAS_URL" in err
+    assert answer(200).run("--version")[0] == 0
+
+
+def test_login_keeps_the_token_for_its_owner_only_and_never_prints_it(tmp_path):
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if request.headers.get("authorization") != "Bearer act_secret_123":
+            return httpx.Response(401, json={"title": "Unauthorized", "detail": "sign in", "status": 401})
+        return httpx.Response(
+            200,
+            json={"id": "usr_1", "email": "ci@example.com", "org_id": "org_1", "role": "builder", "memberships": {}},
+        )
+
+    cfg = tmp_path / "home" / "config.json"
+    cli = Cli(httpx.MockTransport(handler), {"AGENTCANVAS_CONFIG": str(cfg)})
+    code, out, err = cli.run(
+        "login", "--url", "https://ac.example/api", "--token-stdin", "-p", "Support", stdin="act_secret_123\n"
+    )
+    assert code == 0, err
+    assert "act_secret_123" not in out + err and "ci@example.com" in out
+    assert stat.S_IMODE(cfg.stat().st_mode) == 0o600
+    assert json.loads(cfg.read_text()) == {
+        "project": "Support",
+        "token": "act_secret_123",
+        "url": "https://ac.example/api",
+    }
+    code, out, _ = cli.run("whoami")  # from the saved file
+    assert code == 0 and "builder in org_1" in out and seen[-1].url == "https://ac.example/api/v1/me"
+    code, out, _ = cli.run("whoami", AGENTCANVAS_TOKEN="act_other")  # the environment comes first
+    assert code == 3 and "agentcanvas login" in _
+    assert cli.run("logout")[0] == 0 and "token" not in json.loads(cfg.read_text())
+    assert cli.run("whoami")[0] == 3
+    code, _, err = cli.run("login", "--url", "https://ac.example/api", "--token-stdin", stdin="act_wrong\n")
+    assert code == 3 and "token" not in json.loads(cfg.read_text())  # a token that does not work is not saved
+
+
+def test_a_ci_job_trades_its_identity_token_for_a_service_account_token():
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if request.url.host == "pipelines.actions.githubusercontent.com":
+            assert request.headers["authorization"] == "bearer gh-request-token"
+            return httpx.Response(200, json={"value": "gh.oidc.jwt"})
+        if request.url.path == "/api/v1/auth/token-exchange":
+            body = json.loads(request.content)
+            ok = body == {"service_account_id": "sa_ci", "subject_token": "gh.oidc.jwt"}
+            if not ok:
+                return httpx.Response(401, json={"title": "Unauthorized", "detail": "untrusted", "status": 401})
+            return httpx.Response(
+                200,
+                json={
+                    "access_token": "acs_1h",
+                    "expires_in": 3600,
+                    "expires_at": "x",
+                    "token_id": "tok_1",
+                    "org_id": "org_1",
+                    "token_type": "Bearer",
+                },
+            )
+        assert request.headers["authorization"] == "Bearer acs_1h"
+        return httpx.Response(
+            200,
+            json={
+                "id": "usr_sa",
+                "email": "sa@x",
+                "org_id": "org_1",
+                "role": "builder",
+                "memberships": {},
+                "service_account_id": "sa_ci",
+                "scopes": ["workflows:read"],
+            },
+        )
+
+    github = {
+        "AGENTCANVAS_SERVICE_ACCOUNT": "sa_ci",
+        "ACTIONS_ID_TOKEN_REQUEST_URL": "https://pipelines.actions.githubusercontent.com/idtoken?api-version=2.0",
+        "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "gh-request-token",
+    }
+    cli = scripted(handler)
+    code, out, err = cli.run("whoami", **github)
+    assert code == 0, err
+    assert "sa_ci: builder in org_1" in out and "limited to: workflows:read" in out
+    assert seen[0].url.params["audience"] == "https://ac.example"  # the server's address, as the docs say
+    assert "gh.oidc.jwt" not in out + err and "acs_1h" not in out + err
+    code, out, err = cli.run("whoami", **github, AGENTCANVAS_AUDIENCE="api://agentcanvas")
+    assert code == 0 and seen[-3].url.params["audience"] == "api://agentcanvas"
+
+    code, out, err = cli.run("whoami", AGENTCANVAS_SERVICE_ACCOUNT="sa_ci", AGENTCANVAS_ID_TOKEN="forged")
+    assert code == 3 and "untrusted" in err
+    code, out, err = cli.run("whoami", AGENTCANVAS_SERVICE_ACCOUNT="sa_ci")
+    assert code == 2 and "id-token: write" in err
+
+
+def test_pull_never_writes_outside_its_folder(tmp_path):
+    for path in (
+        "../escape.txt",
+        "/etc/agentcanvas",
+        "workflows/../../x",
+        "workflows/.git/hooks/post-checkout",
+        "notes/elsewhere.txt",
+        "C:/x",
+        "workflows\\..\\x",
+    ):
+
+        def handler(request: httpx.Request, path: str = path) -> httpx.Response:
+            return httpx.Response(200, json={"files": {"agentcanvas.yaml": "format: 1\n", path: "pwned"}})
+
+        folder = tmp_path / "f"
+        code, _, err = scripted(handler).run("pull", str(folder), "-p", "prj_x")
+        assert code == 1 and ("will not write" in err or "outside" in err), (path, err)
+        assert not list(tmp_path.rglob("*escape*")) and not (tmp_path / "x").exists()
+        assert not folder.exists() or not any(folder.iterdir())  # nothing written at all
+
+    folder = tmp_path / "linked"
+    (folder / "workflows").mkdir(parents=True)
+    (tmp_path / "outside").mkdir()
+    (folder / "workflows" / "greeter").symlink_to(tmp_path / "outside")
+
+    def linked(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"files": {"workflows/greeter/workflow.ir.json": "{}"}})
+
+    code, _, err = scripted(linked).run("pull", str(folder), "-p", "prj_x")
+    assert code == 1 and "symbolic link" in err and not list((tmp_path / "outside").iterdir())
+    assert cli_files.local(folder) == {}  # nor read through one
