@@ -285,6 +285,10 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
   latest checkpoint (`AGENTCANVAS_CHECKPOINT_PRUNE_DAYS`, Postgres); lists and reports can read a replica
   (`AGENTCANVAS_DATABASE_READ_URL`). Counters `agentcanvas_runs_archived_total` and
   `agentcanvas_checkpoints_pruned_total`.
+- Service level objectives (availability, run success, time to first event, queue wait) with burn-rate alerts
+  (`infra/observability/slo-rules.yaml`; Helm `observability.prometheusRule.slo`, on by default when the chart makes
+  alert rules), a Grafana row and a guide; new metric `agentcanvas_run_first_event_seconds`. A sizing guide with figures
+  measured on one machine, and load, queue, soak and chaos tooling in `infra/load`.
 
 #### Evaluation and AI quality
 - Organisation guards (Settings › Safety): safety checks on input, output, tool results and knowledge that every run

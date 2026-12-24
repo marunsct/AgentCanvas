@@ -108,6 +108,12 @@ stands in when the binary is missing. A run's archive is one gzipped JSON-lines 
 `runs/<org>/<yyyy>/<mm>/`; an object that cannot be read answers 503, never an empty run. Checkpoint pruning uses
 LangGraph's `aprune`, so it is Postgres-only. Reverse: set the three settings back to 0 or empty.
 
+### OPS-10: SLO targets are defaults from one machine; chaos runs on Compose
+The published targets come from runs on one developer machine with demo models, and say so; each lives in one rule the
+alerts read. Time to first event counts from the run's slot, and queue wait is an objective of its own. Chaos tests run on
+Compose, because the chart refuses dev sign-in and demo models. A small Python driver sits beside k6 so a measurement needs
+nothing installed. Reverse: edit the `agentcanvas:slo_objective:*` rules; add a load mode to the chart.
+
 ### FIX-4: an organisation's own connectors are looked up per request, never kept for the whole server
 Own connectors resolve only inside a scope opened for one organisation (`connectors/own.py`), read from the database at
 each request or run start, so no server-wide cache can hand one organisation's connector to another and a change counts on

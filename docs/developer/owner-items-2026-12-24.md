@@ -106,6 +106,8 @@ scopes per action; these are all of them.
   `helm test`; it has only been checked offline. On Google Cloud, `kms_location` must match the bucket's location.
   [Reference architectures](../user-guide/reference-architectures.md)
 - [ ] If the run archive is turned on, include the bucket's `runs/` objects in backups (turn on bucket versioning).
+- [ ] Load on real hardware: the medium and large sizing tiers (estimates today), a 24-hour soak, chaos on Kubernetes
+  and the read replica under load. [Sizing](../user-guide/sizing.md)
 - [ ] A smoke test of each of the 22 connectors on a real account: connect, Check the connection, one read, one write
   in a test space, and each trigger. `make connector-check` runs the offline part.
   [Connectors](../user-guide/connectors/index.md), [Writing a business connector](connector-authoring.md)
