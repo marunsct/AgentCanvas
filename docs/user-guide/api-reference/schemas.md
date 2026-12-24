@@ -2193,6 +2193,7 @@ see `attachments`).
 |---|---|---|---|
 | `description` | string | yes |  |
 | `fields` | array of [`TriggerFormField`](#triggerformfield) | yes |  |
+| `locale` | string |  | the page's language: the organisation's default, or the visitor's browser's when it is auto Default `"en"`. |
 | `submit_label` | string | yes |  |
 | `title` | string | yes |  |
 
@@ -3204,6 +3205,7 @@ What creating the workflow added beside it.
 | `inbox_path` | string | yes |  |
 | `interrupt_id` | string | yes |  |
 | `kind` | string | yes |  |
+| `locale` | string |  | the page's language: the organisation's default, or the reader's browser's when it is auto Default `"en"`. |
 | `project_name` | string | yes |  |
 | `recipient` | string or null | yes | the e-mail address the link was sent to; null: a channel |
 | `sign_in` | boolean | yes | the link cannot decide by itself: open the item in the Inbox and sign in |
@@ -3444,6 +3446,7 @@ Limits of a local (stdio) app connector's sandbox: it lives for a run, or a conv
 | `email` | string | yes |  |
 | `environments` | array of string or null |  | where the token may release, at most |
 | `id` | string | yes |  |
+| `locale` | string |  | the language the web app shows: the person's choice, else the organisation's default Default `"en"`. |
 | `memberships` | object of string | yes |  |
 | `operator` | boolean |  | an operator of this service (AGENTCANVAS_OPERATOR_EMAILS): the operator console is theirs Default `false`. |
 | `org_id` | string | yes |  |
@@ -4013,6 +4016,7 @@ What an organisation sets for itself; a field left out keeps its value, null ret
 | `audit_reads` | one of `"off"`, `"sensitive"`, `"all"` or null |  | which reads the audit log records: sensitive = run details and traces, conversation state, downloads, exports, the audit log, tokens and secret names; all = every read; not less than the server's |
 | `audit_retention_days` | integer or null |  | not below the server's; 0 = forever |
 | `cost_warn_percent` | integer or null |  | the share of a spending cap at which a cost alert is raised |
+| `default_locale` | one of `"en"`, `"de"`, `"auto"` or null |  | the language members see until they choose their own, and that public pages and notifications use: en, de, or auto (the reader's browser language; e-mails then go in English) |
 | `encrypt_run_content` | boolean or null |  | true: runs' inputs, answers, events and approvals are stored encrypted with the organisation's key; not false when the server encrypts every organisation's |
 | `max_actions_per_run` | integer or null |  | the most actions (e-mails sent, web requests) one run may make |
 | `max_concurrent_runs` | integer or null |  | runs in flight at once; past it runs wait in a queue by priority |
@@ -4382,6 +4386,7 @@ What follows a person from browser to browser. Fields left out of a PUT keep the
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `locale` | one of `"en"`, `"de"` or null |  | the web app's language; none: the organisation's default |
 | `simple_mode` | boolean or null |  | the editor opens in Simple mode |
 | `theme` | one of `"system"`, `"light"`, `"medium"`, `"dark"` or null |  |  |
 
@@ -5680,6 +5685,7 @@ The organisation's approved models and connectors; a field left out keeps its va
 | `expires_at` | string (date-time) | yes |  |
 | `hidden` | integer | yes | how many fields the page leaves out |
 | `input` | array of [`SummaryField`](#summaryfield) | yes |  |
+| `locale` | string |  | the page's language (HELP-12) Default `"en"`. |
 | `result` | array of [`ResultItem`](#resultitem) | yes |  |
 | `started_at` | string (date-time) | yes |  |
 | `status` | string | yes | running, success, interrupted (waiting), error or cancelled |
@@ -6117,6 +6123,7 @@ Fields left out keep their value; `null` for a limit removes it.
 | `frame_origins` | array of string |  | sites allowed to frame the page; the page's postMessage API answers only these (none: any) |
 | `greeting` | string | yes |  |
 | `input` | [`InputShape`](#inputshape) | yes |  |
+| `locale` | string |  | the page's language: the organisation's default, or the visitor's browser's when it is auto Default `"en"`. |
 | `mode` | one of `"chat"`, `"form"` |  | form: the deployment's app is a form (HELP-6), so the page shows its form and result Default `"chat"`. |
 | `submit_label` | string |  | a form page: its button's wording ('' = Run) Default `""`. |
 | `suggestions` | array of string | yes |  |

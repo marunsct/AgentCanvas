@@ -3,7 +3,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RunSummaryOut } from "../api/generated";
 import { Summary } from "./RunSummaryPage";
-import { GONE, loadPublic, tokenFromPath } from "./summary";
+import { gone, loadPublic, tokenFromPath } from "./summary";
 
 vi.mock("../api/client", () => ({ apiFetch: vi.fn() }));
 vi.mock("../app/AuthGate", () => ({ AuthGate: ({ children }: { children: unknown }) => children }));
@@ -34,7 +34,7 @@ describe("run summary page", () => {
     expect(await loadPublic("rsum_x")).toBe("sign-in");
     expect((fetch.mock.calls[0] as unknown[])[1]).toEqual({ credentials: "omit" });  // no cookie on the public read
     vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 404 })));
-    await expect(loadPublic("rsum_x")).rejects.toThrow(GONE);
+    await expect(loadPublic("rsum_x")).rejects.toThrow(gone());
   });
 
   it("shows the input, the result, the approvals and the steps, and says what it left out", () => {

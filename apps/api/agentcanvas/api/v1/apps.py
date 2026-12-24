@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas import i18n
 from agentcanvas.api.audit import note
 from agentcanvas.api.deps import CurrentUser, current_user, get_session, project_access
 from agentcanvas.api.v1.deployments import _continue_on, count_call, own_run, own_thread
@@ -56,7 +57,6 @@ from agentcanvas.services.disclosure import AI_HEADER
 from agentcanvas.services.files import FileService, ref_of
 from agentcanvas.services.run_results import ResultRepo
 from agentcanvas.services.share import (
-    INTERNAL_AI_NOTICE,
     InputShape,
     answer_text,
     input_shape,
@@ -191,8 +191,14 @@ async def get_app_info(
     return AppInfo(
         **_card(f.app, f.dep, f.wf.name), submit_label=f.app.submit_label or "", form=form_shape(f.wf), chat=chat,
         output_layout=[LayoutItem.model_validate(i) for i in f.app.output_layout or [] if isinstance(i, dict)],
-        ai_notice=INTERNAL_AI_NOTICE,
+        ai_notice=i18n.t("share.aiNoticeInternal", await _locale(request, session, user)),
     )  # fmt: skip
+
+
+async def _locale(request: Request, session: AsyncSession, user: CurrentUser) -> str:
+    return await i18n.for_person(
+        session, request.app.state.settings, user.id, user.org_id, request.headers.get("accept-language")
+    )
 
 
 class AppRunIn(BaseModel):

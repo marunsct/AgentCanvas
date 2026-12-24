@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas import i18n
 from agentcanvas.adapters.spi import ThreadStateAbility, require
 from agentcanvas.db.models import (
     AppUser,
@@ -194,6 +195,7 @@ class RunSummaryOut(BaseModel):
     error: str | None = Field(default=None, description="a failed run: that it failed, in a sentence")
     ai_notice: str = AI_NOTICE
     expires_at: datetime
+    locale: str = Field(default="en", description="the page's language (HELP-12)")
 
 
 def _outcome(task: InterruptTask) -> str:
@@ -234,8 +236,11 @@ async def _state_output(s: AsyncSession, runner: Any, wf: Workflow, run: Run) ->
     return {n: values[n] for n in output_names(wf) if n in values}
 
 
-async def summary(s: AsyncSession, runner: Any, link: RunSummaryLink, *, inside: bool) -> RunSummaryOut:
-    """The page a link shows (`inside`: to a signed-in member of the run's organisation)."""
+async def summary(
+    s: AsyncSession, runner: Any, link: RunSummaryLink, *, inside: bool, locale: str = "en"
+) -> RunSummaryOut:
+    """The page a link shows (`inside`: to a signed-in member of the run's organisation), its own wording in
+    `locale`."""
     run = await s.get(Run, link.run_id)
     thread = await s.get(Thread, run.thread_id) if run else None
     if run is None or thread is None:
@@ -306,7 +311,7 @@ async def summary(s: AsyncSession, runner: Any, link: RunSummaryLink, *, inside:
         node = wf.node(t.canvas_node_id)
         approvals.append(
             SummaryApproval(
-                step=(node.label or node.name) if node else "Approval",
+                step=(node.label or node.name) if node else i18n.t("summary.approval", locale),
                 kind=t.kind,
                 outcome=_outcome(t),
                 decided_at=t.decided_at,
@@ -316,8 +321,8 @@ async def summary(s: AsyncSession, runner: Any, link: RunSummaryLink, *, inside:
     out = RunSummaryOut(
         title=title, status=shown_run.status, started_at=run.started_at, ended_at=shown_run.ended_at, input=inputs,
         result=result, steps=steps, approvals=approvals, hidden=len(hidden & set(by_name)),
-        error="This run did not finish: it failed." if shown_run.status == "error" else None,
-        expires_at=link.expires_at,
+        error=i18n.t("summary.failed", locale) if shown_run.status == "error" else None,
+        expires_at=link.expires_at, ai_notice=i18n.t("summary.aiNotice", locale), locale=locale,
     )  # fmt: skip
     try:
         secrets = to_hide(runner.resources(thread.id, wf))

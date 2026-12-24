@@ -2129,6 +2129,8 @@ class FormField(TypedDict):
 class FormInfo(TypedDict):
     description: str
     fields: 'list[TriggerFormField]'
+    #: the page's language: the organisation's default, or the visitor's browser's when it is auto
+    locale: NotRequired[str]
     submit_label: str
     title: str
 
@@ -3154,6 +3156,8 @@ class LinkOut(TypedDict):
     inbox_path: str
     interrupt_id: str
     kind: str
+    #: the page's language: the organisation's default, or the reader's browser's when it is auto
+    locale: NotRequired[str]
     project_name: str
     #: the e-mail address the link was sent to; null: a channel
     recipient: str | None
@@ -3366,6 +3370,8 @@ class MeOut(TypedDict):
     #: where the token may release, at most
     environments: NotRequired[list[str] | None]
     id: str
+    #: the language the web app shows: the person's choice, else the organisation's default
+    locale: NotRequired[str]
     memberships: dict[str, str]
     #: an operator of this service (AGENTCANVAS_OPERATOR_EMAILS): the operator console is theirs
     operator: NotRequired[bool]
@@ -4011,6 +4017,8 @@ class OrgLimits(TypedDict):
     audit_retention_days: NotRequired[int | None]
     #: the share of a spending cap at which a cost alert is raised
     cost_warn_percent: NotRequired[int | None]
+    #: the language members see until they choose their own, and that public pages and notifications use: en, de, or auto (the reader's browser language; e-mails then go in English)
+    default_locale: NotRequired[Literal["en", "de", "auto"] | None]
     #: true: runs' inputs, answers, events and approvals are stored encrypted with the organisation's key; not false when the server encrypts every organisation's
     encrypt_run_content: NotRequired[bool | None]
     #: the most actions (e-mails sent, web requests) one run may make
@@ -4436,6 +4444,8 @@ class PortabilityOut(TypedDict):
 class Preferences(TypedDict):
     r"""What follows a person from browser to browser. Fields left out of a PUT keep their value."""
 
+    #: the web app's language; none: the organisation's default
+    locale: NotRequired[Literal["en", "de"] | None]
     #: the editor opens in Simple mode
     simple_mode: NotRequired[bool | None]
     theme: NotRequired[Literal["system", "light", "medium", "dark"] | None]
@@ -5753,6 +5763,8 @@ class RunSummaryOut(TypedDict):
     #: how many fields the page leaves out
     hidden: int
     input: 'list[SummaryField]'
+    #: the page's language (HELP-12)
+    locale: NotRequired[str]
     result: 'list[ResultItem]'
     started_at: str
     #: running, success, interrupted (waiting), error or cancelled
@@ -6196,6 +6208,8 @@ class ShareInfo(TypedDict):
     frame_origins: NotRequired[list[str]]
     greeting: str
     input: 'InputShape'
+    #: the page's language: the organisation's default, or the visitor's browser's when it is auto
+    locale: NotRequired[str]
     #: form: the deployment's app is a form (HELP-6), so the page shows its form and result
     mode: NotRequired[Literal["chat", "form"]]
     #: a form page: its button's wording ('' = Run)

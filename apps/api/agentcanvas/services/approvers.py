@@ -23,6 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas import i18n
 from agentcanvas.db.models import AppUser, InterruptTask, Run, ScimGroup, ScimGroupMember
 from agentcanvas.errors import Conflict, Forbidden, NotFound
 from agentcanvas.ir.models import Workflow
@@ -60,12 +61,13 @@ class Approvers(BaseModel):
         """Changes who may decide at all: then the caller of a published workflow answers only if allowed."""
         return self.named or self.not_initiator
 
-    def summary(self, assignee_role: str | None = None) -> str:
-        """Who may decide, in words: for an error message, a notification or the Inbox."""
+    def summary(self, assignee_role: str | None = None, locale: str = "en") -> str:
+        """Who may decide, in words: for an error message, a notification or the Inbox (in `locale`, HELP-12)."""
         roles: list[str] = list(dict.fromkeys([*self.roles, *([assignee_role] if assignee_role else [])]))
-        parts = [f"{', '.join(roles)} role{'s' if len(roles) > 1 else ''}" if roles else ""]
-        parts += [f"group {', '.join(self.groups)}" if self.groups else "", ", ".join(self.people)]
-        return "; ".join(p for p in parts if p) or "anyone who answers the Inbox"
+        parts = [i18n.t("deciders.roles", locale, roles=", ".join(roles), n=len(roles)) if roles else ""]
+        parts += [i18n.t("deciders.groups", locale, groups=", ".join(self.groups)) if self.groups else ""]
+        parts += [", ".join(self.people)]
+        return "; ".join(p for p in parts if p) or i18n.t("deciders.anyone", locale)
 
 
 def node_approvers(wf: Workflow) -> dict[str, dict[str, Any]]:

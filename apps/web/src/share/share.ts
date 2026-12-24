@@ -1,6 +1,7 @@
 import { feed, parseMessage } from "../run/sseFrames";
 import type { FileRef } from "../ir/files";
 import type { FormShape, ResultItem } from "../api/generated";
+import { t } from "../i18n";
 
 /** Share links (S23): the public chat page's talk with the API. No sign-in: the link's token is the capability, so
  * this module never sends the signed-in user's token (it does not use the authenticated client). */
@@ -20,10 +21,11 @@ export interface ShareInfo {
   mode?: "chat" | "form"; // form: the deployment's app is a form (HELP-6), and the page shows it
   form?: FormShape | null;
   submit_label?: string;
+  locale?: string; // the page's language (HELP-12): the organisation's default, or the visitor's when it is "auto"
 }
 
 /** What the page says when the server sent no wording of its own (an older server). */
-export const DEFAULT_AI_NOTICE = "You are chatting with an AI assistant. Answers can be wrong.";
+export const defaultAiNotice = () => t("share.aiNotice");
 
 /** A message of the visitor's saved conversation (G-15). */
 export interface SavedMessage {
@@ -91,10 +93,10 @@ export function visitorId(): string {
 }
 
 export function friendly(status: number, detail?: string): string {
-  if (status === 404) return "This link does not work any more. Ask the person who shared it for a new one.";
-  if (status === 429) return "Too many messages right now. Please wait a minute and try again.";
+  if (status === 404) return t("share.gone");
+  if (status === 429) return t("share.tooMany");
   if (status === 422 && detail) return detail;
-  return "Something went wrong. Please try again.";
+  return t("common.somethingWrong");
 }
 
 async function problem(res: Response): Promise<ShareError> {

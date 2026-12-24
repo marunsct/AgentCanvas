@@ -302,6 +302,10 @@ class Settings(BaseSettings):
     # conversation retention like any other, unless its step escalates it to a role (then it waits as long again).
     # 0 = approvals wait forever (and keep their conversations forever)
     approval_expiry_days: int = Field(default=90, ge=0)
+    # the language of the web app, public pages (share links, forms, run summaries, approval links) and the
+    # notifications sent (approval requests, results and failure alerts) when a person chose none: en, de, or auto =
+    # the reader's browser language when the app has it (else English). An organisation may choose its own
+    default_locale: Literal["en", "de", "auto"] = "en"
     # an organisation an admin deletes is suspended at once and deleted for good this many days later; until then an
     # admin can take the deletion back
     org_deletion_grace_days: int = Field(default=7, ge=1, le=365)

@@ -12,6 +12,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas import i18n
 from agentcanvas.api.audit import note
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.api.v1.apps import _own_result
@@ -125,7 +126,10 @@ async def read_run_summary(token: str, request: Request, session: AsyncSession =
         raise NotFound(GONE)
     if link.audience != "anyone":
         raise Unauthorized("sign in to see this run summary: it is for members of the organisation")
-    return await run_summaries.summary(session, request.app.state.runner, link, inside=False)
+    org_id = await run_summaries.org_of(session, link.run_id)
+    choice = await i18n.org_choice(session, request.app.state.settings, org_id) if org_id else None
+    locale = i18n.resolve(choice, request.headers.get("accept-language"))
+    return await run_summaries.summary(session, request.app.state.runner, link, inside=False, locale=locale)
 
 
 @router.get("/me/run-summaries/{token}", response_model=RunSummaryOut)
@@ -140,4 +144,6 @@ async def read_member_run_summary(
     link = await run_summaries.find(session, token)
     if link is None or await run_summaries.org_of(session, link.run_id) != user.org_id:
         raise NotFound(GONE)
-    return await run_summaries.summary(session, request.app.state.runner, link, inside=True)
+    accept = request.headers.get("accept-language")
+    locale = await i18n.for_person(session, request.app.state.settings, user.id, user.org_id, accept)
+    return await run_summaries.summary(session, request.app.state.runner, link, inside=True, locale=locale)

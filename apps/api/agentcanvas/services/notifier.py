@@ -45,7 +45,7 @@ from prometheus_client import Counter
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agentcanvas import observability
+from agentcanvas import i18n, observability
 from agentcanvas.db.models import (
     ApprovalNotice,
     AppUser,
@@ -201,6 +201,7 @@ class Notice:
     escalate_to: str | None = None
     item_expires: datetime | None = None  # when it expires, escalating first or not: its links' end
     sample: bool = False  # the test notification: no item to decide
+    locale: str = "en"  # the organisation's language (HELP-12)
 
     @property
     def decidable(self) -> bool:
@@ -209,9 +210,10 @@ class Notice:
 
     @property
     def subject(self) -> str:
-        what = "Question" if self.kind == "input" else "Approval"
-        lead = {"escalated": "escalated", "reminder": "still waiting"}.get(self.event, "waiting")
-        return _one_line(f"{what} {lead}: {self.workflow_name}, {self.step}")
+        return _one_line(
+            i18n.t("notice.subject", self.locale, kind=self.kind, event=self.event, workflow=self.workflow_name,
+                   step=self.step)
+        )  # fmt: skip
 
     @property
     def text(self) -> str:
@@ -219,20 +221,21 @@ class Notice:
 
     def body(self, links: Links | None = None) -> str:
         """The message; with `links`, Approve and Deny before the Inbox link (always the last line)."""
-        what = "an answer" if self.kind == "input" else "a decision"
+        loc = self.locale
         lines = [
-            *(["A reminder: nobody has decided this yet."] if self.event == "reminder" else []),
-            f'{self.workflow_name} (project {self.project_name}) is waiting for {what} at the step "{self.step}".',
-            *(["Nobody decided it in time, so it was escalated."] if self.event == "escalated" else []),
-            f"Who may decide: {self.deciders}.",
-            f"If nobody decides it by {self.escalates_at:%Y-%m-%d %H:%M} UTC, it goes to the {self.escalate_to} role."
+            *([i18n.t("notice.reminder", loc)] if self.event == "reminder" else []),
+            i18n.t("notice.waiting", loc, workflow=self.workflow_name, project=self.project_name, kind=self.kind,
+                   step=self.step),
+            *([i18n.t("notice.escalated", loc)] if self.event == "escalated" else []),
+            i18n.t("notice.deciders", loc, who=self.deciders),
+            i18n.t("notice.escalates", loc, when=i18n.when(self.escalates_at, loc), role=self.escalate_to)
             if self.escalates_at
-            else f"It expires on {self.expires_at:%Y-%m-%d %H:%M} UTC unless someone decides it."
+            else i18n.t("notice.expires", loc, when=i18n.when(self.expires_at, loc))
             if self.expires_at
-            else "It waits until someone decides it.",
-            *(links.lines() if links else []),
-            f"Open it in the Inbox: {self.link}",
-        ]
+            else i18n.t("notice.waits", loc),
+            *(links.lines(loc) if links else []),
+            i18n.t("notice.open", loc, link=self.link),
+        ]  # fmt: skip
         return "\n".join(lines) + "\n"
 
     def payload(self, notice_id: str, links: Links | None = None) -> dict[str, Any]:
@@ -258,13 +261,12 @@ class Links:
     expires: datetime
     personal: bool
 
-    def lines(self) -> list[str]:
-        how = (
-            "Each opens a page that asks you to confirm, works once and for you only"
-            if self.personal
-            else "Each opens it in AgentCanvas, where you sign in to decide"
-        )
-        return [f"Approve: {self.approve}", f"Deny: {self.deny}", f"{how}, until {self.expires:%Y-%m-%d %H:%M} UTC."]
+    def lines(self, locale: str = "en") -> list[str]:
+        how = "links.personal" if self.personal else "links.channel"
+        return [
+            i18n.t("links.approve", locale, link=self.approve), i18n.t("links.deny", locale, link=self.deny),
+            i18n.t(how, locale, when=i18n.when(self.expires, locale)),
+        ]  # fmt: skip
 
 
 def _one_line(text: str) -> str:
@@ -279,20 +281,22 @@ def slack_escape(text: str) -> str:
 def slack_body(n: Notice, links: Links | None = None) -> dict[str, Any]:
     lines = [slack_escape(line) for line in n.text.strip().splitlines()[:-1]]
     head = {"type": "section", "text": {"type": "mrkdwn", "text": f"*{slack_escape(n.subject)}*\n" + "\n".join(lines)}}
+    loc = n.locale
     if links is None:
+        inbox = f"<{n.link}|{i18n.t('slack.openInbox', loc)}>"
         return {"text": slack_escape(n.subject), "blocks": [
-            head, {"type": "section", "text": {"type": "mrkdwn", "text": f"<{n.link}|Open it in the Inbox>"}},
+            head, {"type": "section", "text": {"type": "mrkdwn", "text": inbox}},
         ]}  # fmt: skip
     # link buttons (no Slack app needed): each opens AgentCanvas, where the person signs in and confirms
     buttons = [
         {"type": "button", "action_id": "approve", "style": "primary", "url": links.approve,
-         "text": {"type": "plain_text", "text": "Approve"}},
+         "text": {"type": "plain_text", "text": i18n.t("slack.approve", loc)}},
         {"type": "button", "action_id": "deny", "style": "danger", "url": links.deny,
-         "text": {"type": "plain_text", "text": "Deny"}},
+         "text": {"type": "plain_text", "text": i18n.t("slack.deny", loc)}},
         {"type": "button", "action_id": "open", "url": n.link,
-         "text": {"type": "plain_text", "text": "Open in the Inbox"}},
+         "text": {"type": "plain_text", "text": i18n.t("slack.open", loc)}},
     ]  # fmt: skip
-    note = f"Approve and Deny open AgentCanvas: sign in to decide. Until {links.expires:%Y-%m-%d %H:%M} UTC."
+    note = i18n.t("slack.note", loc, when=i18n.when(links.expires, loc))
     context = {"type": "context", "elements": [{"type": "plain_text", "text": note}]}
     return {"text": slack_escape(n.subject), "blocks": [head, {"type": "actions", "elements": buttons}, context]}
 
@@ -806,14 +810,16 @@ class NotifierJob:
         policy, days = Approvers.of(item.approvers), self.settings.approval_expiry_days
         expires = (item.escalated_at or item.created_at) + timedelta(days=days) if days > 0 else None
         escalates = None if item.escalated_at or not policy.escalate_to else item.escalate_at or expires
+        # the organisation's language (an e-mail has no browser to ask: "auto" is English)
+        locale = i18n.resolve(await i18n.org_choice(s, self.settings, project.org_id))
         return Notice(
             interrupt_id=item.id, event=event, kind=item.kind, org_id=project.org_id, project_id=project.id,
             project_name=project.name, workflow_id=workflow_id, workflow_name=workflow_name,
             step=node.get("label") or str(node.get("name") or item.canvas_node_id).replace("_", " "),
             thread_id=item.thread_id, run_id=item.run_id,
-            deciders=policy.summary(item.assignee_role), created_at=item.created_at,
+            deciders=policy.summary(item.assignee_role, locale), created_at=item.created_at,
             expires_at=None if escalates else expires, link=f"{self.base_url}/inbox?item={item.id}",
-            escalates_at=escalates, escalate_to=policy.escalate_to, item_expires=expires,
+            escalates_at=escalates, escalate_to=policy.escalate_to, item_expires=expires, locale=locale,
         )  # fmt: skip
 
     async def test(self, s: AsyncSession, org_id: str, email: str | None) -> list[dict[str, Any]]:
@@ -822,11 +828,13 @@ class NotifierJob:
         channels = await load(s, self.keyring, org_id)
         if channels is None:
             return []
+        loc = i18n.resolve(await i18n.org_choice(s, self.settings, org_id))
         n = Notice(
             interrupt_id="test", event="waiting", kind="approval", org_id=org_id, project_id="-",
-            project_name="(a test)", workflow_id="-", workflow_name="Notification test", step="Ask for approval",
-            thread_id="-", run_id="-", deciders="you", created_at=datetime.now(UTC), expires_at=None,
-            link=f"{self.base_url}/inbox", sample=True,
+            project_name=i18n.t("notice.test.project", loc), workflow_id="-",
+            workflow_name=i18n.t("notice.test.workflow", loc), step=i18n.t("notice.test.step", loc),
+            thread_id="-", run_id="-", deciders=i18n.t("notice.test.deciders", loc), created_at=datetime.now(UTC),
+            expires_at=None, link=f"{self.base_url}/inbox", sample=True, locale=loc,
         )  # fmt: skip
         out = []
         for channel in channels.enabled(smtp_ready(self.settings)):

@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import { apiFetch } from "../api/client";
 import type { AppCard } from "../api/generated";
+import { useT } from "../i18n";
 import { EmptyState } from "../ui/EmptyState";
 import { PageHeader } from "../ui/PageHeader";
 import { QueryStatus } from "../ui/QueryStatus";
@@ -13,6 +14,7 @@ import { AppIcon } from "./AppIcon";
 import { categories } from "./shape";
 
 export function AppsPage() {
+  const t = useT();
   const apps = useQuery({ queryKey: ["apps"], queryFn: () => apiFetch<AppCard[]>("/apps") });
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState<string | null>(null);
@@ -23,37 +25,35 @@ export function AppsPage() {
     && (!words || `${a.title} ${a.description} ${a.category}`.toLowerCase().includes(words)));
   return (
     <div className="page" data-testid="apps-page">
-      <PageHeader title="Apps" description="Forms and assistants your colleagues made for you: fill one in and get the result." />
-      <QueryStatus q={apps} what="your apps" empty={
-        <EmptyState icon={AppWindow} title="No apps shared with you yet" testId="apps-empty">
-          When someone publishes a workflow as an app for your organisation or your project, it appears here.
-        </EmptyState>
+      <PageHeader title={t("nav.apps")} description={t("apps.description")} />
+      <QueryStatus q={apps} what={t("apps.what")} empty={
+        <EmptyState icon={AppWindow} title={t("apps.emptyTitle")} testId="apps-empty">{t("apps.empty")}</EmptyState>
       } />
       {all.length > 0 && (
         <>
           <div className="gallery-tools">
             {all.length > 6 && (
-              <input type="search" className="gallery-search" placeholder="Search apps" aria-label="search apps"
+              <input type="search" className="gallery-search" placeholder={t("apps.search")} aria-label={t("apps.searchLabel")}
                 value={search} onChange={(e) => setSearch(e.target.value)} />
             )}
             {cats.length > 1 && (
-              <div className="gallery-chips" role="group" aria-label="categories">
-                <button type="button" className="gallery-chip" aria-pressed={category === null} onClick={() => setCategory(null)}>All</button>
+              <div className="gallery-chips" role="group" aria-label={t("apps.categories")}>
+                <button type="button" className="gallery-chip" aria-pressed={category === null} onClick={() => setCategory(null)}>{t("apps.all")}</button>
                 {cats.map((c) => (
                   <button key={c || "other"} type="button" className="gallery-chip" aria-pressed={category === c}
-                    onClick={() => setCategory(c)}>{c || "Other"}</button>
+                    onClick={() => setCategory(c)}>{c || t("apps.other")}</button>
                 ))}
               </div>
             )}
           </div>
-          {shown.length === 0 && <p className="muted">No app matches.</p>}
+          {shown.length === 0 && <p className="muted">{t("apps.noMatch")}</p>}
           <ul className="cards gallery-cards">
             {shown.map((a) => (
               <li key={a.id}>
                 <Link to={`/apps/${encodeURIComponent(a.id)}`} className="card" data-testid={`app-card-${a.id}`}>
                   <span className="row gap"><AppIcon name={a.icon} /><b>{a.title}</b></span>
                   {a.description && <span className="muted">{a.description}</span>}
-                  <small>{a.mode === "chat" ? "Chat" : "Form"}{a.category ? ` · ${a.category}` : ""}{a.environment !== "prod" ? ` · ${a.environment}` : ""}</small>
+                  <small>{a.mode === "chat" ? t("apps.chat") : t("apps.form")}{a.category ? ` · ${a.category}` : ""}{a.environment !== "prod" ? ` · ${a.environment}` : ""}</small>
                 </Link>
               </li>
             ))}

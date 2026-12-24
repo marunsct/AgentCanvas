@@ -26,6 +26,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas import i18n
 from agentcanvas.api.audit import note
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.api.v1.deployments import FeedbackIn, _continue_on, count_call
@@ -197,6 +198,9 @@ class ShareInfo(BaseModel):
         default_factory=list,
         description="sites allowed to frame the page; the page's postMessage API answers only these (none: any)",
     )
+    locale: str = Field(
+        "en", description="the page's language: the organisation's default, or the visitor's browser's when it is auto"
+    )
     ai_notice: str = Field(DEFAULT_AI_NOTICE, description="always shown: tells visitors they are chatting with an AI")
     voice: bool = Field(
         False, description="offer a microphone button and reading answers aloud (the browser's own speech services)"
@@ -272,12 +276,15 @@ async def share_info(token: str, request: Request, session: AsyncSession = Depen
     share, dep, wf = await _open(request, session, token, count=False)
     app = await AppService(session).settings(dep.id)
     form = app is not None and app.mode == "form"
+    project = await session.scalar(select(WorkflowRow.project_id).where(WorkflowRow.id == dep.workflow_id))
+    locale = await i18n.page_locale(request, project)
     return ShareInfo(
         mode="form" if form else "chat", form=form_shape(wf) if form else None,
         submit_label=(app.submit_label if app is not None else "") or "",
         title=share.title or wf.name, greeting=share.greeting, suggestions=list(share.suggestions or []),
         input=input_shape(wf, share.input_field), attachments=attach_shape(wf),
-        frame_origins=list(share.frame_origins or []), ai_notice=ai_notice(share, dep), voice=bool(share.voice),
+        frame_origins=list(share.frame_origins or []), ai_notice=ai_notice(share, dep, locale), voice=bool(share.voice),
+        locale=locale,
     )  # fmt: skip
 
 

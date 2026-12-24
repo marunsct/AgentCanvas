@@ -16,7 +16,8 @@
     "gen:api": "node scripts/gen-api-types.mjs",
     "gen:help": "node -e \"require('fs').copyFileSync('../../packages/ir-schema/diagnostics.json', 'src/help/diagnostics.generated.json')\"",
     "gen": "pnpm gen:ir && pnpm gen:api && pnpm gen:help",
-    "lint": "oxlint src e2e --deny-warnings"
+    "lint": "oxlint src e2e --deny-warnings && node scripts/i18n.mjs",
+    "i18n": "node scripts/i18n.mjs"
   },
   "dependencies": {
     "@cfworker/json-schema": "^4.1.6",

@@ -5,6 +5,7 @@ import { portalUrl } from "./auth";
 import { apiFetch } from "./client";
 import type { MeOut } from "./generated";
 import { applyPreferences } from "./preferences";
+import { setLocale, storedLocale } from "../i18n";
 
 /** The built-in roles, weakest first (SEC-4): `user` only runs the apps shared with them. A custom role has one of
  * them as its base (`custom_role` on /me); what it may do is `permissions`. */
@@ -31,6 +32,8 @@ useMe.subscribe((s) => { ME = s.me; });
 
 export async function loadMe(): Promise<Me> {
   const me = await apiFetch<Me>("/me");
+  // the language before the first page draws (HELP-12): the person's choice, else the organisation's default
+  await setLocale(storedLocale() ?? me.locale);
   useMe.setState({ me, loaded: true });
   void applyPreferences(me.preferences);
   return me;

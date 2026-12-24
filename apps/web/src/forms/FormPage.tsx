@@ -2,24 +2,28 @@
  * the builder chose with the same input form the Run tab uses (run/InputForm.tsx), files below it, and says thank
  * you once sent. A field people do not see catches robots. */
 import { useEffect, useMemo, useState } from "react";
+import { setPageLocale, useT } from "../i18n";
 import { useInputDrafts, useInputForm } from "../run/InputForm";
 import { asWorkflow, fileFields, fileValue, type FormInfo, friendly, loadForm, sendForm, tokenFromPath } from "./form";
 
 export function FormPage() {
+  const t = useT();
   const token = tokenFromPath(location.pathname);
   const [info, setInfo] = useState<FormInfo | null>(null);
   const [gone, setGone] = useState<string | null>(token ? null : friendly(404));
   useEffect(() => {
     if (!token) return;
-    loadForm(token).then(setInfo, (e: Error) => setGone(e.message));
+    // the organisation's language, or the visitor's (HELP-12), before the form shows
+    loadForm(token).then(async (i) => { await setPageLocale(i.locale); setInfo(i); }, (e: Error) => setGone(e.message));
   }, [token]);
   useEffect(() => { if (info?.title) document.title = info.title; }, [info?.title]);
-  if (gone) return <main className="form-page"><div className="share-gone" role="alert"><h1>Form unavailable</h1><p>{gone}</p></div></main>;
-  if (!info || !token) return <main className="form-page"><p className="share-loading" role="status">Loading…</p></main>;
+  if (gone) return <main className="form-page"><div className="share-gone" role="alert"><h1>{t("form.unavailable")}</h1><p>{gone}</p></div></main>;
+  if (!info || !token) return <main className="form-page"><p className="share-loading" role="status">{t("common.loading")}</p></main>;
   return <FormView token={token} info={info} />;
 }
 
 function FormView({ token, info }: { token: string; info: FormInfo }) {
+  const t = useT();
   const wf = useMemo(() => asWorkflow(token, info), [token, info]);
   const form = useInputForm(wf, { json: false, id: "form", label: "form", empty: <></> });
   const files = fileFields(info);
@@ -30,7 +34,7 @@ function FormView({ token, info }: { token: string; info: FormInfo }) {
   const [done, setDone] = useState<string | null>(null);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (form.input === null || form.problem) { setError(form.problem ?? "Fix the fields marked in red first"); return; }
+    if (form.input === null || form.problem) { setError(form.problem ?? t("form.fixFields")); return; }
     setSending(true);
     setError(null);
     try {
@@ -72,10 +76,11 @@ function FormView({ token, info }: { token: string; info: FormInfo }) {
           </div>
         ))}
         <div className="form-hp" aria-hidden="true">
+          {/* i18n-ignore: robots look for this word, people never see it */}
           <label>Website <input tabIndex={-1} autoComplete="off" value={website} onChange={(e) => setWebsite(e.target.value)} name="website" /></label>
         </div>
         {error && <p className="error-text" role="alert">{error}</p>}
-        <button type="submit" className="primary" disabled={sending}>{sending ? "Sending…" : info.submit_label}</button>
+        <button type="submit" className="primary" disabled={sending}>{sending ? t("form.sending") : info.submit_label}</button>
       </form>
     </main>
   );

@@ -6,7 +6,7 @@ Every page has the same bar: the project you are working in (click it to switch 
 build, make a new one), the pages (**Workflows**, **Playground**, **Live**, **Runs**, **Evaluation**, **Inbox** with the number of decisions waiting,
 **Knowledge**, **Memory**, **Workspace**, **Events**), **Settings**, and your initial. Your initial opens a menu with
 your email and role, the organisation (and, with Matura, a switch to your other organisations), the colour theme,
-**User guide** (this guide, inside the app) and **Sign out**. The workflow editor keeps its own bar of canvas tools and has the same menu at its right.
+the **Language** (saved with your account; see [Languages](#languages)), **User guide** (this guide, inside the app) and **Sign out**. The workflow editor keeps its own bar of canvas tools and has the same menu at its right.
 
 Links your role cannot use are not shown: viewers see no Playground, for example.
 
@@ -93,6 +93,7 @@ runs the server decides how much an organisation may ask of it.
 | Cap alert share (`AGENTCANVAS_COST_WARN_PERCENT`, 80) | choose any percent from 1 to 100 | |
 | Reads in the audit log (`AGENTCANVAS_AUDIT_READS`, off) | record more: sensitive reads, or every read ([Audit log](security.md#audit-log)) | record fewer than the server does |
 | Encrypt run content (`AGENTCANVAS_ENCRYPT_RUN_CONTENT`, off) | switch it on: runs' inputs, answers, events, approvals and transcripts are stored encrypted with the organisation's key ([Encryption](security.md#encryption)) | switch it off when the server has it on |
+| Language (`AGENTCANVAS_DEFAULT_LOCALE`, `en`) | choose English, German, or the reader's browser ([Languages](#languages)) | |
 
 **Runs at once and the run queue.** With a limit, a run past it waits in the organisation's queue instead of starting,
 on every server alike: the run panel says "Waiting for a free run slot" and its place in line. The next free slot goes
@@ -126,6 +127,19 @@ Leave a field empty to use the server's value. The **Applies now** column shows 
 later lowers a server limit, an organisation's higher value stops applying at once. A per-environment limit the
 operator set with `AGENTCANVAS_RATE_LIMIT_BY_ENVIRONMENT` keeps applying to that environment's deployments. Other
 replicas of the server pick up a change within about 15 seconds.
+
+### Languages
+
+AgentCanvas speaks English and German (the German is a first version, still to be reviewed). Translated so far: the
+top bar and its menu, Home, Apps, results, and the pages people outside open: share links, forms, run summaries and
+the page an **Approve** or **Deny** link opens; also approval notifications and result messages. The rest of the
+app is in English for now. Words a builder wrote (titles, labels, a greeting, a reworded AI notice) show as written.
+
+- **You** choose in your initial's menu, **Language**; it is saved with your account.
+- **The organisation** chooses in **Limits and policies**, **Language**: the language of its public pages, of the
+  messages it sends, and of the app for anyone who has chosen none. **The reader's browser** shows public pages in
+  the visitor's own language when AgentCanvas speaks it (English otherwise); messages are then in English.
+- **The server** (`AGENTCANVAS_DEFAULT_LOCALE`, `en`) applies when the organisation chooses none.
 
 ### Exporting the organisation
 

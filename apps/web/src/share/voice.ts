@@ -3,6 +3,7 @@
  * Nothing new is sent to AgentCanvas: the page sends text as before. Browsers differ: Chrome, Edge and Safari
  * recognise speech (and may send the recording to their maker's service to do it), Firefox does not; every current
  * browser reads aloud, on the device. Where a browser cannot, the buttons are simply not shown. */
+import { t } from "../i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 /** The part of the Web Speech API's SpeechRecognition this page uses (not in TypeScript's DOM types). */
@@ -31,11 +32,11 @@ export function canReadAloud(w: Window = window): boolean {
 
 /** What the visitor's browser says when listening fails, in plain words. */
 export function listenError(code: string): string {
-  if (code === "not-allowed" || code === "service-not-allowed") return "The microphone is not allowed. Allow it in your browser's site settings to speak.";
-  if (code === "no-speech") return "Nothing was heard. Try again, a little closer to the microphone.";
-  if (code === "audio-capture") return "No microphone was found.";
-  if (code === "network") return "Your browser's speech service could not be reached.";
-  return "Speaking did not work in this browser. Type your message instead.";
+  if (code === "not-allowed" || code === "service-not-allowed") return t("voice.notAllowed");
+  if (code === "no-speech") return t("voice.noSpeech");
+  if (code === "audio-capture") return t("voice.noMicrophone");
+  if (code === "network") return t("voice.network");
+  return t("voice.failed");
 }
 
 /** Text a person would want read: Markdown marks and links' addresses left out. */

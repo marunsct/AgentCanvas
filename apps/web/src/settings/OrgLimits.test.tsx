@@ -28,6 +28,19 @@ function renderIt() {
 }
 
 describe("Settings › Organisation › Limits", () => {
+  it("chooses the organisation's language, any of them (HELP-12)", async () => {
+    apiFetch.mockImplementationOnce(async () => ({
+      limits: { own: none, server: { ...server, default_locale: "en" }, effective: { ...server, default_locale: "en" } },
+    }));
+    renderIt();
+    const pick = await screen.findByLabelText("Language") as HTMLSelectElement;
+    expect([...pick.options].map((o) => o.value)).toEqual(["", "en", "de", "auto"]);
+    expect(screen.getByTestId("applies-default_locale").textContent).toBe("English");
+    fireEvent.change(pick, { target: { value: "de" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save limits" })); });
+    expect(apiFetch).toHaveBeenCalledWith("/org/settings", { method: "PUT", json: { limits: { default_locale: "de" } } });
+  });
+
   it("narrows the MCP registry browser up to the server's choice, never past it", async () => {
     apiFetch.mockImplementationOnce(async () => ({
       limits: { own: none, server: { ...server, mcp_registry: "approved" }, effective: { ...server, mcp_registry: "approved" } },

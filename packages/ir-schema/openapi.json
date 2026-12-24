@@ -10075,6 +10075,12 @@
             "title": "Fields",
             "type": "array"
           },
+          "locale": {
+            "default": "en",
+            "description": "the page's language: the organisation's default, or the visitor's browser's when it is auto",
+            "title": "Locale",
+            "type": "string"
+          },
           "submit_label": {
             "title": "Submit Label",
             "type": "string"
@@ -15246,6 +15252,12 @@
             "title": "Kind",
             "type": "string"
           },
+          "locale": {
+            "default": "en",
+            "description": "the page's language: the organisation's default, or the reader's browser's when it is auto",
+            "title": "Locale",
+            "type": "string"
+          },
           "project_name": {
             "title": "Project Name",
             "type": "string"
@@ -16179,6 +16191,12 @@
           },
           "id": {
             "title": "Id",
+            "type": "string"
+          },
+          "locale": {
+            "default": "en",
+            "description": "the language the web app shows: the person's choice, else the organisation's default",
+            "title": "Locale",
             "type": "string"
           },
           "memberships": {
@@ -19602,6 +19620,23 @@
             "description": "the share of a spending cap at which a cost alert is raised",
             "title": "Cost Warn Percent"
           },
+          "default_locale": {
+            "anyOf": [
+              {
+                "enum": [
+                  "en",
+                  "de",
+                  "auto"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the language members see until they choose their own, and that public pages and notifications use: en, de, or auto (the reader's browser language; e-mails then go in English)",
+            "title": "Default Locale"
+          },
           "encrypt_run_content": {
             "anyOf": [
               {
@@ -21808,6 +21843,22 @@
       "Preferences": {
         "description": "What follows a person from browser to browser. Fields left out of a PUT keep their value.",
         "properties": {
+          "locale": {
+            "anyOf": [
+              {
+                "enum": [
+                  "en",
+                  "de"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the web app's language; none: the organisation's default",
+            "title": "Locale"
+          },
           "simple_mode": {
             "anyOf": [
               {
@@ -28186,6 +28237,12 @@
             "title": "Input",
             "type": "array"
           },
+          "locale": {
+            "default": "en",
+            "description": "the page's language (HELP-12)",
+            "title": "Locale",
+            "type": "string"
+          },
           "result": {
             "items": {
               "$ref": "#/components/schemas/ResultItem"
@@ -30628,6 +30685,12 @@
           },
           "input": {
             "$ref": "#/components/schemas/InputShape"
+          },
+          "locale": {
+            "default": "en",
+            "description": "the page's language: the organisation's default, or the visitor's browser's when it is auto",
+            "title": "Locale",
+            "type": "string"
           },
           "mode": {
             "default": "chat",
