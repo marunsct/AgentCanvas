@@ -4,6 +4,7 @@ is the fallback. No model is called: the demo model answers with the prompt it w
 
 from __future__ import annotations
 
+import yaml
 from test_org_scope import PROJECT_B, act_as_b, org_b  # noqa: F401 - org_b is a fixture
 from test_runs_v1 import demo_triage, events, linear, make
 
@@ -204,3 +205,44 @@ async def test_another_organisation_sees_none_of_them(app, api_client, org_b):  
         assert (await api_client.get(f"/v1/projects/{PROJECT_B}/prompts")).json()["items"] == []
     finally:
         app.dependency_overrides.pop(current_user, None)
+
+
+# ------------------------------------------------------------------------------------- projects as code ----
+async def test_prompts_round_trip_through_the_manifest(api_client):
+    from test_manifest import apply, changed, export, ok, plan
+
+    await save(api_client, "greet", "Hello {{ state.who }}", description="says hello", labels=["production"])
+    await api_client.post(f"{P}/greet/versions", json={"text": "Hi {{ state.who }}", "message": "shorter"})
+    await make(api_client, asking(ref={"name": "greet", "label": "production"}))
+    files = await export(api_client, "/v1/projects/prj_default")
+    assert "prompts/greet.yaml" in files
+    doc = yaml.safe_load(files["prompts/greet.yaml"])
+    assert doc == {"description": "says hello", "labels": {"production": 1}, "versions": [
+        {"version": 1, "text": "Hello {{ state.who }}"},
+        {"version": 2, "message": "shorter", "text": "Hi {{ state.who }}"}]}  # fmt: skip
+    assert changed(await plan(api_client, files, project="/v1/projects/prj_default")) == []
+
+    made = await ok(await api_client.post("/v1/projects/import", json={"files": files, "name": "Copy"}), 201)
+    copy = f"/v1/projects/{made['project_id']}"
+    again = await export(api_client, copy)
+    again["agentcanvas.yaml"] = again["agentcanvas.yaml"].replace("name: Copy", "name: Default project")
+    assert again == files  # every version, label and the workflow that names it
+
+    # a new version and a moved label apply; a saved version's text never changes
+    doc["versions"].append({"version": 3, "text": "Hey {{ state.who }}"})
+    doc["labels"] = {"production": 3}
+    newer = {**files, "prompts/greet.yaml": yaml.safe_dump(doc)}
+    assert changed(await plan(api_client, newer, project=copy)) == [("prompt", "greet", "update")]
+    await apply(api_client, newer, project=copy)
+    got = (await api_client.get(f"{copy}/prompts/greet")).json()
+    assert (got["latest"], got["labels"], got["text"]) == (3, {"production": 3}, "Hey {{ state.who }}")
+    doc["versions"][0]["text"] = "Rewritten"
+    rewritten = await plan(api_client, {**files, "prompts/greet.yaml": yaml.safe_dump(doc)}, project=copy)
+    item = next(i for i in rewritten["items"] if i["kind"] == "prompt")
+    assert "a saved version never changes" in item["skipped"]
+
+    # without a prompts/ folder the project's prompts are left alone, prune or not
+    bare = {k: v for k, v in files.items() if not k.startswith("prompts/")}
+    assert not [c for c in changed(await plan(api_client, bare, prune=True, project=copy)) if c[0] == "prompt"]
+    bad = {**files, "prompts/greet.yaml": "versions:\n- version: 2\n  text: x\n"}
+    assert (await api_client.post(f"{copy}/manifest/plan", json={"files": bad})).status_code == 422

@@ -14,6 +14,7 @@ The manifest is a set of text files (a zip when downloaded):
     workflows/<slug>/datasets/<file>.jsonl  ... and their examples, one per line
     workflows/<slug>/evaluators/<file>.yaml evaluators
     workflows/<slug>/online/<env>.yaml      online evaluators of the deployment in an environment
+    prompts/<name>.yaml                     saved prompts (AIQ-10): every version, its labels
     org/policies.yaml                       the organisation's policies: only for those who manage them
 
 Everything is named, never by id: a workflow by its folder (`gitsync.slug` of its name), the rest by name inside it,
@@ -369,6 +370,133 @@ class VariableKind(Kind):
             await svc.delete(ctx.project_id, name, env_of(env))
         else:
             await svc.put(ctx.project_id, name, item.after["value"], ctx.user_id, env_of(env))
+        return None
+
+
+# ---- saved prompts (AIQ-10): every version and label, one file each ("prompts/<name>.yaml")
+PROMPT_FILE = re.compile(r"^prompts/([^/]+)\.yaml$")
+
+
+class PromptSpec(BaseModel):
+    description: str = Field("", max_length=2000)
+    labels: dict[str, int] = Field(default_factory=dict)
+    versions: list[dict[str, Any]] = Field(min_length=1)
+
+
+class PromptKind(Kind):
+    """A manifest without a `prompts/` folder leaves the project's prompts alone. Versions never change: apply adds
+    the files' versions past the project's newest, and refuses (skips) a prompt whose saved versions differ."""
+
+    key, order, in_workflow = "prompt", 15, False
+    paths = (PROMPT_FILE.pattern,)
+
+    def managed(self, files: Files) -> bool:
+        return any(PROMPT_FILE.match(p) for p in files)
+
+    async def current(self, ctx: Ctx) -> dict[str, Any]:
+        from agentcanvas.services.prompts import PromptService
+
+        svc = PromptService(ctx.session)
+        out = {}
+        for row in await svc.list(ctx.project_id):
+            versions = sorted(await svc.versions(row), key=lambda v: v.number)
+            out[row.name] = {
+                "description": row.description or "", "labels": dict(row.labels or {}),
+                "versions": [{"text": v.text, "message": v.message or ""} for v in versions],
+            }  # fmt: skip
+        return out
+
+    def read(self, files: Files, root: dict[str, Any]) -> dict[str, Any]:
+        from agentcanvas.ir.models import LATEST, PROMPT_LABEL, PROMPT_NAME
+        from agentcanvas.services.prompts import check_text
+
+        out = {}
+        for path in sorted(files):
+            m = PROMPT_FILE.match(path)
+            if m is None:
+                continue
+            name = m.group(1)
+            if not PROMPT_NAME.match(name):
+                raise InvalidInput(f"{path}: a prompt's name is lower case letters, digits, '-' and '_'", file=path)
+            spec = _checked(PromptSpec, _mapping(load_yaml(files, path, {}), path), path)
+            assert isinstance(spec, PromptSpec)
+            versions = []
+            for i, v in enumerate(spec.versions, start=1):
+                if not isinstance(v, dict) or not isinstance(v.get("text"), str):
+                    raise InvalidInput(f"{path}: version {i} needs its text", file=path)
+                if v.get("version", i) != i:
+                    raise InvalidInput(f"{path}: versions are numbered 1, 2, 3 ... in order", file=path)
+                try:
+                    check_text(v["text"])
+                except InvalidInput as exc:
+                    raise InvalidInput(f"{path}: version {i}: {exc.detail}", file=path) from None
+                if versions and versions[-1]["text"] == v["text"]:
+                    raise InvalidInput(f"{path}: version {i} has the same text as version {i - 1}", file=path)
+                versions.append({"text": v["text"], "message": str(v.get("message") or "")})
+            for label, number in spec.labels.items():
+                if label == LATEST or not PROMPT_LABEL.match(label) or not 1 <= number <= len(versions):
+                    raise InvalidInput(f"{path}: label '{label}' must name one of its versions", file=path)
+            out[name] = {"description": spec.description, "labels": dict(spec.labels), "versions": versions}
+        return out
+
+    def write(self, specs: dict[str, Any], files: Files, root: dict[str, Any]) -> None:
+        for name, spec in specs.items():
+            doc: dict[str, Any] = {"description": spec["description"]} if spec["description"] else {}
+            if spec["labels"]:
+                doc["labels"] = canon(spec["labels"])
+            doc["versions"] = [
+                {"version": i, **({"message": v["message"]} if v["message"] else {}), "text": v["text"]}
+                for i, v in enumerate(spec["versions"], start=1)
+            ]
+            files[f"prompts/{name}.yaml"] = dump_yaml(doc)
+
+    def diff(self, before: Any, after: Any) -> list[dict[str, Any]]:
+        if before is None or after is None:
+            return []
+        keys = ("description", "labels")
+        out = changes({k: before[k] for k in keys}, {k: after[k] for k in keys})
+        old, new = before["versions"], after["versions"]
+        out += [{"path": f"versions.{i}", "before": None, "after": "added"} for i in range(len(old) + 1, len(new) + 1)]
+        out += [
+            {"path": f"versions.{i}", "before": short(o["text"]), "after": short(n["text"])}
+            for i, (o, n) in enumerate(zip(old, new, strict=False), start=1)
+            if key_of(o) != key_of(n)
+        ]
+        return out
+
+    async def skipped(self, ctx: Ctx, item: Item, prune: bool) -> str | None:
+        if item.action == "update":
+            old, new = item.before["versions"], item.after["versions"]
+            if len(new) < len(old):
+                return (f"the project has versions past the files' last ({len(new) + 1} to {len(old)}): pull the "
+                        "project's files first")  # fmt: skip
+            changed = [i for i, (o, n) in enumerate(zip(old, new, strict=False), start=1) if key_of(o) != key_of(n)]
+            if changed:
+                return f"version {changed[0]} differs from the project's: a saved version never changes; add a new one"
+        return await super().skipped(ctx, item, prune)
+
+    async def apply(self, ctx: Ctx, item: Item) -> str | None:
+        from agentcanvas.db.models import Prompt
+        from agentcanvas.services.prompts import PromptService
+
+        svc = PromptService(ctx.session)
+        if item.action == "delete":
+            await svc.delete(ctx.project_id, item.name)
+            return None
+        spec = item.after
+        have = 0
+        if item.action == "create":
+            first = spec["versions"][0]
+            await svc.create(ctx.project_id, item.name, first["text"], description=spec["description"],
+                             message=first["message"], user_id=ctx.user_id)  # fmt: skip
+            have = 1
+        else:
+            have = len(item.before["versions"])
+        for v in spec["versions"][have:]:
+            await svc.add_version(ctx.project_id, item.name, v["text"], message=v["message"], user_id=ctx.user_id)
+        row: Prompt = await svc.get(ctx.project_id, item.name)
+        row.description, row.labels = spec["description"], dict(spec["labels"])
+        await ctx.session.commit()
         return None
 
 
@@ -1311,8 +1439,8 @@ class PolicyKind(Kind):
 
 
 KINDS: list[Kind] = [
-    SecretKind(), VariableKind(), WorkflowKind(), EvaluatorKind(), DatasetKind(), TestCaseKind(), TriggerKind(),
-    GateKind(), OnlineKind(), DeploymentKind(), PolicyKind(),
+    SecretKind(), VariableKind(), PromptKind(), WorkflowKind(), EvaluatorKind(), DatasetKind(), TestCaseKind(),
+    TriggerKind(), GateKind(), OnlineKind(), DeploymentKind(), PolicyKind(),
 ]  # fmt: skip
 
 
