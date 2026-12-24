@@ -102,7 +102,12 @@ async def test_preferences_follow_the_person(app, api_client):
 
     from agentcanvas.api.deps import current_user
 
-    unset = {"theme": None, "simple_mode": None, "locale": None}  # the language is in test_i18n.py
+    unset = {
+        "theme": None,
+        "simple_mode": None,
+        "locale": None,
+        "approval_email": None,
+    }  # the language is in test_i18n.py
     assert (await api_client.get("/v1/me")).json()["preferences"] == unset
     assert (await api_client.put("/v1/me/preferences", json={"theme": "dark"})).json()["theme"] == "dark"
     out = (await api_client.put("/v1/me/preferences", json={"simple_mode": False})).json()

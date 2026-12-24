@@ -30,6 +30,14 @@ existing steps are not changed. A picker never shows more than that account sees
 switched off. A data field's description is a note for builders, so new public forms never show it. Reverse:
 `connectors/`, `services/forms.py`.
 
+### FIX-14: a version's workspace code is a read-only copy of its commit
+Each server keeps the copies in its temp folder, not on the workspaces volume, so backups never hold them
+(`AGENTCANVAS_VERSION_CODE_DIR`, `AGENTCANVAS_VERSION_CODE_MAX_MB`). A missing commit stops the run instead of using the
+live files. A paused run resumes with the code it started with, even after a republish. Event handlers belong to the
+project and code evaluators are pinned by the gates' hash, so both stay live. Existing versions are not pinned
+afterwards: nobody can say which files they were tested with. Reverse: `services/version_code.py`,
+`workspace/versions.py`, `redeploy.thread_version`.
+
 ### FIX-12: several accounts per app, chosen by name
 A name means the environment's own connection, else every environment's. One that something names cannot be renamed,
 because published versions cannot be edited. A step that chooses its account by itself (`auto`) uses the name too, once

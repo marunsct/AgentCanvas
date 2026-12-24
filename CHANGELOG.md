@@ -442,6 +442,10 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
   every minute.
 - App triggers no longer miss items that share a timestamp, and list actions read up to 5 pages and say when there is
   more.
+- **A published version runs the workspace code it was saved with**: scripts, tools, custom blocks, requirements, file
+  knowledge and pinned library parts, in every framework, test, experiment and export. An edit in the workspace reaches
+  production only by publishing or promoting. Release requests, the promote dialog and version comparisons name the files
+  that change. Drafts, event handlers and code evaluators still read the live files.
 
 #### Developer platform
 - Environments: secrets and project connections can have their own value per environment; Settings › Variables holds
@@ -587,11 +591,15 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
 - An S3 answer that contains a document type is refused.
 
 #### Upgrading
-- The new migrations run at start-up, in one chain ending at `b6d1f4a9c2e7`; take a backup
+- The new migrations run at start-up, in one chain ending at `a6e2c4f8b1d5`; take a backup
   first (`python -m agentcanvas.ops.backup`, or `migrations.preDump` in Helm).
 - New Python dependencies: `signxml` 5.4.0 (SAML) and `openpyxl` (Excel files); the API image gains the `uv` binary (sandbox packages).
 - Add further accounts to a business app only after every replica is upgraded: older ones know one account per app.
   Downgrading past `b6d1f4a9c2e7` deletes the added ones.
+- **Publish workflows that use workspace code again.** Versions saved before this release keep running the live files, and
+  Live, History and Go live say so, until then. A version saved from now on cannot write into its workspace files, and is
+  refused when its commit is missing: restore the database and the workspaces from the same backup. Files in
+  `.gitignore`, symlinks and nested repositories are not part of a version (512 MB and 20,000 files at most).
 - `pyyaml` is now a declared API dependency (it was installed already). A project's manifest names its organisation
   library pin (`library:` in `agentcanvas.yaml`), which push applies and `agentcanvas pull`/`push` carry.
 - The cloud-credentials warning moved from W028 to W030: update anything that matches on the code.

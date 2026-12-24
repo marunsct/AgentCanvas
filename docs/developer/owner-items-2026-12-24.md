@@ -142,6 +142,7 @@ scopes per action; these are all of them.
       Drive API, add `drive.metadata.readonly` to the OAuth app (the sheet picker) and check whether Google's
       verification applies.
 - [ ] Notices to a real Microsoft Teams workflow webhook; look at the new top bar on a laptop and a phone.
+- [ ] Publish the workflows that use workspace code again: older versions still run the live files (FIX-14).
 - [ ] Each instant app trigger once with a real GitHub, Slack, Stripe and Zendesk account.
 - [ ] Slack and Teams channels on a real workspace and tenant (messages, threads, approvals on cards).
   [Talk to a deployment from Slack or Teams](../user-guide/channels.md)
