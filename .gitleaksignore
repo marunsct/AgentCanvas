@@ -22,3 +22,4 @@ ee0c3ca938dc299b1947c64072653b6a1876aa2f:apps/api/tests/test_git_hosts.py:gitlab
 3a7dec174a5045ed68aa69fda1debfb9777d4aa1:apps/web/src/release/WebhookTrigger.test.tsx:generic-api-key:56
 3a7dec174a5045ed68aa69fda1debfb9777d4aa1:apps/web/src/release/WebhookTrigger.test.tsx:generic-api-key:65
 b5901257a44d125f2f3208045d7dc59adcfac5b7:apps/api/tests/test_push_triggers.py:generic-api-key:159
+7be0c144949ebf45c35e98807aef74eeb223e5d7:apps/api/tests/test_importers_apps.py:generic-api-key:116
