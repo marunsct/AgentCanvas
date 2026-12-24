@@ -59,6 +59,7 @@ PREFIXES = {
     "sa",  # a service account: an organisation's non-person identity for CI and workloads (SEC-5)
     "rel",  # a deployment's release: a publish, promotion or rollback (DEV-1)
     "rrq",  # a release waiting for approval (DEV-1, AIQ-04)
+    "rol",  # a staged rollout of a deployment: canary or shadow (AIQ-03)
     "pvr",  # a project variable's value, every environment's or one environment's own (DEV-2)
     "ewh",  # an organisation's event webhook (DEV-4)
     "dlv",  # one event to send to one event webhook (DEV-4)
