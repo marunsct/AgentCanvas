@@ -118,6 +118,45 @@ api:
   nodeSelector: {}
   tolerations: []
   affinity: {}
+  # what the API pods do with runs (AGENTCANVAS_ROLE): "" = api with the worker tier below (they answer requests and
+  # check and save the runs they start; the workers run them), else all (they run them too). "all" with the worker
+  # tier: both run runs
+  role: ""
+  # the most runs one API pod runs at once (AGENTCANVAS_MAX_RUNS_PER_SERVER) when it runs runs; past it a run waits
+  # and moves to a pod with room. 0 = no limit
+  maxRunsPerServer: 0
+
+# A tier of pods that run the runs (docs/user-guide/operations.md "A separate worker tier"): the API pods check and
+# save each run they start and leave it to a worker, which takes it at once (Postgres LISTEN/NOTIFY), and the schedules,
+# Wait steps, experiments and hand-overs run here too. Workers answer no requests. Needs Postgres (it always is here)
+worker:
+  enabled: false
+  replicas: 2                     # unless autoscaling is on
+  # the most runs one worker runs at once (AGENTCANVAS_MAX_RUNS_PER_SERVER): it takes no more, and a run that waits
+  # for room moves to another worker. 0 = no limit (then scale on CPU)
+  maxRunsPerServer: 8
+  # replicas follow the runs waiting for a worker and going (runsPerWorker each) and the workers' CPU: a
+  # HorizontalPodAutoscaler on the external metric agentcanvas_run_queue_depth (served by an adapter such as
+  # prometheus-adapter), or with keda.enabled a KEDA ScaledObject reading Prometheus itself (needs KEDA)
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 10
+    runsPerWorker: 4
+    targetCPUUtilizationPercentage: 70
+  keda:
+    enabled: false
+    serverAddress: ""             # your Prometheus, e.g. http://prometheus-operated.monitoring:9090
+  resources:
+    requests: { cpu: 500m, memory: 1Gi }
+    limits: { memory: 2Gi }
+  # a leaving worker drains its runs (AGENTCANVAS_DRAIN_GRACE_S) and hands the rest over; keep it above the drain
+  # grace plus about 30 s
+  terminationGracePeriodSeconds: 90
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
 
 # Runs workspace code for the API (config.scriptExecution: remote): pods of their own with none of the API's secrets
 # and, with networkPolicy.enabled, no route in except from the API and none out.
@@ -215,7 +254,7 @@ ingress:
     nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
     nginx.ingress.kubernetes.io/proxy-body-size: 20m
 
-# a node drain or cluster upgrade keeps at least minAvailable pods of the API, web, sandbox and egress (each that runs
+# a node drain or cluster upgrade keeps at least minAvailable pods of the API, workers, web, sandbox and egress (each that runs
 # 2+ replicas; one replica gets no budget, which would block every drain)
 podDisruptionBudget:
   enabled: true

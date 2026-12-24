@@ -3,6 +3,10 @@ or more; with one replica a PDB would block every drain, so none is made. */}}
 {{- if .Values.podDisruptionBudget.enabled }}
 {{- $api := ternary .Values.api.autoscaling.minReplicas .Values.api.replicas .Values.api.autoscaling.enabled }}
 {{- $components := dict "api" $api "web" .Values.web.replicas }}
+{{- if .Values.worker.enabled }}
+{{- $scaled := or .Values.worker.autoscaling.enabled .Values.worker.keda.enabled }}
+{{- $_ := set $components "worker" (ternary .Values.worker.autoscaling.minReplicas .Values.worker.replicas $scaled) }}
+{{- end }}
 {{- if .Values.sandbox.enabled }}
 {{- $_ := set $components "sandbox" .Values.sandbox.replicas }}
 {{- if .Values.sandbox.egress.enabled }}{{ $_ := set $components "egress" .Values.sandbox.egress.replicas }}{{ end }}

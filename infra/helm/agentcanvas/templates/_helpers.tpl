@@ -143,6 +143,24 @@ but lacks a required key fails the release instead of pods that crash-loop or ne
 
 {{/* Spread a component's pods across nodes (a node lost takes one, not all); ScheduleAnyway keeps a one-node
 cluster working. Call with (dict "root" . "component" "api"). */}}
+{{/* What the API pods do with runs (AGENTCANVAS_ROLE): api.role, else api when the worker tier runs them, else all. */}}
+{{- define "agentcanvas.apiRole" -}}
+{{- $role := .Values.api.role | default (ternary "api" "all" .Values.worker.enabled) -}}
+{{- if and (eq $role "api") (not .Values.worker.enabled) -}}
+{{- fail "api.role api needs worker.enabled: true (nothing else would run the runs)" -}}
+{{- end -}}
+{{- $role -}}
+{{- end -}}
+
+{{/* A server's part in running runs (OPS-2a): its role and its limit of runs at once. root, role (api or worker). */}}
+{{- define "agentcanvas.roleEnv" -}}
+{{- $worker := eq .role "worker" -}}
+- name: AGENTCANVAS_ROLE
+  value: {{ ternary "worker" (include "agentcanvas.apiRole" .root) $worker | quote }}
+- name: AGENTCANVAS_MAX_RUNS_PER_SERVER
+  value: {{ ternary .root.Values.worker.maxRunsPerServer .root.Values.api.maxRunsPerServer $worker | quote }}
+{{- end -}}
+
 {{- define "agentcanvas.spread" -}}
 {{- $component := .component -}}
 {{- $root := .root -}}
