@@ -14,6 +14,7 @@ import { CopyText } from "../../release/CopyText";
 import { ConnectionForm, type Draft, EMPTY, type Kind, kindDefaults, toBody as connectionBody } from "../../settings/ActionConnections";
 import { PageHeader } from "../../ui/PageHeader";
 import { QueryStatus } from "../../ui/QueryStatus";
+import { SampleOutcome } from "./SampleOutcome";
 import { type Answers, asked, browserZone, fullUrl, initial, missing, toBody } from "./answers";
 
 export function useRecipes() {
@@ -205,7 +206,7 @@ function KnowledgeQuestion({ value, onChange, label, help, id }: {
 function Done({ recipe, out }: { recipe: RecipeOut; out: RecipeApplied }) {
   const navigate = useNavigate();
   const sample = useMutation({
-    mutationFn: () => apiFetch<TestRunOut>(`/workflows/${out.workflow_id}/test-cases/run`, { method: "POST", json: { ids: [out.test_id] } }),
+    mutationFn: () => apiFetch<TestRunOut>(`/workflows/${out.workflow_id}/test-cases/run`, { method: "POST", json: { ids: [out.test_id], outcome: true } }),
   });
   const result = sample.data?.results[0];
   const t = out.trigger;
@@ -232,6 +233,7 @@ function Done({ recipe, out }: { recipe: RecipeOut; out: RecipeApplied }) {
           <p className="muted small">It runs once with a sample, using your AI model. Nothing is sent: a test run only shows what it would send.</p>
           <button type="button" disabled={sample.isPending} onClick={() => sample.mutate()} data-testid="wizard-sample">
             {sample.isPending ? "Running…" : result ? "Try again" : "Try the sample"}</button>
+          {result?.outcome && result.passed && <SampleOutcome outcome={result.outcome} />}
           {result && (result.passed
             ? <p className="ok-text" role="status" data-testid="wizard-sample-ok">It worked{result.status === "interrupted" ? ": it waits for a person, as it should" : ""}.</p>
             : <p className="error-text" role="alert" data-testid="wizard-sample-failed">It did not work yet: {(result.failures ?? []).join("; ")}</p>)}
