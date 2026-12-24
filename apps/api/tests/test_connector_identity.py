@@ -23,13 +23,13 @@ from connector_kit import (  # noqa: F401 - fixtures
 from test_catalog import ch, workflow
 
 from agentcanvas import connectors
-from agentcanvas.connectors import auth, blocks
+from agentcanvas.connectors import blocks
+from agentcanvas.connectors.manifest import builtin
 from agentcanvas.ir.models import Workflow
 from agentcanvas.runtime.identity import CURRENT, RunIdentity
 from agentcanvas.services import oauth
 from agentcanvas.services.triggers import person_connectors
 
-SLACK = auth.resource_for("slack")
 SENT = {"request": {"method": "POST", "url": "https://slack.com/api/chat.postMessage",
                     "json": {"channel": "C1", "text": "Hello"}},
         "response": {"json": {"ok": True, "channel": "C1", "ts": "1.2"}}}  # fmt: skip
@@ -51,7 +51,7 @@ def wf_with(config: dict[str, Any]) -> Workflow:
 async def as_(ident: RunIdentity, identity: str = "auto") -> str:
     token = CURRENT.set(ident)
     try:
-        return (await connectors.whose(identity, SLACK))[1]
+        return (await connectors.whose(identity, builtin()["slack"]))[1]
     finally:
         CURRENT.reset(token)
 
