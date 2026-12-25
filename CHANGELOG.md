@@ -567,6 +567,11 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
   (`POST /v1/projects/import/plan`).
 
 #### Helpfulness and the web app
+- Wizards: the form, step names, e-mails and samples they make are in the language of whoever runs them (English or
+  German).
+- App pages and bulk runs explain a refusal in the reader's language.
+- Go live: a fix button takes you to the tab it opens, and the checklist fits a phone.
+- Waiting for me shows everything that waits, not only the first 100 items.
 - Action steps: Send email, HTTP request, Post message (Slack, Microsoft Teams or any webhook) and Add row (a project
   table with CSV download, or a webhook). Test runs only preview them, a retried run never sends twice, a run makes at
   most 50 actions, and each live action is audited. Project connections for mail servers, web API sign-ins, Slack,

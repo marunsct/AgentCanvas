@@ -17,6 +17,11 @@ worktrees and merged into `claude/enterprise-readiness`. One entry per judgment 
 small related calls are combined. What only you can do (OAuth app registrations, live checks, the pen test,
 certifications, prices) is in [owner-items-2026-12-24.md](owner-items-2026-12-24.md), with the known limits left open.
 
+### FINAL-B: the language of what a wizard makes
+Written once, in the language of whoever ran the wizard; it does not change with the reader. Table and field names stay
+English, so that two people make one table and not two. Texts are found by their English wording: a changed one shows in
+English, and fails a test, until it is translated. Reverse: `services/recipe_words.py`.
+
 ### FINAL-C: app tools of an imported n8n agent
 One app block per agent and app, always with a list of actions, and writes ask a person first. A value n8n had fixed (one
 channel, one sheet) goes into the import notes, not into the agent's prompt: an app block cannot fix it, and an import
