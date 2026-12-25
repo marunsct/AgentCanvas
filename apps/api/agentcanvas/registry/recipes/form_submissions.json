@@ -38,5 +38,6 @@
     {"name": "a sample lead is scored", "expect": {"status": "success"},
      "input": {"lead": "Hi, I'm the ops lead at Northwind (120 people). We need to automate invoice approvals before our audit in 6 weeks; budget is approved. Can we talk?"}}
   ],
+  "team_reads": ["n_score"],
   "notes": ["The first e-mail is only drafted and saved in the Leads table: nothing goes to the lead on its own."]
 }

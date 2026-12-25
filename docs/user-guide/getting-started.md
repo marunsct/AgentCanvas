@@ -31,7 +31,6 @@ choice, a picker or a short text; there is nothing to write in a template langua
 | **A report every morning** | where your numbers are (a Google Sheet, an Excel workbook or a table in this project, picked from a list; or made-up numbers to try it), the time, the time zone, where to post it (a Slack or Teams channel, or a webhook) | a schedule for Monday to Friday, a workflow that reads the newest rows, writes the report and posts it once a person approved it, failure alerts, a sample test |
 | **Approve requests** | the request form's title, the rules a request must meet, who approves, what to answer from (Gmail, Outlook or a mail server) | a form, a workflow that checks each request against the rules and asks an approver, a table of every decision, a sample test |
 | **Handle form or lead submissions** | a form of ours or another tool that posts them, who gets each result | a form or a secret web address, a workflow that rates each lead and suggests the next step, result e-mails, a sample test |
-
 | **Sum up a shared folder** | the Google Drive folder, how often and when, the Slack or Teams channel | a schedule, a workflow in which an agent reads the files that changed and writes a digest a person approves before it is posted, a sample test |
 | **Draft a reply on each support ticket** | the documents it may answer from, how to sign and sound | a trigger for each new Zendesk ticket, a workflow that adds the draft as an internal note only your agents see, a sample test |
 
@@ -44,6 +43,10 @@ is no list to pick from: paste the channel's or folder's link, or type its id.
 A connection the job needs (a mailbox, a mail server, Slack) is picked from the ones in **Settings › Mailboxes and webhooks**,
 or added in place with **+ Add a new one**. Who hears when it stops working starts with your own address. A job
 that takes outside text (an e-mail, a question, a form) first checks it for prompt injection.
+
+What the wizard makes speaks the language you see the wizard in (English or German): the workflow's name, its steps,
+the form your customers fill in, the e-mails and posts, and the sample. Reports and summaries for your own team are
+written in it too. Names of tables and fields stay English. You can change every text in the editor afterwards.
 
 **Set it up** makes everything at once, or nothing if a part fails. Its trigger is made switched **off**: nothing
 runs on its own until you go live. The next page shows what was made, the form's link or the secret address to copy

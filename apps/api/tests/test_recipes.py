@@ -5,6 +5,7 @@ with demo models (no model server is ever called)."""
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -310,14 +311,64 @@ async def test_the_wizards_are_listed_with_what_they_make(api_client):
     assert json.dumps(listed).count("{{") == 0  # no template markers on the wizard's surface
 
 
-def test_every_text_of_a_wizard_is_in_german():
-    """A wizard is a business user's first page: each text it shows has a translation (i18n/recipes/de.json), and no
+def _said(r: recipes.Recipe) -> set[str]:
+    """Every text of a wizard and of what it makes that people read, whatever is chosen."""
+    asked = set(recipes.texts(r))
+
+    def say(text: str) -> str:
+        asked.add(text)
+        return text
+
+    for way in _ways(r):
+        answers = _filled(r, way)
+        recipes.build(r, answers, list_templates_doc(r), say=say)
+        recipes.trigger_of(r, answers, say)
+        recipes.tests_of(r, answers, say)
+    return asked
+
+
+LANGUAGES = [x for x in i18n.SUPPORTED if x != i18n.DEFAULT]
+
+
+@pytest.mark.parametrize("locale", LANGUAGES)
+def test_every_text_of_a_wizard_and_of_what_it_makes_is_translated(locale):
+    """A wizard is a business user's first page, and the form, e-mails and step names it makes are read by their
+    customers and colleagues: each text has a translation (i18n/recipes/), with the same parts to fill in, and no
     translation is left of a text that changed."""
-    shown = {text for r in recipes.all_recipes().values() for text in recipes.texts(r)}
-    german = json.loads((Path(i18n.__file__).parent / "recipes" / "de.json").read_text(encoding="utf-8"))
-    assert shown - set(german) == set(), "translate these in i18n/recipes/de.json"
-    assert set(german) - shown == set(), "no wizard says these any more"
-    assert all(text.strip() for text in german.values())
+    said = {text for r in recipes.all_recipes().values() for text in _said(r)}
+    path = Path(i18n.__file__).parent / "recipes" / f"{locale}.json"
+    own = json.loads(path.read_text(encoding="utf-8"))
+    assert said - set(own) == set(), f"translate these in i18n/recipes/{locale}.json"
+    assert set(own) - said == set(), "no wizard says these any more"
+    assert all(text.strip() for text in own.values())
+    parts = {text: re.findall(r"\{\{.*?\}\}", text) for text in own}
+    assert [t for t, p in parts.items() if sorted(p) != sorted(re.findall(r"\{\{.*?\}\}", own[t]))] == []
+
+
+@pytest.mark.parametrize("locale", LANGUAGES)
+@pytest.mark.parametrize("key", KEYS)
+def test_what_a_wizard_makes_speaks_its_readers_language(key, locale):
+    """Every step, field and form in the language of whoever ran it, and still the same valid workflow."""
+    from agentcanvas.ir.models import Workflow
+    from agentcanvas.validation import validate
+
+    r = recipes.recipe(key)
+    own = json.loads((Path(i18n.__file__).parent / "recipes" / f"{locale}.json").read_text(encoding="utf-8"))
+    same = {text for text, translated in own.items() if text == translated}
+    for way in _ways(r):
+        answers = _filled(r, way)
+        en, doc = (recipes.build(r, answers, list_templates_doc(r), x) for x in ("en", locale))
+        wf = Workflow.model_validate({"id": "wf_x", "name": "x", **doc})
+        assert not [d for d in validate(wf) if d.severity == "error"], way
+        labels = [(a["label"], b["label"]) for a, b in zip(en["nodes"], doc["nodes"], strict=True)]
+        said = [(a.get("description"), b.get("description"))
+                for a, b in zip(en["state"]["channels"], doc["state"]["channels"], strict=True)]  # fmt: skip
+        assert [a for a, b in [*labels, *said] if a and a == b and a not in same] == [], way
+        assert [n["id"] for n in doc["nodes"]] == [n["id"] for n in en["nodes"]]
+        for n in r.team_reads:  # the AI is told, whose instructions are in English
+            config = next(x["config"] for x in doc["nodes"] if x["id"] == n)
+            told = config.get("system_prompt") or config.get("prompt")
+            assert told.startswith(i18n.t("recipe.writeIn", locale)), n
 
 
 @pytest.mark.parametrize("key", sorted(recipes.all_recipes()))
@@ -334,7 +385,7 @@ async def test_a_wizard_in_german(app, api_client):
     assert set_.status_code == 200, set_.text
     listed = {r["key"]: r for r in (await api_client.get("/v1/recipes")).json()}
     assert listed["approve_requests"]["title"] == "Anfragen genehmigen"
-    assert listed["approve_requests"]["makes"][0] == "der Workflow „Request approvals“"
+    assert listed["approve_requests"]["makes"][0] == "der Workflow „Genehmigung von Anfragen“"
     # an answer it cannot take is named by its question as the person read it
     bad = await api_client.post("/v1/projects/prj_default/recipes/docs_answers/apply", json={"answers": {}})
     assert bad.status_code == 422 and "Beantworten Sie „Aus welchen Dokumenten soll es antworten?“" in bad.text
@@ -344,3 +395,29 @@ async def test_a_wizard_in_german(app, api_client):
     )
     assert made.status_code == 201, made.text
     assert "eine Webhook-Adresse, ausgeschaltet, bis Sie live gehen" in made.json()["made"]
+
+
+async def test_a_form_made_in_german_is_a_german_form(app, api_client):
+    """Its customers met an English form until someone edited it by hand (Q1)."""
+    assert (await api_client.put("/v1/org/settings", json={"limits": {"default_locale": "de"}})).status_code == 200
+    made = await api_client.post(f"{P}/recipes/form_submissions/apply", json={"answers": {}})
+    assert made.status_code == 201, made.text
+    assert made.json()["name"] == "Neue Leads"
+    async with app.state.db.sessionmaker() as s:
+        form = (await s.get(Trigger, made.json()["trigger"]["id"])).config
+        case = await s.get(TestCase, made.json()["test_id"])
+    assert form["title"] == "Erzählen Sie uns von Ihrem Projekt" and form["submit_label"] == "Senden"
+    assert form["success_message"] == "Vielen Dank. Wir melden uns bald bei Ihnen."
+    assert form["labels"] == {"lead": "Ihr Name, Ihre Firma und was Sie brauchen"} and form["fields"] == ["lead"]
+    assert case.name == "ein Beispiel-Lead wird bewertet"
+    wf = (await api_client.get(f"/v1/workflows/{made.json()['workflow_id']}")).json()
+    assert "Lead bewerten" in json.dumps(wf, ensure_ascii=False)
+
+
+def test_the_days_of_a_german_digest_are_german():
+    """The digest's script writes the period in words: "28.12. bis 04.01.2027"."""
+    r = recipes.recipe("folder_digest")
+    doc = recipes.build(r, _filled(r, {"where": "slack"}), list_templates_doc(r), "de")
+    ns: dict = {}
+    exec(doc["metadata"]["kit"]["files"]["scripts/folder_digest_since.py"], ns)
+    assert re.fullmatch(r"\d\d\.\d\d\. bis \d\d\.\d\d\.\d{4}", ns["run"]({"days": "7"})["period"])

@@ -109,5 +109,6 @@
     {"name": "a request waits for a decision", "expect": {"status": "interrupted"},
      "input": {"name": "Sam Lee", "email": "sam@example.com", "request": "A second monitor for working from home", "amount": "180 EUR"}}
   ],
+  "team_reads": ["n_summary"],
   "notes": ["The decision e-mails quote the request and say nothing an AI wrote: the summary is only for the approver."]
 }

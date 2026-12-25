@@ -536,6 +536,7 @@
       }
     }
   ],
+  "team_reads": ["n_write"],
   "notes": [
     "It runs from Monday to Friday. You can change the days, and who reads it, under Publish › Triggers & schedules.",
     "The sample uses made-up rows for a Google Sheet or an Excel workbook. To see a report on your own, open the workflow and press Run."

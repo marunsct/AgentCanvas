@@ -59,5 +59,7 @@
   "tests": [
     {"name": "the digest of the folder waits for approval", "input": {"folder_id": "{{ answers.folder.folder_id }}", "days": "7"}, "expect": {"status": "interrupted"}}
   ],
+  "file_words": {"scripts/folder_digest_since.py": ["f\"{since:%d %B} to {today:%d %B %Y}\""]},
+  "team_reads": ["n_digest"],
   "notes": ["It reads Google Docs, Sheets, Slides and text files. For other files, such as PDFs, it only tells that they changed."]
 }

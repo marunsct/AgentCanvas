@@ -36,6 +36,8 @@ from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from agentcanvas import i18n
 from agentcanvas.errors import InvalidInput
+from agentcanvas.services import recipe_words as words
+from agentcanvas.services.recipe_words import Say, as_written
 
 RECIPES = Path(__file__).parents[1] / "registry" / "recipes"
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -162,6 +164,12 @@ class Recipe(BaseModel):
     share: str | None = Field(default=None, description="where people use it: website, slack, teams or app")
     apps: list[str] = Field(default_factory=list, description="the apps it always works through, by connector id")
     notes: list[str] = Field(default_factory=list, description="what to know before going live, in plain words")
+    team_reads: list[str] = Field(
+        default_factory=list, description="AI steps that write for the people here: they write in the wizard's language"
+    )
+    file_words: dict[str, list[str]] = Field(
+        default_factory=dict, description="kit file -> pieces of it that make words people read, translated too"
+    )
 
     @model_validator(mode="after")
     def _source(self) -> Recipe:
@@ -247,9 +255,10 @@ def makes(r: Recipe, locale: str = "en") -> list[str]:
 
 
 def texts(r: Recipe) -> list[str]:
-    """Every text of the recipe a person reads (not the answers it starts with: those go into the workflow)."""
-    out = [r.title, r.outcome, *r.notes]
+    """Every text of the wizard itself a person reads. (What it makes says more: `build`, `trigger_of`, `tests_of`.)"""
+    out = [r.title, r.outcome, r.name, *r.notes, *(rule.note for rule in (r.alerts, r.results) if rule)]
     for q in r.questions:
+        out += [q.default or ""] if q.kind == "text" else []
         out += [q.label, q.help, q.placeholder, *(s for o in q.options for s in (o.label, o.help))]
     return [s for s in out if s]
 
@@ -264,11 +273,16 @@ def localized(r: Recipe, locale: str) -> Recipe:
         options = [o.model_copy(update={"label": tr(o.label), "help": tr(o.help)}) for o in q.options]
         return q.model_copy(update={
             "label": tr(q.label), "help": tr(q.help), "placeholder": tr(q.placeholder), "options": options,
+            # words it starts with; any other default is a value (a choice, a time)
+            "default": tr(q.default) if q.kind == "text" and q.default else q.default,
         })  # fmt: skip
 
+    def rule(x: Rule | None) -> Rule | None:
+        return x and x.model_copy(update={"note": tr(x.note)})
+
     return r.model_copy(update={
-        "title": tr(r.title), "outcome": tr(r.outcome), "notes": [tr(n) for n in r.notes],
-        "questions": [question(q) for q in r.questions],
+        "title": tr(r.title), "outcome": tr(r.outcome), "name": tr(r.name), "notes": [tr(n) for n in r.notes],
+        "questions": [question(q) for q in r.questions], "alerts": rule(r.alerts), "results": rule(r.results),
     })  # fmt: skip
 
 
@@ -569,7 +583,7 @@ def _get_path(node: dict[str, Any], path: str) -> Any:
     return cur
 
 
-def _guard_first(doc: dict[str, Any], field: str) -> None:
+def _guard_first(doc: dict[str, Any], field: str, say: Say) -> None:
     """A prompt-injection check before the first step: the run stops when `field` tries to give the AI orders."""
     if any(n.get("type") == "guard.injection" for n in doc.get("nodes", [])):
         return  # the template checks already
@@ -578,7 +592,7 @@ def _guard_first(doc: dict[str, Any], field: str) -> None:
         e["source"] = {"node": GUARD_ID}
     doc["nodes"].insert(0, {
         "id": GUARD_ID, "type": "guard.injection", "name": "check_for_injection",
-        "label": "Check for prompt injection", "config": {"input": field, "on_fail": "stop"},
+        "label": say("Check for prompt injection"), "config": {"input": field, "on_fail": "stop"},
     })  # fmt: skip
     doc["edges"].insert(0, {
         "id": "e_recipe_guard", "kind": "flow", "source": {"node": "START"}, "target": {"node": GUARD_ID},
@@ -603,16 +617,25 @@ def _put(items: list[dict[str, Any]], new: list[dict[str, Any]], key: str) -> No
             items[at] = x
 
 
-def _edit(doc: dict[str, Any], e: Edit, answers: dict[str, Any]) -> None:
+def _write_in(doc: dict[str, Any], node_id: str, order: str) -> None:
+    """Tell an AI step which language to write in: its instructions are in English, and so its text would be."""
+    node = _node(doc, node_id)
+    path = next((p for p in ("config.system_prompt", "config.prompt") if isinstance(_get_path(node, p), str)), None)
+    if path is None:
+        raise ValueError(f"step '{node_id}' has no instructions for an AI")
+    _set_path(node, path, f"{order}\n\n{_get_path(node, path)}")
+
+
+def _edit(doc: dict[str, Any], e: Edit, answers: dict[str, Any], say: Say) -> None:
     there = {x["id"] for part in ("nodes", "edges", "resources") for x in doc.get(part, [])}
     if gone := set(e.drop) - there:
         raise ValueError(f"the workflow has no '{sorted(gone)[0]}' to take out")
     _drop(doc, set(e.drop))
     channels = doc.setdefault("state", {}).setdefault("channels", [])
     channels[:] = [c for c in channels if c.get("name") not in e.drop_channels]
-    _put(doc["nodes"], fill(copy.deepcopy(e.nodes), answers), "id")
+    _put(doc["nodes"], fill(words.tell_nodes(copy.deepcopy(e.nodes), say), answers), "id")
     _put(doc["edges"], fill(copy.deepcopy(e.edges), answers), "id")
-    _put(channels, copy.deepcopy(e.channels), "name")
+    _put(channels, words.tell_channels(copy.deepcopy(e.channels), say), "name")
     kit = (doc.get("metadata") or {}).get("kit") or {}
     files = kit.get("files") or {}
     for path, (old, new) in e.files.items():
@@ -636,30 +659,46 @@ def _edit(doc: dict[str, Any], e: Edit, answers: dict[str, Any]) -> None:
                 route.extend(e.passes)
 
 
-def build(r: Recipe, answers: dict[str, Any], template_doc: dict[str, Any] | None) -> dict[str, Any]:
-    """The workflow document the answers make (a template's, still with its gallery metadata and kit)."""
+def build(
+    r: Recipe, answers: dict[str, Any], template_doc: dict[str, Any] | None, locale: str = i18n.DEFAULT,
+    say: Say | None = None,
+) -> dict[str, Any]:  # fmt: skip
+    """The workflow document the answers make (a template's, still with its gallery metadata and kit), with what people
+    read of it in `locale` (`say` in its place: another way to translate)."""
+    say = say or words.in_language(locale)
     source = template_doc if r.template else r.workflow
     if source is None:
-        raise InvalidInput(f"the wizard's template '{r.template}' is not on this server")
-    doc = fill(copy.deepcopy(source), answers)  # a recipe's own workflow may name answers anywhere
+        raise InvalidInput(i18n.said("recipe.noTemplate", name=str(r.template)))
+    doc = fill(words.tell_doc(copy.deepcopy(source), say), answers)  # a recipe's own workflow may name answers anywhere
     plain = {k: _plain(v) for k, v in answers.items()}
     for e in r.edits:
         if _asked(e.when, plain):
-            _edit(doc, e, answers)
+            _edit(doc, e, answers, say)
     for step in r.set:
         if not _asked(step.when, plain):
             continue
         node = _node(doc, step.node)
+        read = words.read_by_people(node, step.path)
         if step.replace is not None:
-            old, new = step.replace
+            old, new = (say(s) if read and words.worded(s) else s for s in step.replace)
             text = _get_path(node, step.path)
             if not isinstance(text, str) or old not in text:
                 raise ValueError(f"step '{step.node}' has no '{old}' in {step.path}")
             _set_path(node, step.path, text.replace(old, str(fill(new, answers))))
         else:
-            _set_path(node, step.path, filled(step.value, answers))
+            value = say(step.value) if read and words.worded(step.value) else step.value
+            _set_path(node, step.path, filled(value, answers))
+    for path, pieces in r.file_words.items():
+        files = doc["metadata"]["kit"]["files"]
+        for piece in pieces:
+            if piece not in files[path]:
+                raise ValueError(f"the kit's {path} has no '{piece}'")
+            files[path] = files[path].replace(piece, say(piece))
+    if locale != i18n.DEFAULT:
+        for node_id in r.team_reads:
+            _write_in(doc, node_id, i18n.t("recipe.writeIn", locale))
     if r.guard_first:
-        _guard_first(doc, r.guard_first)
+        _guard_first(doc, r.guard_first, say)
     meta = doc.setdefault("metadata", {})
     kit = meta.get("kit")
     if isinstance(kit, dict):
@@ -682,18 +721,25 @@ def _plain(v: Any) -> Any:
     return v.get("id") if isinstance(v, dict) and "id" in v else v
 
 
-def trigger_of(r: Recipe, answers: dict[str, Any]) -> RecipeTrigger | None:
-    """The recipe's trigger for these answers, filled in."""
+def trigger_of(r: Recipe, answers: dict[str, Any], say: Say = as_written) -> RecipeTrigger | None:
+    """The recipe's trigger for these answers, filled in; a form speaks the language of `say`."""
     plain = {k: _plain(v) for k, v in answers.items()}
     for t in r.triggers:
         if _asked(t.when, plain):
-            return RecipeTrigger(kind=t.kind, config=fill(t.config, answers))
+            return RecipeTrigger(
+                kind=t.kind, config=fill(words.tell_trigger(t.kind, copy.deepcopy(t.config), say), answers)
+            )
     return None
 
 
-def tests_of(r: Recipe, answers: dict[str, Any]) -> list[RecipeTest]:
+def tests_of(r: Recipe, answers: dict[str, Any], say: Say = as_written) -> list[RecipeTest]:
     plain = {k: _plain(v) for k, v in answers.items()}
-    return [RecipeTest.model_validate(fill(t.model_dump(), answers)) for t in r.tests if _asked(t.when, plain)]
+
+    def told(t: RecipeTest) -> dict[str, Any]:
+        d = t.model_dump()
+        return {**d, "name": say(t.name), "input": words.tell_input(d["input"], say)}
+
+    return [RecipeTest.model_validate(fill(told(t), answers)) for t in r.tests if _asked(t.when, plain)]
 
 
 def recipients(rule: Rule | None, answers: dict[str, Any]) -> list[str]:

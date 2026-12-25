@@ -27,7 +27,7 @@ from agentcanvas.api.v1.triggers import _shown
 from agentcanvas.api.v1.workflows import create_with_kit, undo_create
 from agentcanvas.db.models import AppUser, Connection, DataTable, OrgNotifier, Project, new_org_notifier
 from agentcanvas.errors import Conflict, Forbidden, InvalidInput, NotFound
-from agentcanvas.services import app_states, approver_notices, go_live, notifier, recipes
+from agentcanvas.services import app_states, approver_notices, go_live, notifier, recipe_words, recipes
 from agentcanvas.services import run_notify as rn
 from agentcanvas.services.approver_notices import Caller
 from agentcanvas.services.knowledge import KnowledgeService
@@ -134,12 +134,13 @@ async def apply_recipe(
     locale = await _locale(request, session, settings, user)
     shown_as = recipes.localized(r, locale)  # what is said of an answer names its question as the person read it
     answers = recipes.check_answers(shown_as, body.answers, await _project_facts(session, project_id), locale)
+    say = recipe_words.in_language(locale)  # what it makes speaks it too: the form, the labels, the e-mails
     template = list_templates(settings).get(r.template) if r.template else None
     try:
-        doc = recipes.build(r, answers, template)
+        doc = recipes.build(r, answers, template, locale)
     except ValueError as exc:  # the recipe no longer fits its template: a bug of this server, said plainly
         raise InvalidInput(i18n.said("recipe.failed", why=str(exc))) from exc
-    view, added = await create_with_kit(request, svc, project_id, body.name or r.name, None, user.id, doc=doc)
+    view, added = await create_with_kit(request, svc, project_id, body.name or shown_as.name, None, user.id, doc=doc)
     wf_id = view.row.id
     made = [i18n.t("recipe.makes.workflow", locale, name=view.row.name)]
     skipped: list[str] = []
@@ -149,7 +150,7 @@ async def apply_recipe(
     try:
         if added.tests:
             made.append(i18n.t("recipe.made.tests", locale, n=added.tests))
-        if (t := recipes.trigger_of(r, answers)) is not None:
+        if (t := recipes.trigger_of(r, answers, say)) is not None:
             triggers = TriggerService(session, request.app.state.keyring)
             trig, secret = await triggers.create(wf_id, TriggerIn(kind=t.kind, config=t.config), enabled=False)
             more = _shown(trig, secret)
@@ -161,7 +162,7 @@ async def apply_recipe(
             shown = AppliedTrigger(id=trig.id, kind=trig.kind, enabled=trig.enabled, url=url, **more)
             made.append(i18n.t("recipe.made.trigger", locale, what=recipes.trigger_words(t.kind, locale)))
         creator = user.id if await session.get(AppUser, user.id) else None
-        for rule, what in ((r.alerts, "alerts"), (r.results, "results")):
+        for rule, what in ((shown_as.alerts, "alerts"), (shown_as.results, "results")):
             to = recipes.recipients(rule, answers)
             if rule is None or not to:
                 continue
@@ -175,7 +176,7 @@ async def apply_recipe(
             made.append(i18n.t(f"recipe.made.{what}", locale, to=", ".join(to)))
             rules += 1
         tests = TestCaseService(session)
-        for i, case in enumerate(recipes.tests_of(r, answers)):
+        for i, case in enumerate(recipes.tests_of(r, answers, say)):
             row = await tests.add(
                 wf_id, name=case.name, input=case.input, expect=Expect.model_validate(case.expect),
                 mocks=case.mocks, pins=case.pins, created_by=creator,
@@ -292,7 +293,12 @@ async def fix_go_live(
         from agentcanvas.api.v1.versions import FromRunIn, test_case_from_run
 
         run_id = await go_live.good_run(session, wf_id)
-        await test_case_from_run(run_id, FromRunIn(name="The sample run"), session, user)
+        await test_case_from_run(
+            run_id,
+            FromRunIn(name=i18n.t("golive.sampleRun", await _locale(request, session, settings, user))),
+            session,
+            user,
+        )
         note(request, check=check_id, run_id=run_id)
     return await _checklist(request, session, settings, wf_id, user)
 
