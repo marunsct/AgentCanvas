@@ -1,5 +1,5 @@
 import type { APIRequestContext, Page } from "@playwright/test";
-import { expect, test } from "./fixtures";
+import { expect, test, waitsForMe } from "./fixtures";
 
 // The pages a person opens on a phone (PLAN §5): the Inbox, a share page and Runs fit a 390 x 844 screen, with
 // nothing wider than the screen and nothing to scroll sideways.
@@ -121,6 +121,33 @@ test("the wizards, apps and who is told fit a phone, and every page is reached f
   await expect(page.getByRole("menuitem", { name: "Apps" })).toBeInViewport();
   await page.getByRole("menuitem", { name: "Set up a job" }).click();
   await expect(page).toHaveURL(/\/wizards$/);
+});
+
+test("Waiting for me fits a phone, with a long step name and a long workflow name", async ({ page }) => {
+  const name = `A workflow with a deliberately long name that would not fit in 390 pixels ${Date.now()}`;
+  await waitsForMe(page.request, name, "Review_the_refund_before_it_is_sent_to_the_customer");
+  await page.goto("/waiting");
+  await expect(page.getByTestId("waiting-item").filter({ hasText: name })).toBeVisible();
+  await fitsTheScreen(page, "Waiting for me");
+});
+
+test("the go-live checklist fits a phone in German, its long buttons under their lines", async ({ page }) => {
+  const wf = await workflow(page.request, `Go live ${Date.now()}`, GREETER("Go live"));
+  const form = await page.request.post(`/api/v1/workflows/${wf.id}/triggers`, { data: { kind: "form", enabled: false, config: { title: "Ask", fields: ["who"] } } });
+  expect(form.ok(), await form.text()).toBeTruthy();
+  await page.addInitScript(() => localStorage.setItem("agentcanvas.locale", "de")); // this browser only
+  await page.goto(`/workflows/${wf.id}/go-live`);
+  const lines = page.locator(".go-live-checks li");
+  await expect(lines.first()).toBeVisible({ timeout: 15_000 });
+  await fitsTheScreen(page, "the go-live page");
+  const texts = await lines.locator(".stack").evaluateAll((all) => all.map((e) => Math.round(e.getBoundingClientRect().width)));
+  expect(Math.min(...texts), "the text keeps the width of the list").toBeGreaterThan(250);
+  // a fix that opens a tab takes the reader there: the tabs are below the list, out of sight
+  const publish = page.getByTestId("go-live-fix-published");
+  await publish.scrollIntoViewIfNeeded();
+  await publish.click();
+  await expect(page.getByTestId("publish-tab-api")).toBeInViewport();
+  await expect(page.getByTestId("publish-tab-api")).toBeFocused();
 });
 
 test.describe("on a laptop", () => {

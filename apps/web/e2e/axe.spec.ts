@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
-import { BUSINESS, expect, fromTemplate, runnableWorkflow, SETTINGS, test } from "./fixtures";
+import { BUSINESS, expect, fromTemplate, runnableWorkflow, SETTINGS, test, waitsForMe } from "./fixtures";
 
 // An automated accessibility scan (axe-core, WCAG 2.1 A and AA) of every page. It finds what a machine can: names,
 // roles, contrast, landmarks, duplicate ids. Whether the product is pleasant with a screen reader is for a person.
@@ -29,13 +29,14 @@ test("the pages outside the editor have no machine-detectable accessibility prob
 });
 
 test("the pages a business user works in have none, on a laptop and on a phone", async ({ page }) => {
-  test.setTimeout(180_000); // some thirty scans
+  test.setTimeout(210_000); // some thirty-five scans
   const wf = await runnableWorkflow(page.request, `Axe app ${Date.now()}`);
   const pub = await (await page.request.post(`/api/v1/workflows/${wf.id}/publish`, { data: {} })).json();
   expect((await page.request.put(`/api/v1/deployments/${pub.deployment.id}/app`, { data: { enabled: true } })).ok()).toBeTruthy();
   const form = await page.request.post(`/api/v1/workflows/${wf.id}/triggers`, { data: { kind: "form", config: { title: "Ask", fields: ["who"] } } });
   expect(form.ok(), await form.text()).toBeTruthy();
-  const paths = [...BUSINESS, `/apps/${pub.deployment.id}`, (await form.json()).form_url as string];
+  await waitsForMe(page.request, `Axe waiting ${Date.now()}`);
+  const paths = [...BUSINESS, "/waiting", `/workflows/${wf.id}/go-live`, `/apps/${pub.deployment.id}`, (await form.json()).form_url as string];
   for (const path of paths) {
     await page.goto(path);
     await scan(page, path);

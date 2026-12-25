@@ -594,6 +594,7 @@ p a, small a, .small a, li > a:not([class]), td a:not([class]), td a[title] { te
 .action textarea { font-size: 12px; }
 .inbox-list { display: flex; flex-direction: column; gap: 12px; }
 .inbox-item { border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 14px 16px; background: var(--panel); box-shadow: var(--shadow-sm); }
+.inbox-item > header > :is(a, b, small) { min-width: 0; overflow-wrap: anywhere; } /* a long name without spaces breaks, not the page */
 .inbox-item.linked { box-shadow: 0 0 0 2px var(--accent), 0 0 0 6px var(--accent-ring), var(--shadow-sm); }
 .inbox-together {
   position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 12px;
@@ -831,14 +832,21 @@ label.button:has(+ input:focus-visible) { outline: 2px solid var(--accent); outl
 .go-live { margin: 4px 16px 8px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--panel); flex: none; max-height: 45vh; overflow: auto; }
 .go-live-page .go-live { margin: 0 0 16px; max-height: none; }
 .go-live-page .publish-drawer-body { overflow: visible; padding: 12px 0; }
+.go-live-page [role="tab"] { scroll-margin-top: calc(var(--topbar-h) + 12px); }
 .go-live summary { cursor: pointer; }
 .go-live-checks { list-style: none; margin: 8px 0 4px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .go-live-checks li { display: grid; grid-template-columns: 18px 1fr auto; gap: 8px; align-items: start; }
 .go-live-checks .stack { display: flex; flex-direction: column; gap: 2px; }
+.go-live-checks .stack, .go-live-checks button { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 700px) {
+  /* phones: the button under its line, not beside it, where a long one left the text a few letters wide */
+  .go-live-checks li { grid-template-columns: 18px minmax(0, 1fr); }
+  .go-live-checks li > button { grid-column: 2; justify-self: start; max-width: 100%; height: auto; white-space: normal; text-align: left; }
+}
 .go-live-mark { font-weight: 700; text-align: center; }
 .go-live-ok .go-live-mark { color: var(--ok); }
 .go-live-warn .go-live-mark { color: var(--warn); }
-.go-live-skip { opacity: .65; }
+.go-live-skip b, .go-live-skip .go-live-mark { color: var(--muted); font-weight: 500; } /* quieter, still readable */
 ul.cards, .wizard-questions { list-style: none; padding: 0; margin: 0; }
 .wizards .stack.gap { display: flex; flex-direction: column; gap: 12px; }
 .wizard-questions fieldset { border: 0; padding: 0; margin: 0; }
