@@ -944,6 +944,7 @@ class Runner:
             return self._remote_handle(
                 run_id, thread_id, wf, origin=origin, deployment_id=deployment_id, version_id=version_id,
                 labels=labels, project_id=project_id, priority=priority_of(priority, origin), opening=opening,
+                guards=check.changes.get("guards"),
             )  # fmt: skip
         return self._launch(
             routed, run_id=run_id, thread_id=thread_id, input=input, resume=resume, mode=mode,
@@ -1222,6 +1223,7 @@ class Runner:
         project_id: str | None,
         priority: int,
         opening: list[dict[str, Any]],
+        guards: Any,
     ) -> RunHandle:
         """The handle of a run dispatched to a worker: what the caller waits on and streams from. Its start and notes
         now; then, with the shared stream, its events as the worker publishes them, else its steps and outcome once
@@ -1232,6 +1234,7 @@ class Runner:
             trace_redact=list(wf.settings.trace_redact), remote=True, follow=run_id,
         )  # fmt: skip
         h.workflow, h.project_id, h.priority = wf, project_id, priority
+        h.guards = guards  # the worker applies them; here they say what its caller's stream may carry
         h.traced = trace_ref(run_id) is not None
         for event in opening:
             h.events.append(event)
