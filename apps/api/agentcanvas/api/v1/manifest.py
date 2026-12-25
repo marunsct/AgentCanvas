@@ -300,6 +300,7 @@ async def import_project(
     if not name:
         raise InvalidInput(f"name the project: `name`, or project.name in {manifest.ROOT}")
     project = await ProjectRepo(session).create(user.org_id, name[:100])
+    project_id = project.id  # the rollback below empties `project`
     try:
         access = await project_access(request, session, user)
         if access.private and user.member_role != "admin":
@@ -310,11 +311,11 @@ async def import_project(
         done = await manifest.apply(ctx, p)
     except Exception:  # never half a project
         await session.rollback()
-        await session.execute(delete(Project).where(Project.id == project.id))
+        await session.execute(delete(Project).where(Project.id == project_id))
         await session.commit()
         if (projects := getattr(request.app.state, "projects", None)) is not None:
-            await projects.forget(project.id)
-        await asyncio.to_thread(shutil.rmtree, Path(settings.workspaces_dir) / project.id, ignore_errors=True)
+            await projects.forget(project_id)
+        await asyncio.to_thread(shutil.rmtree, Path(settings.workspaces_dir) / project_id, ignore_errors=True)
         raise
     note(request, target=f"project_id={project.id}", applied=len(done))
     response.headers["Location"] = f"/v1/projects/{project.id}"

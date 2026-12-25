@@ -301,3 +301,11 @@ async def test_code_is_checked_and_needs_its_permission(api_client, act_as):  # 
 def test_line_changes(before, after, paths):
     got = line_changes(before, after)
     assert [c["path"] for c in got] == paths if paths is not None else len(got) == 31 and "70 more" in got[-1]["after"]
+
+
+async def test_an_import_that_fails_half_way_says_why_and_leaves_no_project(api_client):
+    """The clean-up read the new project's id from a row its own rollback had emptied: a 500, and half a project."""
+    files = {**await export(api_client), "org/policies.yaml": 'odd:\n  require: "1 +"\n  scope: node\n'}
+    r = await api_client.post("/v1/projects/import", json={"files": files, "name": "Half"})
+    assert r.status_code == 422 and "policy 'odd'" in r.text, r.text
+    assert "Half" not in [p["name"] for p in await ok(await api_client.get("/v1/projects"))]
