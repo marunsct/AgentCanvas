@@ -124,6 +124,16 @@ class Builder:
             "allowed_domains": [host]}})  # fmt: skip
         return rid
 
+    def app_block(self, connector: str) -> dict[str, Any]:
+        """A business app block with no actions yet, set as one added on the canvas: it acts as `auto`, and an action
+        that changes something asks a person first. The caller adds the actions (none would mean every action)."""
+        block = {"id": f"r_{len(self.resources) + 1}", "type": "connector.app",
+                 "name": ident(connector, self.names, "app"),
+                 "config": {"connector": connector, "actions": [], "identity": "auto",
+                            "approval": "writes"}}  # fmt: skip
+        self.resources.append(block)
+        return block
+
     # ---- steps ----
     def step(self, key: str, type_: str, name: str, config: dict[str, Any], *, label: str | None = None,
              model: str | None = None, tools: list[str] | None = None,

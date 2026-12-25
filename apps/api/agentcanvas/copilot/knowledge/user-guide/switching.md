@@ -63,7 +63,8 @@ into them.
 | Agent, Tool Agent, AI Agent, Flowise Agent node | **AI agent** step; the chat model plugged into it becomes its model block |
 | API Request, Requests Get/Post, HTTP Request tool plugged into an agent | **HTTP tool** block (only the URL's host is allowed) |
 | n8n HTTP Request, Flowise HTTP node, Langflow API Request on its own | **HTTP request** step with its method, address, parameters, headers and body. Later steps read its answer. A test run only shows what it would send |
-| n8n Slack, Gmail, Google Sheets, Airtable, GitHub, Outlook, Teams, Jira and Google Calendar nodes; a Flowise Gmail tool that sends or drafts | A **Do something in an app** step with its settings ([which actions](#n8n-app-steps-and-triggers)) |
+| n8n app tools plugged into an AI Agent (Slack, Gmail, Google Sheets, Notion, HubSpot…) | A **Business app** block plugged into the agent, with only the actions its tools did. Settings n8n had fixed are listed in the notes, for the agent's instructions ([more](#n8n-app-tools-of-an-agent)) |
+| n8n Slack, Gmail, Google Sheets, Airtable, GitHub, Outlook, Teams, Jira and Google Calendar nodes used as steps; a Flowise Gmail tool that sends or drafts | A **Do something in an app** step with its settings ([which actions](#n8n-app-steps-and-triggers)) |
 | n8n Schedule Trigger, Webhook and app triggers; a Flowise schedule or webhook start | A [trigger](publish.md#triggers), **switched off**, that fills the input fields the steps read |
 | If-Else / Conditional Router, If, Switch, Flowise Condition | **Path** step with a rule for each branch (equals, contains, starts with, regex, empty, number comparisons) |
 | Flowise Human Input | **Ask for approval**, then a path: *proceed* or *reject* |
@@ -106,6 +107,23 @@ Two things work differently. n8n runs a step once for **each item** it gets; her
 that gives a list (rows, e-mails) the next ones read the first item. Put them in a **Repeat for each item** step to do
 all: the notes say where. And a **test run sends nothing**, so the answer of a web request or of a step that changes
 something is empty in it, and paths that depend on it take their "otherwise" side.
+
+## n8n app tools of an agent
+
+An app node plugged into an n8n **AI Agent** (Gmail, Slack…) becomes a **Business app** block plugged into the agent
+here. Each agent gets one block per app, with only the actions its tools did. The block is set like one you add
+yourself: an action that changes something asks a person first, and it uses the connection made here.
+
+This works for Slack, Gmail, Google Sheets, Google Drive, Google Calendar, Airtable, GitHub, Outlook, Teams, Excel,
+SharePoint, Jira, Notion, HubSpot, Linear, Asana, Zendesk, Stripe, Twilio, Salesforce and ServiceNow, for the
+operations their [connectors](connectors/index.md) have.
+
+- **What n8n had fixed is not fixed here.** A tool that could only post to one channel or read one sheet becomes an
+  action whose fields the agent fills in. The notes list these values, or say that there were some: write them in the
+  agent's instructions, and use a connection that reaches no more than it should.
+- **What does not map is named in the notes**, with what to add: an operation the connector does not have (deleting a
+  Slack message, changing the sheet row that has a certain value), or an app without a connector (Telegram, say).
+- A tool that was switched off in n8n is left out.
 
 ## From OpenAI Agent Builder or the Agents SDK
 

@@ -3,8 +3,9 @@
 `app_step` reads one node's settings (as n8n's node sources write them: Slack 2, Gmail 2, Google Sheets 3 and 4,
 Airtable 2, GitHub 1, Microsoft Outlook 2 and Teams 2, Jira 1, Google Calendar 1) and gives the connector, its
 action, its fields as templates, and how a later `$json.<x>` finds its value in the app's answer. What does not map
-raises `Unmapped` with the reason, and stays a placeholder. `schedules` and `app_trigger` do the same for triggers.
-Nothing here reads a node's `credentials`: a step uses the connection made here.
+raises `Unmapped` with the reason, and stays a placeholder. `app_tool` does it for an app node plugged into an AI Agent
+(`slackTool`): the actions the agent may take, for a `connector.app` block. `schedules` and `app_trigger` do the same
+for triggers. Nothing here reads a node's `credentials`: a step uses the connection made here.
 """
 
 from __future__ import annotations
@@ -33,6 +34,7 @@ class AppStep:
     way: Way
     many: bool = False  # n8n ran what follows once per item; here the answer is one list
     notes: list[str] = field(default_factory=list)
+    step_notes: list[str] = field(default_factory=list)  # those that only say something about a step
 
 
 # n8n node -> (connector, the app's name)
@@ -189,9 +191,9 @@ def _gmail(p: dict[str, Any], text: Text, _: Text) -> AppStep:
         return AppStep("gmail", "read_email", {"id": text(p.get("messageId"))}, mail_way)
     if (resource, op) == ("message", "getAll"):
         query, label, notes = mail_filters(obj(p.get("filters")), text)
-        notes.append("it gives the e-mails' ids: put Read an e-mail after it for their texts")
         return AppStep("gmail", "search_emails", {"query": query, "label": label}, _same("id", "threadId"),
-                       many=True, notes=notes)  # fmt: skip
+                       many=True, notes=notes, step_notes=[
+                           "it gives the e-mails' ids: put Read an e-mail after it for their texts"])  # fmt: skip
     if (resource, op) == ("message", "markAsRead"):
         return AppStep("gmail", "mark_as_read", {"id": text(p.get("messageId"))}, sent)
     if (resource, op) == ("message", "markAsUnread"):
@@ -453,7 +455,7 @@ def _calendar(p: dict[str, Any], text: Text, _: Text) -> AppStep:
         return AppStep("google_calendar", "create_event", {
             "calendar": calendar, "summary": text(more.get("summary")), "description": text(more.get("description")),
             "location": text(more.get("location")), **when},
-            _same("id", "status", "summary", "start", "end", "htmlLink"), notes=notes)  # fmt: skip
+            _same("id", "status", "summary", "start", "end", "htmlLink"), step_notes=notes)  # fmt: skip
     if (resource, op) == ("event", "get"):
         return AppStep("google_calendar", "get_event", {"calendar": calendar, "event_id": event}, _same(*names))
     if (resource, op) == ("event", "delete"):
@@ -474,6 +476,127 @@ def app_step(kind: str, p: dict[str, Any], text: Text, column: Text) -> AppStep 
     if kind not in READERS:
         raise Unmapped(f"the {APPS[kind][1]} node's settings are not read yet")
     return READERS[kind](p, text, column)
+
+
+# ---- app nodes as an agent's tools ----
+# n8n node -> (usual resource, {resource: its usual operation}, {resource: {operation: the actions that do it}}). n8n
+# leaves the usual ones out of a file. An operation that no action does is not here: the report names the tool.
+_RECORD = {"create": "create_record", "get": "get_record", "getAll": "query", "update": "update_record"}
+TOOL_ACTIONS: dict[str, tuple[str, dict[str, str], dict[str, dict[str, str]]]] = {
+    "slack": ("message", {"message": "post", "reaction": "add"}, {
+        "message": {"post": "post_message", "history": "read_messages"},
+        "channel": {"history": "read_messages", "getAll": "list_channels", "list": "list_channels"},
+        "reaction": {"add": "add_reaction"}}),
+    "gmail": ("message", {"message": "send", "draft": "create"}, {
+        "message": {"send": "send_email", "reply": "reply", "get": "read_email", "getAll": "search_emails read_email",
+                    "markAsRead": "mark_as_read", "markAsUnread": "add_label", "addLabels": "add_label",
+                    "removeLabels": "remove_label"},
+        "draft": {"create": "create_draft"},
+        "thread": {"get": "read_thread", "getAll": "search_emails read_thread", "reply": "reply"}}),
+    "googleSheets": ("sheet", {"sheet": "read"}, {
+        "sheet": {"read": "read_rows", "readRows": "read_rows", "getRows": "read_rows", "append": "append_row"}}),
+    "airtable": ("record", {"record": "get"}, {
+        "record": {"get": "get_record", "read": "get_record", "search": "list_records", "list": "list_records",
+                   "create": "create_record", "update": "update_record", "upsert": "upsert_record",
+                   "delete": "delete_record", "deleteRecord": "delete_record"}}),
+    "github": ("issue", {"issue": "create"}, {
+        "issue": {"create": "create_issue", "createComment": "comment_on_issue", "get": "get_issue",
+                  "edit": "update_issue"},
+        "repository": {"getIssues": "list_issues", "getPullRequests": "list_pull_requests"}}),
+    "microsoftOutlook": ("message", {"message": "send"}, {
+        "message": {"send": "send_email", "reply": "reply", "get": "read_email",
+                    "getAll": "list_emails search_emails"}}),
+    "microsoftTeams": ("channelMessage", {"channelMessage": "create"}, {
+        "channelMessage": {"create": "post_message", "getAll": "read_messages"},
+        "channel": {"getAll": "list_channels"}}),
+    "jira": ("issue", {"issue": "create"}, {
+        "issue": {"create": "create_issue", "get": "get_issue", "getAll": "search_issues", "update": "update_issue",
+                  "transitions": "list_transitions"},
+        "issueComment": {"add": "add_comment"}}),
+    "googleCalendar": ("event", {"event": "create", "calendar": "availability"}, {
+        "event": {"create": "create_event", "get": "get_event", "getAll": "list_events",
+                  "update": "update_event move_event", "delete": "delete_event"},
+        "calendar": {"availability": "free_busy"}}),
+    "googleDrive": ("file", {"file": "upload", "fileFolder": "search"}, {
+        "file": {"upload": "upload_file", "createFromText": "upload_file", "download": "export_document read_file_text",
+                 "list": "search_files"},
+        "fileFolder": {"search": "search_files"}}),
+    "notion": ("page", {"page": "create", "databasePage": "create", "block": "append"}, {
+        "page": {"create": "create_page", "get": "get_page", "search": "search"},
+        "databasePage": {"create": "add_database_item", "get": "get_page", "getAll": "query_database",
+                         "update": "update_database_item"},
+        "database": {"getAll": "search", "search": "search"},
+        "block": {"append": "append_text", "getAll": "read_page_content"}}),
+    "hubspot": ("contact", {"contact": "upsert", "deal": "create"}, {
+        "contact": {"upsert": "find_contact_by_email create_contact update_contact", "getAll": "search_contacts",
+                    "search": "search_contacts"},
+        "deal": {"create": "create_deal", "get": "get_deal", "getAll": "search_deals", "search": "search_deals",
+                 "update": "update_deal"}}),
+    "linear": ("issue", {"issue": "create", "comment": "addComment"}, {
+        "issue": {"create": "create_issue", "get": "get_issue", "getAll": "search_issues", "update": "update_issue"},
+        "comment": {"addComment": "add_comment"}}),
+    "asana": ("task", {"task": "create", "taskComment": "add"}, {
+        "task": {"create": "create_task", "get": "get_task", "getAll": "list_tasks", "update": "update_task"},
+        "taskComment": {"add": "add_comment"}, "project": {"getAll": "list_projects"}}),
+    "zendesk": ("ticket", {"ticket": "create"}, {
+        "ticket": {"create": "create_ticket", "get": "get_ticket", "getAll": "search_tickets",
+                   "update": "update_ticket"}}),
+    "stripe": ("balance", {"balance": "get", "customer": "get"}, {
+        "balance": {"get": "get_balance"}, "charge": {"getAll": "list_payments"},
+        "customer": {"create": "create_customer", "get": "get_customer", "getAll": "list_customers",
+                     "update": "update_customer"}}),
+    "twilio": ("sms", {"sms": "send"}, {"sms": {"send": "send_sms"}}),
+    "salesforce": ("lead", {"lead": "create"}, {
+        **dict.fromkeys(("account", "case", "contact", "customObject", "lead", "opportunity", "task"), _RECORD),
+        "search": {"query": "query"}}),
+    "serviceNow": ("user", {"incident": "get"}, {
+        "incident": {"create": "create_incident", "get": "get_incident", "getAll": "search_incidents",
+                     "update": "update_incident"}}),
+    "microsoftExcel": ("workbook", {"workbook": "getAll", "table": "append", "worksheet": "getAll"}, {
+        "workbook": {"getAll": "find_workbooks"}, "table": {"append": "add_table_rows", "getRows": "read_table_rows"},
+        "worksheet": {"getAll": "list_worksheets", "readRows": "read_range", "update": "update_range"}}),
+    "microsoftSharePoint": ("file", {}, {"file": {"upload": "upload_file"}}),
+}  # fmt: skip
+FROM_AI = "$fromAI"  # n8n's mark of a setting the model fills in
+_NO_SETTING = {"resource", "operation", "authentication", "descriptionType", "toolDescription", "html", "format"}
+
+
+@dataclass
+class AppTool:
+    connector: str
+    actions: list[str]
+    settings: dict[str, str]  # what n8n fixed for the agent, by the action's field: an app block fixes nothing
+    lost: bool = False  # it fixed something these do not say
+    notes: list[str] = field(default_factory=list)
+
+
+def app_tool(kind: str, p: dict[str, Any]) -> AppTool | None:
+    """The actions an app node plugged into an agent (`slack`, without n8n's prefix and `Tool`) lets it take; None when
+    it is no app we have, `Unmapped` when no action does what it did."""
+    if kind not in APPS:
+        return None
+    connector, app = APPS[kind]
+    usual, operations, does = TOOL_ACTIONS[kind]
+    resource, op = _what(p, usual, **operations)
+    if op == "sendAndWait":
+        raise Unmapped("it asked a person and waited; here an agent asks one before an action that changes something")
+    actions = does.get(resource, {}).get(op, "").split()
+    if not actions:
+        raise Unmapped(_no_action(app, resource, op))
+    if kind == "twilio" and p.get("toWhatsapp") is True:
+        actions = ["send_whatsapp"]
+    given = {k: v for k, v in p.items() if k not in _NO_SETTING and v not in (None, "", [], {}) and v is not False}
+    plain = lambda v: v.removeprefix("=") if isinstance(v, str) else "" if v is None else str(v)  # noqa: E731
+    try:
+        step = READERS[kind](p, plain, lambda _: FROM_AI) if kind in READERS else None
+    except Unmapped:  # as a step it lacks something; an agent fills it in
+        step = None
+    if step is None:
+        return AppTool(connector, actions, {}, any(FROM_AI not in str(v) for v in given.values()))
+    if step.action not in actions:  # a Teams message that answers another
+        actions = [step.action]
+    fixed = {k: v for k, v in step.args.items() if v.strip() and FROM_AI not in v and k not in _NO_SETTING}
+    return AppTool(connector, actions, fixed, notes=step.notes)
 
 
 # ---- triggers ----

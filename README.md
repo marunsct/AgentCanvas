@@ -39,8 +39,9 @@ Behind the picture is a real project for **LangGraph** (with LangChain and Deep 
 - **Any model, local ones too.** Claude, GPT, Gemini, Mistral, Groq, DeepSeek, Grok, any OpenAI-compatible API, or
   Ollama, LM Studio, vLLM and llama.cpp on your own machine. No key needed to try it: a demo model runs every template.
 - **Bring your flows.** Import n8n, Flowise and Langflow exports and OpenAI Agents SDK code. n8n's Slack, Gmail,
-  Google Sheets, Airtable, GitHub and web request nodes keep their settings, its schedules, webhooks and app triggers
-  come along switched off, and a note lists
+  Google Sheets, Airtable, GitHub and web request steps keep their settings. Apps plugged into an n8n AI Agent become
+  the agent's business app blocks, which ask a person before they change something. Schedules, webhooks and app
+  triggers come along switched off, and a note lists
   [what stays a placeholder](docs/user-guide/switching.md#what-becomes-what). Flowise and OpenAI Agent Builder have
   closed: [here is the way over](docs/user-guide/switching.md#moving-from-flowise-or-openai-agent-builder).
 - **Ship it.** Publish a workflow as an app page, a chat page, a website widget, a Slack or Teams bot, an API, an MCP

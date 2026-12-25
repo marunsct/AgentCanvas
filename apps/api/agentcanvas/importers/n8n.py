@@ -3,12 +3,12 @@
 An n8n workflow is a list of nodes and a `connections` map: `main` connections carry items from step to step, and
 AI connections (`ai_languageModel`, `ai_tool`, `ai_memory`) plug sub-nodes into an AI Agent or LLM Chain. The
 importer keeps the AI Agent, Basic LLM Chain, If, Switch and Edit Fields (Set) nodes as steps, chat-model sub-nodes as
-model blocks and HTTP Request tools as HTTP tool blocks. HTTP Request nodes become HTTP request steps, and app nodes
-(Slack, Gmail, Google Sheets…) business-app steps with their settings (`n8n_apps`). A Chat Trigger makes the workflow a
-chatbot; Schedule, Webhook and app triggers become triggers of the workflow, made switched off, that fill its input
-fields; any other trigger starts it with input fields. Expressions such as `{{ $json.body.name }}` or
-`{{ $('Node').item.json.output }}` become `{{ state.<field> }}`; ones that do not translate are kept as text and listed
-in the report. A node's `credentials` are never read.
+model blocks, HTTP Request tools as HTTP tool blocks and app tools (`slackTool`) as business app blocks. HTTP Request
+nodes become HTTP request steps, and app nodes (Slack, Gmail, Google Sheets…) business-app steps with their settings
+(`n8n_apps`). A Chat Trigger makes the workflow a chatbot; Schedule, Webhook and app triggers become triggers of the
+workflow, made switched off, that fill its input fields; any other trigger starts it with input fields. Expressions
+such as `{{ $json.body.name }}` or `{{ $('Node').item.json.output }}` become `{{ state.<field> }}`; ones that do not
+translate are kept as text and listed in the report. A node's `credentials` are never read.
 """
 
 from __future__ import annotations
@@ -109,6 +109,7 @@ class _N8n:
         self.ways: dict[str, Callable[[Path], steps.Ref | str | None]] = {}  # node -> how `$json.<path>` reads after it
         self.items: dict[str, Callable[[Path], Path | None]] = {}  # trigger -> `$json.<path>` in a delivery's names
         self.apps: dict[str, str] = {}  # the connectors used, with their titles
+        self.blocks: dict[tuple[str, str], dict[str, Any]] = {}  # (agent, connector) -> its business app block
         self.emails: dict[str, str] = {}  # a Gmail trigger -> the step that reads its e-mail
         self.main: list[tuple[str, int, str]] = []  # (source, output index, target)
         self.ai: list[tuple[str, str, str]] = []  # (sub-node, connection type, parent)
@@ -370,11 +371,12 @@ class _N8n:
             t = self.type(n)
             if t.startswith(LC + "memory"):
                 b.note(f"'{n}' (chat memory) was left out: a conversation keeps its messages on its own.")
-            elif (
-                n in self.sub
-                and not t.startswith(LC + "lm")
-                and not any(s == n and c == "ai_tool" for s, c, _ in self.ai)
-            ):
+            elif parents := [d for s, c, d in self.ai if s == n and c == "ai_tool"]:
+                if not any(
+                    self.type(d) in AGENTS and d in b.steps for d in parents
+                ):  # an agent's own tools are in its step
+                    self.no_tool(n, f"'{parents[0]}', which it was plugged into, is no agent here")
+            elif n in self.sub and not t.startswith(LC + "lm"):
                 about, instead = _instead(t)
                 b.note(f"'{n}' ({t.rsplit('.', 1)[-1]}{', ' + about if about else ''}) was plugged into an AI node; it "
                        f"has no counterpart and was left out{'; use ' + instead if instead else ''}.")  # fmt: skip
@@ -510,7 +512,7 @@ class _N8n:
         if mapped.many and any(s == n for s, _, _ in self.main):
             b.note(f"'{n}' gives a list: n8n ran the steps after it once for each item, here they read the first one. "
                    "Put them in a Repeat for each item step to do all.")  # fmt: skip
-        for note in mapped.notes:
+        for note in [*mapped.notes, *mapped.step_notes]:
             b.note(f"'{n}' ({manifest.title}: {action.title}): {note}.")
 
     def full_response(self, n: str) -> bool:
@@ -593,7 +595,8 @@ class _N8n:
                 system = options.get("systemMessage") or (p.get("instructions") if t == LC + "openAiAssistant" else "")
                 st.config["system_prompt"] = self.text(system or "", n)
                 self.legacy_agent(n, t, p)
-                st.tools = [r for r in (self.tool(s) for s, c, d in self.ai if d == n and c == "ai_tool") if r]
+                tools = (self.tool(s, n) for s, c, d in self.ai if d == n and c == "ai_tool")
+                st.tools = list(dict.fromkeys(r for r in tools if r))  # an app's tools share one block
                 if prompt and prompt != b.use_chat():
                     b.note(f"Agent '{st.name}' read '{_short(prompt)}' in n8n; here it answers the chat, so start "
                            "runs with a chat message.")  # fmt: skip
@@ -646,8 +649,10 @@ class _N8n:
         self.b.note(f"'{n}' had no chat model plugged in; it uses a default model.")
         return self.b.model(model_id("openai", None, self.b))
 
-    def tool(self, s: str) -> str | None:
+    def tool(self, s: str, agent: str) -> str | None:
         t, p = self.type(s), self.params(s)
+        if _app_of(t):
+            return self.app_tool(s, agent)
         if t in HTTP_TOOLS:
             about = str(p.get("toolDescription") or p.get("description") or "")
             found = self.b.http_tool(
@@ -655,10 +660,62 @@ class _N8n:
             )
             if found:
                 return found
-        about, instead = _instead(t)
-        self.b.note(f"Tool '{s}' ({t.rsplit('.', 1)[-1]}{', ' + about if about else ''}) was not imported; "
-                    f"{'use ' + instead if instead else 'add a tool block for it on the canvas'}.")  # fmt: skip
+        self.no_tool(s, "", agent)
         return None
+
+    def app_tool(self, s: str, agent: str) -> str | None:
+        """An app node plugged into an agent: its actions on the agent's business app block for that app."""
+        p, b, name = self.params(s), self.b, self.b.steps[agent].name
+        kind = _app_of(self.type(s))
+        if self.nodes[s].get("disabled") is True:
+            b.note(f"Tool '{s}' ({kind}Tool) was switched off in n8n and was left out.")
+            return None
+        try:
+            made = n8n_apps.app_tool(kind, p)
+        except Unmapped as exc:
+            self.no_tool(s, str(exc), agent)
+            return None
+        if made is None:
+            self.no_tool(s, "", agent)
+            return None
+        manifest = builtin()[made.connector]
+        if (agent, made.connector) not in self.blocks:
+            self.blocks[agent, made.connector] = b.app_block(made.connector)
+        block = self.blocks[agent, made.connector]
+        listed = block["config"]["actions"]
+        listed += [a for a in made.actions if a not in listed]
+        self.apps[made.connector] = manifest.title
+        actions = [a for a in manifest.actions if a.name in made.actions]
+        asks = "; a person approves it first" if any(a.effect == "write" for a in actions) else ""
+        line = (f"Tool '{s}' ({kind}Tool) became {_and([f'“{a.title}”' for a in actions])} of the {manifest.title} "
+                f"block '{block['name']}', plugged into agent '{name}'{asks}.")  # fmt: skip
+        said = {**made.settings}
+        if p.get("descriptionType") == "manual" and isinstance(p.get("toolDescription"), str):
+            said["when to use it"] = p["toolDescription"].removeprefix("=")
+        if said:  # scrubbed before it is cut: half a key is not recognisable as one
+            shown = "; ".join(f"{k.replace('_', ' ')}: {_short(steps.scrub(v))}" for k, v in said.items() if v)
+            line += f" n8n had set this, which the agent now decides, so write it in its instructions: {shown}."
+        if made.lost:
+            line += " What else n8n had set for it did not come along: write that in the agent's instructions."
+        b.note(line + "".join(f" Also, {x}." for x in made.notes))
+        return block["id"]
+
+    def no_tool(self, s: str, why: str, agent: str = "") -> None:
+        """Say that a tool was not imported, why when it is known, and what to add in its place."""
+        t = self.type(s)
+        about, instead = _instead(t)
+        kind = _app_of(t)
+        if kind in APPS:
+            app = builtin()[APPS[kind][0]].title
+            instead = f"a Business app block for {app}, with the actions the agent may take ticked"
+        elif kind:
+            why = why or "AgentCanvas has no connector for it"
+            instead = "an App connector (MCP) or a Web API tool block"
+        todo = f"use {instead}" if instead else "add a tool block for it on the canvas"
+        if kind:
+            todo += f", plugged into {f'agent {self.b.steps[agent].name!r}' if agent else 'an agent'}"
+        self.b.note(f"Tool '{s}' ({t.rsplit('.', 1)[-1]}{', ' + about if about else ''}) was not imported"
+                    f"{': ' + why if why else ''}; {todo}.")  # fmt: skip
 
     def legacy_agent(self, n: str, t: str, p: dict[str, Any]) -> None:
         """Say what an agent n8n 3.0 no longer has (an OpenAI Assistant, an AI Agent v1 mode) became here."""
@@ -764,6 +821,13 @@ def _checked(schema: dict[str, Any], args: dict[str, str]) -> tuple[dict[str, st
 def _and(names: list[str]) -> str:
     names = [n.replace("_", " ") for n in names]
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def _app_of(t: str) -> str:
+    """The app node an n8n tool node was made of (`n8n-nodes-base.slackTool`: `slack`); "" for any other node."""
+    if not t.startswith(BASE) or not t.endswith("Tool") or t in HTTP_TOOLS:
+        return ""
+    return t.removeprefix(BASE).removesuffix("Tool")
 
 
 def _instead(t: str) -> tuple[str | None, str | None]:

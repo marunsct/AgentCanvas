@@ -273,6 +273,117 @@ def test_text_that_only_looks_like_a_template_stays_text():
     assert _args(wf, "say")["text"] == "{{ 7 * 7 }} {% x %}"
 
 
+# ---- apps plugged into an agent ----
+AI = "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('%s', ``, 'string') }}"
+LC = "@n8n/n8n-nodes-langchain."
+
+
+def _agent(*tools: dict, agents: tuple[str, ...] = ("Helper",)) -> dict:
+    """The usual n8n agent workflow: a chat, an AI Agent and its model, with these tools plugged into each agent."""
+    heads = [{"name": a, "type": LC + "agent", "parameters": {"options": {"systemMessage": "Help."}}} for a in agents]
+    model = {"name": "Model", "type": LC + "lmChatOpenAi", "parameters": {"model": {"value": "gpt-4o-mini"}}}
+    to = lambda kind: {kind: [[{"node": a, "type": kind, "index": 0} for a in agents]]}  # noqa: E731
+    chat = {"name": "Chat", "type": LC + "chatTrigger", "parameters": {}}
+    return {"nodes": [chat, *heads, model, *tools], "connections": {
+        "Chat": {"main": to("main")["main"]}, "Model": to("ai_languageModel"),
+        **{t["name"]: to("ai_tool") for t in tools}}}  # fmt: skip
+
+
+def _apps_of(wf: Workflow, agent: str) -> dict[str, dict]:
+    ident = next(n.id for n in wf.nodes if n.name == agent)
+    plugged = {e.source.node for e in wf.edges if e.kind == "wiring" and e.target.node == ident}
+    return {r.name: r.config for r in wf.resources if r.type == blocks.APP and r.id in plugged}
+
+
+def test_an_agent_with_gmail_and_slack_tools_keeps_them_and_writes_ask_first():
+    """The usual n8n agent: each app becomes one Business app block with only the actions its tools had."""
+    wf, report, _ = _read(_agent(
+        _node("Send mail", "gmailTool", sendTo=AI % "To", subject=AI % "Subject", message=AI % "Message", options={}),
+        _node("Find mail", "gmailTool", operation="getAll", filters={"q": AI % "Search"}),
+        _node("Tell the team", "slackTool", select="channel", text=AI % "Text",
+              channelId={**RL, "value": "C0123456789"}, descriptionType="manual",
+              toolDescription="Use it once an order is late.")
+        | {"credentials": {"slackApi": {"id": "9", "name": SLACK_KEY}}},
+    ))  # fmt: skip
+    hand_made = {"identity": "auto", "approval": "writes"}
+    assert _apps_of(wf, "helper") == {
+        "gmail": {"connector": "gmail", "actions": ["send_email", "search_emails", "read_email"], **hand_made},
+        "slack": {"connector": "slack", "actions": ["post_message"], **hand_made},
+    }
+    asks = [n for name, config in _apps_of(wf, "helper").items() for n in blocks.approval_names(name, config)]
+    assert asks == ["gmail_send_email", "slack_post_message"]
+    assert not [d for d in validate(wf) if d.severity == "error" or d.code in ("W060", "W061")]
+    assert not any("was not imported" in line for line in report) and SLACK_KEY not in json.dumps(report)
+    said = next(line for line in report if "'Tell the team'" in line)
+    assert "“Post a message” of the Slack block 'slack', plugged into agent 'helper'; a person approves it" in said
+    assert "channel: C0123456789; when to use it: Use it once an order is late." in said
+    assert "fromAI" not in json.dumps(report) and any("Gmail and Slack" in line for line in report)
+
+
+def test_each_agent_gets_only_its_own_actions_and_a_tool_switched_off_gives_none():
+    doc = _agent(_node("Read", "slackTool", resource="channel", operation="history", channelId="C1"), agents=("A", "B"))
+    doc["nodes"] += [_node("Post", "slackTool", channelId="C1", text=AI % "Text"),
+                     _node("Off", "githubTool", operation="get") | {"disabled": True}]  # fmt: skip
+    for name in ("Post", "Off"):
+        doc["connections"][name] = {"ai_tool": [[{"node": "B", "type": "ai_tool", "index": 0}]]}
+    wf, report, _ = _read(doc)
+    (a,), (b,) = _apps_of(wf, "a").values(), _apps_of(wf, "b").values()
+    assert a["actions"] == ["read_messages"] and b["actions"] == ["read_messages", "post_message"]
+    assert any("'Off' (githubTool) was switched off" in line for line in report)
+
+
+def test_every_app_and_action_an_agent_s_tool_can_become_exists():
+    assert set(n8n_apps.TOOL_ACTIONS) == set(n8n_apps.APPS)
+    for kind, (_, usual, does) in n8n_apps.TOOL_ACTIONS.items():
+        manifest = builtin()[n8n_apps.APPS[kind][0]]
+        for resource, operations in does.items():
+            for operation, names in operations.items():
+                assert names and all(manifest.action(n) for n in names.split()), (kind, resource, operation)
+        assert all(op in does[res] for res, op in usual.items() if res in does), kind
+
+
+@pytest.mark.parametrize(("kind", "parameters", "action"), [
+    *((kind, p, action) for kind, p, action, _ in MAPPED),  # as a step does it, so does an agent
+    ("notion", {"resource": "databasePage", "operation": "getAll"}, "query_database"),
+    ("salesforce", {"resource": "opportunity", "operation": "update"}, "update_record"),
+    ("twilio", {"toWhatsapp": True}, "send_whatsapp"),
+    ("microsoftTeams", {"options": {"makeReply": "17"}}, "reply_to_message"),
+    ("googleSheets", {"operation": "append", "columns": {"mappingMode": "autoMapInputData"}}, "append_row"),
+])  # fmt: skip
+def test_an_app_tool_gives_the_agent_the_action_of_its_node(kind, parameters, action):
+    wf, _, _ = _read(_agent(_node("It", kind + "Tool", **parameters)))
+    (config,) = _apps_of(wf, "helper").values()
+    assert action in config["actions"]
+    assert not [d for d in validate(wf) if d.severity == "error"]
+
+
+@pytest.mark.parametrize(("kind", "parameters", "why"), [
+    ("slackTool", {"operation": "delete"}, "a Business app block for Slack"),
+    ("googleSheetsTool", {"operation": "appendOrUpdate"}, "a Business app block for Google Sheets"),
+    ("gmailTool", {"operation": "sendAndWait"}, "asks one before an action"),
+    ("telegramTool", {}, "no connector for it; use an App connector (MCP) or a Web API tool block"),
+])  # fmt: skip
+def test_a_tool_that_does_not_map_is_named_with_what_to_add(kind, parameters, why):
+    wf, report, _ = _read(_agent(_node("It", kind, **parameters)))
+    assert _apps_of(wf, "helper") == {}  # never a block without a list of actions: that means every action
+    (line,) = [x for x in report if "'It'" in x]
+    assert why in line and kind in line and "plugged into agent 'helper'" in line
+
+
+def test_a_tool_of_something_that_is_no_agent_here_is_named():
+    doc = _agent(_node("Post", "slackTool", channelId="C1", text="Hi"))
+    doc["nodes"].append({"name": "Second", "type": LC + "agentTool", "parameters": {}})
+    doc["connections"] |= {"Post": {"ai_tool": [[{"node": "Second", "type": "ai_tool", "index": 0}]]},
+                           "Second": {"ai_tool": [[{"node": "Helper", "type": "ai_tool", "index": 0}]]}}  # fmt: skip
+    _, report, _ = _read(doc)
+    assert any("'Post'" in line and "'Second'" in line and "Business app block for Slack" in line for line in report)
+
+
+def test_a_key_in_a_tool_s_settings_is_not_reported_even_in_part():
+    _, report, _ = _read(_agent(_node("Say", "slackTool", channelId="C1", text="x" * 45 + " " + SLACK_KEY)))
+    assert "xoxb" not in json.dumps(report)
+
+
 # ---- triggers ----
 @pytest.mark.parametrize(("rule", "want"), [
     ({}, "0 0 * * *"),
