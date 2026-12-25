@@ -440,6 +440,28 @@ def test_the_commands_of_one_job_share_what_its_identity_token_was_traded_for(tm
     kept.write_text(json.dumps({**json.loads(kept.read_text()), "ends": time.time() + 30}))  # about to end
     code, _, err = cli.run("whoami", **job, AGENTCANVAS_ID_TOKEN="job-2")
     assert code == 3 and "traded already" in err
+    assert "one hour of access, and that hour is over. Split the job" in err  # what happened, and what to do
+    kept.unlink()  # another tool traded it, or the folder could not be written: no hour that ended
+    code, _, err = cli.run("whoami", **job, AGENTCANVAS_ID_TOKEN="job-2")
+    assert code == 3 and "AGENTCANVAS_CONFIG" in err and "hour is over" not in err
+
+
+def test_a_command_that_outlasts_its_identity_token_says_why_it_stops(tmp_path):
+    trades: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v1/auth/token-exchange":
+            if trades:
+                detail = "this identity token was traded already: it works once"
+                return httpx.Response(401, json={"title": "Unauthorized", "detail": detail, "status": 401})
+            trades.append("one")
+            traded = {"access_token": "acs_1", "expires_in": 0, "expires_at": "x", "token_id": "tok_1"}
+            return httpx.Response(200, json={**traded, "org_id": "org_1", "token_type": "Bearer"})
+        raise AssertionError(f"sent without a token that lasts: {request.url.path}")
+
+    job = {"AGENTCANVAS_SERVICE_ACCOUNT": "sa_ci", "AGENTCANVAS_CONFIG": str(tmp_path / "ac" / "config.json")}
+    code, _, err = scripted(handler).run("whoami", **job, AGENTCANVAS_ID_TOKEN="only-one")
+    assert code == 3 and "that hour is over. Split the job" in err and "only-one" not in err
 
 
 async def test_saved_prompts_are_pulled_and_pushed_as_files(api_client, cli, tmp_path):
