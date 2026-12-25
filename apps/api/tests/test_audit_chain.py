@@ -311,12 +311,12 @@ def test_two_deployments_on_one_server_make_the_role_at_the_same_moment():
 
     url = make_url(os.environ["TEST_DATABASE_URL"]).set(drivername="postgresql").render_as_string(False)
     role = f"agentcanvas_race_{os.getpid()}"
-    failed: list[BaseException] = []
+    failed: list[psycopg.Error] = []
 
     def second() -> None:
         try:
             ensure(url, role, role)
-        except BaseException as exc:
+        except psycopg.Error as exc:
             failed.append(exc)
 
     with psycopg.connect(url, autocommit=True) as watch:
