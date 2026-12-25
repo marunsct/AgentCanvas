@@ -229,6 +229,9 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
   when a live version's code is missing.
 
 #### Security
+- A token limited to some environments can no longer change the organisation's policies by importing a project whose
+  files hold `org/policies.yaml`: the import is refused, as `/v1/org/policies` already did.
+- The status links of a form stop working at once when the form is switched off, not only when its status page is.
 - Row-level security narrows every request to its organisation in every sign-in mode (development, OIDC, Matura) and for
   personal API tokens, the SCIM token, deployment keys, share links, signed webhooks, approval links and export links: a
   query that forgets its organisation filter returns nothing of another organisation on Postgres. The API logs
@@ -626,6 +629,8 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
 - Go live, the Publish drawer and common refusals are in English and German.
 
 #### Fixed
+- A project import that failed half way answered with an internal error and left the half-made project behind. It now
+  says what is wrong and removes the project.
 - The support-inbox wizard no longer insists on an order number, and a workflow's internal flags are no longer inputs in
   wizard workflows.
 - A version that no environment had released could be promoted by its id where direct publishing is off.
