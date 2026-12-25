@@ -19,7 +19,6 @@ of that role: without it an owner that is no superuser (a managed Postgres's) co
 from __future__ import annotations
 
 import os
-import random
 import re
 import sys
 import time
@@ -96,7 +95,7 @@ def ensure(url: str, role: str, password: str) -> None:
             clash = not isinstance(exc, psycopg.errors.InternalError_) or "concurrently updated" in str(exc)
             if not clash or not left:
                 raise
-            time.sleep(random.uniform(0.05, 0.3))
+            time.sleep(0.05 * (TRIES - left))  # of every two that clash one got through, so this ends
 
 
 def _ensure(url: str, role: str, password: str) -> None:
