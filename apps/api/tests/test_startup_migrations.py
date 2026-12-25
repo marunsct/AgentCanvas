@@ -101,3 +101,25 @@ def test_the_migration_job_leaves_a_newer_database_alone_and_migrates_an_older_o
     cfg = Config()
     cfg.set_main_option("script_location", str(MIGRATIONS))
     assert current == ScriptDirectory.from_config(cfg).get_current_head()
+
+
+async def test_servers_that_start_together_on_a_new_database_all_start(app, monkeypatch):
+    """Each looks for the default organisation, finds none and makes it: the second one's start failed, and with it
+    `docker compose up --wait` of a first installation with two API servers."""
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from agentcanvas.db.models import Organization
+    from agentcanvas.db.repositories import DEV_ORG, seed_dev
+
+    real, looked = AsyncSession.get, []
+
+    async def before_the_other_was_done(self, entity, key, **kw):
+        looked.append(key)
+        return None if len(looked) == 1 else await real(self, entity, key, **kw)
+
+    async with app.state.db.sessionmaker() as s:
+        assert await s.get(Organization, DEV_ORG) is not None  # the other server's
+    monkeypatch.setattr(AsyncSession, "get", before_the_other_was_done)
+    async with app.state.db.sessionmaker() as s:
+        await seed_dev(s)
+        assert await s.get(Organization, DEV_ORG) is not None  # and its session goes on working

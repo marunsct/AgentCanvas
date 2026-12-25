@@ -55,8 +55,11 @@ USED_EVERY = timedelta(minutes=1)  # how often choosing an organisation is writt
 
 
 async def seed_dev(session: AsyncSession) -> None:
-    """Create the default organisation, user and project used before authentication exists (M7)."""
-    if await session.get(Organization, DEV_ORG) is None:
+    """Create the default organisation, user and project used before authentication exists (M7). Servers that start
+    together on a new database all try: the ones that come second find it done."""
+    if await session.get(Organization, DEV_ORG) is not None:
+        return
+    try:
         session.add(Organization(id=DEV_ORG, name="Default organisation"))
         session.add(AppUser(id=DEV_USER, oidc_subject="dev", email="dev@localhost", display_name="Developer"))
         await session.flush()
@@ -64,6 +67,10 @@ async def seed_dev(session: AsyncSession) -> None:
         session.add(Project(id=DEV_PROJECT, org_id=DEV_ORG, name="Default project"))
         session.add(new_org_notifier(DEV_ORG))
         await session.commit()
+    except IntegrityError:
+        await session.rollback()
+        if await session.get(Organization, DEV_ORG) is None:
+            raise
 
 
 class UserRepo:

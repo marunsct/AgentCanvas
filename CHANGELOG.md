@@ -673,6 +673,8 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
   off at the bar's lower edge, so Knowledge, Tables, the Playground and other pages under More could not be reached. The
   bar is solid now instead of translucent.
 - The top bar stays up when the Inbox request is answered with something that is not a list.
+- API servers that start at the same moment on a new database all start: one could fail over the default organisation, and
+  a first `docker compose up --wait` with it.
 - Two deployments on one Postgres server that upgrade at the same moment no longer fail over the API's database role: the
   second one tries again.
 
