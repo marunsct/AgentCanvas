@@ -262,7 +262,8 @@ async def test_a_burst_of_starts_on_a_small_pool_all_succeed(settings):
             url = f"/v1/workflows/{wf}/runs/stream"
             answers = await asyncio.gather(*(api.post(url, json={"input": {"who": f"{i}"}}) for i in range(16)))
     assert [r.status_code for r in answers] == [200] * 16
-    assert all('"status": "success"' in r.text for r in answers)
+    failed = [r.text[-600:] for r in answers if '"status": "success"' not in r.text]
+    assert not failed, f"{len(failed)} of 16 ended otherwise: {failed}"
 
 
 # ------------------------------------------------------------------------------- what is given back, and what not ----
