@@ -414,18 +414,20 @@ one parent.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `costed` | integer |  | how many of `succeeded` have a known cost: what the mean is of Default `0`. |
 | `error_interval` | array of number or null |  | the 95% interval of `error_rate` |
 | `error_rate` | number or null | yes |  |
 | `errors` | integer | yes |  |
 | `guard_block_interval` | array of number or null |  | the interval of `guard_block_rate` |
 | `guard_block_rate` | number or null | yes |  |
 | `guard_blocked` | integer | yes | runs a guard or safety block stopped |
-| `mean_cost_usd` | number or null |  | mean cost of a successful run, in USD |
+| `mean_cost_usd` | number or null |  | mean cost of a successful run, in USD (null: not known, see `unpriced`) |
 | `mean_score` | number or null | yes |  |
 | `mean_seconds` | number or null |  | mean time of a successful run from its start to its end, in seconds |
 | `runs` | integer | yes | finished runs (success or error) |
 | `scored` | integer | yes | online scores |
-| `succeeded` | integer |  | finished runs without an error: what cost and time are taken from Default `0`. |
+| `succeeded` | integer |  | the successful runs that time and cost are taken from (live: since the rollout began, unless a canary gives it no new conversations) Default `0`. |
+| `unpriced` | array of string |  | models without a price that answered these runs: what they cost is not known, so the cost rule is not judged |
 
 ## AssistantMessage { #assistantmessage }
 
@@ -1050,6 +1052,7 @@ One field of the shared graph state.
 | `candidate` | [`ArmStats`](#armstats) | yes |  |
 | `judged` | boolean | yes | the candidate has enough runs for the rules to be judged |
 | `live` | [`ArmStats`](#armstats) | yes |  |
+| `live_since` | string (date-time) or null |  | from when the live version's runs, errors and guard rates count: the rollout's start once it has `min_runs` since then, else a week before |
 | `waiting_for` | string or null |  | too little data: what is still missing before every rule can be judged (null: nothing). A canary does not move on by itself until then |
 
 ## Confusion { #confusion }

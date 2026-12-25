@@ -372,11 +372,14 @@ left alone becomes; those marked *refused* need something only you have.
 **Before you switch it on** for a server that already has data:
 
 1. Set the profile where you run the preflight, and run `python -m agentcanvas.doctor`. It lists what the server would
-   refuse, and warns when an organisation keeps its conversations longer than the profile allows.
-2. In the profile an organisation may keep conversations for fewer days than `AGENTCANVAS_RETENTION_DAYS`, not more.
-   One that chose more, or for ever, is held to the server's number, and **its older conversations are deleted soon
-   after the server starts**. Export them first, or place a legal hold. Conversations of a system marked high risk
-   are still kept for 183 days, as the AI Act asks ([EU AI Act](#eu-ai-act)).
+   refuse, and names the organisations that keep their conversations longer than the profile allows.
+2. In the profile an organisation may choose to keep conversations for fewer days than `AGENTCANVAS_RETENTION_DAYS`,
+   not more. One that chose more, or for ever, **before** the profile was switched on keeps its own number until you
+   confirm: nothing is deleted because of the switch alone. The doctor and a warning in the server's log name these
+   organisations. Export what they need or place a legal hold, then set `AGENTCANVAS_RETENTION_SHORTEN_CONFIRMED=true`
+   and restart: from then on the server's number holds for them too, and their older conversations are **deleted for
+   good** within about an hour. Conversations of a system marked high risk are still kept for 183 days, as the AI Act
+   asks ([EU AI Act](#eu-ai-act)).
 3. When `AGENTCANVAS_KMS_KEY` was empty, follow [Rotating the secret key](deploy.md#rotating-agentcanvas_secret_key),
    so that secrets stay readable under the new master key.
 4. Run content written before stays as it was until `python -m agentcanvas.security.run_content seal` encrypts it.

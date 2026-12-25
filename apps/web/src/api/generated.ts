@@ -931,6 +931,10 @@ export type WhyNot = string | null;
 export type WorkflowId = string;
 export type WorkflowName = string;
 /**
+ * how many of `succeeded` have a known cost: what the mean is of
+ */
+export type Costed = number;
+/**
  * the 95% interval of `error_rate`
  */
 export type ErrorInterval = number[] | null;
@@ -946,7 +950,7 @@ export type GuardBlockRate = number | null;
  */
 export type GuardBlocked = number;
 /**
- * mean cost of a successful run, in USD
+ * mean cost of a successful run, in USD (null: not known, see `unpriced`)
  */
 export type MeanCostUsd = number | null;
 export type MeanScore = number | null;
@@ -963,9 +967,13 @@ export type Runs = number;
  */
 export type Scored = number;
 /**
- * finished runs without an error: what cost and time are taken from
+ * the successful runs that time and cost are taken from (live: since the rollout began, unless a canary gives it no new conversations)
  */
 export type Succeeded = number;
+/**
+ * models without a price that answered these runs: what they cost is not known, so the cost rule is not judged
+ */
+export type Unpriced = string[];
 export type Content1 = string | null;
 export type Encryptedvalue = string | null;
 export type Id23 = string;
@@ -1838,6 +1846,10 @@ export type Breach = string | null;
  * the candidate has enough runs for the rules to be judged
  */
 export type Judged = boolean;
+/**
+ * from when the live version's runs, errors and guard rates count: the rollout's start once it has `min_runs` since then, else a week before
+ */
+export type LiveSince = string | null;
 /**
  * too little data: what is still missing before every rule can be judged (null: nothing). A canary does not move on by itself until then
  */
@@ -6949,7 +6961,7 @@ export type Models4 = OrgModelOut[];
 /**
  * a model without a price: ignore (its calls count nothing, as before), price (charge unpriced_price), refuse (a run under a USD limit that may call it is refused)
  */
-export type Unpriced = "ignore" | "price" | "refuse";
+export type Unpriced1 = "ignore" | "price" | "refuse";
 /**
  * [input, output] USD per million tokens, charged for a model without a price (price)
  */
@@ -8789,7 +8801,7 @@ export type Source22 = string | null;
 /**
  * a model without a price: ignore (its calls count nothing), price (charge unpriced_price), refuse (a run under a USD limit that may call it is refused)
  */
-export type Unpriced1 = ("ignore" | "price" | "refuse") | null;
+export type Unpriced2 = ("ignore" | "price" | "refuse") | null;
 /**
  * [input, output] USD per million tokens
  */
@@ -13408,6 +13420,7 @@ export interface RolloutRules {
  * via the `definition` "ArmStats".
  */
 export interface ArmStats {
+  costed?: Costed;
   error_interval?: ErrorInterval;
   error_rate: ErrorRate;
   errors: Errors;
@@ -13420,6 +13433,7 @@ export interface ArmStats {
   runs: Runs;
   scored: Scored;
   succeeded?: Succeeded;
+  unpriced?: Unpriced;
 }
 /**
  * A message from the agent. Content is optional because a turn may consist
@@ -14263,6 +14277,7 @@ export interface Comparison {
   candidate: ArmStats;
   judged: Judged;
   live: ArmStats;
+  live_since?: LiveSince;
   waiting_for?: WaitingFor;
 }
 /**
@@ -18388,7 +18403,7 @@ export interface OrgModelsOut {
  * via the `definition` "RegistrySettings".
  */
 export interface RegistrySettings {
-  unpriced?: Unpriced;
+  unpriced?: Unpriced1;
   unpriced_price?: UnpricedPrice;
 }
 /**
@@ -19451,7 +19466,7 @@ export interface RegistryServer {
  * via the `definition` "RegistrySettingsIn".
  */
 export interface RegistrySettingsIn {
-  unpriced?: Unpriced1;
+  unpriced?: Unpriced2;
   unpriced_price?: UnpricedPrice1;
 }
 /**

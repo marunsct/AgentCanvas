@@ -401,6 +401,8 @@ class ApproveOut(TypedDict):
 
 
 class ArmStats(TypedDict):
+    #: how many of `succeeded` have a known cost: what the mean is of
+    costed: NotRequired[int]
     #: the 95% interval of `error_rate`
     error_interval: NotRequired[list[float] | None]
     error_rate: float | None
@@ -410,7 +412,7 @@ class ArmStats(TypedDict):
     guard_block_rate: float | None
     #: runs a guard or safety block stopped
     guard_blocked: int
-    #: mean cost of a successful run, in USD
+    #: mean cost of a successful run, in USD (null: not known, see `unpriced`)
     mean_cost_usd: NotRequired[float | None]
     mean_score: float | None
     #: mean time of a successful run from its start to its end, in seconds
@@ -419,8 +421,10 @@ class ArmStats(TypedDict):
     runs: int
     #: online scores
     scored: int
-    #: finished runs without an error: what cost and time are taken from
+    #: the successful runs that time and cost are taken from (live: since the rollout began, unless a canary gives it no new conversations)
     succeeded: NotRequired[int]
+    #: models without a price that answered these runs: what they cost is not known, so the cost rule is not judged
+    unpriced: NotRequired[list[str]]
 
 
 class AssistantMessage(TypedDict):
@@ -1037,6 +1041,8 @@ class Comparison(TypedDict):
     #: the candidate has enough runs for the rules to be judged
     judged: bool
     live: 'ArmStats'
+    #: from when the live version's runs, errors and guard rates count: the rollout's start once it has `min_runs` since then, else a week before
+    live_since: NotRequired[str | None]
     #: too little data: what is still missing before every rule can be judged (null: nothing). A canary does not move on by itself until then
     waiting_for: NotRequired[str | None]
 
