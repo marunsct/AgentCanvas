@@ -1846,6 +1846,12 @@
       },
       "ArmStats": {
         "properties": {
+          "costed": {
+            "default": 0,
+            "description": "how many of `succeeded` have a known cost: what the mean is of",
+            "title": "Costed",
+            "type": "integer"
+          },
           "error_interval": {
             "anyOf": [
               {
@@ -1916,7 +1922,7 @@
                 "type": "null"
               }
             ],
-            "description": "mean cost of a successful run, in USD",
+            "description": "mean cost of a successful run, in USD (null: not known, see `unpriced`)",
             "title": "Mean Cost Usd"
           },
           "mean_score": {
@@ -1954,9 +1960,17 @@
           },
           "succeeded": {
             "default": 0,
-            "description": "finished runs without an error: what cost and time are taken from",
+            "description": "the successful runs that time and cost are taken from (live: since the rollout began, unless a canary gives it no new conversations)",
             "title": "Succeeded",
             "type": "integer"
+          },
+          "unpriced": {
+            "description": "models without a price that answered these runs: what they cost is not known, so the cost rule is not judged",
+            "items": {
+              "type": "string"
+            },
+            "title": "Unpriced",
+            "type": "array"
           }
         },
         "required": [
@@ -4979,6 +4993,19 @@
           },
           "live": {
             "$ref": "#/components/schemas/ArmStats"
+          },
+          "live_since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "from when the live version's runs, errors and guard rates count: the rollout's start once it has `min_runs` since then, else a week before",
+            "title": "Live Since"
           },
           "waiting_for": {
             "anyOf": [

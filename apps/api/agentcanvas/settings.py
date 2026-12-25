@@ -339,6 +339,11 @@ class Settings(BaseSettings):
     # conversations (threads, their checkpoints and runs) are deleted this many days after their last activity
     # unless the organisation sets its own; 0 keeps them forever
     retention_days: int = 90
+    # enterprise profile: an organisation that chose, before the profile was switched on, to keep conversations longer
+    # than AGENTCANVAS_RETENTION_DAYS keeps its own number until you set this to true. From then on the server's number
+    # is the most, and that organisation's older conversations are deleted for good. python -m agentcanvas.doctor names
+    # the organisations. No effect without the profile
+    retention_shorten_confirmed: bool = False
     audit_retention_days: int = 400  # audit-log rows older than this are deleted; 0 keeps them forever
     memory_retention_days: int = 0  # long-term memories not updated for this long are deleted; 0 (default): kept
     # a finished run's events and recording (what the Run panel replays: every step, model reply and tool output) move

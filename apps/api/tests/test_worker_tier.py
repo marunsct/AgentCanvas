@@ -134,6 +134,26 @@ async def test_a_stream_from_an_api_server_carries_the_run_to_its_end(settings):
 
 
 @pg
+async def test_a_guarded_stream_from_an_api_server_carries_nothing_unchecked(settings):
+    """The worker checks the answer; the api server that streams it must know that a guard covers the run."""
+    from test_stream_guard import SECRET, _events, _publish, _redact, bearer, greeter
+
+    async with server(settings, role="api") as (_, a), server(settings, role="worker") as (worker, _):
+        _, dep, key = await _publish(a, lambda wf: greeter(wf, "Hello"))
+        await _redact(a)
+
+        async def taken() -> bool:
+            return bool(await worker.state.dispatch.tick())
+
+        taker = asyncio.create_task(_until(taken))
+        body = {"input": {"who": SECRET}}
+        res = await asyncio.wait_for(a.post(f"/v1/deployments/{dep}/runs/stream", json=body, headers=bearer(key)), 20)
+        await taker
+        assert res.status_code == 200 and SECRET not in res.text
+        assert _events(res.text)[-1]["output"]["out"].startswith("Hello")
+
+
+@pg
 async def test_exactly_one_worker_takes_a_run(settings):
     async with (
         server(settings, role="api") as (_, a),

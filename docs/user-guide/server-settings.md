@@ -143,6 +143,7 @@ Lists are JSON (`["a", "b"]`), booleans `true` or `false`. Settings whose names 
 | `AGENTCANVAS_LOG_LEVEL` | `"info"` | the API's own log lines below it are left out |
 | `AGENTCANVAS_METRICS_ENABLED` | `True` | Prometheus at GET /metrics |
 | `AGENTCANVAS_RETENTION_DAYS` | `90` | conversations (threads, their checkpoints and runs) are deleted this many days after their last activity unless the organisation sets its own; 0 keeps them forever |
+| `AGENTCANVAS_RETENTION_SHORTEN_CONFIRMED` | `False` | enterprise profile: an organisation that chose, before the profile was switched on, to keep conversations longer than AGENTCANVAS_RETENTION_DAYS keeps its own number until you set this to true. From then on the server's number is the most, and that organisation's older conversations are deleted for good. python -m agentcanvas.doctor names the organisations. No effect without the profile |
 | `AGENTCANVAS_AUDIT_RETENTION_DAYS` | `400` | audit-log rows older than this are deleted; 0 keeps them forever |
 | `AGENTCANVAS_MEMORY_RETENTION_DAYS` | `0` | long-term memories not updated for this long are deleted; 0 (default): kept |
 | `AGENTCANVAS_RUN_ARCHIVE_DAYS` | `0` | a finished run's events and recording (what the Run panel replays: every step, model reply and tool output) move from the database to the blob store (AGENTCANVAS_BLOB_STORE fs or s3) this many days after it ended, one gzipped file per run, encrypted as the run's content is (services/run_archive.py); opening the run reads them back. 0 (default) keeps them in the database |

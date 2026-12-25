@@ -92,6 +92,15 @@ def load_traded(env: Mapping[str, str], key: str) -> tuple[str, float] | None:
     return None
 
 
+def traded_ended(env: Mapping[str, str], key: str) -> bool:
+    """Whether this trade's token was kept here and has ended (or is about to)."""
+    try:
+        data = json.loads(_traded_path(env).read_text())
+        return data["key"] == key and float(data["ends"]) <= time.time() + SPARE_S
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
 def save_traded(env: Mapping[str, str], key: str, token: str, ends: float) -> None:
     """Keep the last trade's token, readable by its owner only. A home that cannot be written keeps none."""
     try:

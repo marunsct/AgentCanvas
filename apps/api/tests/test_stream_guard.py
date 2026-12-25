@@ -237,7 +237,7 @@ async def test_a_pause_of_a_guarded_run_reaches_ag_ui_checked(api_client):
     assert f"Hello {SECRET}" not in after
 
 
-async def test_a_pause_before_a_safety_block_keeps_the_draft_inside(api_client):
+async def test_a_pause_before_a_safety_block_keeps_the_draft_inside(app, api_client):
     """Without an organisation guard, the workflow's own check comes after the pause: what the steps wrote so far is
     not sent, what the pause asks is."""
 
@@ -256,3 +256,16 @@ async def test_a_pause_before_a_safety_block_keeps_the_draft_inside(api_client):
     last = _events(r.text)[-1]
     assert last["outcome"] == "interrupt" and last["output"] is None and len(last["interrupts"]) == 1
     assert SECRET not in r.text
+    # not streaming is no way around it: the plain answer, the run read later, and from another server say the same
+    url = f"/v1/deployments/{dep}/runs"
+    plain = await api_client.post(f"{url}/wait", json={"input": {"who": SECRET}}, headers=bearer(key))
+    got = plain.json()
+    assert (got["status"], got["output"], len(got["interrupts"])) == ("interrupted", None, 1), plain.text
+    here = await api_client.get(f"{url}/{got['run_id']}", headers=bearer(key))
+    app.state.runner.handles.pop(got["run_id"])
+    later = await api_client.get(f"{url}/{got['run_id']}", headers=bearer(key))
+    assert SECRET not in plain.text + here.text + later.text and later.json()["output"] is None
+    # answered, the run passes its check and gives the checked output
+    resume = f"/v1/deployments/{dep}/threads/{got['thread_id']}/resume"
+    done = await api_client.post(resume, json={"value": True}, headers=bearer(key))
+    assert done.json()["status"] == "success" and done.json()["output"]["out"]

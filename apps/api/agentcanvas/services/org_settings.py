@@ -32,7 +32,8 @@ server later tightens every organisation too):
   (services/releases.py `record_check`): likewise.
 
 Conversation retention (`Organization.retention_days`) was already an organisation setting and has no ceiling, except
-in the enterprise profile, where the server's is the most (`security/profile.py`, `conversation_days`).
+in the enterprise profile, where the server's is the most (`security/profile.py`, `too_long`); a longer one chosen
+before the profile was goes on until the operator confirms (`conversation_days`).
 
 The service's operator may also set a ceiling of its own for one organisation (OPS-7a, `PUT
 /v1/operator/orgs/{org_id}/quotas`, kept under `settings["operator"]`, which the organisation's own saves keep but

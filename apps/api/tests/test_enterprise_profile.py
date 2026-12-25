@@ -213,33 +213,48 @@ async def test_an_organisation_keeps_conversations_for_less_than_the_server_neve
 
     assert (await put(3650)).status_code == 200  # set before the profile was
     in_profile(app)
-    got = (await api_client.get("/v1/org/settings")).json()
-    assert got["retention_days"] == 3650 and got["effective_retention_days"] == 90
-    assert (await put(3650)).status_code == 200  # the page sends the stored value back with the rest
-    for longer in (0, 91):
-        refused = await put(longer)
-        assert refused.status_code == 422 and "90 days at most" in refused.text
+    for confirmed, effective in ((False, 3650), (True, 90)):  # its own number until the operator confirms
+        in_profile(app, retention_shorten_confirmed=confirmed)
+        got = (await api_client.get("/v1/org/settings")).json()
+        assert got["retention_days"] == 3650 and got["effective_retention_days"] == effective
+        assert (await put(3650)).status_code == 200  # the page sends the stored value back with the rest
+        for longer in (0, 91, 3649):
+            refused = await put(longer)
+            assert refused.status_code == 422 and "90 days at most" in refused.text
     assert (await put(30)).json()["effective_retention_days"] == 30
     assert (await put(None)).json()["effective_retention_days"] == 90
 
 
-async def test_retention_deletes_by_the_profile_s_limit(app, api_client):
+async def test_the_profile_shortens_no_retention_before_the_operator_confirms(app, api_client):
     wf = await make_greeter(api_client)
     for thread in ("th_old", "th_recent"):
         await converse(api_client, wf, thread)
     await age(app, "th_old", 91)
     await age(app, "th_recent", 89)
-    async with app.state.db.sessionmaker() as s:
-        await s.execute(update(Organization).values(retention_days=0))  # for ever
-        await s.commit()
+
+    async def keep(days: int) -> None:
+        async with app.state.db.sessionmaker() as s:
+            await s.execute(update(Organization).values(retention_days=days))
+            await s.commit()
+
+    async def doctor_says(*words: str) -> None:
+        check = await doctor.check_database(app.state.settings)
+        if app.state.db.engine.dialect.name == "sqlite":  # (on Postgres the test's role is refused first)
+            assert check.status == "warn" and all(w in check.detail for w in ("org_default", *words)), check.detail
+
+    await keep(0)  # for ever
     now = datetime.now(UTC)
     assert await app.state.retention.tick(now) == []
     assert await profile.longer_retentions(app.state.settings, app.state.db) == []
-    in_profile(app)
-    assert await profile.longer_retentions(app.state.settings, app.state.db) == ["org_default"]
-    check = await doctor.check_database(app.state.settings)
-    if app.state.db.engine.dialect.name == "sqlite":  # (on Postgres the test's role is refused first)
-        assert check.status == "warn" and "org_default" in check.detail and "is deleted" in check.detail
+    in_profile(app)  # switched on, and nothing more: not one conversation goes
+    for days in (3650, 0):
+        await keep(days)
+        assert await profile.longer_retentions(app.state.settings, app.state.db) == ["org_default"]
+        assert await app.state.retention.tick(now) == []
+    await doctor_says("nothing of theirs is shortened yet", "AGENTCANVAS_RETENTION_SHORTEN_CONFIRMED=true")
+
+    in_profile(app, retention_shorten_confirmed=True)
+    await doctor_says("older than 90 days is deleted")
     assert await app.state.retention.tick(now) == ["th_old"]
     assert await app.state.retention.tick(now + timedelta(days=2)) == ["th_recent"]
 

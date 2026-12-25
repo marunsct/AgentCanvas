@@ -296,7 +296,7 @@ someone finds later in a job's log is worth nothing. For the next exchange ask t
 Actions gives a new token each time it is asked, and Kubernetes renews a projected token when four fifths of its
 `expirationSeconds` have passed (a pod whose container restarts sooner waits for that, so keep it short: 600 is the
 least). GitLab and Bitbucket give a job one token: trade it once and use the answer for the whole job, as the
-[command line](cli.md#in-ci-without-a-stored-secret) does. An operator whose pipelines trade one token several times can allow it again with
+[command line](cli.md#in-ci-without-a-stored-secret) does. Such a job has access for one hour: split a longer one. An operator whose pipelines trade one token several times can allow it again with
 `AGENTCANVAS_WORKLOAD_TOKENS_ONCE=false` (not in the [enterprise profile](security.md#the-enterprise-profile)). A
 token that would last longer than 7 days is refused.
 

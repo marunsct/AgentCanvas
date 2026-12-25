@@ -70,6 +70,13 @@ and the next use it. On a file system that cannot be written, point `AGENTCANVAS
 Actions gives each command a token of its own, so nothing is kept there. Do not keep that file in a job's cache or
 artifacts. An older command line trades again with every command, which the server refuses: update it.
 
+**A job that is handed one identity token can use the command line for one hour.** This is so on GitLab, on Bitbucket
+and wherever `AGENTCANVAS_ID_TOKEN` is set once: the one-hour token cannot be renewed, because the server does not
+trade the same identity token again. The next command, or a command still working then, ends with exit code 3 and says
+that the hour is over. Split work that takes longer into several jobs: each gets an identity token of its own. GitHub
+Actions (a new token for each trade) and a file in `AGENTCANVAS_ID_TOKEN_FILE` that the platform renews, such as a
+Kubernetes projected token, have no such limit.
+
 A token the server does not trust, or has traded already, ends the command with exit code 3.
 
 ## Commands

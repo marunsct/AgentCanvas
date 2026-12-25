@@ -114,8 +114,10 @@ class Ctx:
         return seconds
 
     def token(self) -> str | Callable[[], str] | None:
-        """The credential: AGENTCANVAS_TOKEN, a service account's token traded for the job's identity token (and
-        traded again before it ends: a command may work for longer than an hour), or the one `login` saved."""
+        """The credential: AGENTCANVAS_TOKEN, a service account's token traded for the job's identity token, or the one
+        `login` saved. The traded one lasts an hour; a command or job that works for longer trades again, which needs
+        a new identity token: GitHub Actions gives one each time and a projected file is renewed, but a job that was
+        handed a single token (GitLab, Bitbucket) is refused then, and told why (`_refused`)."""
         if token := self.env.get("AGENTCANVAS_TOKEN"):
             return token.strip()
         if account := self.env.get("AGENTCANVAS_SERVICE_ACCOUNT"):
@@ -158,16 +160,39 @@ class Ctx:
                 headers=USER_AGENT,
             )
         except ApiError as e:
-            if e.status in (400, 401, 403, 422):
-                raise NotSignedIn(
-                    f"the server did not trade the identity token for {account}: {e.detail or e.title}"
-                ) from None
-            raise
+            over = key is None or config.traded_ended(self.env, key)  # no key: the first trade's hour ended
+            raise self._refused(e, account, over) from None
         self._traded = traded
-        token = cast(Callable[[], str], traded.token)
+        current = cast(Callable[[], str], traded.token)
+
+        def token() -> str:
+            try:
+                return current()  # near the hour's end it trades again
+            except ApiError as e:
+                raise self._refused(e, account, True) from None
+
         if key is not None:
             config.save_traded(self.env, key, token(), asked + TRADED_S)
         return token
+
+    def _refused(self, e: ApiError, account: str, over: bool) -> Exception:
+        """A trade the server refused, in words. `over`: the token of an earlier trade ended."""
+        if e.status not in (400, 401, 403, 422):
+            return e
+        said = f"the server did not trade the identity token for {account}: {e.detail or e.title}"
+        handed = self.env.get("AGENTCANVAS_ID_TOKEN") or self.env.get("AGENTCANVAS_ID_TOKEN_FILE")
+        if not handed or "traded already" not in (e.detail or ""):
+            return NotSignedIn(said)
+        if over:
+            return NotSignedIn(
+                f"{said}. The job's identity token was traded for one hour of access, and that hour is over. Split the "
+                "job (each job gets an identity token of its own), or let AGENTCANVAS_ID_TOKEN_FILE name a file that "
+                "your platform renews"
+            )
+        return NotSignedIn(
+            f"{said}. Another tool or job used it, or an earlier command could not keep its answer: point "
+            "AGENTCANVAS_CONFIG at a folder that can be written and that the job's commands share"
+        )
 
     @property
     def api(self) -> Client:

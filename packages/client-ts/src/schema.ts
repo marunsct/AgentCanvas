@@ -399,6 +399,8 @@ export interface ApproveOut {
 }
 
 export interface ArmStats {
+  /** how many of `succeeded` have a known cost: what the mean is of */
+  costed?: number;
   /** the 95% interval of `error_rate` */
   error_interval?: number[] | null;
   error_rate: number | null;
@@ -408,7 +410,7 @@ export interface ArmStats {
   guard_block_rate: number | null;
   /** runs a guard or safety block stopped */
   guard_blocked: number;
-  /** mean cost of a successful run, in USD */
+  /** mean cost of a successful run, in USD (null: not known, see `unpriced`) */
   mean_cost_usd?: number | null;
   mean_score: number | null;
   /** mean time of a successful run from its start to its end, in seconds */
@@ -417,8 +419,10 @@ export interface ArmStats {
   runs: number;
   /** online scores */
   scored: number;
-  /** finished runs without an error: what cost and time are taken from */
+  /** the successful runs that time and cost are taken from (live: since the rollout began, unless a canary gives it no new conversations) */
   succeeded?: number;
+  /** models without a price that answered these runs: what they cost is not known, so the cost rule is not judged */
+  unpriced?: string[];
 }
 
 /**
@@ -1034,6 +1038,8 @@ export interface Comparison {
   /** the candidate has enough runs for the rules to be judged */
   judged: boolean;
   live: ArmStats;
+  /** from when the live version's runs, errors and guard rates count: the rollout's start once it has `min_runs` since then, else a week before */
+  live_since?: string | null;
   /** too little data: what is still missing before every rule can be judged (null: nothing). A canary does not move on by itself until then */
   waiting_for?: string | null;
 }

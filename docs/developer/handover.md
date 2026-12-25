@@ -160,7 +160,10 @@ Agent Spec exports loaded with pyagentspec), `images` (Docker builds with every 
 - Bump the version for each release in `apps/api/pyproject.toml` (the API reports it from there), `apps/web/package.json`,
   the chart's `appVersion` and the `VERSION` argument of both Dockerfiles (`test_deploy_files.py` keeps them equal);
   regenerate the schema afterwards. A migration must leave the previous release working on the migrated database
-  (expand, migrate, contract): the deploy guide's rollback runs the previous images on it.
+  (expand, migrate, contract): the deploy guide's rollback runs the previous images on it. A migration that drops,
+  renames or tightens something fails `tests/test_migration_additive.py`; where that is safe (nothing has used the
+  column for a release, a CHECK only gets one more value), say why in a comment on the call:
+  `# not additive: <reason>`.
 - New public or own-credential routes must be added to the allowlists in `apps/api/tests/test_auth.py`.
   Admin-only routes go in the role exceptions in `api/deps.py`.
 - LangChain/LangGraph imports only under `agentcanvas/adapters/` (`lint-imports` enforces it).

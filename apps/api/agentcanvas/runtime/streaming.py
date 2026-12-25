@@ -97,6 +97,20 @@ def _error(ev: dict[str, Any]) -> dict[str, Any]:
     return {**{k: v for k, v in ev.items() if k in ERROR_KEYS}, "message": said}
 
 
+def _unchecked(finished: dict[str, Any], checked: bool) -> bool:
+    return finished.get("outcome") == "interrupt" and not checked
+
+
+def caller_output(handle: Any, finished: dict[str, Any]) -> dict[str, Any] | None:
+    """The output of a run's RUN_FINISHED as its caller reads it from a plain answer (`runs/wait`, the run's GET, its
+    callback, MCP, A2A, an app): the same as its stream carries. At a pause of a guarded run that no organisation
+    guard checked, none (`public_event`)."""
+    wf = getattr(handle, "workflow", None)
+    if wf is not None and _unchecked(finished, output_guarded(handle)) and has_guard_block(wf):
+        return None
+    return finished.get("output")
+
+
 def public_event(ev: dict[str, Any], *, checked: bool = False) -> dict[str, Any] | None:
     """A guarded run's event as its public streams may carry it, or None: steps without their data, and the run's
     outcome. `checked`: the organisation's output guards looked at the outcome, a pause's included. Without them only
@@ -108,7 +122,7 @@ def public_event(ev: dict[str, Any], *, checked: bool = False) -> dict[str, Any]
     if kind == "RUN_ERROR":
         return _error(ev)
     if kind == "RUN_FINISHED":
-        return {**ev, "output": None} if ev.get("outcome") == "interrupt" and not checked else ev
+        return {**ev, "output": None} if _unchecked(ev, checked) else ev
     if kind in ("STEP_STARTED", "STEP_FINISHED"):
         return {k: ev[k] for k in STEP_KEYS if k in ev}
     if kind == "CUSTOM" and (fields := SAFE_CUSTOM.get(str(ev.get("name")))) is not None:
