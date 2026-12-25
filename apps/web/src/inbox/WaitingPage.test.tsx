@@ -41,6 +41,13 @@ it("lists what names the person, with no link into the workspace, and decides on
   expect(api.mock.calls.every(([path]) => String(path).startsWith("/waiting"))).toBe(true); // nothing they may not read
 });
 
+it("lists every page of what waits, not the first hundred", async () => {
+  api.mockImplementation(async (path: string) => (path === "/waiting"
+    ? { items: [item("a")], next_cursor: "a" } : { items: path === "/waiting?cursor=a" ? [item("b")] : [], next_cursor: null }) as never);
+  open();
+  await waitFor(() => expect(screen.getAllByTestId("waiting-item").map((x) => x.id)).toEqual(["waiting-a", "waiting-b"]));
+});
+
 it("keeps an item whose decision failed, and says why under it", async () => {
   api.mockImplementation(async (path: string) => {
     if (path === "/waiting") return { items: waits, next_cursor: null } as never;

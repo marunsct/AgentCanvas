@@ -239,7 +239,19 @@ export function useInbox(batch: string | null = null) {
 
 /** What a step names the signed-in person for (Waiting for me): all that someone who only runs apps sees of an Inbox. */
 export function useWaiting() {
-  return useQuery({ queryKey: ["waiting"], refetchInterval: 10_000, queryFn: async () => (await apiFetch<WaitingPage>("/waiting")).items });
+  return useQuery({
+    queryKey: ["waiting"], refetchInterval: 10_000,
+    queryFn: async (): Promise<WaitingPage["items"]> => { // every page: the count in the bar and the list are whole
+      const items: WaitingPage["items"] = [];
+      let cursor: string | null | undefined;
+      do {
+        const page: WaitingPage = await apiFetch<WaitingPage>(`/waiting${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`);
+        items.push(...page.items);
+        cursor = page.next_cursor;
+      } while (cursor && items.length < 1_000);
+      return items;
+    },
+  });
 }
 
 /** Inbox items withdrawn because their conversation moved on past the question (its state was edited, it went back

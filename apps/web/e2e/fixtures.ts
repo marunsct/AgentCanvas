@@ -123,3 +123,21 @@ export async function startGuidedBuild(page: import("@playwright/test").Page): P
   await expect(page.getByTestId("tutor").or(gate).first()).toBeVisible();
   if (await gate.isVisible()) await gate.getByTestId("model-gate-anyway").click();
 }
+
+/** A run that waits for the signed-in person by name (dev@localhost), so that Waiting for me has something in it. */
+export async function waitsForMe(api: import("@playwright/test").APIRequestContext, name: string, step = "Approve the refund"): Promise<{ id: string }> {
+  const wf = await (await api.post("/api/v1/projects/prj_default/workflows", { data: { name } })).json();
+  const ir = {
+    ...wf.ir, state: { channels: [{ name: "ask" }, { name: "decision" }] },
+    nodes: [{ id: "n_ok", type: "core.approval", name: "check", label: step, config: { show: "ask", output: "decision", approvers: { people: ["dev@localhost"] } } }],
+    edges: [
+      { id: "e1", kind: "flow", source: { node: "START" }, target: { node: "n_ok" } },
+      { id: "e2", kind: "flow", source: { node: "n_ok" }, target: { node: "END" } },
+    ],
+  };
+  const put = await api.put(`/api/v1/workflows/${wf.id}`, { data: { ir }, headers: { "If-Match": "1" } });
+  expect(put.ok(), await put.text()).toBeTruthy();
+  const run = await api.post(`/api/v1/workflows/${wf.id}/runs/stream`, { data: { input: { ask: "Refund 80 EUR to Sam Lee for the broken lamp" } } });
+  expect(run.ok(), await run.text()).toBeTruthy();
+  return wf;
+}

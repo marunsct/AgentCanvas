@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
-import { answerDialog, expect, openPublish, runnableWorkflow, test } from "./fixtures";
+import { answerDialog, expect, openPublish, runnableWorkflow, test, waitsForMe } from "./fixtures";
 import { workbook } from "./xlsx";
 
 // A business user's daily work (N5 to N8): set up a job from questions and see what its sample would do, read and
@@ -75,6 +75,17 @@ test("the checklist says when nobody is told of an approval, and leads to where 
   await page.getByTestId("go-live-fix-approver_notices").click(); // this server has no mail server to switch on
   await expect(page).toHaveURL(/\/settings\/notifications$/);
   await expect(page.getByLabel("Teams webhook address")).toBeVisible();
+});
+
+test("what a step names me for is decided on Waiting for me", async ({ page }) => {
+  const name = `For me ${Date.now()}`;
+  await waitsForMe(page.request, name);
+  await page.goto("/waiting");
+  const item = page.getByTestId("waiting-item").filter({ hasText: name });
+  await expect(item).toContainText("Approve the refund");
+  await expect(item).toContainText("Refund 80 EUR to Sam Lee");
+  await item.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(item).toHaveCount(0);
 });
 
 test("what waits reads as text, and is edited as text", async ({ page }) => {
