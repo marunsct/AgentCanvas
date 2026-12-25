@@ -124,6 +124,7 @@ async def test_a_deployment_limit_holds_its_runs_for_everyone_together(app, api_
     assert (await api_client.get(f"/v1/deployments/{dep}/run-limit")).json() == {"max_concurrent_runs": 1}
     auth = bearer(key)
     first = (await api_client.post(f"/v1/deployments/{dep}/runs", json={"input": {"seconds": 30}}, headers=auth)).json()
+    assert await _admitted(app, first["run_id"])  # it has the slot: else the second is told it is second in the queue
     second = (await api_client.post(f"/v1/deployments/{dep}/runs", json={"input": {"seconds": 0}}, headers=auth)).json()
     assert await _queued(app, second["run_id"]) == {"position": 1, "limit": 1, "deployment": True}
     await app.state.runner.cancel(first["run_id"])
