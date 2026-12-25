@@ -1,6 +1,7 @@
 #!/usr/bin/env sh
 # Upgrade compose prod to the images infra/.env.prod names, without refusing requests: the database is migrated while
-# the old servers go on serving (migrations only add: the release before runs on the new schema), then each service's
+# the old servers go on serving (migrations only add, which apps/api/tests/test_migration_additive.py holds them to:
+# the release before runs on the new schema), then each service's
 # containers are replaced one at a time. A new one is started beside the old ones, and only when it is healthy and the
 # web server had time to find it (it looks the API's name up every 10 s) does an old one stop, as gracefully as ever:
 # its streams end, its runs are handed over.
