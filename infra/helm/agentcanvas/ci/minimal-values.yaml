@@ -1,0 +1,13 @@
+# On top of test-values.yaml: one replica of each, no sandbox service (Docker runs workspace code), no migrations hook,
+# no volumes, no budgets, no spread, no metrics, no ingress, no helm test pod.
+config: { scriptExecution: docker }
+sandbox: { enabled: false }
+api: { replicas: 1, readOnlyRootFilesystem: false }
+web: { replicas: 1 }
+migrations: { enabled: false }
+workspaces: { persistence: { enabled: false } }
+podDisruptionBudget: { enabled: false }
+topologySpread: { enabled: false }
+observability: { metrics: { enabled: false } }
+ingress: { enabled: false }
+tests: { doctor: { enabled: false } }

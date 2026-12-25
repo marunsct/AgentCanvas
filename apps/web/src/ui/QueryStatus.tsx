@@ -1,6 +1,7 @@
 /** Loading, error (with retry) and empty states for a TanStack query (M6-T8): no screen stays blank. */
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { ApiError } from "../api/client";
+import { t, useT } from "../i18n";
 
 interface QueryLike {
   isLoading: boolean;
@@ -11,19 +12,20 @@ interface QueryLike {
 }
 
 export function errorText(error: unknown): string {
-  if (error instanceof ApiError) return error.status >= 500 ? `the server failed (${error.status}): ${error.message}` : error.message;
-  if (error instanceof TypeError) return "the API cannot be reached — is the server running?";
+  if (error instanceof ApiError) return error.status >= 500 ? t("status.serverFailed", { status: error.status, message: error.message }) : error.message;
+  if (error instanceof TypeError) return t("status.unreachable");
   return error instanceof Error ? error.message : String(error);
 }
 
 /** Renders the state of `q` when it is not "loaded with data", or nothing (then the caller renders the data). */
 export function QueryStatus({ q, what, empty }: { q: QueryLike; what: string; empty?: ReactNode }) {
-  if (q.isLoading) return <p className="muted skeleton" role="status">Loading {what}…</p>;
+  const t = useT();
+  if (q.isLoading) return <p className="muted skeleton" role="status">{t("status.loading", { what })}</p>;
   if (q.isError) {
     return (
       <div className="error-box" role="alert">
-        Could not load {what}: {errorText(q.error)}{" "}
-        <button type="button" className="small" onClick={() => void q.refetch()}>Retry</button>
+        {t("status.failed", { what, why: errorText(q.error) })}{" "}
+        <button type="button" className="small" onClick={() => void q.refetch()}>{t("status.retry")}</button>
       </div>
     );
   }
@@ -63,22 +65,22 @@ export class ErrorBoundary extends Component<
       // not a crash, and "Try again" cannot help: the browser keeps the failed import
       return (
         <div className="error-box" role="alert">
-          <b>{this.props.label ?? "This view"} could not be downloaded.</b>{" "}
-          <span className="muted">AgentCanvas was probably updated since this tab was opened, or the connection dropped. Reload to get the current version.</span>{" "}
-          <button type="button" className="small primary" onClick={() => location.reload()}>Reload</button>
+          <b>{t("status.notDownloaded", { what: this.props.label ?? t("status.thisView") })}</b>{" "}
+          <span className="muted">{t("status.updated")}</span>{" "}
+          <button type="button" className="small primary" onClick={() => location.reload()}>{t("status.reload")}</button>
         </div>
       );
     }
     return (
       <div className="error-box" role="alert">
-        <b>{this.props.label ?? "This view"} crashed:</b> {this.state.error.message}{" "}
+        <b>{t("status.crashed", { what: this.props.label ?? t("status.thisView") })}</b> {this.state.error.message}{" "}
         {this.state.error instanceof TypeError && (
           <span className="muted">
-            The data it received was not what it expects: this page and the server may be different versions. Reload to get the matching page.{" "}
+            {t("status.versions")}{" "}
           </span>
         )}
-        <button type="button" className="small" onClick={() => this.setState({ error: null })}>Try again</button>{" "}
-        <button type="button" className="small" onClick={() => location.reload()}>Reload</button>
+        <button type="button" className="small" onClick={() => this.setState({ error: null })}>{t("status.tryAgain")}</button>{" "}
+        <button type="button" className="small" onClick={() => location.reload()}>{t("status.reload")}</button>
       </div>
     );
   }

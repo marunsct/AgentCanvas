@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures";
+import { expect, fromTemplate, runInput, test } from "./fixtures";
 
 // Sprint 26: a model block reuses answers to repeated requests, and the workflow settings show what its runs spent
 // today and this month against a day budget.
@@ -6,15 +6,15 @@ import { expect, test } from "./fixtures";
 test("cache a model's answers, run twice, and see the spending against a day budget", async ({ page }) => {
   const request = `Where is my order ${Date.now()}?`; // the cache is shared and kept, so a repeat of an old run would be cached already
   await page.goto("/");
-  await page.getByTestId("template-classify_and_route").click();
+  await fromTemplate(page, "classify_and_route");
   await page.getByTestId("node-fast_model").click();
   await expect(page.locator("legend", { hasText: "Backup models" })).toBeVisible();
   await page.getByLabel("Reuse answers for (s)").fill("600");
   await expect(page.locator(".save-state")).toHaveText("Saved");
 
-  await page.getByRole("tab", { name: "Run" }).click();
+  await page.getByRole("tab", { name: "Run", exact: true }).click();
   for (const expected of [/tok/, /2 cached/]) {
-    await page.getByLabel("run input").fill(JSON.stringify({ request }));
+    await (await runInput(page)).fill(JSON.stringify({ request }));
     await page.getByRole("button", { name: "▶ Run" }).click();
     await expect(page.getByTestId("run-usage")).toContainText(expected, { timeout: 15_000 });
   }

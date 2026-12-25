@@ -1,0 +1,112 @@
+name: security
+# Static analysis and secret scanning (SEC-11), beside ci.yml's dependency audit and image scan:
+# - CodeQL (Python, JavaScript/TypeScript), its results in the repository's Security > Code scanning;
+# - Semgrep with the registry's Python, TypeScript, React, Dockerfile and GitHub Actions rules: a pull request fails
+#   on a finding its own commits add (the base commit is the baseline); main's full scan is uploaded as SARIF;
+# - gitleaks: a pull request's commits, and main's whole history (.gitleaks.toml, .gitleaksignore);
+# - ruff's flake8-bandit (S) rules on the API package against apps/api/ruff-security-baseline.json: only a new
+#   finding fails (scripts/ruff_security.py).
+# Tools run from images and versions pinned here, actions by commit, as in ci.yml.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "23 4 * * 1"  # weekly: new CodeQL and Semgrep rules find old code too
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  SEMGREP_IMAGE: semgrep/semgrep:1.190.0@sha256:7addb2e70ff1a67e571b3b5ace219c6148b3cb0ba533008a6e1cf5d6ef164402
+  GITLEAKS_IMAGE: zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+
+jobs:
+  codeql:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      security-events: write  # upload the results (code scanning must be on: Settings > Code security)
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [python, javascript-typescript]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          queries: security-extended
+          config: |
+            paths-ignore:
+              - apps/api/agentcanvas/vendor
+              - apps/api/agentcanvas/copilot/knowledge
+              - apps/web/src/api/generated.ts
+              - apps/web/src/ir/generated.ts
+              - "**/tests/**"
+              - "**/*.test.ts"
+              - "**/*.test.tsx"
+              - apps/web/e2e
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}
+
+  semgrep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with: { fetch-depth: 0 }  # the pull request's base commit is the baseline
+      - name: Semgrep (a pull request fails on findings its commits add)
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          args=(--metrics=off --config p/python --config p/typescript --config p/react --config p/dockerfile
+                --config p/github-actions --exclude apps/api/agentcanvas/vendor --exclude apps/api/agentcanvas/copilot/knowledge
+                --exclude '*.test.ts' --exclude '*.test.tsx' --exclude apps/api/tests --exclude apps/web/e2e
+                --sarif --output /src/semgrep.sarif)
+          if [ -n "$BASE" ]; then args+=(--baseline-commit "$BASE" --error); fi
+          docker run --rm -v "$PWD:/src" -w /src -e SEMGREP_SEND_METRICS=off "$SEMGREP_IMAGE" sh -c \
+            'git config --global --add safe.directory /src && semgrep scan "$@" apps/api/agentcanvas apps/web/src infra .github' \
+            semgrep "${args[@]}"
+      - if: always() && github.event_name != 'pull_request' && hashFiles('semgrep.sarif') != ''
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
+        with: { sarif_file: semgrep.sarif, category: semgrep }
+
+  gitleaks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with: { fetch-depth: 0 }
+      - name: Secrets in the pull request's commits, or in the whole history (.gitleaks.toml, .gitleaksignore)
+        env:
+          RANGE: ${{ github.event_name == 'pull_request' && format('{0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha) || 'HEAD' }}
+        run: |
+          docker run --rm -v "$PWD:/repo" -w /repo --entrypoint sh "$GITLEAKS_IMAGE" -c \
+            'git config --global --add safe.directory /repo && gitleaks git --no-banner --redact --verbose --log-opts="$0" .' "$RANGE"
+
+  ruff-security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults: { run: { working-directory: apps/api } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        with:
+          enable-cache: true
+          cache-dependency-glob: apps/api/uv.lock
+      - run: uv sync --frozen
+      - name: flake8-bandit (ruff S) on the API package; only a finding not in the baseline fails
+        run: uv run python scripts/ruff_security.py

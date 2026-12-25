@@ -3,8 +3,9 @@
 The project holds the generated flow (`src/workflow.ts`), the runtime it runs on (`flow.ts` and `runtime.ts`,
 vendored), a host that reaches each model over its provider's OpenAI-compatible API, a command-line runner that saves a
 paused run in a file and continues it, and tests (`node --test`) that replay the workflow's saved test cases with a
-scripted model. Node.js 22.18+ runs it as it is: no build step. Workspace code is Python, so a flow with tools, code
-steps or knowledge bases calls it through a small Python helper (`python/sidecar.py`, run with python3).
+scripted model. Node.js 22.18+ runs it as it is: no build step. Workspace Python code (tools, code steps) and knowledge
+bases are reached through a small Python helper (`python/sidecar.py`, run with python3); JavaScript code steps
+(`js/**/*.mjs`) are imported by the flow itself.
 """
 
 from __future__ import annotations
@@ -16,7 +17,8 @@ from pathlib import Path
 from typing import Any
 
 from agentcanvas import licensing
-from agentcanvas.adapters.langchain.packager import _exportable_cases, _secret_names, gaps_md, package_name
+from agentcanvas.adapters import actionkit, deploykit
+from agentcanvas.adapters.langchain.packager import _exportable_cases, gaps_md, package_name
 from agentcanvas.adapters.mastra import codegen
 from agentcanvas.adapters.openai_agents.packager import model_specs
 from agentcanvas.errors import InvalidInput
@@ -25,21 +27,21 @@ from agentcanvas.validation.analysis import refuse_plain_secrets
 from agentcanvas.workspace import bundle
 
 API_ROOT = Path(__file__).parents[2]  # the `agentcanvas` package directory
-PYTHON_TYPES = {"tool.python", "core.script", "knowledge.search"}
 
 HOST = """/**
  * Where the flow's steps get their models, tools, knowledge bases and code when it runs on its own.
  *
  * Each model block reaches its provider over the OpenAI chat-completions API. Workspace code (tools, code steps) and
- * knowledge-base search are Python: `python/sidecar.py` runs them, started with python3 (or $PYTHON) when the flow
- * first needs it.
+ * knowledge-base search are Python, and so are the steps that send something: `python/sidecar.py` runs them, started
+ * with python3 (or $PYTHON) when the flow first needs it.
  */
 
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 
@@ -54,13 +56,16 @@ export class Host implements FlowHost {
   mocks: Record<string, any[]>;
   specs: Record<string, { name: string; description: string; parameters: Record<string, any> }[]> = {};
   python: Python | null = null;
+  preview: boolean; // a test or demo run (it was given mocks): a step that sends says what it would send
+  run = randomUUID(); // this start or continuation: the cap on actions counts what it sends
 
-  constructor(mocks: Record<string, any[]> = {}) {
-    this.mocks = mocks;
+  constructor(mocks?: Record<string, any[]>) {
+    this.mocks = mocks ?? {};
+    this.preview = mocks !== undefined;
   }
 
   /** A host whose tools are described (their names, descriptions and arguments come from the Python code). */
-  static async create(mocks: Record<string, any[]> = {}): Promise<Host> {
+  static async create(mocks?: Record<string, any[]>): Promise<Host> {
     const host = new Host(mocks);
     if (Object.keys(TOOLS).length) host.specs = await host.sidecar().call({ op: "describe", tools: TOOLS });
     return host;
@@ -102,8 +107,22 @@ export class Host implements FlowHost {
     return this.sidecar().call({ op: "search", knowledge_base: knowledgeBase, query, ...opts });
   }
 
-  script(importPath: string, state: Record<string, any>) {
-    return this.sidecar().call({ op: "script", path: importPath, state });
+  /** A step that acts (e-mail, web request, message, row) runs in the Python helper: the code AgentCanvas runs. */
+  action(nodeId: string, name: string, type: string, config: Record<string, any>, state: Record<string, any>,
+    task: string) {
+    return this.sidecar().call({ op: "action", node: nodeId, name, type, config, state, task,
+      preview: this.preview, run: this.run });
+  }
+
+  async script(importPath: string, state: Record<string, any>, language: string = "python") {
+    if (language !== "javascript") return this.sidecar().call({ op: "script", path: importPath, state });
+    // a JavaScript code step runs here, in this Node.js process: js/<module>.mjs, its export (or default export)
+    const [module, attr] = importPath.split(":");
+    const file = join(ROOT, "js", ...module.split(".")) + ".mjs";
+    const mod = await import(pathToFileURL(file).href);
+    const fn = typeof mod[attr] === "function" ? mod[attr] : mod.default?.name === attr ? mod.default : undefined;
+    if (typeof fn !== "function") throw new Error(`'${attr}' is not a function exported by ${module}.mjs`);
+    return (await fn(state)) ?? {};
   }
 }
 
@@ -209,7 +228,7 @@ export async function runOnce(input: Record<string, any> | null, opts: { threadI
     if (!existsSync(saved(threadId))) throw new Error(`nothing to continue on thread '${threadId}'`);
     resume = [JSON.parse(readFileSync(saved(threadId), "utf8")), opts.resume];
   }
-  const host = await Host.create(opts.mocks ?? {});
+  const host = await Host.create(opts.mocks);
   let last: rt.Event = {};
   try {
     for await (const ev of rt.run(FLOW, host, { input, resume, runId: threadId })) {
@@ -256,7 +275,7 @@ test("the flow loads", () => {
 for (const c of CASES) {
   test(`saved case: ${c.name}`, async () => {
     process.env.RUNS_DIR = mkdtempSync(join(tmpdir(), "runs-"));
-    const last = await runOnce(c.input, { mocks: c.mocks, quiet: true, threadId: "case" });
+    const last = await runOnce(c.input, { mocks: c.mocks ?? {}, quiet: true, threadId: "case" });
     const status = ({ success: "success", interrupt: "interrupted" } as Record<string, string>)[last.outcome]
       ?? "error";
     const expect = c.expect ?? {};
@@ -269,8 +288,8 @@ for (const c of CASES) {
 """
 
 SIDECAR = '''"""The Python helper of an exported Mastra flow: runs workspace tools and code steps, describes the
-tools, and searches knowledge bases. One JSON request per line on stdin, one `{"value": ...}` or `{"error": ...}`
-per line on stdout."""
+tools, searches knowledge bases, and runs the steps that act. One JSON request per line on stdin, one
+`{"value": ...}` or `{"error": ...}` per line on stdout."""
 
 from __future__ import annotations
 
@@ -290,7 +309,7 @@ sys.stdout = sys.stderr  # anything the code prints goes to stderr
 
 from agentcanvas import knowledge_search as ks  # noqa: E402
 
-KNOWLEDGE_DIR = HERE.parent / "knowledge"
+KNOWLEDGE_DIR = HERE.parent / "src" / "knowledge"  # where the export puts them, as for every framework
 JSON_TYPES = {str: "string", int: "integer", float: "number", bool: "boolean", list: "array", dict: "object"}
 _kbs: dict[str, Any] = {}
 
@@ -350,6 +369,16 @@ def search(req: dict[str, Any]) -> list[dict[str, Any]]:
                      query_vector=vector)
 
 
+def act(req: dict[str, Any]) -> dict[str, Any]:
+    """A step that acts: a preview, or sent once (see agentcanvas/adapters/localactions.py)."""
+    from agentcanvas.adapters.localactions import LocalHost
+
+    host = LocalHost()
+    host.preview, host._run = req["preview"], req["run"]
+    return asyncio.run(host.action(req["node"], req["name"], req["type"], req["config"], req["state"],
+                                   task=req["task"]))
+
+
 def answer(req: dict[str, Any]) -> Any:
     if req["op"] == "describe":
         return {block: describe(load(path)) for block, path in req["tools"].items()}
@@ -360,6 +389,8 @@ def answer(req: dict[str, Any]) -> Any:
         return dict((asyncio.run(out) if inspect.isawaitable(out) else out) or {})
     if req["op"] == "search":
         return search(req)
+    if req["op"] == "action":
+        return act(req)
     raise ValueError(f"unknown request '{req['op']}'")
 
 
@@ -398,8 +429,10 @@ def _readme(wf: Workflow, pkg: str, models: dict[str, dict[str, Any]], python: b
         """
 ## Workspace code
 
-The workflow's tools, code steps and knowledge bases are Python, as on the canvas: `python/sidecar.py` runs them
-with `python3` (or `$PYTHON`) next to the flow. Install what the code needs first:
+The workflow's tools, code steps, knowledge bases and steps that send something (e-mail, web request, message, row)
+are Python, as on the canvas: `python/sidecar.py` runs them with `python3` (3.12 or later, or
+`$PYTHON`) next to the flow. The knowledge bases it searches are in `src/knowledge/` (`$AGENTCANVAS_KNOWLEDGE_DIR`
+points elsewhere). Install what the code needs first:
 
 ```bash
 python3 -m pip install -r python/requirements.txt
@@ -458,23 +491,26 @@ def package(
     workspace: Path | None = None,
     test_cases: list[dict[str, Any]] | None = None,
     version: str = "0.0.0",
+    target: str = "local",
 ) -> tuple[str, bytes]:
-    """(file name, zip bytes) of the standalone TypeScript project for `wf`, whose generated flow is `source`."""
+    """(file name, zip bytes) of the standalone TypeScript project for `wf`, whose generated flow is `source`, with
+    the deploy kit for `target` (one of deploykit.TARGETS): a Node.js service, `src/server.ts`."""
     refuse_plain_secrets(wf)
     pkg = package_name(wf.name)
     root = f"{pkg.replace('_', '-')}-mastra"
-    models = model_specs(wf)
+    models = model_specs(wf, backups=False)  # backup models are not exported for these flows (see the README)
     for m in models.values():
         m.pop("fallbacks", None)  # not exported for these flows (see the README)
     tools = {r.name: r.config["import_path"] for r in wf.resources if r.type == "tool.python"}
-    python = any(el.type in PYTHON_TYPES for el in [*wf.nodes, *wf.resources])
+    python = deploykit.needs_python(wf)
     found = bundle.collect(workspace, wf.id, wf.model_dump_json(), source) if workspace is not None else None
     if found is not None and found.missing:
         raise InvalidInput(
             "the workflow uses code that is not in the workspace: " + ", ".join(found.missing)
             + "; create the file or fix the step's import path, then export again"
         )  # fmt: skip
-    keys = sorted({m["key_env"] for m in models.values()} | _secret_names(wf.model_dump(mode="json")))
+    cases = _exportable_cases(wf, test_cases or [])
+    kit, kit_readme = deploykit.flow_kit(wf, "mastra", pkg, version, cases, target)
     manifest = {
         "name": pkg.replace("_", "-"),
         "version": version,
@@ -482,7 +518,11 @@ def package(
         "private": True,
         "type": "module",
         "engines": {"node": f">={codegen.NODE_VERSION}"},
-        "scripts": {"start": "node src/main.ts", "test": "node --test tests/workflow.test.ts"},
+        "scripts": {
+            "start": "node src/main.ts",
+            "serve": "node src/server.ts",
+            "test": "node --test tests/workflow.test.ts tests/service.test.ts",
+        },
         "dependencies": dict(sorted(codegen.PACKAGES.items())),
     }
     lock = json.loads((API_ROOT / "adapters" / "mastra" / "package-lock.json").read_text())  # what the server runs
@@ -494,31 +534,38 @@ def package(
         "package.json": json.dumps(manifest, indent=2) + "\n",
         "package-lock.json": json.dumps(lock, indent=2) + "\n",
         "tsconfig.json": json.dumps(TSCONFIG, indent=2) + "\n",
-        "GAPS.md": gaps_md(wf, "a Mastra flow"),
-        "README.md": _readme(wf, pkg, models, python),
-        ".env.example": "".join(f"{k}=\n" for k in keys),
-        ".gitignore": "node_modules/\n.env\n.runs/\n__pycache__/\n",
+        "GAPS.md": gaps_md(wf, "a Mastra flow", "mastra"),
+        "README.md": _readme(wf, pkg, models, python) + kit_readme,
+        ".gitignore": "node_modules/\n.env\n.runs/\n__pycache__/\n.venv/\ndata/\n",
         "src/workflow.ts": source,
         "src/host.ts": host,
         "src/main.ts": MAIN,
         "tests/workflow.test.ts": TESTS,
-        "tests/test_cases.json": json.dumps(_exportable_cases(wf, test_cases or []), indent=2) + "\n",
+        "tests/test_cases.json": json.dumps(cases, indent=2) + "\n",
     }
+    files.update(kit)  # the service, its deploy files and guides (its .env.example says every setting)
     for name in ("flow.ts", "runtime.ts"):
         files[f"src/{name}"] = (API_ROOT / "adapters" / "mastra" / name).read_bytes()
     if python:
         files["python/sidecar.py"] = SIDECAR
         files["python/agentcanvas/__init__.py"] = '"""The parts of AgentCanvas the flow\'s Python helper uses."""\n'
         files["python/agentcanvas/knowledge_search.py"] = (API_ROOT / "knowledge_search.py").read_bytes()
-        files["python/requirements.txt"] = "".join(f"{r}\n" for r in (found.requirements if found else []))
-    for rel in found.files if found else []:
-        files[f"python/{rel}"] = (workspace / rel).read_bytes()  # pyright: ignore[reportOptionalOperand]
+        files["python/requirements.txt"] = "".join(
+            f"{r}\n" for r in [*(found.requirements if found else []), *actionkit.helper_requirements(wf)]
+        )
+    if actionkit.acting(wf):  # steps that act: our code for them, with its address checks
+        files.update(actionkit.files("python/agentcanvas"))
+        files["python/agentcanvas/adapters/__init__.py"] = ""
+        files["python/agentcanvas/expr.py"] = (API_ROOT / "expr.py").read_bytes()
+    for rel in found.files if found else []:  # JavaScript code steps' files run in Node.js itself, from js/
+        folder = "js" if rel.endswith(".mjs") else "python"
+        files[f"{folder}/{rel}"] = (workspace / rel).read_bytes()  # pyright: ignore[reportOptionalOperand]
     files = licensing.with_license(files)  # it carries AgentCanvas code: the License goes with each copy
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for rel, content in sorted(files.items()):
             info = zipfile.ZipInfo(f"{root}/{rel}", date_time=(2026, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
-            info.external_attr = 0o644 << 16
+            info.external_attr = deploykit.zip_mode(rel)
             z.writestr(info, content)
     return f"{root}-{version}.zip", buf.getvalue()

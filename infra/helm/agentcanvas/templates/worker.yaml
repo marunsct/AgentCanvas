@@ -1,0 +1,220 @@
+{{- /* The worker tier (OPS-2a, docs/user-guide/operations.md "A separate worker tier"): pods that run the runs the API
+pods start (AGENTCANVAS_ROLE=worker), and the schedules, Wait steps, experiments and hand-overs. They answer no
+requests: no Service, and their NetworkPolicy lets only Prometheus in. Off by default: the API pods run their runs. */}}
+{{- if .Values.worker.enabled }}
+{{- $name := include "agentcanvas.fullname" . }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-worker
+  labels:
+    {{- include "agentcanvas.labels" . | nindent 4 }}
+    app.kubernetes.io/component: worker
+spec:
+  {{- if .Values.restore.enabled }}
+  replicas: 0   # restore.enabled: see api.yaml
+  {{- else if not (or .Values.worker.autoscaling.enabled .Values.worker.keda.enabled) }}
+  replicas: {{ .Values.worker.replicas }}   # with autoscaling the HorizontalPodAutoscaler (or KEDA) sets it
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "agentcanvas.selector" (dict "root" . "component" "worker") | nindent 6 }}
+  strategy:
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  template:
+    metadata:
+      labels:
+        {{- include "agentcanvas.labels" . | nindent 8 }}
+        app.kubernetes.io/component: worker
+        {{- with include "agentcanvas.identityLabels" . }}{{ . | nindent 8 }}{{- end }}
+      {{- $scrape := and .Values.observability.metrics.enabled .Values.observability.metrics.podAnnotations }}
+      {{- if or .Values.worker.podAnnotations $scrape }}
+      annotations:
+        {{- if $scrape }}
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: /metrics
+        {{- end }}
+        {{- with .Values.worker.podAnnotations }}{{ toYaml . | nindent 8 }}{{- end }}
+      {{- end }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with include "agentcanvas.apiServiceAccount" . }}
+      serviceAccountName: {{ . }}   # the API's cloud identity: workers call the same models and KMS
+      {{- end }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {{- include "agentcanvas.podSecurity" . | nindent 8 }}
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+      # a leaving worker drains: its runs get AGENTCANVAS_DRAIN_GRACE_S to finish, the rest are handed over
+      terminationGracePeriodSeconds: {{ .Values.worker.terminationGracePeriodSeconds }}
+      {{- include "agentcanvas.spread" (dict "root" . "component" "worker") | nindent 6 }}
+      containers:
+        - name: worker
+          image: {{ include "agentcanvas.image" (dict "root" . "component" "api") }}
+          imagePullPolicy: {{ .Values.image.api.pullPolicy }}
+          ports:
+            - { name: http, containerPort: 8000 }   # probes and /metrics only
+          env:
+            {{- include "agentcanvas.apiEnv" . | nindent 12 }}
+            {{- include "agentcanvas.roleEnv" (dict "root" . "role" "worker") | nindent 12 }}
+            {{- include "agentcanvas.versionCodeEnv" . | nindent 12 }}
+            {{- with include "agentcanvas.poolerEnv" . }}{{ . | trim | nindent 12 }}{{- end }}
+          envFrom:
+            - secretRef:
+                name: {{ include "agentcanvas.secret" . }}
+          volumeMounts:
+            - { name: workspaces, mountPath: /data/workspaces }
+            - { name: versions, mountPath: /data/versions }   # copies of published versions' workspace files
+            - { name: tmp, mountPath: /tmp }
+            - { name: home, mountPath: /home/app }
+          startupProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 3
+            failureThreshold: 40
+          livenessProbe:
+            httpGet: { path: /livez, port: http }   # answered on the event loop the runs share
+            periodSeconds: 15
+            timeoutSeconds: 3
+            failureThreshold: 4
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            {{- toYaml .Values.worker.resources | nindent 12 }}
+          securityContext:
+            {{- include "agentcanvas.containerSecurity" . | nindent 12 }}
+            readOnlyRootFilesystem: {{ .Values.api.readOnlyRootFilesystem }}
+      volumes:
+        - name: tmp
+          emptyDir: { sizeLimit: 1Gi }
+        - name: home
+          emptyDir: { sizeLimit: 256Mi }
+        - name: workspaces
+          {{- include "agentcanvas.workspacesVolume" . | nindent 10 }}
+        - name: versions
+          {{- include "agentcanvas.versionCodeVolume" . | nindent 10 }}
+      {{- with .Values.worker.nodeSelector }}
+      nodeSelector: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.worker.tolerations }}
+      tolerations: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.worker.affinity }}
+      affinity: {{ toYaml . | nindent 8 }}
+      {{- end }}
+{{- $scale := .Values.worker.autoscaling }}
+{{- if .Values.restore.enabled }}
+{{- /* no autoscaler while a restore runs: it would start workers */}}
+{{- else if .Values.worker.keda.enabled }}
+---
+# KEDA scales the workers on the runs waiting for one (agentcanvas_run_queue_depth, the same figure on every worker:
+# max) and the runs going (agentcanvas_runs_active), runsPerWorker each, between minReplicas and maxReplicas; it makes
+# the HorizontalPodAutoscaler itself
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ $name }}-worker
+  labels:
+    {{- include "agentcanvas.labels" . | nindent 4 }}
+    app.kubernetes.io/component: worker
+spec:
+  scaleTargetRef:
+    name: {{ $name }}-worker
+  minReplicaCount: {{ $scale.minReplicas }}
+  maxReplicaCount: {{ $scale.maxReplicas }}
+  cooldownPeriod: 300   # slowly down: a leaving worker drains and hands its runs over
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: {{ required "worker.keda.serverAddress is required (your Prometheus)" .Values.worker.keda.serverAddress | quote }}
+        query: {{ printf "max(agentcanvas_run_queue_depth{namespace=%q}) + sum(agentcanvas_runs_active{namespace=%q})" .Release.Namespace .Release.Namespace | quote }}
+        threshold: {{ $scale.runsPerWorker | quote }}
+{{- else if $scale.enabled }}
+---
+# the workers follow the runs waiting for one (agentcanvas_run_queue_depth, an external metric), the runs going on each
+# (agentcanvas_runs_active, a pods metric), both served by an adapter such as prometheus-adapter, and their CPU. The
+# runs going keep workers whose runs wait for a model: no queue and little CPU, and still full. The largest of the
+# three figures wins, so runsPerWorker must be below maxRunsPerServer: full workers then ask for more
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $name }}-worker
+  labels:
+    {{- include "agentcanvas.labels" . | nindent 4 }}
+    app.kubernetes.io/component: worker
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ $name }}-worker
+  minReplicas: {{ $scale.minReplicas }}
+  maxReplicas: {{ $scale.maxReplicas }}
+  metrics:
+    - type: External
+      external:
+        metric: { name: agentcanvas_run_queue_depth }
+        target: { type: AverageValue, averageValue: {{ $scale.runsPerWorker | quote }} }
+    - type: Pods
+      pods:
+        metric: { name: agentcanvas_runs_active }
+        target: { type: AverageValue, averageValue: {{ $scale.runsPerWorker | quote }} }
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: {{ $scale.targetCPUUtilizationPercentage }} }
+  behavior:
+    scaleDown:   # slowly: a leaving worker drains its runs and hands the rest over
+      stabilizationWindowSeconds: 300
+      policies: [{ type: Pods, value: 1, periodSeconds: 120 }]
+{{- end }}
+{{- if .Values.networkPolicy.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}-worker
+  labels:
+    {{- include "agentcanvas.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "agentcanvas.selector" (dict "root" . "component" "worker") | nindent 6 }}
+  policyTypes: [Ingress]
+  {{- if .Values.observability.metrics.enabled }}
+  ingress:
+    - from:   # Prometheus; nothing else calls a worker
+        - namespaceSelector:
+            {{- toYaml .Values.observability.metrics.scraperNamespaceSelector | nindent 12 }}
+      ports:
+        - { port: 8000 }
+  {{- else }}
+  ingress: []
+  {{- end }}
+{{- end }}
+{{- if .Values.observability.serviceMonitor.enabled }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: {{ $name }}-worker
+  labels:
+    {{- include "agentcanvas.labels" . | nindent 4 }}
+    app.kubernetes.io/component: worker
+    {{- with .Values.observability.serviceMonitor.labels }}{{ toYaml . | nindent 4 }}{{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "agentcanvas.selector" (dict "root" . "component" "worker") | nindent 6 }}
+  podMetricsEndpoints:
+    - port: http
+      path: /metrics
+      interval: {{ .Values.observability.serviceMonitor.interval }}
+      scrapeTimeout: {{ .Values.observability.serviceMonitor.scrapeTimeout }}
+{{- end }}
+{{- end }}

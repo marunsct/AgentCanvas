@@ -24,6 +24,7 @@ spec:
       imagePullSecrets: {{ toYaml . | nindent 8 }}
       {{- end }}
       automountServiceAccountToken: false
+      enableServiceLinks: false   # no <SERVICE>_PORT variables (see api.yaml)
       securityContext:
         {{- include "agentcanvas.podSecurity" . | nindent 8 }}
       {{- include "agentcanvas.spread" (dict "root" . "component" "web") | nindent 6 }}

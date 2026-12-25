@@ -1,0 +1,22 @@
+# Azure: the API's service account uses the managed identity (Workload Identity: the webhook gives every pod labelled
+# azure.workload.identity/use its token, which Key Vault takes). Attached files stay in the database (blobStore db: Azure
+# Blob Storage does not speak S3); the workspaces are a ReadWriteMany Azure Files volume; backups go to a volume.
+api:
+  serviceAccount:
+    create: true
+    name: ${jsonencode(service_account_name)}
+    annotations:
+      azure.workload.identity/client-id: ${jsonencode(client_id)}
+    podLabels:
+      azure.workload.identity/use: "true"
+workspaces:
+  storage: volume
+  persistence:
+    enabled: true
+    storageClass: ${jsonencode(workspaces_storage_class)}
+    accessModes: [ReadWriteMany]
+    size: ${jsonencode(workspaces_size)}
+backup:
+  target: pvc
+  persistence:
+    storageClass: ${jsonencode(backup_storage_class)}

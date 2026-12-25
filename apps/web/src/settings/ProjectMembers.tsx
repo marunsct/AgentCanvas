@@ -7,11 +7,11 @@ import { maturaMode } from "../api/auth";
 import { apiFetch } from "../api/client";
 import type { OrgSettingsOut, ProjectMemberOut } from "../api/generated";
 import { PROJECT_ID, PROJECT_NAME } from "../api/queries";
-import { useCan, type Role } from "../api/session";
+import { useCan } from "../api/session";
+import { roleOptions, useRoles } from "./OrgRoles";
 import { confirmDialog, toast } from "../ui/dialog";
 import { QueryStatus } from "../ui/QueryStatus";
 
-const ROLES: Role[] = ["viewer", "reviewer", "builder", "admin"];
 
 /** What the form names: an email is a person, anything else a SCIM group's name. */
 export function principal(text: string): { email: string } | { group: string } {
@@ -29,14 +29,15 @@ export function ProjectMembers() {
   });
   const isPrivate = security.data?.security.private_projects === true;
   const [who, setWho] = useState("");
-  const [role, setRole] = useState<Role>("builder");
+  const [role, setRole] = useState("builder");
+  const choices = roleOptions(useRoles().data);
   const set = useMutation({
     mutationFn: (body: Record<string, string>) =>
       apiFetch<ProjectMemberOut>(`/projects/${PROJECT_ID}/members`, { method: "PUT", json: body }),
     onSuccess: async (m) => {
       setWho("");
       await qc.invalidateQueries({ queryKey: key });
-      toast(`${m.email ?? m.group} is ${m.role} in ${PROJECT_NAME}`);
+      toast(`${m.email ?? m.group} is ${m.custom_role ?? m.role} in ${PROJECT_NAME}`);
     },
   });
   const remove = useMutation({
@@ -59,8 +60,8 @@ export function ProjectMembers() {
         <form className="row gap" onSubmit={(e) => { e.preventDefault(); set.mutate({ ...principal(who), role }); }}>
           <input required placeholder="name@example.com or a group's name" value={who} onChange={(e) => setWho(e.target.value)}
             aria-label="email or group" data-testid="project-member-who" />
-          <select value={role} onChange={(e) => setRole(e.target.value as Role)} aria-label="role">
-            {ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
+          <select value={role} onChange={(e) => setRole(e.target.value)} aria-label="role">
+            {choices.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}
           </select>
           <button type="submit" className="primary" disabled={set.isPending}>Add</button>
         </form>
@@ -81,11 +82,11 @@ export function ProjectMembers() {
                 <td>{name(m)}{m.kind === "user" && m.display_name && <span className="muted small"> {m.email}</span>}</td>
                 <td>
                   {admin
-                    ? <select value={m.role} aria-label={`role of ${name(m)}`} disabled={set.isPending}
+                    ? <select value={m.custom_role ?? m.role} aria-label={`role of ${name(m)}`} disabled={set.isPending}
                         onChange={(e) => set.mutate({ ...(m.kind === "group" ? { group: m.group ?? "" } : { email: m.email ?? "" }), role: e.target.value })}>
-                        {ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
+                        {choices.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}
                       </select>
-                    : m.role}
+                    : m.custom_role ?? m.role}
                 </td>
                 <td>{admin && (
                   <button type="button" className="link small" disabled={remove.isPending} onClick={async () => {

@@ -58,7 +58,8 @@ async def test_enable_share_and_chat(api_client):
     assert info.json() == {
         "title": "Say hi", "greeting": "Tell me your name.", "suggestions": ["Ada", "Bo"],
         "input": {"field": "who", "chat": False}, "attachments": None, "frame_origins": [],
-        "ai_notice": DEFAULT_AI_NOTICE,
+        "ai_notice": DEFAULT_AI_NOTICE, "voice": False, "mode": "chat", "form": None, "submit_label": "",
+        "locale": "en",  # HELP-12: the organisation's default language (English unless it chose another)
     }  # fmt: skip
     # nothing internal: no workflow, deployment, key or version
     assert all(s not in info.text for s in ("wf_", "dep_", "ac_", "ver_", "n_g", "core.set"))
@@ -171,13 +172,41 @@ async def test_settings_validation_and_roles(api_client, app):
 
 
 async def test_share_calls_count_against_the_deployment_limit(api_client, limits):  # noqa: F811
-    limits.rate_limit_per_deployment, limits.rate_limit_per_project = 2, 0
-    _, dep, _ = await publish(api_client)
+    """M5: and a link has half of it, so anonymous visitors cannot take the whole budget of the deployment's own
+    callers (nor of its project's)."""
+    limits.rate_limit_per_deployment, limits.rate_limit_per_project = 4, 0
+    _, dep, key = await publish(api_client)
     token = (await share_on(api_client, dep))["token"]
-    for _ in range(2):
-        assert (await say(api_client, token, "Ada")).status_code == 200
-    refused = await say(api_client, token, "Ada")
-    assert refused.status_code == 429
+    for visitor in (ADA, BO):
+        assert (await say(api_client, token, "Ada", visitor=visitor)).status_code == 200
+    refused = await say(api_client, token, "Ada", visitor="visitor-cy-0123456789ab")
+    assert refused.status_code == 429 and "this link" in refused.text
+    for _ in range(2):  # the deployment's callers still have their half
+        run = await api_client.post(f"/v1/deployments/{dep}/runs/wait", json={"input": {"who": "Cy"}},
+                                    headers=bearer(key))  # fmt: skip
+        assert run.status_code == 200
+    limits.rate_limit_per_deployment, limits.rate_limit_per_project = 0, 4  # the same, for the project's limit
+    _, dep2, key2 = await publish(api_client)
+    token2 = (await share_on(api_client, dep2))["token"]
+    assert [(await say(api_client, token2, "Ada", visitor=v)).status_code for v in (ADA, BO, ADA)] == [200, 200, 429]
+    run = await api_client.post(f"/v1/deployments/{dep2}/runs/wait", json={"input": {"who": "Cy"}},
+                                headers=bearer(key2))  # fmt: skip
+    assert run.status_code == 200
+
+
+def test_a_share_links_client_is_its_ipv4_address_or_its_ipv6_64():
+    """M5: an IPv6 subscriber holds a whole /64; counted per address, each of its 2^64 addresses had a budget."""
+    from starlette.requests import Request
+
+    from agentcanvas.api.public import client_network
+
+    def of(host: str) -> str:
+        return client_network(Request({"type": "http", "client": (host, 1234), "headers": []}))
+
+    assert of("2001:db8:1:2::5") == of("2001:db8:1:2:ffff:ffff:ffff:1") == "2001:db8:1:2::/64"
+    assert of("2001:db8:1:3::5") != of("2001:db8:1:2::5")
+    assert of("203.0.113.7") == "203.0.113.7" != of("203.0.113.8")
+    assert of("::ffff:203.0.113.7") == "203.0.113.7"
 
 
 async def test_a_paused_conversation_waits_for_the_builders_approval(app, api_client):
@@ -275,9 +304,9 @@ async def test_concurrent_first_reads_of_a_share_create_it_once(app, api_client)
 
     _, dep, _ = await publish(api_client)
     async with app.state.db.sessionmaker() as s1, app.state.db.sessionmaker() as s2:
-        first = await ShareService(s1).ensure(dep)
+        first = await ShareService(s1, app.state.keyring).ensure(dep)
         await s1.commit()
-        late = ShareService(s2)
+        late = ShareService(s2, app.state.keyring)
 
         async def missed(_dep_id: str) -> None:  # it looked before the other request's insert was committed
             return None
@@ -285,7 +314,7 @@ async def test_concurrent_first_reads_of_a_share_create_it_once(app, api_client)
         late.get = missed  # type: ignore[method-assign]
         second = await late.ensure(dep)
         await s2.commit()
-        assert second.token == first.token
+        assert second.token_hash == first.token_hash and second.token_enc == first.token_enc
     gets = await asyncio.gather(*(api_client.get(f"/v1/deployments/{dep}/share") for _ in range(4)))
     assert {g.status_code for g in gets} == {200} and len({g.json()["token"] for g in gets}) == 1
 
@@ -362,6 +391,19 @@ async def test_a_link_says_which_sites_may_frame_its_chat_page(api_client):
         "frame_origins"
     ] == []
     assert await ancestors(token) == "*"
+
+
+async def test_voice_is_off_until_a_builder_switches_it_on(api_client):
+    """COMP-12: the chat page offers speaking and hearing only on links whose builder chose it; leaving it out of a
+    save keeps it."""
+    _, dep, _ = await publish(api_client)
+    share = await share_on(api_client, dep)
+    assert share["voice"] is False and (await api_client.get(f"/v1/share/{share['token']}")).json()["voice"] is False
+    assert (await share_on(api_client, dep, voice=True))["voice"] is True
+    assert (await share_on(api_client, dep, title="Hi"))["voice"] is True  # left out: kept
+    assert (await api_client.get(f"/v1/share/{share['token']}")).json()["voice"] is True
+    assert (await share_on(api_client, dep, voice=False))["voice"] is False
+    assert (await api_client.put(f"/v1/deployments/{dep}/share", json={"voice": "loud"})).status_code == 422
 
 
 async def test_the_chat_page_always_tells_visitors_they_are_chatting_with_an_ai(api_client):

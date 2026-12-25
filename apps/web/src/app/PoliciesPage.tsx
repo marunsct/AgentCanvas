@@ -7,6 +7,10 @@ import type * as G from "../api/generated";
 import { maturaMode } from "../api/auth";
 import { canOrg, orgPortalUrl } from "../api/session";
 import { QueryStatus } from "../ui/QueryStatus";
+import { ApprovedLists } from "./ApprovedLists";
+import { DraftTriggers } from "./DraftTriggers";
+import { PolicyBlocking, useBlockingPreview } from "./PolicyBlocking";
+import { rich } from "../i18n";
 import { confirmDialog, toast } from "../ui/dialog";
 
 /** The form: every field of a policy, filled in. */
@@ -15,6 +19,11 @@ type Scope = PolicyIn["scope"];
 
 const EMPTY: PolicyIn = {
   name: "", description: "", scope: "node", match: "true", require: "", severity: "error", environments: [], enabled: true,
+  runtime: "block",
+};
+
+const RUNTIME: Record<PolicyIn["runtime"], string> = {
+  block: "refuses runs that break it", warn: "runs note it", off: "editor and publishing only",
 };
 
 // starting points for the two rules most organisations want first
@@ -48,13 +57,15 @@ export function PoliciesPage() {
     onSuccess: done,
   });
   const admin = canOrg("admin");
+  const warns = (p: G.PolicyOut) => p.enabled && p.runtime === "warn";
+  const preview = useBlockingPreview(admin && !!policies.data?.some((p) => warns(p) && p.severity === "error"));
   const error = (create.error ?? update.error ?? remove.error) as Error | null;
   const edit = (patch: Partial<PolicyIn>) => setDraft((d) => ({ ...d, ...patch }));
   const portal = orgPortalUrl();
   return (
     <section className="settings-card policies">
       <h2>Policies</h2>
-      <p className="muted small">Rules every workflow in this organisation is checked against before it runs or is published.</p>
+      <p className="muted small">Rules every workflow in this organisation is checked against in the editor, when it is published, and whenever a run starts (schedules, webhooks and deployments included).</p>
       {maturaMode() && (
         <p className="muted" data-testid="org-settings-in-matura">
           Sign-in, single sign-on, security and member settings of this organisation are in Matura
@@ -64,6 +75,7 @@ export function PoliciesPage() {
       <p className="small muted">
         Each policy checks every step, resource or workflow its <b>match</b> picks and requires <b>require</b> to hold.
         Policies for named environments block publishing there and show as warnings in the editor.
+        {rich("policies.draftEnvironment", { draft: <code>draft</code> })}{" "}
         Names: <code>node</code> (<code>type</code>, <code>config</code>, <code>effects</code>, <code>ungated</code>,{" "}
         <code>models</code>, <code>tools</code>), <code>resource</code>, <code>workflow</code>, <code>env</code>.
       </p>
@@ -84,6 +96,11 @@ export function PoliciesPage() {
             </select>
             <input placeholder="environments (empty: always)" aria-label="environments" value={draft.environments.join(", ")}
               onChange={(e) => edit({ environments: e.target.value.split(",").map((s) => s.trim()).filter(Boolean) })} />
+            <select aria-label="when a run starts" title="What the policy does when a run starts" value={draft.runtime}
+              onChange={(e) => edit({ runtime: e.target.value as PolicyIn["runtime"] })}>
+              <option value="block">at run start: block</option><option value="warn">at run start: warn</option>
+              <option value="off">at run start: off</option>
+            </select>
           </div>
           <input placeholder="match (CEL)" aria-label="match" value={draft.match} onChange={(e) => edit({ match: e.target.value })} />
           <input required placeholder="require (CEL)" aria-label="require" value={draft.require} onChange={(e) => edit({ require: e.target.value })} />
@@ -103,9 +120,12 @@ export function PoliciesPage() {
           {(policies.data ?? []).map((p) => (
             <tr key={p.id}>
               <td>
-                <b>{p.name}</b> <span className="muted small">{p.enabled ? "" : "off · "}{p.severity}{p.environments.length ? ` · ${p.environments.join(", ")}` : ""}</span>
+                <b>{p.name}</b> <span className="muted small">{p.enabled ? "" : "off · "}{p.severity}{p.environments.length ? ` · ${p.environments.join(", ")}` : ""} · {RUNTIME[p.runtime]}</span>
                 {p.description && <div className="small">{p.description}</div>}
                 <div className="small muted"><code>{p.scope}</code>{p.match !== "true" && <> where <code>{p.match}</code></>}: <code>{p.require}</code></div>
+                {admin && warns(p) && (
+                  <PolicyBlocking policy={p} preview={preview} busy={update.isPending} onBlock={() => update.mutate({ ...p, runtime: "block" })} />
+                )}
               </td>
               <td>
                 {admin
@@ -115,7 +135,7 @@ export function PoliciesPage() {
               </td>
               <td className="row gap">{admin && (<>
                 <button type="button" className="link small" onClick={() => {
-                  const { id: _id, created_at: _at, ...body } = p;
+                  const { id: _id, created_at: _at, runtime_since: _since, ...body } = p;
                   setDraft(body);
                   setEditing(p.id);
                 }}>Edit</button>
@@ -125,6 +145,8 @@ export function PoliciesPage() {
           ))}
         </tbody>
       </table>
+      <DraftTriggers />
+      <ApprovedLists />
     </section>
   );
 }

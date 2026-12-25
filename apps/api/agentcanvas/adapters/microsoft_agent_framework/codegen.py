@@ -40,5 +40,5 @@ DIALECT = AgentFramework(
 )
 
 
-def generate(wf: Workflow) -> str:
-    return flowgen.generate(wf, DIALECT)
+def generate(wf: Workflow, *, validated: bool = False) -> str:
+    return flowgen.generate(wf, DIALECT, validated=validated)

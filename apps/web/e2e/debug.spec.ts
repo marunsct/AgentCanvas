@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, test } from "./fixtures";
+import { expect, fromTemplate, runInput, test } from "./fixtures";
 
 // Sprint 4 acceptance: debug & run UX on the support-triage template. The key-less server answers with a demo model;
 // these journeys assert on the run's structure (which steps ran, the route taken, what is waiting), not on what a model
@@ -7,13 +7,13 @@ import { expect, test } from "./fixtures";
 
 async function openTriage(page: Page) {
   await page.goto("/");
-  await page.getByTestId("template-support_triage").click();
+  await fromTemplate(page, "support_triage");
   await expect(page.getByTestId("node-reply_drafter")).toBeVisible();
 }
 
 async function run(page: Page, ticket: string) {
-  await page.getByRole("tab", { name: "Run" }).click();
-  await page.getByLabel("run input").fill(JSON.stringify({ ticket }));
+  await page.getByRole("tab", { name: "Run", exact: true }).click();
+  await (await runInput(page)).fill(JSON.stringify({ ticket }));
   await page.getByRole("button", { name: "▶ Run" }).click();
 }
 
@@ -52,14 +52,14 @@ test("timeline: edit a past checkpoint and fork into the other branch; explain n
 
 test("chat mode keeps a multi-turn conversation on one thread", async ({ page }) => {
   await page.goto("/");
-  await page.getByTestId("template-chat_assistant").click();
+  await fromTemplate(page, "chat_assistant");
   await expect(page.getByTestId("node-assistant")).toBeVisible();
-  await page.getByRole("tab", { name: "Run" }).click();
+  await page.getByRole("tab", { name: "Run", exact: true }).click();
   await page.getByLabel("chat message").fill("Hello there");
-  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.locator(".bubble.ai")).toHaveCount(1, { timeout: 10_000 });
   await page.getByLabel("chat message").fill("And again");
-  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.locator(".bubble.human")).toHaveCount(2, { timeout: 10_000 });
   await expect(page.locator(".bubble.ai")).toHaveCount(2);
 });
@@ -91,8 +91,8 @@ test("tidy, live code diff, copy/paste and command palette", async ({ page }) =>
   await expect(page.getByTestId("code-view")).toContainText("escalate");
   await page.getByTestId("node-escalate").click();
   await page.getByRole("tab", { name: "Inspector" }).click();
-  await page.getByLabel("node label").fill("Escalate now");
-  await page.getByLabel("node label").blur();
+  await page.getByLabel("block label").fill("Escalate now");
+  await page.getByLabel("block label").blur();
   await page.getByRole("tab", { name: "Code" }).click();
   await expect(page.getByTestId("code-changed")).toContainText("Last edit changed", { timeout: 10_000 });
   await expect(page.locator(".code-view .changed")).toContainText("Escalate now");

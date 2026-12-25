@@ -18,17 +18,20 @@ from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas.api import idempotency, paging
 from agentcanvas.api.audit import note, payload_hash
+from agentcanvas.api.confined import may_change
 from agentcanvas.api.deps import CurrentUser, current_user, get_session, get_settings_dep
 from agentcanvas.api.urls import api_url
 from agentcanvas.api.v1.files import FileOut, file_out, file_service, read_upload
-from agentcanvas.api.v1.gates import gate_for
 from agentcanvas.api.v1.gitsync import GitSyncOut, sync_after_version
 from agentcanvas.api.v1.org import ErasedEndUserOut, end_user_ref
+from agentcanvas.api.v1.prompts import sync_draft
 from agentcanvas.api.v1.runs import SSE_HEADERS, _context, _sse, stop_run
 from agentcanvas.api.v1.tools import refresh_pins
 from agentcanvas.api.v1.versions import workspace_commit
 from agentcanvas.api.v1.workflows import service
+from agentcanvas.db import held
 from agentcanvas.db.models import (
     Deployment,
     DeploymentKey,
@@ -43,12 +46,24 @@ from agentcanvas.db.models import (
 from agentcanvas.errors import Conflict, Forbidden, InvalidInput, NotFound, Unauthorized
 from agentcanvas.ids import new_id
 from agentcanvas.ir.commands import UpdateResource
-from agentcanvas.ir.contract import breaking_changes, contract
 from agentcanvas.ir.models import Workflow
-from agentcanvas.runtime import nesting
+from agentcanvas.runtime import nesting, streaming
 from agentcanvas.runtime.runner import RunHandle
 from agentcanvas.runtime.types import ResumeSpec
-from agentcanvas.services import annotation, approvers, callbacks, deployment_oauth, gates, networks, system_record
+from agentcanvas.services import (
+    annotation,
+    approvers,
+    callbacks,
+    deployment_oauth,
+    enduser_limits,
+    gates,
+    networks,
+    outbound,
+    releases,
+    rollout,
+    version_code,
+    version_model,
+)
 from agentcanvas.services.data_subjects import end_user_label
 from agentcanvas.services.deployments import KEY_PREFIX, Check, DeploymentService
 from agentcanvas.services.disclosure import AI_HEADER, GeneratedBy, marked
@@ -58,9 +73,8 @@ from agentcanvas.services.run_results import ResultRepo, RunResult, from_handle
 from agentcanvas.services.share import visitor_hash
 from agentcanvas.services.testcases import TestCaseService
 from agentcanvas.services.versions import VersionService
-from agentcanvas.services.workflows import WorkflowService
+from agentcanvas.services.workflows import WorkflowService, project_default_model
 from agentcanvas.settings import Settings
-from agentcanvas.validation.policies import CODES as POLICY_CODES
 
 router = APIRouter(tags=["deployments"])
 public_router = APIRouter(tags=["deployments"])  # deployment API keys, not user sign-in
@@ -90,6 +104,16 @@ class DeploymentOut(BaseModel):
         "(added, changed, outcome); cleared when the workflow is published again",
     )
     oauth: bool = Field(False, description="people may also sign in to its endpoints and API with OAuth")
+    runs_live_code: bool = Field(
+        False,
+        description="its version was saved before a version kept its workspace files, and it uses some: its runs load "
+        "the workspace as it is now; publish the workflow again to pin them",
+    )
+    follows_project_model: bool = Field(
+        False,
+        description="its version was saved before a version kept the project's model, and it has blocks that follow "
+        "it: a change of the project's model reaches its runs at once; publish the workflow again to keep the model",
+    )
 
 
 class PublishOut(BaseModel):
@@ -107,7 +131,9 @@ class DeploymentKeyOut(BaseModel):
     id: str
     name: str
     prefix: str = Field(description="the key's first characters, to tell it from the others")
-    created_by: str | None = Field(description="who made it (none: the key the deployment had before E-8)")
+    created_by: str | None = Field(  # E-8 gave deployments several keys
+        description="who made it (none: the single key the deployment had before it could have several)"
+    )
     created_at: datetime
     expires_at: datetime | None = Field(description="none: never expires")
     last_used_at: datetime | None = Field(description="the last call made with it, to the minute")
@@ -139,7 +165,8 @@ def _dep(d: Deployment, v: WorkflowVersion, key_prefix: str | None) -> Deploymen
     return DeploymentOut(
         id=d.id, environment=d.environment, version_id=v.id, semver=v.semver, key_prefix=key_prefix,
         active=d.active, created_at=d.created_at, endpoint=f"/v1/deployments/{d.id}/runs/wait",
-        tool_drift=d.tool_drift, oauth=d.oauth is not None,
+        tool_drift=d.tool_drift, oauth=d.oauth is not None, runs_live_code=version_code.runs_live_code(v),
+        follows_project_model=version_model.runs_live_model(v),
     )  # fmt: skip
 
 
@@ -152,7 +179,75 @@ def _key(k: DeploymentKey) -> DeploymentKeyOut:
     )  # fmt: skip
 
 
-@router.post("/workflows/{wf_id}/publish", response_model=PublishOut)
+def checker(request: Request, session: AsyncSession, svc: WorkflowService, wf_id: str, project_id: str,
+            user: CurrentUser) -> releases.Checker:  # fmt: skip
+    """What the release checklist needs from this server: the project's secrets, its test cases run as `user` (not
+    behind every person's run in the run queue: someone waits to publish), and the release gate's evaluation."""
+    projects = request.app.state.projects
+    tests = TestCaseService(session)
+    codes = request.app.state.version_code
+
+    async def run_tests(wf: Workflow) -> list[Any]:
+        cases = await tests.list(wf_id)
+        return await tests.run(
+            request.app.state.runner,
+            wf,
+            cases,
+            lambda g: _context(wf, g, user),
+            user_id=user.id,
+            priority="normal",
+            unattended=True,
+            code_commit=version_code.current_commit(),  # what the release will run, not the live workspace
+        )
+
+    async def evaluate(gate: Any, wf: Workflow, live: Any, commit: str | None) -> Check:
+        state = request.app.state
+        return await gates.evaluate(state.db, state.experiments, gate, wf, live, user.id, commit)
+
+    return releases.Checker(
+        workflows=svc, secrets=lambda env: set(projects.secrets_for(project_id, env)),
+        variables=lambda env: set(projects.variables_for(project_id, env)), demo=projects.resources_class is not None,
+        run_tests=run_tests, evaluate=evaluate, code=lambda wf, vid, commit: codes.using(wf, project_id, vid, commit),
+        compare=lambda live, version: codes.changes(project_id, live, version),
+    )  # fmt: skip
+
+
+async def check_environment(session: AsyncSession, org_id: str, environment: str) -> None:
+    """The environment is one of the organisation's, when it keeps a list."""
+    org = await session.get(Organization, org_id)
+    if org is not None and org.environments and environment not in org.environments:
+        raise InvalidInput(
+            f"'{environment}' is not one of this organisation's environments ({', '.join(org.environments)}); "
+            "an admin adds it in Settings > Organisation"
+        )
+
+
+def pending_response(req: Any, out: releases.ReleaseRequestOut, checks: list[Check]) -> JSONResponse:
+    """202: the release waits for the environment's approvers (the request, with its evidence)."""
+    body = releases.ReleasePendingOut(request=out, checklist=checks)
+    return JSONResponse(status_code=202, content=body.model_dump(mode="json"))
+
+
+async def gate_failed(
+    request: Request, checked: releases.Checked, wf_id: str, project_id: str, environment: str, user: CurrentUser
+) -> None:
+    """`gate.failed` when the release gate stopped this release (committed on its own: the release is refused)."""
+    gate = checked.gate
+    if gate is None or gate.ok or checked.gate_id is None:
+        return
+    data = {"workflow_id": wf_id, "environment": environment, "gate_id": checked.gate_id, "requested_by": user.id}
+    await outbound.emit_detached(request.app.state.db, user.org_id, project_id, "gate.failed", data)
+
+
+PENDING = {202: {"model": releases.ReleasePendingOut, "description": "the environment needs approval: it waits"}}
+
+
+@router.post(
+    "/workflows/{wf_id}/publish",
+    response_model=PublishOut,
+    responses=PENDING,  # type: ignore[arg-type]
+    dependencies=[Depends(idempotency.for_user)],
+)
 async def publish(
     wf_id: str,
     body: PublishIn,
@@ -160,120 +255,62 @@ async def publish(
     session: AsyncSession = Depends(get_session),
     svc: WorkflowService = Depends(service),
     user: CurrentUser = Depends(current_user),
-) -> PublishOut:
+) -> Any:
     """Pre-publish checklist (validation, policies, secrets, test cases), then pin the draft as a version behind a
-    key."""
+    key. When the environment's rule asks for approvals, the version is pinned and waits for them (202)."""
     view = await svc.get(wf_id)
     project_id = view.row.project_id
+    may_change(user, body.environment)  # a token confined to some environments (SEC-5)
+    await check_environment(session, user.org_id, body.environment)
+    rel = releases.ReleaseService(session)
+    rule = await rel.require(user.org_id, wf_id, body.environment, "publish")  # before anything is checked or pinned
     # connectors browsed before tool fingerprints were recorded get them now, so the version pins its tools (E-4)
     if refreshed := await refresh_pins(request, view.workflow, project_id):
         fill = [UpdateResource(id=rid, patch={"config": {"discovered": tools}}) for rid, tools in refreshed.items()]
         view, _ = await svc.apply_commands(wf_id, list(fill), view.row.version)
         note(request, pinned_tools_of=sorted(r.name for r in view.workflow.resources if r.id in refreshed))
-    wf = view.workflow
-    org = await session.get(Organization, user.org_id)
-    if org is not None and org.environments and body.environment not in org.environments:
-        raise InvalidInput(
-            f"'{body.environment}' is not one of this organisation's environments ({', '.join(org.environments)}); "
-            "an admin adds it in Settings > Organisation"
-        )
-    # the organisation's policies as they apply to this environment (FR-X-19) are their own checklist item
-    diagnostics = await svc._validate(wf, project_id, environment=body.environment)
-    errors = [f"{d.code} {d.message}" for d in diagnostics if d.severity == "error" and d.code not in POLICY_CODES]
-    broken = [f"{d.code} {d.message}" for d in diagnostics if d.severity == "error" and d.code in POLICY_CODES]
-    projects = request.app.state.projects
-    tests = TestCaseService(session)
-
-    async def run_tests():
-        cases = await tests.list(wf_id)
-        # someone waits to publish: the checklist's runs do not wait behind every person's run in the run queue
-        return await tests.run(
-            request.app.state.runner, wf, cases, lambda g: _context(wf, g, user), user_id=user.id, priority="normal"
-        )
-
-    deps = DeploymentService(session)
-    checks = await deps.checklist(wf, errors, set(projects.secrets.get(project_id, {})), run_tests, policies=broken)
-    checks.append(await _contract_check(session, wf_id, body.environment, wf))
-    if (record := await _record_check(session, wf_id, body.environment, wf, user.org_id)) is not None:
-        checks.append(record)
-    gate = await gate_for(session, wf_id, body.environment)
+    # blocks that take a saved prompt get the text its label points at now, so what is checked is what is pinned
+    view, synced = await sync_draft(svc, session, wf_id)
+    if synced:
+        note(request, prompts_synced=synced)
+    # and blocks that follow the project's model get the one it has now, which the version keeps
+    project_model = await project_default_model(session, project_id)
+    wf = version_model.resolved(view.workflow, project_model)
     commit = await workspace_commit(request, session, wf_id)
-    if gate is not None and all(c.ok for c in checks):  # an evaluation is costly: only when nothing else failed
-        live, evaluated = await _live(session, wf_id, body.environment), view.row.ir_hash
-        await session.commit()  # an evaluation can take minutes: hold no connection meanwhile
-        evaluation = await gates.evaluate(
-            request.app.state.db, request.app.state.experiments, gate, wf, live, user.id, commit,
-        )  # fmt: skip
+    evaluated = view.row.ir_hash
+    checked = await releases.check(
+        session, checker(request, session, svc, wf_id, project_id, user), wf_id=wf_id, project_id=project_id,
+        org_id=user.org_id, wf=wf, environment=body.environment, commit=commit, user_id=user.id,
+        override_reason=body.override_reason, may_override=user.role == "admin",
+    )  # fmt: skip
+    if checked.evaluated:
         # what gets pinned must be exactly what was evaluated: the draft or workspace may have moved meanwhile
         await session.refresh(view.row)
         if view.row.ir_hash != evaluated or await workspace_commit(request, session, wf_id) != commit:
             raise Conflict("the workflow changed while it was being evaluated; publish again")
-        if not evaluation.ok and body.override_reason:
-            if user.role != "admin":
-                raise Forbidden("only an admin can publish over a failed release gate")
-            evaluation.ok = True
-            evaluation.detail = f"overridden by {user.id}: {body.override_reason} ({evaluation.detail})"
-            note(request, gate_override=body.override_reason, gate_failures=evaluation.items)
-        checks.append(evaluation)
-    failed = [c for c in checks if not c.ok]
-    if failed:
-        raise InvalidInput(
-            "publish refused: " + "; ".join(f"{c.name}: {c.detail}" for c in failed),
-            checklist=[c.model_dump() for c in checks],
-        )
+    if checked.overridden:
+        note(request, **checked.overridden)
+    await gate_failed(request, checked, wf_id, project_id, body.environment, user)
+    checked.refuse_if_failed("publish")
+    checks = checked.checks
     version, _ = await VersionService(session).create(
         wf_id, message=body.message or f"published to {body.environment}", workspace_commit=commit,
-        created_by=user.id, reuse_unchanged=True,
+        created_by=user.id, reuse_unchanged=True, project_model=project_model,
     )  # fmt: skip
-    dep, key = await deps.publish(view.row, body.environment, version, created_by=user.id)
+    if rule.needs_approval:
+        req = await rel.request(
+            view.row, version, body.environment, rule, user.id, action="publish", checked=checked,
+            message=body.message, override_reason=body.override_reason,
+        )  # fmt: skip
+        note(request, environment=body.environment, version=version.semver, release_request=req.id)
+        out = await releases.request_out(session, req, view.row, version, user.id, user.role)
+        return pending_response(req, out, checks)
+    dep, key = await rel.release(view.row, body.environment, version, user.id, action="publish", message=body.message)
     note(request, environment=body.environment, version=version.semver, deployment=dep.id)  # the record's history
-    prefix = (await deps.newest_prefixes([dep.id])).get(dep.id)
+    prefix = (await DeploymentService(session).newest_prefixes([dep.id])).get(dep.id)
     out = PublishOut(deployment=_dep(dep, version, prefix), api_key=key, checklist=checks)
     out.git = await sync_after_version(request, session, wf_id, version, "publish")  # G-14: never fails the publish
     return out
-
-
-async def _live(session: AsyncSession, wf_id: str, environment: str) -> tuple[Workflow, str, str] | None:
-    """The workflow, version id and semver `environment` serves now (None before its first publish)."""
-    from sqlalchemy import select
-
-    dep = await session.scalar(
-        select(Deployment).where(Deployment.workflow_id == wf_id, Deployment.environment == environment)
-    )
-    live = await session.get(WorkflowVersion, dep.version_id) if dep and dep.active else None
-    return (Workflow.model_validate(live.ir), live.id, live.semver) if live else None
-
-
-async def _contract_check(session: AsyncSession, wf_id: str, environment: str, wf: Workflow) -> Check:
-    """Informational (FR-X-14): breaking contract changes against what this environment serves now."""
-    from sqlalchemy import select
-
-    dep = await session.scalar(
-        select(Deployment).where(Deployment.workflow_id == wf_id, Deployment.environment == environment)
-    )
-    live = await session.get(WorkflowVersion, dep.version_id) if dep and dep.active else None
-    if live is None:
-        return Check(name="contract", ok=True, detail="first publish of this environment")
-    breaking = [
-        c
-        for c in breaking_changes(contract(Workflow.model_validate(live.ir)), contract(wf))
-        if c.severity == "breaking"
-    ]
-    detail = f"{len(breaking)} breaking change(s) vs v{live.semver}" if breaking else f"compatible with v{live.semver}"
-    return Check(name="contract", ok=True, detail=detail, items=[c.message for c in breaking])
-
-
-async def _record_check(session: AsyncSession, wf_id: str, environment: str, wf: Workflow, org_id: str) -> Check | None:
-    """Informational (E-13): the reminders of the environment's AI-system record, once someone has filled it in (a
-    high-risk system without evaluation evidence or an approval step, an owner who left, a review date passed)."""
-    dep = await session.scalar(
-        select(Deployment).where(Deployment.workflow_id == wf_id, Deployment.environment == environment)
-    )
-    if dep is None or not dep.system_record:
-        return None
-    notes = await system_record.notes_at_publish(session, dep, wf, org_id)
-    detail = f"{len(notes)} note(s); publishing goes ahead" if notes else "nothing to note"
-    return Check(name="system record", ok=True, detail=detail, items=notes)
 
 
 @router.get("/workflows/{wf_id}/deployments", response_model=list[DeploymentOut])
@@ -285,11 +322,13 @@ async def list_deployments(wf_id: str, session: AsyncSession = Depends(get_sessi
 
 
 @router.get("/deployments/{dep_id}/keys", response_model=list[DeploymentKeyOut])
-async def list_deployment_keys(dep_id: str, session: AsyncSession = Depends(get_session)) -> list[DeploymentKeyOut]:
+async def list_deployment_keys(
+    dep_id: str, session: AsyncSession = Depends(get_session), pages: paging.Pager = paging.pager()
+) -> list[DeploymentKeyOut]:
     """The deployment's API keys, newest first, with revoked and expired ones (builders)."""
     svc = DeploymentService(session)
     await svc.require(dep_id)
-    return [_key(k) for k in await svc.keys(dep_id)]
+    return [_key(k) for k in pages.window(await svc.keys(dep_id), lambda k: k.id)]
 
 
 @router.post("/deployments/{dep_id}/keys", response_model=KeyCreated, status_code=201)
@@ -474,6 +513,26 @@ async def put_deployment_oauth(
     return _oauth_out(request, dep)
 
 
+@router.get("/deployments/{dep_id}/limits", response_model=enduser_limits.EndUserLimits)
+async def get_deployment_limits(dep_id: str, session: AsyncSession = Depends(get_session)) -> Any:
+    """The deployment's limits for each of its end users (null: none): API callers by the `user_id` they pass or the
+    person signed in with OAuth, and share link visitors."""
+    return enduser_limits.of(await DeploymentService(session).require(dep_id))
+
+
+@router.put("/deployments/{dep_id}/limits", response_model=enduser_limits.EndUserLimits)
+async def put_deployment_limits(
+    dep_id: str, body: enduser_limits.EndUserLimits, request: Request, session: AsyncSession = Depends(get_session)
+) -> Any:
+    """Set the deployment's limits for each end user (every field; null: no limit). A call over one answers 429 with
+    `Retry-After` before its run starts."""
+    dep = await DeploymentService(session).require(dep_id)
+    dep.limits = None if body.empty else body.model_dump(exclude_none=True)
+    await session.commit()
+    note(request, **body.model_dump())
+    return body
+
+
 @router.delete("/deployments/{dep_id}", status_code=204)
 async def unpublish(dep_id: str, session: AsyncSession = Depends(get_session)) -> Response:
     await DeploymentService(session).unpublish(dep_id)
@@ -634,6 +693,16 @@ async def count_call(
     )
 
 
+async def keyed_call(request: Request, session: AsyncSession, dep: Deployment) -> None:
+    """Claim the request's `Idempotency-Key` for its caller: the deployment's key holders, or one person signed in
+    to it (api/idempotency.py)."""
+    from agentcanvas.db.repositories import ScopeRepo
+
+    who = signed_in(request)
+    scope = f"deployment:{dep.id}:{f'user:{who.user_id}' if who else 'key'}"
+    await idempotency.begin(request, lambda: ScopeRepo(session).org_of("deployment", dep.id), scope)
+
+
 async def _api_context(session: AsyncSession, dep: Deployment, wf: Workflow, body: ApiRunIn) -> dict[str, Any]:
     """Identity fields come from the key's deployment (tenant) and the caller's `user_id`, never from `context`.
     The caller's end users live under the deployment ("api:<deployment>:<user_id>"), so a key holder cannot
@@ -655,17 +724,25 @@ async def _start(
     auth: str | None,
     caller: tuple[Deployment, Workflow] | None = None,
     labels: dict[str, str] | None = None,
+    keyed: bool = False,
 ) -> RunHandle:
     """Start a run of the deployment. `caller`: the deployment and workflow its key already unlocked (and counted
-    against the rate limits) in this request."""
+    against the rate limits) in this request. `keyed`: the request may carry an `Idempotency-Key` (not a stream)."""
     dep, wf = caller or await _caller(request, session, dep_id, auth)
+    if keyed:
+        await keyed_call(request, session, dep)
     if (who := signed_in(request)) is not None:  # a signed-in person is the run's end user, whatever the body says
         body = body.model_copy(update={"user_id": who.user_id})
     version_id = dep.version_id
     callback = await _callback_url(request, session, dep, body.callback_url)
+    who = end_user_label(dep.id, body.user_id) if body.user_id else None
     if body.thread_id:
-        await own_thread(session, dep, body.thread_id, bound_end_user(request, dep))
+        thread = await own_thread(session, dep, body.thread_id, bound_end_user(request, dep))
+        who = who or thread.end_user
         wf, version_id = await _continue_on(session, dep, wf, body.thread_id)
+    else:  # a new conversation: a canary's share of them runs its candidate (AIQ-03)
+        wf, version_id = await rollout.serve(session, dep, wf, who)
+    await enduser_limits.check(request, session, dep, who)  # AIQ-09: each end user's share of the deployment
     h = await request.app.state.runner.start(
         wf, thread_id=body.thread_id, input=body.input, context=await _api_context(session, dep, wf, body),
         deployment_id=dep.id, version_id=version_id, labels={**body.metadata, **(labels or {})},
@@ -724,6 +801,7 @@ async def _continue_on(session: AsyncSession, dep: Deployment, wf: Workflow, thr
 
 
 async def _result(h: RunHandle) -> ApiResult:
+    await held.release("waiting for a run")  # which needs connections itself to end
     try:
         await asyncio.wait_for(h.done.wait(), WAIT_TIMEOUT_S)
     except TimeoutError:
@@ -735,7 +813,9 @@ def api_result(res: RunResult) -> ApiResult:
     return ApiResult(**asdict(res))
 
 
-@public_router.post("/deployments/{dep_id}/runs/wait", response_model=ApiResult)
+@public_router.post(
+    "/deployments/{dep_id}/runs/wait", response_model=ApiResult, dependencies=[Depends(idempotency.accepts_key)]
+)
 async def api_run_wait(
     dep_id: str,
     body: ApiRunIn,
@@ -746,7 +826,7 @@ async def api_run_wait(
 ) -> ApiResult:
     """Run the published version and return its final state (or its pending interrupts). After 5 minutes it answers
     `status: running`; the result is then read with `GET .../runs/{run_id}`."""
-    h = await _start(request, session, dep_id, body, authorization)
+    h = await _start(request, session, dep_id, body, authorization, keyed=True)
     response.headers.update(AI_HEADER)
     await session.close()  # no connection held while the run works
     return await _result(h)
@@ -810,10 +890,17 @@ async def api_run_stream(
     authorization: str | None = Header(None),
     session: AsyncSession = Depends(get_session),
 ) -> Response:
-    """Run the published version, streaming canonical events (SSE); RUN_FINISHED carries `generated_by`."""
+    """Run the published version, streaming canonical events (SSE); RUN_FINISHED carries `generated_by`. When a
+    safety block or an organisation output guard checks the answer, only the steps and the checked outcome stream
+    (no text, state or tool calls written before the check)."""
     h = await _start(request, session, dep_id, body, authorization)
+    # a safety check covers the answer: what is written before it is checked does not leave (AIQ-02b)
+    guarded = h.workflow is not None and streaming.guarded(h.workflow, h)
+    events = streaming.public_events(
+        request.app.state.runner.subscribe(h.run_id), guarded=guarded, checked=streaming.output_guarded(h)
+    )
     return StreamingResponse(
-        _sse(marked(request.app.state.runner.subscribe(h.run_id))),
+        _sse(marked(events)),
         media_type="text/event-stream",
         headers={**SSE_HEADERS, "x-run-id": h.run_id, "x-thread-id": h.thread_id, **AI_HEADER},
     )
@@ -824,7 +911,12 @@ class FeedbackIn(BaseModel):
     comment: str = Field(default="", max_length=2000)
 
 
-@public_router.post("/deployments/{dep_id}/runs", response_model=ApiResult, status_code=202)
+@public_router.post(
+    "/deployments/{dep_id}/runs",
+    response_model=ApiResult,
+    status_code=202,
+    dependencies=[Depends(idempotency.accepts_key)],
+)
 async def api_run_start(
     dep_id: str,
     body: ApiRunIn,
@@ -835,7 +927,7 @@ async def api_run_start(
 ) -> ApiResult:
     """Start a run of the published version and answer at once (202, `status: running`): read its result later with
     `GET .../runs/{run_id}` (its address is in `Location`), from any server."""
-    h = await _start(request, session, dep_id, body, authorization)
+    h = await _start(request, session, dep_id, body, authorization, keyed=True)
     response.headers["Location"] = api_url(request, "api_run_get", dep_id=dep_id, run_id=h.run_id)
     return ApiResult(run_id=h.run_id, thread_id=h.thread_id, status="running")
 
@@ -978,7 +1070,11 @@ async def api_export_end_user(
     return download(data, "agentcanvas-end-user.json")
 
 
-@public_router.post("/deployments/{dep_id}/threads/{thread_id}/resume", response_model=ApiResult)
+@public_router.post(
+    "/deployments/{dep_id}/threads/{thread_id}/resume",
+    response_model=ApiResult,
+    dependencies=[Depends(idempotency.accepts_key)],
+)
 async def api_resume(
     dep_id: str,
     thread_id: str,
@@ -991,8 +1087,10 @@ async def api_resume(
     """Answer a pending interrupt (approval, input) of a conversation this deployment started (signed in: one of
     your own)."""
     dep, wf = await _caller(request, session, dep_id, authorization)
+    await keyed_call(request, session, dep)
     response.headers.update(AI_HEADER)
-    await own_thread(session, dep, thread_id, bound_end_user(request, dep))
+    thread = await own_thread(session, dep, thread_id, bound_end_user(request, dep))
+    await enduser_limits.check(request, session, dep, thread.end_user)
     note(request, interrupt_id=body.interrupt_id, payload_sha256=payload_hash(body.value))
     iid = await approvers.check_pending(session, thread_id, body.interrupt_id, approvers.CALLER)
     note(request, interrupt_id=iid)  # the pause it answers, also when the caller named none

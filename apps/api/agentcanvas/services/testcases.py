@@ -11,18 +11,20 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agentcanvas.db.models import TestCase
+from agentcanvas.db.models import InterruptTask, TestCase
 from agentcanvas.db.repositories import WorkflowRepo
 from agentcanvas.errors import NotFound
 from agentcanvas.ids import new_id
 from agentcanvas.ir.models import Workflow
 from agentcanvas.runtime.admission import Priority
+from agentcanvas.services.sample_outcome import Outcome, follow
 
 CASE_TIMEOUT_S = 120.0
 CONCURRENCY = 4
@@ -44,6 +46,7 @@ class CaseResult(BaseModel):
     duration_ms: int = 0
     status: str | None = None  # actual final status
     route: list[str] = Field(default_factory=list)  # actual steps, in order
+    outcome: Outcome | None = Field(default=None, description="what it would really do, when asked for (`outcome`)")
 
 
 def check(expect: Expect, status: str, error: str | None, output: dict[str, Any], route: list[str]) -> list[str]:
@@ -52,9 +55,9 @@ def check(expect: Expect, status: str, error: str | None, output: dict[str, Any]
         failures.append(f"status: expected {expect.status}, got {status}" + (f" ({error})" if error else ""))
     for name, want in expect.channels.items():
         if name not in output:
-            failures.append(f"channel '{name}': expected {want!r}, but the run did not produce it")
+            failures.append(f"data field '{name}': expected {want!r}, but the run did not produce it")
         elif output[name] != want:
-            failures.append(f"channel '{name}': expected {want!r}, got {output[name]!r}")
+            failures.append(f"data field '{name}': expected {want!r}, got {output[name]!r}")
     if expect.route is not None:
         missing = [n for n in expect.route if n not in route]
         extra = [n for n in route if n not in expect.route]
@@ -124,11 +127,19 @@ class TestCaseService:
         user_id: str | None = None,
         record: bool = True,
         priority: Priority | None = None,
+        unattended: bool = False,
+        outcome: bool = False,
+        version_id: str | None = None,
+        code_commit: str | None = None,
     ) -> list[CaseResult]:
         """Run the cases against `wf` (the draft or a version); stores each result on its case when `record`.
 
         `context_for(case.context)` builds the run context (identity fields come from the caller, not the case).
-        `priority`: in the run queue (default low: test runs wait behind people's)."""
+        `priority`: in the run queue (default low: test runs wait behind people's). `unattended`: a check started them
+        (a publish), so nobody answers the ones that stopped at a person's step: their questions leave the Inbox.
+        `outcome`: also follow each case past its approvals and say what it would send (services/sample_outcome.py);
+        never stored on the case. `version_id`: the version `wf` is of (its runs load the workspace files it was made
+        with); `code_commit`: the commit whose files they load, for what is about to become a version."""
         gate = asyncio.Semaphore(CONCURRENCY)
 
         async def one(case: TestCase) -> CaseResult:
@@ -137,15 +148,27 @@ class TestCaseService:
             except Exception as exc:  # noqa: BLE001 - e.g. a required context field the case lacks
                 return CaseResult(id=case.id, name=case.name, passed=False, failures=[f"context: {exc}"])
             async with gate:
-                return await run_case(runner, wf, case, context, user_id, priority)
+                return await run_case(runner, wf, case, context, user_id, priority, outcome, version_id, code_commit)
 
         await self.s.commit()  # a case can run for minutes: hold no connection meanwhile (the next query reopens one)
         results = list(await asyncio.gather(*(one(c) for c in cases)))
+        if unattended:
+            await withdraw_questions(self.s, [res.thread_id for res in results if res.thread_id])
+            await self.s.commit()
         if record:
             for case, res in zip(cases, results, strict=True):
-                case.last_result = res.model_dump(mode="json")
+                case.last_result = res.model_dump(mode="json", exclude={"outcome"})
             await self.s.commit()
         return results
+
+
+async def withdraw_questions(s: AsyncSession, thread_ids: list[str]) -> None:
+    """The questions of runs nobody will answer (a publish's tests, an experiment's) leave the Inbox."""
+    await s.execute(
+        update(InterruptTask)
+        .where(InterruptTask.thread_id.in_(thread_ids), InterruptTask.status == "pending")
+        .values(status="cancelled", decided_at=datetime.now(UTC), noticed="quiet")
+    )
 
 
 async def run_case(
@@ -155,6 +178,9 @@ async def run_case(
     context: dict[str, Any],
     user_id: str | None,
     priority: Priority | None = None,
+    outcome: bool = False,
+    version_id: str | None = None,
+    code_commit: str | None = None,
 ) -> CaseResult:
     res = CaseResult(id=case.id, name=case.name, passed=False)
     started = time.perf_counter()
@@ -171,6 +197,8 @@ async def run_case(
             user_id=user_id,
             origin="test",
             priority=priority,
+            version_id=version_id,
+            code_commit=code_commit,
         )
     except Exception as exc:  # noqa: BLE001 - reported on the case
         res.failures = [f"could not start: {exc}"]
@@ -192,4 +220,8 @@ async def run_case(
     res.status = status
     res.failures = check(Expect.model_validate(case.expect), status, error, output, res.route)
     res.passed = not res.failures
+    if outcome and status != "error":
+        res.outcome = await follow(
+            runner, wf, case, handle.events, handle.thread_id, user_id, CASE_TIMEOUT_S, version_id, code_commit
+        )
     return res

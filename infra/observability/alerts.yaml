@@ -47,6 +47,14 @@ groups:
         annotations:
           summary: "Online evaluator {{ $labels.evaluator }} drifted ({{ $labels.kind }}) on deployment {{ $labels.deployment }}"
           runbook: docs/user-guide/operations.md#runbooks
+      - alert: AgentCanvasOnlineScoringBehind
+        # finished runs wait to be scored by online evaluators (AIQ-08a): no worker runs, or judges are too slow
+        expr: max(agentcanvas_online_scoring_oldest_seconds) > 1800
+        for: 15m
+        labels: { severity: ticket }
+        annotations:
+          summary: Deployment runs have waited over 30 minutes to be scored by online evaluators (see the backlog gauge)
+          runbook: docs/user-guide/operations.md#runbooks
       - alert: AgentCanvasCostAlert
         # a workflow's spending reached a share of its day or month budget (S26); the app lists the alert too
         expr: sum by (period) (increase(agentcanvas_cost_alerts_total[15m])) > 0
@@ -100,9 +108,32 @@ groups:
         annotations:
           summary: Runs wait more than 2 minutes for a slot in the run queue, or give up waiting
           runbook: docs/user-guide/operations.md#runbooks
+      - alert: AgentCanvasSandboxSaturated
+        # workspace code (AGENTCANVAS_SCRIPT_EXECUTION=remote) waits for a free sandbox: each replica runs one call at
+        # a time, and a call gives up after 60 s; too few replicas, sandbox.autoscaling at its maxReplicas, or scripts
+        # that run close to their time limit
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(agentcanvas_sandbox_wait_seconds_bucket[15m]))) > 10
+          or sum(increase(agentcanvas_sandbox_busy_total[15m])) > 0
+        for: 10m
+        labels: { severity: ticket }
+        annotations:
+          summary: Calls of workspace code wait more than 10 s for a free sandbox (p95), or give up waiting
+          runbook: docs/user-guide/operations.md#runbooks
+      - alert: AgentCanvasRunStuck
+        # a run still going more than a minute past its time limit plus the close timeout: the time limit stops runs
+        # (their budget's, else AGENTCANVAS_MAX_RUN_SECONDS), so this one is stuck saving or in a framework call that
+        # ignores cancellation, and holds its conversation and a slot of the run queue
+        expr: max by (instance) (agentcanvas_runs_overdue) > 0
+        for: 10m
+        labels: { severity: ticket }
+        annotations:
+          summary: "A run is still going well past its time limit on {{ $labels.instance }} (agentcanvas_oldest_run_seconds says how long)"
+          runbook: docs/user-guide/operations.md#runbooks
       - alert: AgentCanvasAuditForwardingFailing
-        # a SIEM destination (webhook, Splunk, Matura) refuses or does not answer: entries wait in the outbox and are
-        # retried with a growing delay, and given up on (dead) after AGENTCANVAS_AUDIT_FORWARD_MAX_ATTEMPTS
+        # a SIEM destination (webhook, Splunk, Matura, syslog, Sentinel, Datadog, S3) refuses or does not answer:
+        # entries wait in the outbox and are retried with a growing delay, and given up on (dead) after
+        # AGENTCANVAS_AUDIT_FORWARD_MAX_ATTEMPTS
         expr: |
           sum by (destination) (increase(agentcanvas_audit_forward_failed_total[15m])) > 0
             unless sum by (destination) (increase(agentcanvas_audit_forwarded_total[15m])) > 0
@@ -121,4 +152,49 @@ groups:
         labels: { severity: ticket }
         annotations:
           summary: "Audit entries for {{ $labels.destination }} were given up on, or pile up undelivered"
+          runbook: docs/user-guide/operations.md#runbooks
+      - alert: AgentCanvasReadReplicaDown
+        # AGENTCANVAS_DATABASE_READ_URL is set and not read: the lists and reports read the database instead, which
+        # carries their load again. The log says why (replica.down)
+        expr: max by (instance) (agentcanvas_read_replica_down) > 0
+        for: 10m
+        labels: { severity: ticket }
+        annotations:
+          summary: "{{ $labels.instance }} does not read the read replica; its reads go to the database"
+          runbook: docs/user-guide/operations.md#runbooks
+      - alert: AgentCanvasReadReplicaBehind
+        # the lists and reports are minutes old: replication is slow or stopped (a slot, the network, a long query)
+        expr: max(agentcanvas_read_replica_lag_seconds) > 300
+        for: 10m
+        labels: { severity: ticket }
+        annotations:
+          summary: "The read replica is {{ $value | humanizeDuration }} behind the database"
+          runbook: docs/user-guide/operations.md#runbooks
+      - alert: AgentCanvasRunCodeMissing
+        # a published version's workspace commit is not in the project's history, so its runs are refused: a workspace
+        # restored from an older backup than the database, or a standby whose bucket lagged behind at the failover.
+        # python -m agentcanvas.ops.verify lists every version it concerns, called or not
+        expr: sum(increase(agentcanvas_run_code_missing_total[15m])) > 0
+        labels: { severity: page }
+        annotations:
+          summary: Runs of a published workflow are refused because its workspace code is missing
+          runbook: docs/user-guide/operations.md#runbooks
+      - alert: AgentCanvasBackupStale
+        # the Helm chart's nightly backup (backup.enabled) has not succeeded for more than a day and a bit: from
+        # kube-state-metrics, which most clusters run (the backup is a Job, not a pod Prometheus scrapes). Compose:
+        # watch the exit code of the cron entry that runs python -m agentcanvas.ops.backup instead
+        expr: time() - max by (namespace, cronjob) (kube_cronjob_status_last_successful_time{cronjob=~".*agentcanvas-backup"}) > 26 * 3600
+        for: 30m
+        labels: { severity: ticket }
+        annotations:
+          summary: "No backup of {{ $labels.namespace }} has succeeded for more than 26 hours"
+          runbook: docs/user-guide/operations.md#runbooks
+      - alert: AgentCanvasBackupFailed
+        # a backup Job (nightly or pre-upgrade) failed: its pod's log says which step (pg_dump, the workspaces, the
+        # target) and why
+        expr: max by (namespace, job_name) (kube_job_status_failed{job_name=~".*agentcanvas-(backup|predump)-.*"}) > 0
+        for: 5m
+        labels: { severity: ticket }
+        annotations:
+          summary: "The backup Job {{ $labels.job_name }} failed"
           runbook: docs/user-guide/operations.md#runbooks

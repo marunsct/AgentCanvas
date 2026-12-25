@@ -10,11 +10,14 @@ const item = (id: string) => ({
 const decisions: string[] = [];
 let listed: Record<string, unknown>[] | null = null;
 let withdrawn: Record<string, unknown>[] = [];
+let releases: Record<string, unknown>[] = [];
 vi.mock("../api/client", () => ({
   ApiError: class extends Error {},
   apiFetch: vi.fn(async (path: string) => {
+    if (path === "/inbox/notices") return { mail: true, organisation: ["email"], mine: false, address: "a@example.com", may_set_organisation: false };
     if (path === "/inbox") return listed ?? [item("a"), item("b")];
     if (path.startsWith("/inbox?status=withdrawn")) return withdrawn;
+    if (path.startsWith("/release-requests")) return releases;
     if (path.startsWith("/runs/")) {
       decisions.push(path);
       return { cancelled: true, pending: false };
@@ -56,6 +59,19 @@ describe("Inbox", () => {
       expect((await screen.findByTestId("inbox-deciders")).textContent).toBe("Decided by: admin role; group Finance");
       expect(screen.getByTestId("inbox-why-not").textContent).toContain("may be decided only by");
       expect((screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement).disabled).toBe(true);
+    } finally {
+      listed = null;
+    }
+  });
+
+  it("says when a test waits: deciding it sends nothing", async () => {
+    listed = [{ ...item("p"), preview: true }, item("q")];
+    try {
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false, refetchInterval: false } } });
+      render(<QueryClientProvider client={qc}><MemoryRouter><InboxPage /></MemoryRouter></QueryClientProvider>);
+      const [test, real] = await screen.findAllByTestId("inbox-item");
+      expect(within(test).getByTestId("inbox-preview").textContent).toBe("Test: nothing is sent");
+      expect(within(real).queryByTestId("inbox-preview")).toBeNull();
     } finally {
       listed = null;
     }
@@ -114,5 +130,28 @@ describe("Inbox", () => {
     render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, refetchInterval: false } } })}>
       <MemoryRouter initialEntries={["/inbox?item=zzz"]}><InboxPage /></MemoryRouter></QueryClientProvider>);
     expect((await screen.findByTestId("inbox-gone")).textContent).toContain("no longer waiting");
+  });
+});
+
+describe("Inbox releases", () => {
+  it("lists the releases waiting for approval, with their evidence, above the runs", async () => {
+    releases = [{
+      id: "rrq_1", workflow_id: "wf_1", workflow_name: "Greeter", semver: "1.2.0", environment: "prod", action: "publish",
+      status: "pending", requested_by_email: "bo@example.com", required_approvals: 1, approvals: [], approver_roles: [],
+      message: "", may_approve: true, may_reject: true, may_withdraw: false, why_not: null,
+      created_at: new Date().toISOString(), expires_at: new Date().toISOString(),
+      evidence: { taken_at: new Date().toISOString(), version: { semver: "1.2.0" }, live: null, diff: { summary: "the first version" },
+        checklist: [], gate: null, red_team: null },
+    }];
+    try {
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false, refetchInterval: false } } });
+      render(<QueryClientProvider client={qc}><MemoryRouter initialEntries={["/inbox?release=rrq_1"]}><InboxPage /></MemoryRouter></QueryClientProvider>);
+      const section = await screen.findByTestId("inbox-releases");
+      expect(section.textContent).toContain("v1.2.0 → prod");
+      expect(within(section).getByTestId("release-evidence").textContent).toContain("Nothing is live in prod yet: the first version");
+      expect(screen.queryByTestId("inbox-release-gone")).toBeNull();
+    } finally {
+      releases = [];
+    }
   });
 });

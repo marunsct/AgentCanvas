@@ -4,12 +4,17 @@ Also the release it runs (Settings > About) and its OpenAPI document, for every 
 
 from __future__ import annotations
 
+from typing import Literal
+from urllib.parse import urlsplit
+
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from agentcanvas import version
+from agentcanvas import licensing, version
 from agentcanvas.adapters import installed_adapters
+from agentcanvas.security import profile
+from agentcanvas.settings import Settings
 
 router = APIRouter(tags=["server"])
 
@@ -21,15 +26,39 @@ class ServerSetting(BaseModel):
     env: str = Field(description="the environment variable an operator sets it with")
 
 
+EDITIONS_PAGE = "https://marunsct.github.io/AgentCanvas/user-guide/editions/"
+
+
 class ReleaseOut(BaseModel):
     version: str = Field(description="the release, e.g. 0.33.0")
     commit: str | None = Field(description="the git commit the server's image was built from, when it was given")
+    edition: Literal["dev", "hosted"] | None = Field(
+        default=None, description="self-hosted (dev) or the hosted, multi-tenant service (AGENTCANVAS_EDITION)"
+    )
+    licence: str = Field(default=licensing.SPDX, description="the licence AgentCanvas itself is under (SPDX id)")
+    licence_url: str | None = Field(
+        default=None, description="where to get a commercial licence, support or evaluation help"
+    )
 
 
 @router.get("/version", response_model=ReleaseOut)
-async def server_version() -> ReleaseOut:
-    """The release and commit this server runs (Settings > About), for any signed-in user: what support asks for."""
-    return ReleaseOut(version=version.VERSION, commit=version.COMMIT)
+async def server_version(request: Request) -> ReleaseOut:
+    """The release and commit this server runs (Settings > About), for any signed-in user: what support asks for,
+    with the edition and where to get a licence."""
+    s = request.app.state.settings
+    return ReleaseOut(
+        version=version.VERSION, commit=version.COMMIT, edition=s.edition,
+        licence_url=_web_address(s.licence_contact_url) or EDITIONS_PAGE,
+    )  # fmt: skip
+
+
+def _web_address(url: str) -> str | None:
+    """An operator's link if it is a web address (https, or mailto:); anything else is not shown."""
+    url = url.strip()
+    if url.startswith("mailto:") and "@" in url and len(url) <= 320:
+        return url
+    parts = urlsplit(url)
+    return url if parts.scheme == "https" and parts.hostname and not parts.username else None
 
 
 @router.get("/openapi.json", include_in_schema=False)
@@ -48,6 +77,15 @@ def _mb(n: float) -> str:
     return "no limit" if n == 0 else f"{n:g} MB"
 
 
+def _second_factor(s: Settings) -> str:
+    if s.oidc_required_acr or s.oidc_required_amr:
+        listed = ", ".join([*s.oidc_required_acr, *s.oidc_required_amr])
+        return f"every sign-in must show one of: {listed}"
+    if s.identity_provider_mfa:
+        return "enforced by the identity provider, as the operator states (AGENTCANVAS_IDENTITY_PROVIDER_MFA)"
+    return "not required by the server (an organisation may require it)"
+
+
 @router.get("/server/settings", response_model=list[ServerSetting])
 async def server_settings(request: Request) -> list[ServerSetting]:
     """The effective server settings an admin may want to know (never a secret's value)."""
@@ -61,15 +99,36 @@ async def server_settings(request: Request) -> list[ServerSetting]:
     )  # fmt: skip
     rows = [
         ("Server", "Environment", s.env, "AGENTCANVAS_ENV"),
+        ("Server", "Security profile", profile.describe(s), "AGENTCANVAS_PROFILE"),
         ("Server", "Edition", s.edition, "AGENTCANVAS_EDITION"),
         ("Server", "Database", database, "DATABASE_URL"),
         (
             "Sign-in",
             "Sign-in",
-            {"dev": "none (development)", "oidc": "OpenID Connect", "matura": "Matura"}[s.auth_mode],
+            {"dev": "none (development)", "oidc": "OpenID Connect", "matura": "Matura", "saml": "SAML 2.0"}[
+                s.auth_mode
+            ],
             "AGENTCANVAS_AUTH_MODE",
         ),
-        ("Sign-in", "Identity provider", s.oidc_issuer or "none", "AGENTCANVAS_OIDC_ISSUER"),
+        ("Sign-in", "Identity provider", s.oidc_issuer or "none", "AGENTCANVAS_OIDC_ISSUER")
+        if s.auth_mode != "saml"
+        else (
+            "Sign-in",
+            "Identity provider",
+            s.saml_idp_metadata_url or s.saml_idp_metadata_file or "none",
+            "AGENTCANVAS_SAML_IDP_METADATA_URL",
+        ),
+        (
+            "Sign-in",
+            "Web sessions",
+            "kept by the server (HttpOnly cookie), ending after "
+            + (f"{s.session_idle_minutes} minutes without use" if s.session_idle_minutes else "no idle time")
+            + (f" and at most {s.session_max_hours} hours" if s.session_max_hours else "")
+            if s.session_mode == "cookie"
+            else "tokens kept by the browser",
+            "AGENTCANVAS_SESSION_MODE",
+        ),
+        ("Sign-in", "Second factor", _second_factor(s), "AGENTCANVAS_OIDC_REQUIRED_AMR"),
         ("Workspace code", "Where it runs", s.script_execution, "AGENTCANVAS_SCRIPT_EXECUTION"),
         ("Workspace code", "Network allow-lists", egress, "AGENTCANVAS_EGRESS_PROXY"),
         (
@@ -85,6 +144,18 @@ async def server_settings(request: Request) -> list[ServerSetting]:
                 a.manifest.label if getattr(a, "manifest", None) else a.id for a in installed_adapters().values()
             ),
             "AGENTCANVAS_ADAPTERS",
+        ),
+        (
+            "Git",
+            "GitHub App",
+            (
+                f"App {s.github_app_id} on {s.github_app_host or 'github.com'}"
+                + (" (not offered in the hosted edition)" if s.edition == "hosted" else "")
+                + (f", for {len(s.github_app_orgs)} organisation(s)" if s.github_app_orgs else "")
+            )
+            if s.github_app_id and s.github_app_private_key
+            else "none (links use tokens)",
+            "AGENTCANVAS_GITHUB_APP_ID",
         ),
         (
             "Limits",

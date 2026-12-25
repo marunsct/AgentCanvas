@@ -81,8 +81,12 @@ def test_gaps_found_by_the_gallery_templates():
     assert any("'sql' comes from 'write_query'" in t for t in oa)
     assert not [g for g in bridges.gaps(template("sql_helper"), "wayflow") if g.blocks]
     wayflow = [g.text for g in bridges.gaps(template("meeting_notes"), "wayflow") if g.blocks]
-    assert wayflow == ["'hand_over' writes text into the list field 'messages'; WayFlow expects a list there."]
-    assert not [g for g in bridges.gaps(template("meeting_notes"), "langgraph") if g.blocks]
+    assert "'hand_over' writes text into the list field 'messages'; WayFlow expects a list there." in wayflow
+    assert any("'send_follow_up' (action.email) runs inside AgentCanvas" in t for t in wayflow)  # HELP-9: it sends
+    # what blocks a LangGraph bridge is only the approval and the send after it (HELP-9), not the list field
+    blocking = [g.text for g in bridges.gaps(template("meeting_notes"), "langgraph") if g.blocks]
+    gate = ("approved_gate", "review_follow_up", "send_follow_up")
+    assert blocking and all(any(s in t for s in gate) for t in blocking), blocking
 
 
 def test_tool_steps_read_the_state_their_settings_use():

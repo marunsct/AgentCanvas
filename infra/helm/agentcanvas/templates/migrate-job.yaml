@@ -1,4 +1,5 @@
-{{- if .Values.migrations.enabled }}
+{{- /* not with restore.enabled: the restore Job migrates once the backup is back (restore-job.yaml) */}}
+{{- if and .Values.migrations.enabled (not .Values.restore.enabled) }}
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -22,6 +23,7 @@ spec:
     spec:
       restartPolicy: Never
       automountServiceAccountToken: false
+      enableServiceLinks: false   # no <SERVICE>_PORT variables (see api.yaml)
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets: {{ toYaml . | nindent 8 }}
       {{- end }}

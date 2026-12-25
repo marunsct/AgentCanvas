@@ -11,6 +11,7 @@ import { stopCopilotStream, useCopilot } from "../copilot/copilot";
 import { Inspector } from "../inspector/Inspector";
 import { ProblemsPanel } from "../problems/ProblemsPanel";
 import { TestsPanel } from "../release/TestsPanel";
+import { PUBLISH_TABS, PublishDrawer } from "../release/PublishDrawer";
 import { VersionsPanel } from "../release/VersionsPanel";
 import { ExplainView } from "../run/ExplainView";
 import { RunPanel } from "../run/RunPanel";
@@ -31,17 +32,66 @@ import { HelpDrawer, useFirstVisitHelp } from "../help/HelpDrawer";
 import { useEditor } from "./store";
 import { recallView } from "./viewMemory";
 import { projectRole, useCan, useMe } from "../api/session";
-import { type DockTab, useUi } from "./ui";
+import { type DockTab, type PublishTab, useUi } from "./ui";
 import { SIMPLE_DOCK, SIMPLE_TABS } from "./simple";
 import { PersonMenu } from "../app/AppShell";
+import { TabList, TabPanel } from "./Tabs";
 
 type Tab = "inspect" | "copilot" | "run" | "tests" | "versions" | "code";
+// one word per idea: Run (try it now), Test cases (saved inputs and checks), Run history (past runs)
+const SIDE_TABS: Record<Tab, string> = { inspect: "Inspector", copilot: "Copilot", run: "Run", tests: "Test cases", versions: "Versions", code: "Code" };
+const DOCK_TABS: Record<DockTab, string> = { problems: "Problems", timeline: "Timeline", explain: "Explain", runs: "Run history" };
 
-/** The topbar's save state: "Saving…", "Saved", or "Not saved" with the reason after the server refused an edit. */
-export function SaveState({ saving, unsaved }: { saving: boolean; unsaved: string | null }) {
+/** The topbar's save state: "Saving…", "Saved", "Not saved — retrying" while the server cannot be reached, or "Not
+ * saved" with the reason after the server refused an edit. */
+export function SaveState({ saving, unsaved, retrying = null }: { saving: boolean; unsaved: string | null; retrying?: string | null }) {
+  if (retrying) return <span className="save-state unsaved" title={retrying} data-testid="save-state" role="status">Not saved — retrying</span>;
   if (saving) return <span className="save-state saving">Saving…</span>;
   if (unsaved) return <span className="save-state unsaved" title={unsaved} data-testid="save-state">Not saved</span>;
   return <span className="save-state" data-testid="save-state">Saved</span>;
+}
+
+/** Undo and Redo, off when there is nothing to undo or redo (or the person cannot edit). */
+export function HistoryButtons({ canBuild }: { canBuild: boolean }) {
+  // an edit still being saved can be undone too: the press waits for the save (its step joins the stack then)
+  const canUndo = useEditor((s) => s.undoStack.length > 0 || s.pending.length > 0 || s.inflight);
+  const canRedo = useEditor((s) => s.redoStack.length > 0);
+  return (
+    <div className="toolbar-group" role="group" aria-label="History">
+      <button type="button" onClick={() => useEditor.getState().undo()} title="Undo (Ctrl/⌘+Z)" aria-label="Undo"
+        disabled={!canBuild || !canUndo}>↶</button>
+      <button type="button" onClick={() => useEditor.getState().redo()} title="Redo (Ctrl/⌘+Shift+Z)" aria-label="Redo"
+        disabled={!canBuild || !canRedo}>↷</button>
+    </div>
+  );
+}
+
+/** The editor bar's last group: Help, ✦ Copilot, ▶ Test, Publish and the person's menu. It never scrolls out of sight
+ * on a narrow window, and has one primary button: ▶ Test, the first thing to do. `onTab` shows a side tab (and
+ * closes the Publish drawer that lies over it). */
+export function EditorActions({ onTab: show }: { onTab: (tab: "copilot" | "run") => void }) {
+  const publishOpen = useUi((s) => s.publish !== null);
+  const onTab = (tab: "copilot" | "run") => { useUi.getState().setPublish(null); show(tab); };
+  return (
+    <div className="topbar-actions" data-testid="topbar-actions">
+      <button type="button" onClick={() => useUi.getState().setHelp(!useUi.getState().help)} data-testid="help-button"
+        aria-label="Help" title="Help: a short guide for beginners (what the blocks, dots and arrows mean)">❓</button>
+      <button type="button" onClick={() => onTab("copilot")} data-testid="copilot-button"
+        title="Chat with the AI Copilot: describe a workflow, ask questions, get changes to review">✦ Copilot</button>
+      <button type="button" className="primary" onClick={() => onTab("run")}>▶ Test</button>
+      <button type="button" className={`publish-button${publishOpen ? " active" : ""}`} data-testid="publish-button" aria-haspopup="dialog"
+        aria-expanded={publishOpen} onClick={() => useUi.getState().setPublish(publishOpen ? null : "api")}
+        title="Publish behind an API, share as a chat page or widget, add triggers and schedules, send results, export">Publish</button>
+      <PersonMenu />
+    </div>
+  );
+}
+
+/** The side tab an address asks for: what the go-live page sends people here to do ("?side=tests", or a step's
+ * settings with "?node=n_send"). */
+export function linkedSide(params: URLSearchParams): "run" | "tests" | "inspect" | null {
+  const side = params.get("side");
+  return side === "run" || side === "tests" ? side : params.get("node") ? "inspect" : null;
 }
 
 export function EditorPage() {
@@ -53,7 +103,11 @@ export function EditorPage() {
   const notice = useEditor((s) => s.notice);
   const saving = useEditor((s) => s.pending.length > 0 || s.inflight);
   const unsaved = useEditor((s) => s.unsaved);
-  const [tab, setTab] = useState<Tab>("inspect");
+  const retrying = useEditor((s) => s.retrying);
+  const [tab, setSideTab] = useState<Tab>("inspect");
+  // the Publish drawer lies over the side panel: whatever shows a side tab (▶ Test, ✦ Copilot, the palette) closes it,
+  // or the press seemed to do nothing
+  const setTab = (t: Tab) => { useUi.getState().setPublish(null); setSideTab(t); };
   const [error, setError] = useState<string | null>(null);
   const nodeTypes = useNodeTypes();
   const dock = useUi((s) => s.dock);
@@ -63,7 +117,7 @@ export function EditorPage() {
 /* oxlint-disable react-hooks/exhaustive-deps -- only switching to simple mode moves the open tab and dock */
   useEffect(() => {  // Simple mode hides some panels: leave them for one it shows
     if (!simple) return;
-    if (!SIMPLE_TABS.has(tab)) setTab("inspect");
+    if (!SIMPLE_TABS.has(tab)) setSideTab("inspect");
     if (!SIMPLE_DOCK.has(dock)) setDock("problems");
   }, [simple]);
 /* oxlint-enable react-hooks/exhaustive-deps */
@@ -71,9 +125,11 @@ export function EditorPage() {
   const pendingDecisions = inbox.data?.length ?? 0;
   useFirstVisitHelp();
   const copilotRequest = useCopilot((s) => s.request);
-  useEffect(() => { if (copilotRequest) setTab("copilot"); }, [copilotRequest]);
+  useEffect(() => { if (copilotRequest) { useUi.getState().setPublish(null); setSideTab("copilot"); } }, [copilotRequest]);
+  const sideRequest = useUi((s) => s.side);
+  useEffect(() => { if (sideRequest) setSideTab(sideRequest.tab); }, [sideRequest]);
 
-  useEffect(() => () => { stopStreaming(); stopCopilotStream(); }, []); // leaving the editor: stop reading streams
+  useEffect(() => () => { stopStreaming(); stopCopilotStream(); useUi.getState().setPublish(null); }, []); // leaving the editor: stop reading streams
   usePresenceChannel(id); // G-4: tell the others this workflow is open here, and hear who else has it
 
 /* oxlint-disable react-hooks/exhaustive-deps -- runs when the workflow id changes, not on every search-param change */
@@ -85,10 +141,11 @@ export function EditorPage() {
     stopCopilotStream();
     useEditor.getState().reset();
     useUi.getState().setDiff(null); // the last workflow's version comparison coloured this one's nodes
+    useUi.getState().setPublish(null); // its Publish drawer held the last workflow's key and checklist
     useRun.getState().setThread(null);
     useRun.setState({ runId: null, running: false });
     useCopilot.setState({ workflowId: null, conversation: null, ghost: null, error: null, busy: false, live: null });
-    const sel = recallView(id)?.selected; // back from the Workspace: the block you had selected (S17)
+    const sel = params.get("node") ?? recallView(id)?.selected; // "?node=n_send": a step to look at; else back from the Workspace: the block you had selected (S17)
     useEditor.getState().load(id)
       .then(() => {
         if (!current) return;
@@ -96,6 +153,10 @@ export function EditorPage() {
         if (sel && (st.wf?.nodes.some((n) => n.id === sel) || st.wf?.resources.some((r) => r.id === sel))) st.select(sel);
       })
       .catch((e: Error) => { if (current) setError(e.message); });
+    const publish = params.get("publish") as PublishTab | null; // "?publish=triggers": a link into the Publish drawer
+    if (publish && PUBLISH_TABS.includes(publish)) useUi.getState().setPublish(publish);
+    const side = linkedSide(params);
+    if (side) setSideTab(side);
     const thread = params.get("thread");  // "open this run's timeline", e.g. from an experiment's results
     if (thread) {
       useRun.getState().setThread(thread);
@@ -130,7 +191,7 @@ export function EditorPage() {
   }, []);
 
   if (error) return <div className="page"><p className="error-text">Could not load workflow: {error}</p><Link to="/">Back</Link></div>;
-  if (nodeTypes.isError) return <div className="page"><QueryStatus q={nodeTypes} what="the widget catalogue" /><Link to="/">Back</Link></div>;
+  if (nodeTypes.isError) return <div className="page"><QueryStatus q={nodeTypes} what="the block catalogue" /><Link to="/">Back</Link></div>;
   if (!wf || !nodeTypes.data) return <div className="page muted" role="status">Loading workflow…</div>;
 
   return (
@@ -139,7 +200,7 @@ export function EditorPage() {
         <Link to="/" className="brand">AgentCanvas</Link>
         <span className="crumb" title={wf.name}>/ {wf.name}</span>
         {canBuild
-          ? <SaveState saving={saving} unsaved={unsaved} />
+          ? <SaveState saving={saving} unsaved={unsaved} retrying={retrying} />
           : <span className="save-state" data-testid="view-only" title={`your role is ${role}`}>View only</span>}
         <FrameworkBadges />
         <PresenceBar />
@@ -161,16 +222,8 @@ export function EditorPage() {
           <button type="button" onClick={() => void useEditor.getState().tidy?.()} title="Auto-layout (ELK)">Tidy</button>
         </div>
         <MoreMenu wfId={wf.id} blast={blast} simple={simple} />
-        <div className="toolbar-group" role="group" aria-label="History">
-          <button type="button" onClick={() => useEditor.getState().undo()} title="Undo (Ctrl/⌘+Z)" aria-label="Undo">↶</button>
-          <button type="button" onClick={() => useEditor.getState().redo()} title="Redo (Ctrl/⌘+Shift+Z)" aria-label="Redo">↷</button>
-        </div>
-        <button type="button" onClick={() => useUi.getState().setHelp(!useUi.getState().help)} data-testid="help-button"
-          title="A short guide for beginners: what the blocks, dots and arrows mean">❓ Help</button>
-        <button type="button" onClick={() => setTab("copilot")} data-testid="copilot-button"
-          title="Chat with the AI Copilot: describe a workflow, ask questions, get changes to review">✦ Copilot</button>
-        <button type="button" className="primary" onClick={() => setTab("run")}>▶ Test</button>
-        <PersonMenu />
+        <HistoryButtons canBuild={canBuild} />
+        <EditorActions onTab={setTab} />
       </header>
       <NewerVersionNotice />
       {notice && (
@@ -186,38 +239,37 @@ export function EditorPage() {
         </ReactFlowProvider>
       </main>
       <aside className="side">
-        <nav className="tabs" role="tablist">
-          {(["inspect", "copilot", "run", "tests", "versions", "code"] as Tab[]).filter((t) => !simple || SIMPLE_TABS.has(t)).map((t) => (
-            <button type="button" role="tab" key={t} aria-selected={tab === t} className={tab === t ? "active" : ""}
-              onClick={() => setTab(t)}>{{ inspect: "Inspector", copilot: "Copilot", run: "Run", tests: "Tests", versions: "Versions", code: "Code" }[t]}</button>
-          ))}
-        </nav>
-        <ErrorBoundary key={tab} label="This panel">
-          {tab === "inspect" && <Inspector />}
-          {tab === "copilot" && <CopilotPanel />}
-          {tab === "run" && <RunPanel />}
-          {tab === "tests" && <TestsPanel />}
-          {tab === "versions" && <VersionsPanel />}
-          {tab === "code" && <CodePanel />}
-        </ErrorBoundary>
+        <TabList prefix="side" label="Panels" value={tab} onChange={setTab}
+          tabs={(["inspect", "copilot", "run", "tests", "versions", "code"] as Tab[]).filter((t) => !simple || SIMPLE_TABS.has(t))
+            .map((t) => ({ id: t, label: SIDE_TABS[t] }))} />
+        <TabPanel prefix="side" id={tab} className="tab-panel">
+          <ErrorBoundary key={tab} label="This panel">
+            {tab === "inspect" && <Inspector />}
+            {tab === "copilot" && <CopilotPanel />}
+            {tab === "run" && <RunPanel />}
+            {tab === "tests" && <TestsPanel />}
+            {tab === "versions" && <VersionsPanel />}
+            {tab === "code" && <CodePanel />}
+          </ErrorBoundary>
+        </TabPanel>
       </aside>
       <footer className="dock">
-        <nav className="tabs dock-tabs" role="tablist">
-          {(["problems", "timeline", "explain", "runs"] as DockTab[]).filter((t) => !simple || SIMPLE_DOCK.has(t)).map((t) => (
-            <button type="button" role="tab" key={t} aria-selected={dock === t} className={dock === t ? "active" : ""}
-              onClick={() => setDock(t)}>{{ problems: "Problems", timeline: "Timeline", explain: "Explain", runs: "History" }[t]}</button>
-          ))}
-        </nav>
-        <ErrorBoundary key={dock} label="This panel">
-          {dock === "problems" && <ProblemsPanel />}
-          {dock === "timeline" && <Timeline />}
-          {dock === "explain" && <ExplainView />}
-          {dock === "runs" && <RunHistory />}
-        </ErrorBoundary>
+        <TabList prefix="dock" label="Run details" className="tabs dock-tabs" value={dock} onChange={setDock}
+          tabs={(["problems", "timeline", "explain", "runs"] as DockTab[]).filter((t) => !simple || SIMPLE_DOCK.has(t))
+            .map((t) => ({ id: t, label: DOCK_TABS[t] }))} />
+        <TabPanel prefix="dock" id={dock} className="tab-panel">
+          <ErrorBoundary key={dock} label="This panel">
+            {dock === "problems" && <ProblemsPanel />}
+            {dock === "timeline" && <Timeline />}
+            {dock === "explain" && <ExplainView />}
+            {dock === "runs" && <RunHistory />}
+          </ErrorBoundary>
+        </TabPanel>
       </footer>
       <CommandPalette onRun={() => setTab("run")} onCopilot={() => setTab("copilot")} />
       <Tutor />
       <HelpDrawer />
+      <PublishDrawer />
     </div>
   );
 }

@@ -158,6 +158,35 @@ async def test_a_crash_is_counted_logged_with_its_request_id_and_masked(app, api
     assert "RuntimeError" in crashed[0]["exception"] and "sk-crash-secret-value" not in crashed[0]["exception"]
 
 
+def test_a_readable_traceback_shows_no_local_values_and_masks_secrets(capsys, monkeypatch):
+    """The console renderer's own traceback (rich) printed every frame's local variables: keys and people's data on
+    the terminal, and minutes of formatting on the event loop when one was a large object."""
+    from agentcanvas.log import configure_logging, get_logger
+    from agentcanvas.services import projects
+
+    monkeypatch.setattr(projects, "CURRENT", type("R", (), {"secrets": {"p": {"API_KEY": "sk-console-secret"}}})())
+    formatted = []
+
+    class Local:
+        def __repr__(self) -> str:
+            formatted.append(1)
+            return "a-local-value"
+
+    def fails() -> None:
+        password, large = "local-" + "password", Local()  # noqa: F841 - what a frame may hold
+        raise RuntimeError("refused sk-console-secret")
+
+    configure_logging(json=False)
+    try:
+        fails()
+    except RuntimeError:
+        get_logger("test_console").exception("it.failed", step="x")
+    out = capsys.readouterr().out
+    assert "it.failed" in out and "Traceback (most recent call last)" in out and "in fails" in out
+    assert "RuntimeError: refused ***" in out and "sk-console-secret" not in out
+    assert "local-password" not in out and "a-local-value" not in out and not formatted
+
+
 def test_library_and_server_logs_are_json_lines_too(capsys, monkeypatch):
     """With JSON logs on (the images), only the app's own lines were JSON: uvicorn's access and error lines and every
     library's warnings went out as plain text, without the request id, and a traceback there kept secrets in clear."""
@@ -175,7 +204,8 @@ def test_library_and_server_logs_are_json_lines_too(capsys, monkeypatch):
     monkeypatch.setattr(projects, "CURRENT", registry)
     try:
         access = logging.getLogger("uvicorn.access")  # as uvicorn's own configuration leaves it
-        access.handlers, access.propagate, access.level = [logging.StreamHandler()], False, logging.INFO
+        access.handlers, access.propagate = [logging.StreamHandler()], False
+        access.setLevel(logging.INFO)  # not `.level =`: a server an earlier test ran may have left it cached as off
         configure_logging(json=True)
         bind_contextvars(request_id="req_lib_1")
         logging.getLogger("uvicorn.access").info('%s - "%s %s HTTP/%s" %d', "10.0.0.1", "GET", "/healthz", "1.1", 200)
@@ -189,7 +219,8 @@ def test_library_and_server_logs_are_json_lines_too(capsys, monkeypatch):
         clear_contextvars()
         for name, (handlers, propagate, level) in saved.items():
             lg = logging.getLogger(name or None)
-            lg.handlers, lg.propagate, lg.level = handlers, propagate, level
+            lg.handlers, lg.propagate = handlers, propagate
+            lg.setLevel(level)
         configure_logging()
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.strip()]
     events = {e["event"]: e for e in lines}
@@ -210,8 +241,11 @@ JOBS = [  # app.state attribute, its round, the job label
     ("cron", "tick", "cron"),
     ("retention", "tick", "retention"),
     ("crawl", "tick", "knowledge_crawl"),
+    ("knowledge_sync", "tick", "knowledge_sync"),
     ("experiments", "tick", "experiments"),
+    ("batches", "tick", "batch_runs"),
     ("online", "report", "online_metrics"),
+    ("incidents", "tick", "incidents"),
     ("secrets", "sync", "secrets"),
     ("notifier", "tick", "notifier"),
     ("digests", "tick", "run_digest"),
@@ -267,3 +301,31 @@ async def test_background_jobs_count_failed_rounds_and_keep_their_last_success(a
     assert seen[1] == (failures + 1, 1.0)  # the failed round was counted and is not a success
     assert seen[2][0] == failures + 1 and (seen[2][1] or 0) >= started  # the next round finished
     assert value("agentcanvas_job_failures_total") == failures + 1
+
+
+def test_an_environments_own_secret_values_are_masked_in_log_lines(monkeypatch):
+    """DEV-2: a value set for one environment only is masked like a project secret."""
+    from agentcanvas.log import hide_secret_values
+    from agentcanvas.services import projects
+
+    registry = type("R", (), {"secrets": {}, "environment_secrets": {"p": {"staging": {"KEY": "sk-staging-only"}}}})()
+    monkeypatch.setattr(projects, "CURRENT", registry)
+    out = hide_secret_values(None, "info", {"event": "called with sk-staging-only"})
+    assert "sk-staging-only" not in out["event"], out
+
+
+def test_a_logger_already_used_follows_a_new_logging_configuration():
+    """Loggers are cached on first use with the processors of that moment: after a second `configure_logging` (another
+    app in the process) they went on with the old ones, and `capture_logs` saw nothing of what they logged."""
+    from structlog.testing import capture_logs
+
+    from agentcanvas.log import configure_logging, get_logger
+
+    log = get_logger("used")
+    configure_logging()
+    log = log.bind()  # what the first call of a cached logger keeps
+    log.warning("before")
+    configure_logging()
+    with capture_logs() as logs:
+        log.warning("after")
+    assert [e["event"] for e in logs] == ["after"]

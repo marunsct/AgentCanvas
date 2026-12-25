@@ -27,6 +27,7 @@ def _priced(monkeypatch) -> None:
     monkeypatch.setattr(info, "price_in_per_mtok", 1000.0)
     monkeypatch.setattr(info, "price_out_per_mtok", 1000.0)
     monkeypatch.setattr(nodes, "init_chat_model", lambda *a, **kw: Slow())
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")  # its key is set: the model is faked
 
 
 def _plain_chain() -> dict[str, Any]:

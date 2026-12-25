@@ -109,6 +109,8 @@ async def test_usage_is_counted_once_for_the_model_that_answered():
     await gateway(Down(), Counting()).ainvoke("hi", config={"callbacks": [usage]})
     records = usage.drain()
     spent = [r for r in records if r["input_tokens"]]
+    took = spent[0].pop("latency_ms")  # how long the call took (AIQ-06b: routing by speed)
+    assert isinstance(took, int) and took >= 0
     assert spent == [{"canvas_node_id": None, "model": "test:m1", "input_tokens": 10, "output_tokens": 5}]
     notes = [r for r in records if not r["input_tokens"]]
     assert notes[0]["failed"][0]["model"] == "test:m0" and notes[0]["cached"] is False
@@ -273,7 +275,7 @@ def demo_backups(monkeypatch):
 @pytest.mark.parametrize("framework", ["langchain", "openai_agents"])
 async def test_a_provider_outage_fails_over(app, api_client, demo_backups, framework):
     """S26 exit: a provider outage fails over (on the canvas's own framework and on the SDK)."""
-    res = Resources(secrets={"OPENAI_API_KEY": "k"})
+    res = Resources(secrets={"OPENAI_API_KEY": "k", "ANTHROPIC_API_KEY": "k"})
     app.state.resources_factory = lambda thread_id, wf: res
     config = {"model": "openai:gpt-5-mini", "base_url": DOWN, "api_key": {"$secret": "OPENAI_API_KEY"}, "timeout": 5,
               "fallbacks": ["anthropic:claude-haiku-4-5"]}  # fmt: skip

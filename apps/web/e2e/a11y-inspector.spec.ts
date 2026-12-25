@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures";
+import { expect, test, fromTemplate } from "./fixtures";
 
 // Every control in the inspector can be reached with the keyboard and has a name a screen reader can read.
 
@@ -18,7 +18,7 @@ function nameless(root: Element): string[] {
 
 test("the inspector's controls have names and can be focused, for several kinds of block", async ({ page }) => {
   await page.goto("/");
-  await page.getByTestId("template-support_triage").click();
+  await fromTemplate(page, "support_triage");
   await expect(page.getByTestId("node-classify")).toBeVisible();
   const problems: string[] = [];
   let inspected = 0;

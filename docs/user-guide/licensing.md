@@ -57,6 +57,10 @@ For a commercial licence, or any other arrangement, open an issue titled "Commer
 [GitHub](https://github.com/marunsct/AgentCanvas/issues), or contact the maintainer through
 [their GitHub profile](https://github.com/marunsct).
 
+[Editions and support](editions.md) shows what each edition includes and its support tiers, and
+[Evaluate AgentCanvas](evaluate.md) is a path for an evaluation. A server's **Settings › About › Get a licence** goes
+where its operator points it (`AGENTCANVAS_LICENCE_CONTACT_URL`), or to the Editions page.
+
 ## Contributing
 
 Contributions are welcome under the terms in

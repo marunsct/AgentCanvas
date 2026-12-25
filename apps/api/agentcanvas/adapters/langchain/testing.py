@@ -250,6 +250,7 @@ class DemoResources(Resources):
         super().__init__(**kw)
         # one per resource: usage is attributed to the right catalog model, replies to the right resource
         self._demos: dict[str, DemoChatModel] = {}
+        self.preview_actions = True  # steps that act say what they would send; nothing leaves a demo
 
     def model(self, name: str, config: dict[str, Any]) -> BaseChatModel:
         if name in self._overrides:

@@ -23,6 +23,8 @@
       "values": {
         "type": "object",
         "title": "Values",
+        "format": "key_values",
+        "description": "Each data field to fill and its value: text, which may name other data fields, e.g. {{ state.customer }}.",
         "minProperties": 1,
         "additionalProperties": {
           "type": "string",

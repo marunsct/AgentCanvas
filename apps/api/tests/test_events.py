@@ -318,16 +318,16 @@ async def test_a_run_that_starts_itself_through_its_events_stops(app, api_client
     node = {"id": "n_t", "type": "core.script", "name": "tick", "config": {"import_path": "scripts.tick:run"}}
     wf = await make_wf(api_client, linear("Echoer", [node], ["out"]))
     await api_client.post(f"/v1/workflows/{wf}/runs/stream", json={})
-    for _ in range(100):  # without a limit this goes on for ever: look at the first 20 runs at most
-        await asyncio.sleep(0.05)
+    refused: list[dict] = []
+    for _ in range(600):  # between two levels no run is going: only the refused event says that the chain has ended
         handles = [h for h in app.state.runner.handles.values() if h.workflow_id == wf]
-        if len(handles) > 20 or (all(h.done.is_set() for h in handles) and len(handles) > 1):
+        ticks = [e for e in (await api_client.get(f"{P}/events")).json() if e["type"] == "echo.tick"]
+        refused = [e for e in ticks if e["status"] == "error"]
+        if refused or len(handles) > 20:  # without a limit it goes on for ever: look at the first 20 runs at most
             break
-    await asyncio.sleep(0.3)
-    handles = [h for h in app.state.runner.handles.values() if h.workflow_id == wf]
+        await asyncio.sleep(0.05)
     assert len(handles) == 6  # the first run + 5 levels of runs started by its events
-    ticks = [e for e in (await api_client.get(f"{P}/events")).json() if e["type"] == "echo.tick"]
-    assert any(e["status"] == "error" and "levels deep" in (e["results"][0]["error"] or "") for e in ticks)
+    assert any("levels deep" in (e["results"][0]["error"] or "") for e in refused)
 
 
 PAYMENTS = """from agentcanvas.sdk import on

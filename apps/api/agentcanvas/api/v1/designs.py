@@ -20,6 +20,7 @@ from agentcanvas.designs.export import all_export_problems, export_zip
 from agentcanvas.errors import InvalidInput, NotFound
 from agentcanvas.ir.models import Node, Workflow
 from agentcanvas.services.workflows import WorkflowService
+from agentcanvas.workspace import remote
 
 router = APIRouter(tags=["workflows"])
 
@@ -89,12 +90,15 @@ class AgentCodeOut(BaseModel):
 async def agent_code(
     wf_id: str, node_id: str, request: Request, framework: str | None = None, svc: WorkflowService = Depends(service)
 ) -> AgentCodeOut:
-    """An Agent block as a native agent for `framework` (default: the block's engine): the code that runs."""
+    """An Agent block as a native agent for `framework` (default: the block's engine): the code that runs, with the
+    project's model where the block's model follows it (as the export)."""
     view = await svc.get(wf_id)
-    wf = view.workflow
-    node, fw = _agent(wf, node_id, framework)
+    node, fw = _agent(view.workflow, node_id, framework)
+    wf = await svc.for_export(view.workflow, view.row.project_id)
+    node = wf.node(node.id) or node
     design = designs.design_for(wf, node)
     if fw == managed.ID:
+        await remote.fresh(view.row.project_id)
         workspace = request.app.state.projects.workspace(view.row.project_id).root
         return AgentCodeOut(
             framework=fw, label=managed.PLATFORM.label, code=_agent_file(design, workspace, wf.id),
@@ -120,9 +124,11 @@ async def agent_code_file(
     wf_id: str, node_id: str, request: Request, framework: str | None = None, svc: WorkflowService = Depends(service)
 ) -> str:
     view = await svc.get(wf_id)
-    wf = view.workflow
-    node, fw = _agent(wf, node_id, framework)
+    node, fw = _agent(view.workflow, node_id, framework)
+    wf = await svc.for_export(view.workflow, view.row.project_id)  # the project's model, where a block follows it
+    node = wf.node(node.id) or node
     if fw == managed.ID:  # the agent file, as `ant apply` reads it
+        await remote.fresh(view.row.project_id)
         workspace = request.app.state.projects.workspace(view.row.project_id).root
         return _agent_file(designs.design_for(wf, node), workspace, wf.id)
     return designs.generate(fw, designs.design_for(wf, node))
@@ -136,13 +142,16 @@ async def agent_export(
     Managed Agents, the files `ant apply` reads with a session runner, `make doctor` and tests (G-12)."""
     view = await svc.get(wf_id)
     node, fw = _agent(view.workflow, node_id, framework)
+    await remote.fresh(view.row.project_id)
     workspace = request.app.state.projects.workspace(view.row.project_id).root
+    wf = await svc.for_export(view.workflow, view.row.project_id)  # business apps as web API tools, for one
+    node = wf.node(node.id) or node
     if fw == managed.ID:  # G-12: an `ant apply` bundle
-        name, data = managed.export_zip(view.workflow, designs.design_for(view.workflow, node), workspace)
+        name, data = managed.export_zip(wf, designs.design_for(wf, node), workspace)
         return Response(data, media_type="application/zip", headers=attachment(name))
     name, data = export_zip(
-        view.workflow,
-        designs.design_for(view.workflow, node),
+        wf,
+        designs.design_for(wf, node),
         fw,
         workspace=workspace,
     )

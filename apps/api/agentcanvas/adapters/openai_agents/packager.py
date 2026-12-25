@@ -15,16 +15,17 @@ from pathlib import Path
 from typing import Any
 
 from agentcanvas import designs, licensing
+from agentcanvas.adapters import actionkit, deploykit
 from agentcanvas.adapters.langchain.packager import (
     _dist,
     _exportable_cases,
-    _secret_names,
     _version,
     package_name,
 )
 from agentcanvas.adapters.openai_agents.codegen import SDK_VERSION
 from agentcanvas.errors import InvalidInput
 from agentcanvas.ir.models import Workflow, budget_gap
+from agentcanvas.registry import adapters
 from agentcanvas.tomltext import toml_string
 from agentcanvas.validation.analysis import refuse_plain_secrets
 from agentcanvas.workspace import bundle
@@ -34,24 +35,33 @@ RUNTIME_FILES = ["expr.py", "knowledge_search.py", "adapters/openai_agents/runti
 PINNED = ["jsonschema", "cel-python", "jinja2", "pydantic"]
 
 
-def model_specs(wf: Workflow) -> dict[str, dict[str, Any]]:
-    """Each model block as the export reaches it: model name, OpenAI-compatible address and the key's variable."""
+def model_specs(wf: Workflow, backups: bool = True) -> dict[str, dict[str, Any]]:
+    """Each model block as the export reaches it: model name, OpenAI-compatible address, the key's variable and its
+    time limit. A model the OpenAI API cannot reach from here (Bedrock, Azure, Vertex AI, or a server with no address)
+    stops the export (P009) instead of being sent to http://localhost:8000/v1."""
     out = {}
     for r in wf.resources:
         if r.type != "model.chat":
             continue
-        out[r.name] = _spec(str(r.config.get("model", "")), r.config.get("base_url"), r.config.get("api_key"))
-        backups = [_spec(str(b), None, None) for b in r.config.get("fallbacks") or [] if b]
-        if backups:  # S26: tried in order when the block's own model fails
-            out[r.name]["fallbacks"] = backups
+        out[r.name] = _spec(r.name, str(r.config.get("model", "")), r.config.get("base_url"), r.config.get("api_key"))
+        if timeout := r.config.get("timeout"):
+            out[r.name]["timeout"] = float(timeout)
+        found = [_spec(r.name, str(b), None, None) for b in r.config.get("fallbacks") or [] if b] if backups else []
+        if found:  # S26: tried in order when the block's own model fails
+            out[r.name]["fallbacks"] = found
     return out
 
 
-def _spec(model: str, base_url: Any, key: Any) -> dict[str, str]:
+def _spec(block: str, model: str, base_url: Any, key: Any) -> dict[str, Any]:
     provider, _, name = model.partition(":")
+    if adapters.unreachable_model(model, base_url):
+        raise InvalidInput(
+            f"P009 the model block '{block}' uses '{model}', which an export reaches only over the OpenAI API and "
+            f"'{provider}' has no OpenAI-compatible address here: {adapters.reach_hint(model)}"
+        )
     return {
         "model": name,
-        "base_url": base_url or designs.OPENAI_URLS.get(provider) or "http://localhost:8000/v1",
+        "base_url": base_url or designs.OPENAI_URLS[provider],
         "key_env": key["$secret"] if isinstance(key, dict) else designs.KEY_ENVS.get(provider, "MODEL_API_KEY"),
     }
 
@@ -59,6 +69,7 @@ def _spec(model: str, base_url: Any, key: Any) -> dict[str, str]:
 def _pyproject(wf: Workflow, pkg: str, version: str, extra: list[str]) -> str:
     pinned = [f"openai-agents=={SDK_VERSION}"]
     pinned += [f"{d}=={v}" if (v := _version(d)) else d for d in PINNED]
+    pinned += deploykit.FLOW_SERVICE  # the service of the deploy kit (DEV-11)
     have = {_dist(d) for d in pinned}
     deps = "".join(f"  {json.dumps(d)},\n" for d in [*pinned, *(r for r in extra if _dist(r) not in have)])
     return f'''[project]
@@ -70,7 +81,7 @@ dependencies = [
 {deps}]
 
 [dependency-groups]
-dev = ["pytest>=8", "pytest-asyncio>=0.24"]
+dev = ["pytest>=8", "pytest-asyncio>=0.24", "httpx>=0.27"]  # httpx: FastAPI's TestClient
 
 [tool.uv]
 package = false
@@ -138,7 +149,7 @@ from typing import Any
 from agents import FunctionTool, OpenAIChatCompletionsModel, function_tool
 from openai import AsyncOpenAI
 
-from agentcanvas import knowledge_search as ks
+from agentcanvas import knowledge_search as ks{acting_import}
 from agentcanvas.adapters.openai_agents.runtime import FallbackModel
 
 MODELS: dict[str, dict[str, Any]] = {models}
@@ -146,11 +157,12 @@ TOOLS: dict[str, str] = {tools}
 KNOWLEDGE_DIR = Path(__file__).resolve().parents[1] / "knowledge"
 
 
-class Host:
+class Host{acting}:
     """`mocks` (model block -> replies, as saved test cases have them) script the models instead of calling them."""
 
     def __init__(self, mocks: dict[str, list[Any]] | None = None):
         self.mocks = mocks or {{}}
+        self.preview = mocks is not None  # a test or demo run: a step that sends says what it would send
         self._scripted: dict[str, Any] = {{}}
         self._kbs: dict[str, ks.Index] = {{}}
 
@@ -160,9 +172,11 @@ class Host:
                 self._scripted[resource] = scripted(self.mocks[resource])
             return self._scripted[resource]
         spec, env = MODELS[resource], resource.upper()
+        limit = {{"timeout": spec["timeout"]}} if spec.get("timeout") else {{}}  # the block's time limit, in seconds
         client = AsyncOpenAI(
             base_url=os.environ.get(f"{{env}}_BASE_URL") or os.environ.get("MODEL_BASE_URL") or spec["base_url"],
             api_key=os.environ.get(spec["key_env"]) or "not-needed",
+            **limit,
         )
         name = os.environ.get(f"{{env}}_MODEL") or spec["model"]
         model = OpenAIChatCompletionsModel(model=name, openai_client=client)
@@ -171,7 +185,9 @@ class Host:
         backups = [
             OpenAIChatCompletionsModel(
                 model=b["model"],
-                openai_client=AsyncOpenAI(base_url=b["base_url"], api_key=os.environ.get(b["key_env"]) or "not-needed"),
+                openai_client=AsyncOpenAI(
+                    base_url=b["base_url"], api_key=os.environ.get(b["key_env"]) or "not-needed", **limit
+                ),
             )
             for b in spec["fallbacks"]
         ]
@@ -343,7 +359,7 @@ def test_flow_loads():
 @pytest.mark.parametrize("case", CASES, ids=[c["name"] for c in CASES] or None)
 async def test_saved_case(case, tmp_path, monkeypatch):
     monkeypatch.setenv("RUNS_DIR", str(tmp_path))
-    last = await run_once(case["input"], mocks=case["mocks"], quiet=True)
+    last = await run_once(case["input"], mocks=case["mocks"] or {{}}, quiet=True)
     status = {{"success": "success", "interrupt": "interrupted"}}.get(last.get("outcome"), "error")
     expect = case["expect"] or {{}}
     assert status == expect.get("status", "success"), last
@@ -359,8 +375,10 @@ def package(
     workspace: Path | None = None,
     test_cases: list[dict[str, Any]] | None = None,
     version: str = "0.0.0",
+    target: str = "local",
 ) -> tuple[str, bytes]:
-    """(file name, zip bytes) of the standalone project for `wf`, whose generated flow is `source`."""
+    """(file name, zip bytes) of the standalone project for `wf`, whose generated flow is `source`, with the deploy
+    kit for `target` (one of deploykit.TARGETS)."""
     refuse_plain_secrets(wf)
     pkg = package_name(wf.name)
     root = f"{pkg.replace('_', '-')}-openai-agents"
@@ -372,28 +390,37 @@ def package(
             "the workflow uses code that is not in the workspace: " + ", ".join(found.missing)
             + "; create the file or fix the step's import path, then export again"
         )  # fmt: skip
-    backup_keys = {b["key_env"] for m in models.values() for b in m.get("fallbacks", [])}
-    keys = sorted({m["key_env"] for m in models.values()} | backup_keys | _secret_names(wf.model_dump(mode="json")))
+    cases = _exportable_cases(wf, test_cases or [])
+    kit, kit_readme = deploykit.flow_kit(wf, "openai_agents", pkg, version, cases, target)
     files: dict[str, str | bytes] = {
-        "pyproject.toml": _pyproject(wf, pkg, version, found.requirements if found else []),
-        "README.md": _readme(wf, pkg, models),
-        ".env.example": "".join(f"{k}=\n" for k in keys),
-        ".gitignore": ".venv/\n__pycache__/\n.env\n.runs/\n",
+        "pyproject.toml": _pyproject(
+            wf, pkg, version, [*(found.requirements if found else []), *actionkit.requirements(wf)]
+        ),
+        "README.md": _readme(wf, pkg, models) + kit_readme,
+        ".gitignore": ".venv/\n__pycache__/\n.env\n.runs/\ndata/\n",
         f"src/{pkg}/__init__.py": json.dumps(f"{wf.name} (an OpenAI Agents SDK flow exported from AgentCanvas).")
         + "\n",
         f"src/{pkg}/flow.py": source,
-        f"src/{pkg}/host.py": HOST.format(models=json.dumps(models, indent=4), tools=json.dumps(tools, indent=4)),
+        f"src/{pkg}/host.py": HOST.format(
+            models=json.dumps(models, indent=4), tools=json.dumps(tools, indent=4), **actionkit.host_base(wf)
+        ),
         f"src/{pkg}/__main__.py": MAIN.format(pkg=pkg),
         "src/agentcanvas/__init__.py": '"""The parts of AgentCanvas this flow runs on (Apache-2.0), vendored."""\n',
         "src/agentcanvas/adapters/__init__.py": "",
         "src/agentcanvas/adapters/openai_agents/__init__.py": "",
         "tests/test_flow.py": TESTS.format(pkg=pkg),
-        "tests/test_cases.json": json.dumps(_exportable_cases(wf, test_cases or []), indent=2) + "\n",
+        "tests/test_cases.json": json.dumps(cases, indent=2) + "\n",
     }
-    if gap := budget_gap(wf, "an OpenAI Agents SDK flow"):  # the AgentCanvas runner enforces it; the flow does not
-        files["GAPS.md"] = f"# What runs differently in an OpenAI Agents SDK flow\n\n- {gap}\n"
+    files.update(kit)  # the service, its deploy files and guides (its .env.example says every setting)
+    budget = budget_gap(wf, "an OpenAI Agents SDK flow")  # the AgentCanvas runner enforces it; the flow does not
+    if gaps := [*([budget] if budget else []), *actionkit.gaps(wf)]:
+        files["GAPS.md"] = "# What runs differently in an OpenAI Agents SDK flow\n\n" + "".join(
+            f"- {g}\n" for g in gaps
+        )
     for rel in RUNTIME_FILES:
         files[f"src/agentcanvas/{rel}"] = (API_ROOT / rel).read_bytes()
+    if actionkit.acting(wf):  # steps that act: our code for them, with its address checks
+        files.update(actionkit.files())
     for rel in found.files if found else []:
         files[f"src/{rel}"] = (workspace / rel).read_bytes()  # pyright: ignore[reportOptionalOperand]
     files = licensing.with_license(files)  # it carries AgentCanvas code: the License goes with each copy
@@ -402,6 +429,6 @@ def package(
         for rel, content in sorted(files.items()):
             info = zipfile.ZipInfo(f"{root}/{rel}", date_time=(2026, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
-            info.external_attr = 0o644 << 16
+            info.external_attr = deploykit.zip_mode(rel)
             z.writestr(info, content)
     return f"{root}-{version}.zip", buf.getvalue()

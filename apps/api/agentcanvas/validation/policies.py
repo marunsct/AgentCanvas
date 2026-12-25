@@ -11,12 +11,15 @@ predicate) and states what must hold for each (`require`). Examples:
 Policies without `environments` apply everywhere: the editor reports them on every edit and publishing
 enforces them. Policies for named environments are enforced when publishing there; the editor shows them as
 warnings so builders find out before they publish. A predicate that cannot be evaluated counts as a
-violation (fail closed).
+violation (fail closed). The environment `draft` names the runs of a draft (the editor's, a trigger's that names no
+environment), as it does for the organisation's guards: a policy for `prod` and `draft` covers both.
 
 Steps and resources inside subgraphs are checked too; their diagnostics point at the subgraph step and name the
 inner element ("research/writer"). A subgraph behind an approval counts as gated inside.
 
-CEL names: `node`, `resource` (per scope), `workflow` and `env` (the publish environment, "" in the editor).
+CEL names: `node`, `resource` (per scope), `workflow` and `env` (the publish environment, "" in the editor). A model
+block's `resource.model` says what the organisation's model registry knows of its model: `region`, `zero_retention`,
+`retires`, `priced`, `provider`, `known` (e.g. `resource.model.zero_retention` for prompts no provider keeps).
 """
 
 from __future__ import annotations
@@ -34,9 +37,12 @@ from agentcanvas.validation.blast import RISKY, _gated_by_humans, blast_radius
 from agentcanvas.validation.engine import Diagnostic
 
 Scope = Literal["node", "resource", "workflow"]
+DRAFT = "draft"  # an environment name: runs of a draft (services/org_guards.py uses the same)
 
 VIOLATED, VIOLATED_WARNING, UNEVALUABLE = "E095", "W095", "E096"
-CODES = {VIOLATED, VIOLATED_WARNING, UNEVALUABLE}
+# with the approved models and connectors (validation/allow_lists.py): enforced at publish and at run start, not by
+# the checks that refuse a draft with errors
+CODES = {VIOLATED, VIOLATED_WARNING, UNEVALUABLE, "E098", "W098", "E099", "W099"}
 
 
 class Policy(BaseModel):
@@ -49,6 +55,7 @@ class Policy(BaseModel):
     severity: Literal["error", "warning"] = "error"
     environments: list[str] = Field(default_factory=list)
     enabled: bool = True
+    runtime: Literal["off", "warn", "block"] = "block"  # at run start (services/policy_gate.py)
 
 
 def check_policy(match: str, require: str) -> None:
@@ -106,10 +113,13 @@ def _elements(
 
     def resource_view(r: Resource) -> dict[str, Any]:
         m = registry.get(r.type)
-        return {
+        view = {
             "id": r.id, "type": r.type, "name": r.name, "config": r.config,
             "category": m.category if m else "", "used_by": used_by.get(r.id, []),
         }  # fmt: skip
+        if r.type.startswith("model."):
+            view["model"] = model_view(registry, str(r.config.get("model", "")))
+        return view
 
     nodes = [_Element(anchor or n.id, path + n.name, node_view(n)) for n in wf.nodes if not registry.bypassed(n)]
     res = [_Element(anchor or r.id, path + r.name, resource_view(r)) for r in wf.resources]
@@ -126,6 +136,21 @@ def _elements(
         nodes += inner_nodes
         res += inner_res
     return nodes, res
+
+
+def model_view(registry: Registry, model: str) -> dict[str, Any]:
+    """`resource.model`: what the organisation's model registry (Settings > Models) says of a model block's model.
+    Unknown values are "" (region) and false, so `resource.model.zero_retention` holds only when it is said."""
+    info = registry.model(model)
+    return {
+        "id": model,
+        "provider": model.partition(":")[0],
+        "known": info is not None,
+        "region": (info.region or "") if info else "",
+        "zero_retention": bool(info and info.zero_retention),
+        "retires": info.retires.isoformat() if info and info.retires else "",
+        "priced": bool(info and info.price_in_per_mtok is not None and info.price_out_per_mtok is not None),
+    }
 
 
 def _workflow_view(wf: Workflow, nodes: list[_Element], res: list[_Element]) -> dict[str, Any]:
@@ -155,8 +180,15 @@ def check_policies(
     `environment=None` is the editor: environment-specific policies are reported as warnings. With an
     environment (publishing), the policies for that environment and the general ones are enforced as written.
     """
+    return [d for _, d in breaches(wf, policies, registry, environment=environment)]
+
+
+def breaches(
+    wf: Workflow, policies: list[Policy], registry: Registry | None = None, *, environment: str | None = None
+) -> list[tuple[Policy, Diagnostic]]:
+    """`check_policies`, each diagnostic with the policy it comes from (the run-start gate names the policy)."""
     active = [p for p in policies if p.enabled and (not p.environments or environment is None
-                                                    or environment in p.environments)]  # fmt: skip
+                                                    or (environment or DRAFT) in p.environments)]  # fmt: skip
     if not active:
         return []
     nodes, resources = _elements(wf, registry or default_registry())
@@ -165,11 +197,16 @@ def check_policies(
     env = to_cel(environment or "")
     node_views = [to_cel(e.view) for e in nodes] if any(p.scope == "node" for p in active) else []
     resource_views = [to_cel(e.view) for e in resources] if any(p.scope == "resource" for p in active) else []
-    out: list[Diagnostic] = []
+    out: list[tuple[Policy, Diagnostic]] = []
     for p in active:
         early = environment is None and bool(p.environments)  # shown in the editor, enforced at publish
         severity = "warning" if early else p.severity
-        when = f" (enforced when publishing to {', '.join(p.environments)})" if early else ""
+        to = [e for e in p.environments if e != DRAFT]
+        at = [
+            *([f"publishing to {', '.join(to)}"] if to else []),
+            *(["a draft runs"] if DRAFT in p.environments else []),
+        ]
+        when = f" (enforced when {' and when '.join(at)})" if early else ""
         if p.scope == "node":
             targets = [(e.anchor, e.path, {"node": v}) for e, v in zip(nodes, node_views, strict=True)]
         elif p.scope == "resource":
@@ -185,10 +222,8 @@ def check_policies(
                 message = f"'{name}' breaks policy '{p.name}'" + (f": {p.description}" if p.description else "")
             except ExpressionError as exc:
                 code, message = UNEVALUABLE, f"policy '{p.name}' cannot be checked on '{name}': {exc}"
-            out.append(
-                Diagnostic(
-                    code=code, severity=severity, message=message + when, node_id=element_id,
-                    hint=f"policy requires: {p.require}",
-                )
-            )  # fmt: skip
+            out.append((p, Diagnostic(
+                code=code, severity=severity, message=message + when, node_id=element_id,
+                hint=f"policy requires: {p.require}",
+            )))  # fmt: skip
     return out

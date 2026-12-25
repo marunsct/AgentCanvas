@@ -31,7 +31,9 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_vali
 from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas.connectors import blocks, own
 from agentcanvas.db.models import (
+    AiIncident,
     AppUser,
     AuditLog,
     Dataset,
@@ -55,9 +57,12 @@ from agentcanvas.errors import InvalidInput, NotFound
 from agentcanvas.ir.diff import diff_workflows
 from agentcanvas.ir.models import Node, Resource, Workflow
 from agentcanvas.registry import Registry, default_registry
-from agentcanvas.services import model_defaults, org_settings, trace_export
+from agentcanvas.security.profile import conversation_days
+from agentcanvas.services import incidents as incidents_svc
+from agentcanvas.services import model_defaults, org_settings, trace_export, version_model
 from agentcanvas.services.approvers import Approvers
 from agentcanvas.services.experiments import ExperimentService
+from agentcanvas.services.workflows import project_default_model
 from agentcanvas.settings import Settings
 
 RiskClass = Literal["minimal", "limited", "high"]
@@ -73,11 +78,13 @@ DATA_CATEGORIES = (
 )  # fmt: skip
 ONLINE_WINDOW = timedelta(days=30)  # how far back online evaluators' scores are summed up
 HISTORY = 50  # audit entries listed
-HISTORY_ACTIONS = ("publish", "unpublish", "update_system_record")
+INCIDENTS = 20  # incidents listed
+HISTORY_ACTIONS = ("publish", "promote", "rollback", "unpublish", "update_system_record")
 GUARDRAIL_ADDONS = ("mw.pii", "mw.rubric", "mw.model_call_limit", "mw.tool_call_limit")
 APPROVAL_STEPS = ("core.approval", "core.human_input")
 REMOTE_AGENTS = ("agent.a2a", "agent.mcp")
-TOOLS = ("mcp.server", "tool.http", "tool.python", "tool.memory")
+TOOLS = ("mcp.server", "tool.http", "tool.python", "tool.memory", "connector.app")
+APP_STEPS = ("connector.action",)  # business app steps: a tool the flow calls itself
 LOCAL_PROCESS = "a local process"  # an app connector started on the server (stdio)
 
 Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
@@ -101,8 +108,19 @@ class RecordFields(BaseModel):
         "the internal wording of its AI notice",
     )
     review_date: date | None = Field(default=None, description="when the record is next reviewed")
+    # what a fundamental rights impact assessment (AI Act Art. 27) and a DPIA (GDPR Art. 35) ask besides (AIQ-11)
+    affected_persons: str = Field(
+        default="", max_length=2000, description="the people and groups its outputs affect (applicants, patients, …)"
+    )
+    use_period: str = Field(default="", max_length=2000, description="when and how often it is used")
+    complaints: str = Field(
+        default="", max_length=2000, description="how the people affected question a result or complain, and to whom"
+    )
+    legal_basis: str = Field(
+        default="", max_length=2000, description="the legal basis of processing personal data, and why it is needed"
+    )
 
-    @field_validator("purpose", "risk_rationale")
+    @field_validator("purpose", "risk_rationale", "affected_persons", "use_period", "complaints", "legal_basis")
     @classmethod
     def _strip(cls, v: str) -> str:
         return v.strip()
@@ -256,9 +274,26 @@ class HistoryEntry(BaseModel):
     detail: str = ""
 
 
+class IncidentBrief(BaseModel):
+    id: str
+    title: str
+    status: str
+    severity: str
+    serious: bool
+    source: str
+    occurred_at: datetime
+    reported_at: datetime | None
+    report_due: datetime | None
+
+
 class DataHandling(BaseModel):
     conversation_days: int = Field(description="conversations are deleted this many days after their last activity "
                                                "(0: kept)")  # fmt: skip
+    minimum_days: int = Field(
+        default=0,
+        description="a high-risk system's conversations are kept at least this many days, whatever the "
+        "organisation's retention (0: no floor)",
+    )
     audit_days: int = Field(description="audit entries are kept this many days (0: forever)")
     memory_days: int = Field(description="long-term memories not updated for this long are deleted (0: kept)")
     approval_expiry_days: int
@@ -294,6 +329,7 @@ class SystemRecordOut(BaseModel):
     evaluation: Evaluation
     history: list[HistoryEntry]
     data_handling: DataHandling
+    incidents: list[IncidentBrief] = Field(default_factory=list, description="its AI incidents, newest first")
     notes: list[str] = Field(description="reminders, not errors: what an auditor would ask about")
 
 
@@ -320,6 +356,15 @@ async def save(session: AsyncSession, dep: Deployment, org_id: str, fields: Reco
         **fields.model_dump(mode="json"), "updated_by": user_id, "updated_at": datetime.now(UTC).isoformat(),
     }  # fmt: skip
     await session.commit()
+
+
+RISK_ORDER = {None: 0, "minimal": 1, "limited": 2, "high": 3}
+
+
+def lowers_risk(before: str | None, after: str | None) -> bool:
+    """Whether a change of risk class asks for less care than before (N4): a high-risk system keeps its logs longer,
+    drafts incidents and may have to complete its record, so a builder does not take that off."""
+    return RISK_ORDER[after] < RISK_ORDER[before]
 
 
 # ------------------------------------------------------------------------------------- the evidence ----
@@ -434,12 +479,26 @@ def tools_of(wf: Workflow, dep: Deployment, registry: Registry) -> list[ToolInfo
             info.drift = drift.get(r.name) if isinstance(drift.get(r.name), dict) else None
         elif r.type == "tool.http":
             info.address = host(r.config.get("url"))
+        elif r.type == "connector.app":  # a business app: its hosts, and the actions it may take (by name)
+            _business_app(info, r.config, [s.action for s in blocks.tool_specs(name, r.config)])
         out.append(info)
     for name, n in nodes:
+        if n.type in APP_STEPS:
+            info = ToolInfo(name=name, type=n.type, label=_label(registry, n.type))
+            _business_app(info, n.config, [str(n.config.get("action") or "")])
+            out.append(info)
         if n.type in REMOTE_AGENTS:
             address = host(n.config.get("url")) if n.type == "agent.a2a" else None
             out.append(ToolInfo(name=name, type=n.type, label=_label(registry, n.type), address=address))
     return out
+
+
+def _business_app(info: ToolInfo, config: dict[str, Any], actions: list[str]) -> None:
+    m = blocks.manifest_of(config.get("connector"))
+    hosts = sorted(h.removeprefix("*.") for h in m.allowed_hosts) if m else []
+    info.address = ", ".join(hosts) or str(config.get("connector") or "")
+    info.pinned = [PinnedTool(name=a, fingerprint=None) for a in actions if a]
+    info.pinning = "names only" if info.pinned else "not pinned"
 
 
 def guardrails_of(wf: Workflow, registry: Registry) -> list[Guardrail]:
@@ -484,10 +543,13 @@ def approvals_of(wf: Workflow, registry: Registry) -> list[Approval]:
         if n.type in APPROVAL_STEPS:
             what = "approves before the flow goes on" if n.type == "core.approval" else "answers a question"
             out.append(Approval(step=name, label=label, what=what, deciders=_deciders(n.config.get("approvers"))))
-        elif tools := [str(t) for t in n.config.get("approve_tools") or []]:
+        elif tools := blocks.approvals(  # the agent's own list, and the business app actions that ask by default
+            [str(t) for t in n.config.get("approve_tools") or []],
+            [(r.type, r.name, r.config) for r in wf.wired_into(n.id, "tools")],
+        ):
             out.append(Approval(step=name, label=label, what=f"approves the tools {', '.join(tools)} before they run",
                                 deciders=_deciders(n.config.get("approvers"))))  # fmt: skip
-        elif n.type in REMOTE_AGENTS and n.config.get("approve"):
+        elif (n.type in REMOTE_AGENTS or n.type in APP_STEPS) and n.config.get("approve"):
             out.append(Approval(step=name, label=label, what="approves what is sent before it runs",
                                 deciders=_deciders(n.config.get("approvers"))))  # fmt: skip
     return out
@@ -555,6 +617,11 @@ async def _experiments(session: AsyncSession, wf_id: str, version_id: str) -> tu
                                   dataset_version=e.dataset_version, ended_at=e.ended_at, targets=targets)  # fmt: skip
 
     return evidence(picked[0]), evidence(picked[1])
+
+
+# what a release request's evidence reuses (services/releases.py)
+changes_between = _changes
+latest_experiments = _experiments
 
 
 async def _evaluation(session: AsyncSession, dep: Deployment, now: datetime) -> tuple[Evaluation, list[str]]:
@@ -640,11 +707,13 @@ async def _history(session: AsyncSession, org_id: str, dep: Deployment) -> list[
     for row, email in (await session.execute(q)).all():
         d = row.detail or {}
         env = d.get("environment") if isinstance(d.get("environment"), str) else None
-        if row.action == "publish" and env not in (None, dep.environment):
+        if row.action in ("publish", "promote") and env not in (None, dep.environment):
             continue
         detail = f"over a failed release gate: {d['gate_override']}" if d.get("gate_override") else ""
         if row.action == "update_system_record" and d.get("risk_class") is not None:
             detail = f"risk class {d['risk_class']}"
+        if row.action == "update_system_record" and d.get("risk_class_before"):
+            detail = f"risk class {d.get('risk_class') or 'cleared'} (was {d['risk_class_before']})"
         out.append(HistoryEntry(at=row.created_at, action=row.action, who=email or row.actor_id,
                                 environment=env, version=d.get("version"), detail=detail))  # fmt: skip
         if len(out) >= HISTORY:
@@ -668,6 +737,11 @@ def notes_for(fields: RecordFields, evaluation: Evaluation, approvals: list[Appr
             )
         if fields.owner_id is None:
             out.append("Marked high risk without an owner: name the member who answers for it.")
+        if not (fields.affected_persons and fields.complaints):
+            out.append(
+                "Marked high risk: say who its outputs affect and how they complain, for the fundamental rights "
+                "impact assessment (Download > FRIA)."
+            )
     if fields.owner_id is not None and not owner_member:
         out.append("Its owner is no longer a member of the organisation: name a new owner.")
     if fields.review_date is not None and fields.review_date < today:
@@ -695,9 +769,29 @@ async def notes_at_publish(session: AsyncSession, dep: Deployment, wf: Workflow,
     fields = stored(dep)
     evaluation, _ = await _evaluation(session, dep, datetime.now(UTC))
     _, member = await _owner(session, org_id, fields)
-    found = notes_for(fields, evaluation, approvals_of(wf, default_registry()), member, datetime.now(UTC).date(),
-                      dep.environment)  # fmt: skip
+    with own.using(await own.load(session, org_id, wf)):
+        approvals = approvals_of(wf, default_registry())
+    found = notes_for(fields, evaluation, approvals, member, datetime.now(UTC).date(), dep.environment)
     return [n for n in found if not n.startswith("No purpose")]
+
+
+async def missing_for_high_risk(
+    session: AsyncSession, wf_id: str, dep: Deployment | None, wf: Workflow, org_id: str
+) -> list[str] | None:
+    """What the record of a high-risk system still lacks, before `wf` is released to `dep`'s environment; None: it is
+    not marked high risk. An environment without a record of its own (a first release there) is judged by the record of
+    another of the workflow's environments that is marked high risk: it is the same system."""
+    record_of = dep if dep is not None and dep.system_record else None
+    if record_of is None:
+        q = select(Deployment).where(Deployment.workflow_id == wf_id, Deployment.system_record.is_not(None))
+        others = (await session.scalars(q.order_by(Deployment.environment))).all()
+        record_of = next((d for d in others if incidents_svc.high_risk(d)), None)
+    if record_of is None or not incidents_svc.high_risk(record_of):
+        return None
+    out = await notes_at_publish(session, record_of, wf, org_id)
+    if not stored(record_of).purpose:
+        out.append("Marked high risk without a purpose: say what the system is for.")
+    return out
 
 
 async def build(session: AsyncSession, server: Settings, dep: Deployment, org_id: str) -> SystemRecordOut:
@@ -729,10 +823,12 @@ async def build(session: AsyncSession, server: Settings, dep: Deployment, org_id
                        updated_by_email=emails.get(str(raw.get("updated_by"))), updated_at=updated_at)  # fmt: skip
 
     settings = await org_settings.of_project(session, server, row.project_id)
-    models = models_of(wf, project.settings if project else None, registry)
-    tools = tools_of(wf, dep, registry)
+    # a version saved before versions kept the project's model: the one its runs use now, not its older copy
+    runs = version_model.resolved(wf, await project_default_model(session, row.project_id))
+    models = models_of(runs, project.settings if project else None, registry)
+    with own.using(await own.load(session, org_id, wf)):  # its own connectors' hosts, actions and approvals
+        tools, approvals, ungated = tools_of(wf, dep, registry), approvals_of(wf, registry), ungated_of(wf, registry)
     evaluation, judges = await _evaluation(session, dep, now)
-    approvals = approvals_of(wf, registry)
     policies = [
         PolicyInForce(name=p.name, severity=p.severity, description=p.description)
         for p in (await session.scalars(
@@ -753,7 +849,8 @@ async def build(session: AsyncSession, server: Settings, dep: Deployment, org_id
         info = registry.provider(provider)
         recipients.setdefault(("judge model", j), Recipient(name=info.label if info else provider, kind="judge model",
                                                             detail=j, local=bool(info and info.local)))  # fmt: skip
-    kinds = {"mcp.server": "app connector", "tool.http": "web API", "agent.a2a": "remote agent"}
+    kinds = {"mcp.server": "app connector", "tool.http": "web API", "agent.a2a": "remote agent",
+             "connector.app": "app connector", "connector.action": "app connector"}  # fmt: skip
     for t in tools:
         kind = kinds.get(t.type)
         if kind is not None and t.address and t.address != LOCAL_PROCESS:
@@ -769,8 +866,18 @@ async def build(session: AsyncSession, server: Settings, dep: Deployment, org_id
     from agentcanvas.services.share import ai_notice
 
     org_days = org.retention_days if org is not None else None
+    found = (await session.scalars(
+        select(AiIncident).where(AiIncident.org_id == org_id, AiIncident.deployment_id == dep.id)
+        .order_by(AiIncident.id.desc()).limit(INCIDENTS)
+    )).all()  # fmt: skip
+    briefs = [
+        IncidentBrief(id=i.id, title=i.title, status=i.status, severity=i.severity, serious=i.serious, source=i.source,
+                      occurred_at=i.occurred_at, reported_at=i.reported_at, report_due=incidents_svc.report_due(i))
+        for i in found
+    ]  # fmt: skip
     handling = DataHandling(
-        conversation_days=org_days if org_days is not None else settings.retention_days,
+        minimum_days=incidents_svc.HIGH_RISK_DAYS if fields.risk_class == "high" else 0,
+        conversation_days=conversation_days(settings, org_days),
         audit_days=settings.audit_retention_days, memory_days=settings.memory_retention_days,
         approval_expiry_days=settings.approval_expiry_days, trace_redact=list(wf.settings.trace_redact),
         trace_export=trace, trace_content=exporter.include_content if trace is not None and exporter else None,
@@ -785,7 +892,7 @@ async def build(session: AsyncSession, server: Settings, dep: Deployment, org_id
                             created_by=emails.get(version.created_by or "") or version.created_by),
         changes=_changes(version, previous), models=models, subprocessors=list(recipients.values()), tools=tools,
         guardrails=guardrails_of(wf, registry), policies=policies, approvals=approvals,
-        ungated=ungated_of(wf, registry), evaluation=evaluation, history=await _history(session, org_id, dep),
-        data_handling=handling,
+        ungated=ungated, evaluation=evaluation, history=await _history(session, org_id, dep),
+        data_handling=handling, incidents=briefs,
         notes=notes_for(fields, evaluation, approvals, owner_member, now.date(), dep.environment),
     )  # fmt: skip

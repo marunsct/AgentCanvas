@@ -27,6 +27,12 @@
         "pattern": "^[a-z0-9_\\-]+:.+$",
         "description": "provider:model, e.g. anthropic:claude-sonnet-5-5, openai:gpt-5.5, ollama:llama3.3, lmstudio:<model>"
       },
+      "use_project_model": {
+        "type": "boolean",
+        "title": "Use the project's model",
+        "format": "hidden",
+        "description": "Follow the project's model (Settings \u203a Models): the draft's runs, checks and exports use it as it is then, a saved version keeps it, and Model holds a copy. Choose another model to stop following it"
+      },
       "temperature": {
         "type": "number",
         "title": "Temperature",
@@ -96,7 +102,17 @@
           "pattern": "^[a-z0-9_\\-]+:.+$"
         },
         "maxItems": 10,
-        "description": "Each run uses the cheapest of these models that is ready (its provider has a key here) and that your organisation's policies allow, instead of the model above, which stays the choice when none qualifies. Cheapest by catalog price, input plus output; a model with no price only when no priced one qualifies; local models are never chosen (list them among the backup models). Backup models still apply after the one chosen. Exports use the model above."
+        "description": "Each run uses one of these models that is ready (its provider has a key here) and that your organisation's policies allow, instead of the model above, which stays the choice when none qualifies: the cheapest, unless 'Pick by' says otherwise. Cheapest by catalog price, input plus output; a model with no price only when no priced one qualifies; local models are never chosen (list them among the backup models). Backup models still apply after the one chosen. Exports use the model above."
+      },
+      "route_by": {
+        "enum": [
+          "cheapest",
+          "fastest",
+          "best_quality"
+        ],
+        "title": "Pick by",
+        "default": "cheapest",
+        "description": "How a run picks from the list above. cheapest = lowest price; fastest = shortest average call your organisation's runs measured in the last 14 days; best_quality = highest share of passing scores (online evaluators, thumbs up or down, reviews) of this workflow's deployment runs in the last 30 days, compared by the same evaluators; up to 1 in 10 of those runs tries a listed model that has fewer than 30 scores. A model measured too little to compare (10 calls or 10 scores) comes after the measured ones, so a block picks the cheapest until there is something to compare."
       },
       "cache_ttl": {
         "type": "integer",

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const history = () => [
@@ -59,5 +59,17 @@ describe("Timeline", () => {
     const ticks = await screen.findAllByRole("option");
     expect(ticks[0].textContent).toContain("141");
     expect(screen.getByText(/last 200 checkpoints/)).toBeTruthy();
+  });
+
+  it("says why the run opened failed, with what it means and Ask the Copilot why", async () => {
+    apiFetch.mockImplementation(async (path: string) => (path.includes("/history") ? history() : []));
+    useRun.setState({ threadId: "t3", runSeq: 0, running: false, starting: false, error: "AnthropicConnectionError: Connection error." });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={qc}><Timeline /></QueryClientProvider>);
+    const shown = screen.getByTestId("timeline-run-error");
+    expect(shown.textContent).toContain("AnthropicConnectionError");
+    expect(within(shown).getByRole("button", { name: "✦ Ask the Copilot why" })).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull(); // the Run tab's copy is the one announced
+    useRun.setState({ error: null });
   });
 });

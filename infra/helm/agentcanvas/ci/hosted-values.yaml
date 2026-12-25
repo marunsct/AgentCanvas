@@ -1,0 +1,13 @@
+# On top of test-values.yaml: a server shared by organisations that do not trust each other, its workspace code on a
+# node pool of its own with the browser image, the pods spread across zones.
+config:
+  edition: hosted
+  corsOrigins: [https://agentcanvas.example.com]
+  extraEnv: { AGENTCANVAS_SMTP_HOST: smtp.example.com, AGENTCANVAS_SMTP_FROM: agentcanvas@example.com }
+sandbox:
+  replicas: 6
+  image: registry.example.com/agentcanvas-api:browser
+  nodeSelector: { pool: sandbox }
+  tolerations: [{ key: sandbox, operator: Exists, effect: NoSchedule }]
+topologySpread: { topologyKey: topology.kubernetes.io/zone }
+web: { securityContact: mailto:security@example.com, cspConnectSrc: https://idp.example.com }

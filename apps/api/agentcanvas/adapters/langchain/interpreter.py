@@ -10,12 +10,18 @@ from typing import Any
 
 from langgraph.cache.base import BaseCache
 from langgraph.graph import END, START, StateGraph
+from langgraph.types import CachePolicy
 
 from agentcanvas import designs
+from agentcanvas.adapters import toolguard
 from agentcanvas.adapters.langchain import interop
 from agentcanvas.adapters.langchain import nodes as ac
+from agentcanvas.adapters.langchain.actions import is_action
 from agentcanvas.adapters.langchain.plan import Plan, PlannedResource, lower
+from agentcanvas.connectors.blocks import writes as connector_writes
 from agentcanvas.ir.models import Workflow
+from agentcanvas.runtime.identity import CURRENT
+from agentcanvas.runtime.identity import GUARDS as GUARDS_OF_RUN
 from agentcanvas.validation.blast import stubbed_in_dry_run
 
 _SPECIAL = {"START": START, "END": END}
@@ -62,7 +68,7 @@ def _resource(pr: PlannedResource, plan: Plan, resources: ac.Resources, objs: di
             workflow_id=plan.wf.id,
             user_key=plan.user_key,
         )
-    if r.type.startswith("tool.") or r.type == "mcp.server":
+    if r.type.startswith("tool.") or r.type in ("mcp.server", "connector.app"):
         return resources.tool(r.name, cfg, r.type)
     if r.type.startswith("mw."):
         return resources.middleware(r.name, r.type, cfg, models=wired("models") + wired("model"), tools=wired("tools"))
@@ -75,7 +81,7 @@ def _resource(pr: PlannedResource, plan: Plan, resources: ac.Resources, objs: di
             model=models[0] if models else None,
             tools=wired("tools"),
             middleware=wired("middleware"),
-            approve_tools=cfg.get("approve_tools"),
+            approve_tools=approvals(plan, r.id, cfg),
         )
     if r.type.startswith("backend."):
         return ac.backend(r.type, cfg, workflow_id=plan.wf.id, user_key=plan.user_key)
@@ -90,10 +96,10 @@ def wait_settings(cfg: dict[str, Any]) -> dict[str, Any]:
     return {"mode": "for", **{k: cfg[k] for k in WAIT_SETTINGS if cfg.get(k) not in (None, "")}}
 
 
-GUARDS = {"guard.pii", "guard.injection", "guard.moderation", "guard.schema"}
+GUARDS = {"guard.pii", "guard.injection", "guard.moderation", "guard.schema", "guard.external"}
 
 
-def guard_node(n: Any, cfg: dict[str, Any], models: list[Any]) -> Any:
+def guard_node(n: Any, cfg: dict[str, Any], models: list[Any], resources: Any = None) -> Any:
     """A safety block (S23). Optional settings use the manifest defaults, like the generated code."""
     model = models[0] if models else None
     common = {
@@ -102,6 +108,11 @@ def guard_node(n: Any, cfg: dict[str, Any], models: list[Any]) -> Any:
         "flag_output": cfg.get("flag_output"),
         "report_output": cfg.get("report_output"),
     }
+    if n.type == "guard.external":  # AIQ-02a: an outside service, through a guard connection
+        return ac.external_guard_node(
+            **common, connection=cfg["connection"], stage=cfg.get("stage", "input"), on_fail=cfg.get("on_fail", "stop"),
+            fail_open=cfg.get("fail_open", False), output=cfg.get("output"), resources=resources,
+        )  # fmt: skip
     if n.type == "guard.pii":
         return ac.pii_guard_node(
             **common,
@@ -133,7 +144,7 @@ def guard_node(n: Any, cfg: dict[str, Any], models: list[Any]) -> Any:
     )
 
 
-def designed_agent(plan: Plan, n: Any, model: Any, tools: list[Any]) -> Any:
+def designed_agent(plan: Plan, n: Any, model: Any, tools: list[Any], resources: Any = None) -> Any:
     """An Agent block designed for another framework: its generated code, run as one step (S21)."""
     fw = designs.AGENT_FRAMEWORKS[str(n.engine)]
     design = designs.design_for(plan.wf, n)
@@ -155,10 +166,22 @@ def designed_agent(plan: Plan, n: Any, model: Any, tools: list[Any]) -> Any:
         module=module,
         model=model,
         tools=tools,
-        approve_tools=n.config.get("approve_tools"),
+        approve_tools=approvals(plan, n.id, n.config),
         structured=design.output_schema is not None,
         contract=designs.contract(design),
+        check=lambda content: toolguard.checked(resources, content),
     )
+
+
+def approvals(plan: Plan, element_id: str, cfg: dict[str, Any]) -> list[str] | None:
+    """An agent's tools that need a person's approval: its own list, and the actions of the business apps wired into
+    it that ask first (every write, by default)."""
+    wired = [(r.type, r.name, r.config) for r in plan.wf.wired_into(element_id, "tools")]
+    if not any(t == "connector.app" for t, _, _ in wired):
+        return cfg.get("approve_tools")
+    from agentcanvas.connectors import blocks  # on the server only: an export has no business app blocks
+
+    return blocks.approvals(cfg.get("approve_tools"), wired) or None
 
 
 def _registry(resources: Any) -> Any:
@@ -182,12 +205,48 @@ def _dry_run_step(n: Any) -> Any:
     )  # fmt: skip
 
 
+def _per_caller(policy: CachePolicy) -> CachePolicy:
+    """A step's cache, kept apart for each organisation and person a run acts for: one compiled graph serves every
+    run of a workflow, and what a step finds may depend on who asked (knowledge mirrored with its permissions, COMP-8;
+    a person's own app connection, G-7). Runs no person started share one cache, as before."""
+    inner = policy.key_func
+
+    def key(*args: Any, **kwargs: Any) -> bytes:
+        who = CURRENT.get()
+        scope = f"{who.org_id or ''}|{who.user_id or ''}" if who is not None else ""
+        if who is not None and who.environment:  # its own service connection to a business app, say (test or live)
+            scope += f"|{who.environment}"
+        guards = GUARDS_OF_RUN.get()  # a kept answer passed the tool-result guards as they were: a change asks again
+        stamp = getattr(guards, "stamp", None)
+        if stamp is not None:
+            scope += f"|{stamp('tool_result')}"
+        found = inner(*args, **kwargs)
+        return scope.encode() + b"\0" + (found if isinstance(found, bytes) else str(found).encode())
+
+    return CachePolicy(key_func=key, ttl=policy.ttl)
+
+
+def _options(options: dict[str, Any]) -> dict[str, Any]:
+    opts = ac.node_options(**options)
+    if opts.get("cache_policy") is not None:
+        opts["cache_policy"] = _per_caller(opts["cache_policy"])
+    return opts
+
+
+def _node_defaults(builder: Any, defaults: dict[str, Any] | None) -> None:
+    """`ac.apply_node_defaults`, with each step's cache kept per caller (`_per_caller`)."""
+    opts = _options({"policies": defaults} if defaults else {})
+    kw = {k: opts[k] for k in ("retry_policy", "cache_policy", "timeout") if k in opts}
+    if kw:
+        builder.set_node_defaults(**kw)
+
+
 def build_from_plan(plan: Plan, resources: ac.Resources, checkpointer=None, store=None, cache: BaseCache | None = None):
     State = ac.make_state_type("State", plan.channels)
     Input, Output = ac.make_io_types(plan.channels, plan.settings)
     Context = ac.make_context_type(plan.context_fields)
     builder: Any = StateGraph(State, context_schema=Context, input_schema=Input, output_schema=Output)
-    ac.apply_node_defaults(builder, plan.settings.get("node_defaults"))
+    _node_defaults(builder, plan.settings.get("node_defaults"))
     routes: dict[str, Any] = {}
     objs: dict[str, Any] = {}
     registry = _registry(resources) if resources.dry_run is not None else None
@@ -196,6 +255,17 @@ def build_from_plan(plan: Plan, resources: ac.Resources, checkpointer=None, stor
     # the caller's application's tools and context (AG-UI): every agent is offered them, after its own middleware
     client = getattr(resources, "client_tools", None) or getattr(resources, "client_context", None)
     extra = [ac.client_tools_middleware(resources.client_tools, resources.client_context)] if client else []
+    # the server's organisation guards see what tools give an agent (AIQ-02b); a no-op for runs they do not cover
+    # first in every agent's middleware: it sees the answer last, as the agent reads it
+    org_guards = getattr(resources, "guards", None)
+    tool_guard = None
+    if org_guards is not None and hasattr(org_guards, "tool_result"):
+        tool_guard = ac.tool_guard_middleware(org_guards.tool_result)
+    first = [tool_guard] if tool_guard is not None else []
+
+    async def outside(content: Any) -> Any:
+        """What a step of the flow itself brings in from outside passes the same guards, once."""
+        return await toolguard.from_step(resources, content)
 
     for p in plan.nodes:
         n, cfg = p.node, p.node.config
@@ -215,15 +285,15 @@ def build_from_plan(plan: Plan, resources: ac.Resources, checkpointer=None, stor
                 files=ac.file_fields(plan.channels, cfg.get("files")), read_file=getattr(resources, "files", None),
             )  # fmt: skip
         elif n.type == "core.agent" and n.engine in designs.AGENT_FRAMEWORKS:  # S21: designed for another framework
-            fn = designed_agent(plan, n, wired("model")[0], wired("tools"))
+            fn = designed_agent(plan, n, wired("model")[0], wired("tools"), resources)
         elif n.type == "core.agent":
             fn = ac.agent_node(
                 name=n.name,
                 model=wired("model")[0],
                 tools=wired("tools"),
                 system_prompt=cfg.get("system_prompt", ""),
-                approve_tools=cfg.get("approve_tools"),
-                middleware=[*wired("middleware"), *extra],
+                approve_tools=approvals(plan, n.id, cfg),
+                middleware=[*first, *wired("middleware"), *extra],
                 response_format=cfg.get("response_format"),
                 files=ac.file_fields(plan.channels, cfg.get("files")),
                 read_file=getattr(resources, "files", None),
@@ -238,9 +308,10 @@ def build_from_plan(plan: Plan, resources: ac.Resources, checkpointer=None, stor
                 subagents=wired("subagents"),
                 backends=wired("backend"),
                 planning=cfg.get("planning", True),
-                approve_tools=cfg.get("approve_tools"),
+                approve_tools=approvals(plan, n.id, cfg),
                 permissions=cfg.get("permissions"),
                 response_format=cfg.get("response_format"),
+                tool_guard=tool_guard,
             )
         elif n.type == "core.router":
             routes[n.name] = ac.router_fn(cases=cfg.get("cases", []), default=cfg.get("default", "default"))
@@ -294,6 +365,8 @@ def build_from_plan(plan: Plan, resources: ac.Resources, checkpointer=None, stor
             )
         elif n.type == "core.set":
             fn = ac.set_node(values=cfg["values"])
+        elif is_action(n.type):
+            fn = ac.action_node(node_id=n.id, name=n.name, type_=n.type, config=cfg, resources=resources)
         elif n.type == "knowledge.search":
             fn = ac.knowledge_search_node(
                 knowledge_base=cfg["knowledge_base"],
@@ -304,11 +377,19 @@ def build_from_plan(plan: Plan, resources: ac.Resources, checkpointer=None, stor
                 min_score=cfg.get("min_score", 0.0),
                 sources_output=cfg.get("sources_output"),
                 resources=resources,
+                filter=cfg.get("filter"),
+                rerank=cfg.get("rerank", True),
             )
         elif n.type in GUARDS:
-            fn = guard_node(n, cfg, wired("model"))
+            fn = guard_node(n, cfg, wired("model"), resources)
         elif n.type == "core.script":
-            fn = ac.script_node(import_path=cfg["import_path"], resources=resources)
+            language = cfg.get("language", "python")
+            if language == "javascript" and resources.script_runner is None:  # E086 says so in the editor
+                raise RuntimeError(
+                    f"'{n.name}' runs JavaScript, which this server runs only in a sandbox container: set "
+                    "AGENTCANVAS_SCRIPT_EXECUTION to docker or remote"
+                )
+            fn = ac.script_node(import_path=cfg["import_path"], resources=resources, language=language)
         elif n.type == "agent.framework":
             if resources.script_runner is not None:  # E041 refuses it; this holds for versions validation skipped
                 raise RuntimeError(
@@ -325,6 +406,7 @@ def build_from_plan(plan: Plan, resources: ac.Resources, checkpointer=None, stor
                 prompt=cfg.get("prompt", ""),
                 output=cfg["output"],
                 approve=cfg.get("approve", False),
+                check=outside,
             )
         elif n.type == "agent.a2a":
             fn = interop.a2a_agent_node(
@@ -339,7 +421,15 @@ def build_from_plan(plan: Plan, resources: ac.Resources, checkpointer=None, stor
                 timeout=cfg.get("timeout", 120),
                 resolve=resources.resolve,
                 transport=resources.http_transport,
+                check=outside,
             )
+        elif n.type == "connector.action":
+            fn = ac.connector_action_node(
+                node_id=n.id, name=n.name, connector=cfg["connector"], action=cfg["action"],
+                arguments=cfg.get("arguments") or {}, identity=cfg.get("identity", "starter"), output=cfg.get("output"),
+                connection=cfg.get("connection"), approve=cfg.get("approve", False), resources=resources,
+                check=outside,
+            )  # fmt: skip
         elif n.type == "agent.mcp":
             fn = interop.mcp_agent_node(
                 node_id=n.id,
@@ -349,12 +439,18 @@ def build_from_plan(plan: Plan, resources: ac.Resources, checkpointer=None, stor
                 arguments=cfg.get("arguments") or {},
                 output=cfg["output"],
                 approve=cfg.get("approve", False),
+                check=outside,
             )
         else:  # pragma: no cover - the validator rejects unknown types first
             raise ValueError(f"unsupported node type {n.type}")
-        if resources.dry_run is not None and p.pinned is None and not p.bypass and stubbed_in_dry_run(n, registry):
+        if (
+            resources.dry_run is not None and p.pinned is None and not p.bypass and not is_action(n.type)
+            and not (n.type == "connector.action" and connector_writes(cfg)) and stubbed_in_dry_run(n, registry)
+        ):  # fmt: skip
             fn = _dry_run_step(n)  # a remote agent: a dry run (a test run, the Copilot's too) never calls it
-        builder.add_node(n.name, fn, metadata={"canvas_node_id": n.id}, **ac.node_options(**p.options))
+        # (a step that acts previews by itself in a dry run: it says what it would send and writes its output; so does
+        # a business app step that changes something)
+        builder.add_node(n.name, fn, metadata={"canvas_node_id": n.id}, **_options(p.options))
 
     for src, dst in plan.plain_edges:
         builder.add_edge(_SPECIAL.get(src, src), _SPECIAL.get(dst, dst))

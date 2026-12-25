@@ -210,11 +210,40 @@ into an agent, and use **Browse tools** to pick tools.
   admin must allow them first (*local MCP servers*). On a local install the program runs on the AgentCanvas server,
   which needs Node.js or uv. On a production or hosted server it runs in the sandbox instead, once the operator
   turns that on: see [Local connectors in the sandbox](#local-connectors-in-the-sandbox).
-- **Sign-in only.** A few apps (Linear, Atlassian…) accept only an interactive sign-in (OAuth). Select the block and click
-  **Connect** to sign in with your own account; see [Sign-in per person](#sign-in-per-person).
+- **Sign-in only.** Many vendors' own servers (Linear, Atlassian, HubSpot, Asana, Intercom, Box, PayPal, monday.com,
+  Canva, Webflow, Wix, Vercel) accept only an interactive sign-in (OAuth). Select the block and click **Connect** to
+  sign in with your own account; see [Sign-in per person](#sign-in-per-person). HubSpot, Asana and Box do not let apps
+  register themselves: an admin enters an OAuth app's client for them first (their tooltip says so).
 
-Each entry was checked against npm, PyPI or the official MCP registry when the gallery was built; its tooltip says
-what it needs.
+Each entry was checked against npm, PyPI, the official MCP registry or the server itself when the gallery was built;
+its tooltip says what it needs.
+
+### Browse the MCP registry
+
+The gallery is a short, checked list. For anything else, click **Browse the MCP registry** under the block list's
+**App connectors**. It searches the public [MCP registry](https://registry.modelcontextprotocol.io), where anyone can
+list a server, and shows the remote servers an App connector block can use (streamable HTTP, latest version).
+
+- **Look before you add.** Each server shows who published it (the registry checks that the publisher owns that name,
+  such as `com.paypal.mcp`), the address it points to, and *on the publisher's own domain* when the address belongs to
+  them. A server that is also in the gallery says so: use the gallery's entry, which was checked.
+- **Add** first asks the server how it signs in, sending no credentials. A server that needs a sign-in becomes a block
+  with **Sign in with OAuth**, ready for **Connect** (or, when the server cannot register AgentCanvas itself, it says
+  that an admin enters an OAuth app's client in **Settings › My app sign-ins** first). A server that wants a key gets a
+  header that reads a secret, such as `PAYPAL_AUTHORIZATION`: add it in **Settings › Secrets**.
+- **Nothing runs by itself.** Listing or adding a server starts nothing; the block is an ordinary App connector.
+  **Browse tools** shows its tools, and publishing pins them ([Published tools are pinned](#published-tools-are-pinned)).
+- **Approved connectors still apply.** When the organisation keeps a list of approved connectors (**Settings ›
+  Policies**), each server says whether the list allows it, by its host. Where the list blocks, **Add** is off for the
+  others; where it only warns, they can be added and show W099.
+- **Who sees it.** An organisation admin chooses under **Settings › Organisation › General**, under *Limits and policies* (*MCP registry*): *open*
+  lists every server, *approved* lists only those the approved connectors allow, *off* hides the browser. The
+  operator's `AGENTCANVAS_MCP_REGISTRY` is the widest an organisation may choose, and `AGENTCANVAS_MCP_REGISTRY_URL`
+  is the registry the server reads (a private copy with the same API works too; empty switches the browser off). The
+  server fetches the registry, never your browser, and keeps each page for ten minutes. The hosted edition lists only
+  servers on public addresses.
+
+For business apps with actions and triggers (Slack, Gmail, HubSpot…), see [Business connectors](#business-connectors).
 
 ### Local connectors in the sandbox
 
@@ -282,7 +311,7 @@ A connector that has the **Sign in with OAuth** setting (the apps above that acc
 one shared key. Each person connects their own account, once:
 
 1. Select the connector's block and click **Connect**. You go to the app's own sign-in page and come back; the block then
-   shows *connected as you*. **Settings › You › Connections** lists your connections and lets you disconnect them.
+   shows *connected as you*. **Settings › You › My app sign-ins** lists your connections and lets you disconnect them.
 2. Set **Acts as** on the block, which says whose connection a run uses:
    - **starter** (the default): the connection of the person who starts the run, or resumes it after an approval. A run
      nobody started (a schedule, a webhook, a deployment call or a share link) has no connection of its own and stops
@@ -291,7 +320,7 @@ one shared key. Each person connects their own account, once:
      the same block. Use it for schedules, webhooks and deployments, and when the app account should be shared on purpose.
      A draft run that a builder starts in the editor does not use it (that would lend the admin's account to every
      builder): publish the workflow, to a test environment if you like, and run it there. Organisation admins' own runs,
-     and a deployment's runs resumed from the inbox, do use it; an admin of one project only
+     and a deployment's or a trigger's runs resumed from the inbox, do use it; an admin of one project only
      ([project members](accounts.md#projects-and-their-members)) is a builder here.
 3. **Browse tools** uses your own connection (or the service one, when the block is set to it and you are an
    organisation admin).
@@ -301,13 +330,201 @@ the server's sign-in settings itself, uses the server's client-metadata-document
 server, and signs in with PKCE. Tokens are stored encrypted with the organisation's key and renewed as needed; if the app
 revokes access, the connection shows *expired* and runs say to connect it again. A provider that supports neither client
 metadata documents nor dynamic registration (GitHub and Slack style) needs an app made at the provider: an admin registers the
-redirect address shown under **Settings › Connections › Sign-in credentials** there, then enters the client id and secret with
+redirect address shown under **Settings › My app sign-ins › Sign-in credentials** there, then enters the client id and secret with
 the connector's server address. The secret is stored encrypted and never shown again, and entered credentials are used before
 the other two ways, for that server only: another connector whose server names the same sign-in server cannot use them
 (it would receive tokens made with your app). To use them for another server too, enter the same client id with that
 server's address; the secret is kept. **Connect** says which sign-in server it sends you to when that is not the app's
 own host, so you can check you trust the connector's server before signing in. The operator sets `AGENTCANVAS_PUBLIC_URL`
 ([Deploy](deploy.md)). A workflow exported as code cannot sign in: connectors with this setting need the AgentCanvas server.
+
+## Business connectors
+
+Besides MCP servers, AgentCanvas ships its own connectors for common business apps:
+
+| App | Actions | Triggers |
+|---|---|---|
+| [Gmail](connectors/gmail.md) | send, answer, draft, search, read and label e-mail | new e-mail |
+| [Google Sheets](connectors/google_sheets.md) | read a range or rows, add a row, update cells | new row |
+| [Google Drive](connectors/google_drive.md) | search, read Docs and text files as text, upload | new file in a folder |
+| [Jira Cloud](connectors/jira.md) | create, update, search (JQL), comment on and move issues | new issue |
+| [HubSpot](connectors/hubspot.md) | find, create and update contacts and deals, link them, add notes | new contact, new deal |
+| [Slack](connectors/slack.md) | post and read messages, react, list channels, find a person | new message |
+| [GitHub](connectors/github.md) | open, find, change and comment on issues; open, read and merge pull requests | new issue |
+| [Airtable](connectors/airtable.md) | find, read, add, change and delete records | |
+| [Outlook mail](connectors/outlook.md) | send, search, read and reply to e-mail, mark it read | new e-mail |
+| [Excel](connectors/excel.md) | read worksheets, ranges and tables, add table rows, update ranges | |
+| [Microsoft Teams](connectors/microsoft_teams.md) | post and reply in channels, read a channel, list teams and channels | |
+| [SharePoint and OneDrive](connectors/sharepoint.md) | find sites, libraries and files, upload, make folders; a knowledge source | |
+| [Salesforce](connectors/salesforce.md) | query (SOQL), read, create and update records, list an object's fields | new record |
+| [ServiceNow](connectors/servicenow.md) | find, read, open and update incidents, comment, add work notes, search articles | new incident |
+| [Zendesk](connectors/zendesk.md) | search, read, create and update tickets, reply or add notes | new ticket |
+| [Notion](connectors/notion.md) | search, read pages and their content, query databases, create pages and items, add text | |
+| [Confluence](connectors/confluence.md) | search (CQL), read, create and update pages, comment; a knowledge source | new page |
+| [Linear](connectors/linear.md) | create, search, read and update issues, comment, list teams and states | new issue |
+| [Asana](connectors/asana.md) | create, list, read, update and complete tasks, comment, list projects | new task |
+| [Stripe](connectors/stripe.md) | find, read, create and update customers, list payments and invoices | new customer, successful payment |
+| [Google Calendar](connectors/google_calendar.md) | list, create, update, move and delete events, find busy times | new event |
+| [Twilio](connectors/twilio.md) | send SMS and WhatsApp messages, list and read messages | |
+
+Each one is a description of the app's API that AgentCanvas reads: it knows how to sign in, which hosts it may call,
+and what each action sends. Each app's page says how to make the OAuth app at the provider, which scopes it asks for
+and the redirect address to register ([all of them](connectors/index.md)).
+
+**An admin sets each one up once**, in **Settings › Connectors** (or through the API: `PUT /v1/org/connectors/{id}`;
+`GET /v1/connectors` lists them). Open the app there and:
+
+1. Switch it on. Nobody in the organisation can use it before that.
+2. Fill in its settings, if it has any (a subdomain, for example). A setting must match the form the app expects,
+   because it can be part of an address.
+3. For an app that signs in with OAuth (all but Airtable, Stripe and Twilio), make an OAuth app at the provider,
+   register the redirect address shown on the page, and enter its client id and client secret. The secret is stored
+   encrypted and never shown again. These credentials are used for this app only: another app at the same sign-in server needs them
+   entered for it too.
+
+**People then connect their own account** on the same page: **Connect** signs in at the app (OAuth), or you paste an
+API key. **Test** checks the connection with a harmless read, and the page says when a connection has expired and
+needs **Reconnect**. An admin can also connect the organisation's **service** account, which schedules, webhooks
+and deployments use. Through the API: `POST /v1/connectors/{id}/authorize` (it comes back through the same callback
+as [Sign-in per person](#sign-in-per-person)), `PUT /v1/connectors/{id}/credentials`, and
+`POST /v1/connectors/{id}/test`. `POST /v1/connectors/{id}/actions/{action}/try` shows the request an action would
+send (your token left out), and sends it only with `"send": true`. Sending a write action really does it.
+
+### Several connections to one app
+
+An organisation can have more than one service connection to an app: `support@` and `sales@` in Gmail, a Salesforce
+sandbox and production. An admin manages them in **Settings › Connectors**, under the app:
+
+- **Add another connection** asks for a name, the projects that may use it (every project, or only some) and the
+  environment it is for (every environment, or only one). Then sign in at the app, or paste its key.
+- The first connection is called *Default*. **Make default** chooses another one. The default is what a step, an
+  agent's app or a trigger gets when it names no connection.
+- **Change** renames a connection or changes its projects and environment. A connection that something chooses by
+  name cannot be renamed, since a published version cannot be edited.
+- **Reconnect** (or **New key**) renews that very connection. Its name, projects and environment stay.
+- Each connection lists the drafts, published versions and app triggers that use it. **Remove** shows that list
+  again before you confirm.
+
+In a **Business app** or **Do something in an app** block that acts as *service*, **Which connection** chooses one by
+name. An [app trigger](publish.md#triggers) has the same choice. Only the connections the project may use are
+offered, and nothing is asked while there is one.
+
+Which connection a run gets:
+
+1. The block's name, or the default when it has none. When the project may use only one connection, that is the one.
+2. Two connections can share a name when they are for different environments. A run in `prod` gets the one for
+   `prod`, else the one for every environment. So *Salesforce* can be the sandbox in `staging` and the live
+   organisation in `prod`, with nothing to change in the workflow.
+
+A workflow that names a connection its project may not use, or one that is not for the environment, cannot be
+published there. If an admin takes the connection away later, the next run of the published version or trigger is
+refused before it does anything, with the reason. A test run in the editor has no environment, so it cannot use a
+connection that is only for one.
+
+Through the API: `PUT /v1/connectors/{id}/credentials` and `POST /v1/connectors/{id}/authorize` take `name`,
+`project_ids` and `environment` (or `connection_id` to renew one) with `"service": true`;
+`/v1/org/connectors/{id}/connections` lists, changes and removes them. Adding, changing and removing one is in the
+audit log. A person still has one connection to each app. A knowledge base's source reads with the default
+connection its project may use.
+
+### Business apps on the canvas
+
+Two blocks in the palette's **Apps** group use them. Both are filled in with lists, not JSON.
+
+- **Business app** plugs an app into an agent's tools input. Pick the app and tick the actions the agent may take;
+  each one becomes a tool named `<block>_<action>` (for example `github_create_issue`). By default the agent **asks a
+  person before any action that changes something** in the app (posting, creating, deleting); reading goes ahead.
+  *Ask a person before* changes that: *every action*, or *never* (the editor then warns, W060). With nothing ticked the
+  agent may take every action, except those marked *only when ticked*: actions that change something and were added to
+  the app later, so that an upgrade never gives an agent a new power.
+- **Do something in an app** is a step: pick the app and the action, then fill in each field. A field can insert
+  data with `{{ state.<field> }}`; a number, a yes/no or a list can be written as JSON (`42`, `true`, `["a", "b"]`).
+  The app's answer is saved in the data field you choose. Tick *Ask a person before it runs* to see an approval card
+  with what will be sent first. A step whose action changes something is a [step that acts](actions.md): test runs
+  only preview it (`status: "preview"`, *Would post a message in Slack*), a retried run does not repeat it, it counts
+  towards the run's limit of actions, **Stop all runs** stops it, and each one is in the audit log.
+
+A field that takes the id of something inside the app (a channel, a folder, a spreadsheet, a project, a board) has
+**Choose…** under it: a list the app itself gives, read with the account the step will use, to search and, for
+folders, to open. Typing the id, pasting the thing's web address (its id is taken out) and inserting data from an
+earlier step stay possible. When the app is not switched on or connected yet, the list says so and where to do it.
+
+Whose account they use is *Acts as*:
+
+- **auto** (new blocks): the organisation's service account in runs nobody starts (a schedule, a webhook, an app
+  trigger) and in a published version's runs, also after somebody approves in them; your own account when you try
+  the draft. An admin's draft uses the service account when it is connected, so they try it as it will run.
+- **starter**: always the person who started the run. A schedule, a trigger or a deployment has no such person, so
+  these runs fail. A block with nothing chosen (one made before *auto* existed) works this way.
+- **service**: always the organisation's service account, which a builder's own draft run may not use.
+
+The editor says when an app is not switched on, when the service account is not connected (W062), when an *auto* or
+*service* block names a [connection](#several-connections-to-one-app) this project may not use (W063 in the draft, E063
+when you publish), or when a Business app block
+is plugged into nothing (W061). The block's panel shows whether you are connected, with **Connect** and **Test**.
+The template *GitHub issues digest to Slack* shows both blocks.
+
+What AgentCanvas does to keep connectors safe:
+
+- A connector reaches only the hosts its description lists. A value you give, a page link the app returns or a setting
+  cannot send a request anywhere else, and redirects are not followed. On the hosted edition only public addresses are
+  reached; on other servers never a cloud metadata address.
+- Values that go into an address are encoded, so a name such as `../admin` stays one name.
+- Tokens and keys are stored encrypted with the organisation's key. An expired OAuth token is renewed, once, when the
+  app refuses it; if renewal is refused, or the app refuses a key, the connection shows *expired* and asks to connect
+  again.
+- When an app limits requests, AgentCanvas waits as long as the app asks (up to 30 seconds, twice) and otherwise says
+  when to try again. A write is never sent twice.
+
+The operator can switch business connectors off for the whole server with `AGENTCANVAS_CONNECTORS_ENABLED=false`,
+and set how long one request may take with `AGENTCANVAS_CONNECTOR_HTTP_TIMEOUT_S`
+([server settings](server-settings.md)).
+
+### Your own connector from an OpenAPI document
+
+An admin can turn any web API with an OpenAPI document (3.0 or 3.1, JSON or YAML) into the organisation's own
+connector: in **Settings › Connectors › Add your own from an OpenAPI document**, give it an id and the document's
+https address (or paste the document). Through the API: `POST /v1/org/connectors/from-openapi` with an `id` and
+either the `document` or the `url` it is published at. Each operation becomes an action (a GET reads, anything else changes something), the document's security scheme
+the sign-in (a bearer token or API key, HTTP Basic, or OAuth's authorization code flow), and its https server the one
+host the connector may call.
+
+```bash
+curl -X POST https://canvas.example.com/api/v1/org/connectors/from-openapi \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"id": "petstore", "url": "https://petstore.example.com/openapi.json", "operations": ["listPets", "createPet"]}'
+```
+
+- The new connector starts **switched off**. The answer lists its actions, what was carried over differently
+  (`warnings`) and which operations were left out and why (`skipped`: a file upload, a cookie, a path it cannot
+  send). Review them in **Settings › Connectors**, then switch it on as any other.
+- A document with more than 60 operations needs `operations`, the operationIds to keep. `server` gives the API's
+  address when the document's is wrong or missing; `test` names the GET operation that checks a connection (by
+  default the first that needs no input). Importing again with `"replace": true` replaces it, switched off again.
+- Nothing in the document runs: references to other documents are not followed, and its text is never read as a
+  template. Its requests go through the same pinned client as AgentCanvas's own connectors, to its one host.
+- On a self-hosted server that host may be on your private network, so an admin can connect an internal service. An
+  operator whose organisations should not reach it sets `AGENTCANVAS_CONNECTOR_ALLOW_PRIVATE=false`: business
+  connectors, their sign-ins and the document's address then reach public addresses only
+  ([Server settings](server-settings.md)). The hosted edition always does.
+- **Remove** on its page (`DELETE /v1/org/connectors/{id}`) removes it with every connection to it. Its page is
+  marked *your own*.
+
+Once it is switched on, it works like any other: it is connected, tested and tried in **Settings › Connectors**, and on
+the [canvas](#business-apps-on-the-canvas) it is in the palette's **Apps** group (marked *your organisation's own*) and
+in the lists of the **Business app** and **Do something in an app** blocks. An imported document gives actions only, so
+such a connector starts no runs by itself: use a webhook or a schedule for that.
+
+- Only your organisation's workflows can use it. A workflow copied to another organisation (a pack, for example) needs
+  a connector with the same id made there.
+- Switching it off, or removing it, stops the workflows that use it at once: the editor marks each block (E060), and a
+  run, a published version's included, is refused when it starts, with the reason. Switch it on again and they work.
+- Importing it again changes what those workflows send from their next run on, published versions included. Check them
+  before you switch it back on.
+- If AgentCanvas later ships a connector with the same id, blocks use AgentCanvas's.
+
+Writing a connector for AgentCanvas itself is in the
+[connector authoring guide](../developer/connector-authoring.md).
 
 ## Send traces to your observability tool
 

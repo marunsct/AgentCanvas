@@ -77,3 +77,45 @@ export function crawlSummary(last: Crawl): string {
   const failed = last.failed.length;
   return `${parts.join(", ")}${failed ? `; ${failed} page${failed === 1 ? "" : "s"} failed` : ""}`;
 }
+
+/** What a mutation of the page looks like to `latestFailure`: react-query's own fields. */
+export interface Attempt { isError: boolean; isSuccess: boolean; submittedAt: number; error: unknown }
+
+/** The error to show: the newest failure among the page's actions, unless an action that started later succeeded —
+ * one failed upload must not stay on screen after the next page or file goes in. */
+export function latestFailure(attempts: Attempt[]): unknown {
+  const lastOk = Math.max(0, ...attempts.filter((a) => a.isSuccess).map((a) => a.submittedAt));
+  const failed = attempts.filter((a) => a.isError && a.submittedAt > lastOk).sort((a, b) => b.submittedAt - a.submittedAt);
+  return failed[0]?.error ?? null;
+}
+
+/** Where a SharePoint browse id points: a site (its id has commas), a document library, or a folder in one
+ * (`<library id>~<folder id>`, as the connector gives folders). */
+export function sharePointPlace(id: string): { site: true } | { site: false; drive_id: string; folder_id?: string } {
+  if (id.includes(",")) return { site: true };
+  const [drive_id, folder_id] = id.split("~");
+  return folder_id ? { site: false, drive_id, folder_id } : { site: false, drive_id };
+}
+
+/** What a knowledge source is, in words. */
+export function sourceKind(connector: string): string {
+  const kinds: Record<string, string> = { s3: "S3 bucket", google_drive: "Google Drive", sharepoint: "SharePoint", confluence: "Confluence" };
+  return kinds[connector] ?? connector;
+}
+
+interface Synced {
+  added: number; updated: number; removed: number; unchanged: number; skipped: number;
+  failed: Record<string, string>[]; more: boolean; error?: string | null;
+}
+
+/** A source's last sync in one line: "3 added, 1 removed, 4 unchanged; 1 file failed; more next time". */
+export function syncSummary(last: Synced | null | undefined): string {
+  if (!last) return "Not synced yet.";
+  if (last.error) return `Stopped: ${last.error}`;
+  const parts = [
+    last.added && `${last.added} added`, last.updated && `${last.updated} updated`, last.removed && `${last.removed} removed`,
+    `${last.unchanged} unchanged`, last.skipped && `${last.skipped} skipped (not a type it reads)`,
+  ].filter(Boolean);
+  const failed = last.failed.length;
+  return `${parts.join(", ")}${failed ? `; ${failed} file${failed === 1 ? "" : "s"} failed` : ""}${last.more ? "; more at the next sync" : ""}`;
+}

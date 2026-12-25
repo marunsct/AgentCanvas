@@ -6,6 +6,7 @@ framework (or LangGraph's v3 event streaming, review V-04) means writing another
 
 from __future__ import annotations
 
+import time
 from collections.abc import Iterator
 from typing import Any
 from uuid import UUID
@@ -100,6 +101,14 @@ def translate(
     elif kind == "custom":
         if isinstance(data, dict) and "ac_dry_run" in data:  # a stubbed tool recorded a call (FR-X-02)
             yield {"type": "CUSTOM", "name": "ac.dry_run", "value": jsonable(data["ac_dry_run"])}
+        elif isinstance(data, dict) and "ac_action" in data:  # a step that acts sent, or would send (HELP-1a)
+            value = jsonable(data["ac_action"])
+            yield {"type": "CUSTOM", "name": "ac.action", "canvas_node_id": value.get("canvas_node_id"),
+                   "value": value}  # fmt: skip
+        elif isinstance(data, dict) and "ac_guard" in data:  # a safety check decided (AIQ-02): never the text
+            value = jsonable(data["ac_guard"])
+            yield {"type": "CUSTOM", "name": "ac.guard", "canvas_node_id": names.get(str(value.get("node", ""))),
+                   "value": value}  # fmt: skip
         elif isinstance(data, dict) and "ac_agent" in data:  # a wrapped or remote agent answered (S16)
             node = names.get(ns[0].split(":")[0]) if ns else names.get(str(data["ac_agent"].get("node", "")))
             yield {"type": "CUSTOM", "name": "ac.agent", "canvas_node_id": node, "value": jsonable(data["ac_agent"])}
@@ -154,6 +163,7 @@ class UsageTracker(BaseCallbackHandler):
     def __init__(self, names: dict[str, str]):
         self.names = names
         self._calls: dict[UUID, tuple[str | None, str | None, str | None]] = {}  # node, model, agent
+        self._started: dict[UUID, float] = {}  # when each call began: its usage record says how long it took
         self._resources: dict[UUID, str] = {}
         self._gateways: set[UUID] = set()  # model gateway runs (S26)
         self._records: list[dict[str, Any]] = []
@@ -169,6 +179,7 @@ class UsageTracker(BaseCallbackHandler):
             f"{md['ls_provider']}:{md['ls_model_name']}" if md.get("ls_provider") and md.get("ls_model_name") else None
         )
         self._calls[run_id] = (self.names.get(str(node)), model, _agent(md))
+        self._started[run_id] = time.perf_counter()
         if md.get("ac_gateway"):  # S26: its inner calls report the usage, of the model that answered
             self._gateways.add(run_id)
         if md.get("ac_resource"):
@@ -176,6 +187,7 @@ class UsageTracker(BaseCallbackHandler):
 
     def on_llm_end(self, response: Any, *, run_id: UUID, **kw: Any) -> None:
         node_id, model, agent = self._calls.pop(run_id, (None, None, None))
+        began = self._started.pop(run_id, None)
         resource = self._resources.pop(run_id, None)
         message = next((getattr(g, "message", None) for gens in response.generations for g in gens), None)
         if resource and message is not None:
@@ -205,11 +217,13 @@ class UsageTracker(BaseCallbackHandler):
             counts["output_tokens"] = int(legacy.get("completion_tokens") or 0)
         if counts["input_tokens"] or counts["output_tokens"]:
             cached = {k: v for k, v in counts.items() if k.startswith("cache_") and v}  # priced apart (prompt cache)
+            took = {"latency_ms": round((time.perf_counter() - began) * 1000)} if began is not None else {}
             self._records.append({"canvas_node_id": node_id, "model": model, "input_tokens": counts["input_tokens"],
-                                  "output_tokens": counts["output_tokens"], **cached})  # fmt: skip
+                                  "output_tokens": counts["output_tokens"], **cached, **took})  # fmt: skip
 
     def on_llm_error(self, error: BaseException, *, run_id: UUID, **kw: Any) -> None:
         self._calls.pop(run_id, None)
+        self._started.pop(run_id, None)
         self._gateways.discard(run_id)
         self._resources.pop(run_id, None)
 
@@ -255,3 +269,19 @@ class UsageTracker(BaseCallbackHandler):
     def drain_tool_io(self) -> list[dict[str, Any]]:
         out, self._tool_io = self._tool_io, []
         return out
+
+
+def write_custom(payload: dict[str, Any]) -> bool:
+    """Write `payload` to the graph run's custom stream (the canvas shows it); False outside a graph run. The
+    framework-neutral core calls this instead of importing LangGraph itself (ADR 0011)."""
+    from langgraph.config import get_stream_writer
+
+    try:
+        writer = get_stream_writer()
+    except Exception:  # noqa: BLE001 - outside a graph run
+        return False
+    try:
+        writer(payload)
+    except Exception:  # noqa: BLE001
+        return False
+    return True

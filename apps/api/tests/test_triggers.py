@@ -313,3 +313,105 @@ async def test_a_schedule_that_cannot_start_its_run_says_why_in_the_trigger_list
         assert await app.state.cron.tick(at(f"2026-10-06T{minute}")) == []
     [trig] = (await api_client.get(f"/v1/workflows/{wf}/triggers")).json()
     assert "unpublished" in trig["last_error"] and trig["failures"] == 2 and trig["last_run_id"] == fired[0]
+
+
+@pytest.mark.parametrize("failure", ["restarting", "database", "cancelled"])
+async def test_a_schedule_whose_start_failed_for_a_passing_reason_is_caught_up(app, api_client, monkeypatch, failure):
+    """The minute was claimed (committed) before the run started: a start that failed then (this server restarting,
+    the database not answering, a shutdown between the two) lost that occurrence for good."""
+    from agentcanvas.errors import Unavailable
+
+    due = datetime.now(UTC).replace(second=0, microsecond=0) + timedelta(days=1)
+    await _cron(app, api_client, f"{due.minute} {due.hour} * * *")
+    real = app.state.runner.start
+
+    async def refused(*a, **k):
+        if failure == "cancelled":
+            await asyncio.sleep(3600)  # the server shuts down meanwhile
+        raise Unavailable("this server is restarting") if failure == "restarting" else OSError("connection reset")
+
+    monkeypatch.setattr(app.state.runner, "start", refused)
+    if failure == "cancelled":
+        ticking = asyncio.create_task(app.state.cron.tick(due))
+        await asyncio.sleep(0.5)
+        ticking.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await ticking
+    else:
+        assert await app.state.cron.tick(due) == []
+    monkeypatch.setattr(app.state.runner, "start", real)
+    fired = await app.state.cron.tick(due + timedelta(minutes=1, seconds=10))  # the next tick catches it up
+    assert len(fired) == 1
+    await _finish(app, fired)
+    assert await app.state.cron.tick(due + timedelta(minutes=2)) == []  # once
+
+
+async def test_a_refused_start_is_not_retried(app, api_client, monkeypatch):
+    from agentcanvas.errors import WorkflowHasErrors
+
+    due = datetime.now(UTC).replace(second=0, microsecond=0) + timedelta(days=1)
+    await _cron(app, api_client, f"{due.minute} {due.hour} * * *")
+
+    async def refused(*a, **k):
+        raise WorkflowHasErrors("workflow breaks 1 security rule(s)")
+
+    monkeypatch.setattr(app.state.runner, "start", refused)
+    assert await app.state.cron.tick(due) == []
+    assert await app.state.cron.tick(due + timedelta(minutes=1)) == []
+    assert app.state.cron._seen  # it looked, and moved on
+
+
+async def test_due_schedules_start_together(app, api_client, monkeypatch):
+    """Due runs started one after another: one slow start held back every other schedule of that minute."""
+    from agentcanvas.services import triggers
+
+    for _ in range(3):
+        await _cron(app, api_client, "* * * * *")
+    real, starting, most = app.state.runner.start, 0, 0
+
+    async def slow(*a, **k):
+        nonlocal starting, most
+        starting += 1
+        most = max(most, starting)
+        await asyncio.sleep(0.2)
+        starting -= 1
+        return await real(*a, **k)
+
+    monkeypatch.setattr(app.state.runner, "start", slow)
+    monkeypatch.setattr(triggers, "FIRE_CONCURRENCY", 2)
+    fired = await app.state.cron.tick(at("2026-10-06T09:00"))
+    assert len(fired) == 3 and most == 2
+    await _finish(app, fired)
+
+
+async def test_a_signature_with_non_ascii_characters_is_refused_not_a_server_error(app, api_client):
+    """`hmac.compare_digest` takes ASCII text only: a signature header with another character was a 500."""
+    from agentcanvas.runtime import nesting
+
+    wf = await make_greeter(api_client)
+    trig = (await api_client.post(f"/v1/workflows/{wf}/triggers", json={"kind": "webhook", "config": {}})).json()
+    body = b"{}"
+    headers = {**signed(trig["secret"], body), "X-AgentCanvas-Signature": "sha256=é".encode("latin-1")}
+    assert (await api_client.post(trig["url"], content=body, headers=headers)).status_code == 401
+    before = dict(nesting._KEY)
+    nesting._KEY["key"] = b"k" * 32
+    try:
+        assert nesting.caller("run_1.é") is None
+    finally:
+        nesting._KEY.clear()
+        nesting._KEY.update(before)
+
+
+def test_the_triggers_module_imports_first_in_a_fresh_interpreter():
+    """outbound -> outbox imports the triggers module, so triggers must not import outbound at the top."""
+    import subprocess
+    import sys
+
+    done = subprocess.run(
+        [sys.executable, "-c", "import agentcanvas.services.triggers"],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr[-800:]

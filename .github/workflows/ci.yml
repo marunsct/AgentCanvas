@@ -15,9 +15,34 @@ concurrency:  # a newer push to the same branch or PR replaces the run in progre
   cancel-in-progress: true
 
 jobs:
+  lint:  # the fast gates, on their own: the browser suite and the exports wait for these, not for the API tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults: { run: { working-directory: apps/api } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        with:  # downloads cached across runs, keyed on the API lock and the framework environments' locks
+          enable-cache: true
+          cache-dependency-glob: |
+            apps/api/uv.lock
+            apps/api/framework-locks/*.txt
+      - run: uv sync --frozen
+      - run: uv run ruff check . && uv run ruff format --check .
+      - run: uv run pyright
+      - run: uv run lint-imports
+      - run: uv run python scripts/export_ir_schema.py && git diff --exit-code ../../packages/ir-schema agentcanvas/copilot/knowledge/user-guide ../../docs/user-guide/api-reference
+      # the API clients, generated from that openapi.json (make clients): committed as generated, and type-checked
+      - run: uv run python scripts/gen_clients.py && git diff --exit-code ../../packages/client-python ../../packages/client-ts
+      - run: uv run ruff check ../../packages/client-python --config pyproject.toml && uv run pyright -p ../../packages/client-python
+      # the command line on that client (packages/cli; tests/test_cli.py runs it against the API)
+      - run: uv run ruff check ../../packages/cli --config pyproject.toml && uv run ruff format --check ../../packages/cli && uv run pyright -p ../../packages/cli
+      # the GitHub Action's script (.github/actions/agentcanvas; tests/test_ci_action.py runs it with the CLI)
+      - run: uv run ruff check ../../.github/actions/agentcanvas --config pyproject.toml && uv run ruff format --check --config pyproject.toml ../../.github/actions/agentcanvas
+
   api:
     runs-on: ubuntu-latest
-    timeout-minutes: 60  # the test suite alone ran past 38 minutes on main on 2026-12-18
+    timeout-minutes: 60  # the test suite alone ran past 38 minutes on main on 2026-12-18 (serially; four workers now)
     services:
       postgres:
         image: pgvector/pgvector:pg16
@@ -28,16 +53,20 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
-        with:  # downloads cached across runs, keyed on the lock and the framework pins in the Makefile
+        with:  # downloads cached across runs, keyed on the API lock and the framework environments' locks
           enable-cache: true
           cache-dependency-glob: |
             apps/api/uv.lock
-            Makefile
+            apps/api/framework-locks/*.txt
       - run: uv sync --frozen
-      - run: uv run ruff check . && uv run ruff format --check .
-      - run: uv run pyright
-      - run: uv run lint-imports
-      - run: uv run python scripts/export_ir_schema.py && git diff --exit-code ../../packages/ir-schema agentcanvas/copilot/knowledge/user-guide
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:  # the framework environments (make crewai/framework) and the Pythons they link to; Mastra's npm ci starts over anyway
+          path: |
+            apps/api/.frameworks
+            !apps/api/.frameworks/mastra
+            ~/.local/share/uv/python
+          key: frameworks-${{ runner.os }}-${{ hashFiles('apps/api/framework-locks/*.txt', 'Makefile') }}
+          restore-keys: frameworks-${{ runner.os }}-  # an older set: uv pip sync brings each one to its lock
       - run: make -C ../.. crewai  # S27: CrewAI flows run in the conformance kit and their own tests
       - run: make -C ../.. framework FW=google_adk  # S29: so do Google ADK workflows
       - run: make -C ../.. framework FW=pydantic_ai && make -C ../.. framework FW=agno  # S32: and Pydantic AI, Agno
@@ -46,9 +75,37 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with: { node-version: 22 }
       - run: make -C ../.. mastra  # S36: Mastra workflows run on Node.js
-      - run: uv run pytest -q
+      # SEC-9: the sandbox's tests that run the service as PID 1 of a namespace of its own need unprivileged user
+      # namespaces, which Ubuntu's AppArmor restricts by default; with SANDBOX_TESTS_NEED_NAMESPACES they fail, not skip
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      # four workers on GitHub's 4-core runner, a database each (tests/worker_db.py); the slowest 25 tests are listed
+      - run: uv run pytest -q -n auto --durations=25
         env:
+          SANDBOX_TESTS_NEED_NAMESPACES: "1"
           AGENTCANVAS_ENV: test
+          TEST_DATABASE_URL: "postgresql://agentcanvas:agentcanvas@localhost:5432/agentcanvas"
+
+  api-app-role:  # the database tests again as the role a deployment connects with: the job above is the owner, whom no policy stops
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env: { POSTGRES_USER: agentcanvas, POSTGRES_PASSWORD: agentcanvas, POSTGRES_DB: agentcanvas }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U agentcanvas" --health-interval 5s --health-retries 10
+    defaults: { run: { working-directory: apps/api } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            apps/api/uv.lock
+            apps/api/framework-locks/*.txt
+      - run: uv sync --frozen
+      - run: ../../scripts/test-app-role.sh -n auto --durations=15
+        env:
           TEST_DATABASE_URL: "postgresql://agentcanvas:agentcanvas@localhost:5432/agentcanvas"
 
   docs:
@@ -57,11 +114,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
-        with:  # downloads cached across runs, keyed on the lock and the framework pins in the Makefile
+        with:  # downloads cached across runs, keyed on the API lock and the framework environments' locks
           enable-cache: true
           cache-dependency-glob: |
             apps/api/uv.lock
-            Makefile
+            apps/api/framework-locks/*.txt
       - run: uvx --from mkdocs==1.6.1 --with mkdocs-material==9.8.1 mkdocs build --strict -d site  # same pins: Makefile, ci-local.sh
 
   connectors:  # S15: every gallery connector's package exists at its pinned version; keyless local ones start
@@ -71,11 +128,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
-        with:  # downloads cached across runs, keyed on the lock and the framework pins in the Makefile
+        with:  # downloads cached across runs, keyed on the API lock and the framework environments' locks
           enable-cache: true
           cache-dependency-glob: |
             apps/api/uv.lock
-            Makefile
+            apps/api/framework-locks/*.txt
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with: { node-version: 22 }
       - run: uv sync --frozen
@@ -107,13 +164,16 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
-        with:  # downloads cached across runs, keyed on the lock and the framework pins in the Makefile
+        with:  # downloads cached across runs, keyed on the API lock and the framework environments' locks
           enable-cache: true
           cache-dependency-glob: |
             apps/api/uv.lock
-            Makefile
+            apps/api/framework-locks/*.txt
       - run: uv sync --frozen
-      - run: uv run $(printf -- '--with %s ' ${{ matrix.with }}) python scripts/smoke_frameworks.py ${{ matrix.check }}
+      - env: { WITH: "${{ matrix.with }}", CHECK: "${{ matrix.check }}" }
+        run: |
+          # shellcheck disable=SC2046,SC2086  # one --with per package: split on purpose
+          uv run $(printf -- '--with %s ' $WITH) python scripts/smoke_frameworks.py "$CHECK"
 
   web:
     runs-on: ubuntu-latest
@@ -130,6 +190,8 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test
+      - name: TypeScript API client (packages/client-ts), with this app's TypeScript and Vitest
+        run: pnpm exec tsc -p ../../packages/client-ts && pnpm exec vitest run --root ../../packages/client-ts
       - run: pnpm build
 
   audit:
@@ -242,7 +304,18 @@ jobs:
           # secrets, and has no route out
           docker compose -f infra/compose.prod.yml exec -T sandbox id -u | grep -qx 10001
           test -z "$(docker compose -f infra/compose.prod.yml exec -T sandbox env | grep -E 'DATABASE_URL|SECRET_KEY|AES_KEY|API_KEY')"
-          ! docker compose -f infra/compose.prod.yml exec -T sandbox python -c "import socket; socket.create_connection(('1.1.1.1', 443), 3)"
+          # (an `if`, not `! cmd`: bash's errexit ignores a negated command, so the check could never fail)
+          if docker compose -f infra/compose.prod.yml exec -T sandbox python -c "import socket; socket.create_connection(('1.1.1.1', 443), 3)"; then
+            echo "the sandbox reached the internet"; exit 1
+          fi
+          # SEC-9: code in the sandbox runs as the service's user, and a signal it sends the service (its PID 1) is
+          # ignored: the container goes on, not restarted; a free replica is ready (/readyz) as well as alive
+          sbx=$(docker compose -f infra/compose.prod.yml ps -q sandbox | head -1)
+          before=$(docker inspect -f '{{.State.StartedAt}} {{.RestartCount}}' "$sbx")
+          docker exec "$sbx" python -c "import os, signal; os.kill(1, signal.SIGTERM); os.kill(1, signal.SIGINT)"
+          sleep 3
+          test "$(docker inspect -f '{{.State.StartedAt}} {{.RestartCount}}' "$sbx")" = "$before"
+          docker exec "$sbx" env -i /app/.venv/bin/python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:8090/readyz', timeout=3)"
           # the API's database role is an ordinary one, so row-level security applies to it
           docker compose -f infra/compose.prod.yml exec -T postgres psql -U agentcanvas -tAc \
             "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = 'agentcanvas_app'" | grep -qx f
@@ -260,6 +333,16 @@ jobs:
           psql_ "SELECT note FROM ci_roundtrip" | grep -qx 'before the backup'
           for _ in $(seq 1 30); do curl -fsS http://localhost:8080/api/readyz | grep -q ready && break; sleep 2; done
           curl -fsS http://localhost:8080/api/readyz | grep -q ready
+      - name: Load smoke (k6, 5 users for 20 s, demo models)
+        # OPS-10: the load scripts keep working against compose prod with demo models (infra/load/compose.load.yml),
+        # and a small load finishes every run within the SLOs' thresholds. The full runs: .github/workflows/load.yml
+        env:
+          K6_IMAGE: grafana/k6:1.4.2@sha256:3656673de3f30424e8ebcfa46acd9558d83b6a43612d0f668ffeac953950c6c7
+        run: |
+          set -eux
+          docker compose -f infra/compose.prod.yml -f infra/load/compose.load.yml up -d --wait --wait-timeout 180
+          docker run --rm --network host -v "$PWD/infra/load:/load:ro" "$K6_IMAGE" run --quiet \
+            -e VUS=5 -e HOLD=20s -e RAMP=5s /load/mixed.js
       - name: Logs
         if: failure()
         run: docker compose -f infra/compose.prod.yml logs --no-color
@@ -277,30 +360,157 @@ jobs:
       - name: Local stack logs
         if: failure()
         run: docker compose -f infra/compose.local.yml logs --no-color
+      - name: The alert and SLO rules parse, and the SLO rules pass their unit tests (promtool)
+        env:
+          PROMETHEUS_IMAGE: prom/prometheus:v3.5.0@sha256:63805ebb8d2b3920190daf1cb14a60871b16fd38bed42b857a3182bc621f4996
+        run: scripts/slo-check.sh
       - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310  # v5.0.1
-      - name: Lint and render the Helm chart
+      - name: Lint and render the Helm chart, the default install and every ci/<feature>-values.yaml
+        # helm lint --strict, values.schema.json, and the rendered manifests against the Kubernetes API schemas
+        # (kubeconform: a wrong field passes lint and template)
+        run: scripts/helm-check.sh
+
+  restore-drill:
+    # A backup is worth what its restore is: the chart's backup, damaged data that an ordinary upgrade fails on, the
+    # restore Job, and a look at the data. Compose's scripts are checked by `images`.
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+      - name: Build the API image (without the other frameworks)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+        with:
+          context: apps/api
+          file: infra/Dockerfile.api
+          load: true
+          tags: agentcanvas-api:ci
+          cache-from: type=gha,scope=api-slim
+          cache-to: type=gha,mode=max,scope=api-slim
+      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310  # v5.0.1
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376  # v1.15.2
+      - name: Back up, damage and restore through the Helm chart
+        run: API_IMAGE=agentcanvas-api:ci scripts/restore-drill.sh chart-testing
+
+  release-dry-run:
+    # OPS-1: what release.yml checks before it publishes, on every pull request: one version in every file, the
+    # release notes, the chart packaged, the air-gap bundle planned (no image pulled) and the clients and the command
+    # line built and installed (scripts/build-packages.sh); every workflow linted. The
+    # images job above builds both images for linux/amd64 from the same Dockerfiles and arguments.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310  # v5.0.1
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115  # v6.1.1 (pnpm's version: package.json packageManager)
+        with: { package_json_file: apps/web/package.json }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with: { node-version: 22 }
+      - run: cd apps/web && pnpm install --frozen-lockfile --ignore-scripts  # its TypeScript builds the TypeScript client
+      - run: scripts/ci-release.sh
+
+  terraform:
+    # OPS-11: the reference architectures' Terraform (infra/terraform): fmt, validate, tflint, and terraform test with
+    # every provider mocked. No cloud credentials: nothing is planned against or applied to a cloud.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - run: scripts/terraform-check.sh
+
+  action:
+    # DEV-7: the GitHub Action (.github/actions/agentcanvas) as a pipeline uses it, against the API with fake models
+    # (agentcanvas.dev.fake_server): pull the project as files, find no drift, validate, test, publish to staging and
+    # promote to prod; then a change to the files is drift (exit 1, the job keeps going) until it is applied.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: [lint]
+    env:
+      AGENTCANVAS_URL: http://127.0.0.1:8765
+      AGENTCANVAS_PROJECT: prj_default
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        with:  # downloads cached across runs, keyed on the API lock and the framework environments' locks
+          enable-cache: true
+          cache-dependency-glob: |
+            apps/api/uv.lock
+            apps/api/framework-locks/*.txt
+      - run: cd apps/api && uv sync --frozen
+      - name: The API with fake models, a workflow, and a token for the action
         run: |
-          set -o pipefail
-          helm lint infra/helm/agentcanvas -f infra/helm/agentcanvas/ci/test-values.yaml --strict
-          # the rendered manifests against the Kubernetes API schemas (a wrong field passes lint and template)
-          helm template agentcanvas infra/helm/agentcanvas -f infra/helm/agentcanvas/ci/test-values.yaml | docker run --rm -i ghcr.io/yannh/kubeconform:v0.6.7-alpine -strict -summary -kubernetes-version 1.31.0 -
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/api"
+          cd apps/api
+          DATABASE_URL="sqlite+aiosqlite:///$RUNNER_TEMP/api/agentcanvas.db" AGENTCANVAS_WORKSPACES_DIR="$RUNNER_TEMP/api/workspaces" \
+            AGENTCANVAS_LOG_LEVEL=warning nohup uv run uvicorn agentcanvas.dev.fake_server:app --host 127.0.0.1 --port 8765 \
+            > "$RUNNER_TEMP/api/log.txt" 2>&1 &
+          for _ in $(seq 90); do curl -sf "$AGENTCANVAS_URL/healthz" > /dev/null && break; sleep 1; done
+          curl -sf -X POST "$AGENTCANVAS_URL/v1/projects/prj_default/workflows" -H 'Content-Type: application/json' \
+            -d '{"name": "Support triage", "template": "ticket_triage"}' > /dev/null
+          token=$(curl -sf -X POST "$AGENTCANVAS_URL/v1/me/tokens" -H 'Content-Type: application/json' -d '{"name": "ci"}' | jq -r .token)
+          # a token of the throwaway API started above; masked all the same
+          echo "::add-mask::$token"  # nosemgrep: unsafe-add-mask-workflow-command
+          echo "AGENTCANVAS_TOKEN=$token" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/agentcanvas  # installs the command line from this checkout
+        with: { command: pull project, token: "${{ env.AGENTCANVAS_TOKEN }}" }
+      - id: same
+        uses: ./.github/actions/agentcanvas
+        with: { command: push project --check, install: "false" }
+      - uses: ./.github/actions/agentcanvas
+        with: { command: validate, install: "false" }
+      - uses: ./.github/actions/agentcanvas
+        with: { command: test, install: "false" }
+      - uses: ./.github/actions/agentcanvas
+        with: { command: "publish -w support-triage -e staging --idempotency-key ci-${{ github.run_id }}", install: "false" }
+      - uses: ./.github/actions/agentcanvas
+        with: { command: promote -w support-triage --from staging --to prod, install: "false" }
+      - name: A change to the files
+        run: |
+          printf 'variables:\n  CI_CHECK:\n    "*": one\n' >> project/agentcanvas.yaml
+      - id: drift
+        uses: ./.github/actions/agentcanvas
+        with: { command: push project --check, install: "false", fail-on-error: "false" }
+      - uses: ./.github/actions/agentcanvas
+        with: { command: push project --apply, install: "false" }
+      - id: applied
+        uses: ./.github/actions/agentcanvas
+        with: { command: push project --check, install: "false" }
+      - name: The outputs say what happened
+        env:
+          SAME: ${{ steps.same.outputs.exit-code }}
+          DRIFT: ${{ steps.drift.outputs.exit-code }}
+          DRIFT_OK: ${{ steps.drift.outputs.ok }}
+          DRIFT_FILE: ${{ steps.drift.outputs.result-file }}
+          APPLIED: ${{ steps.applied.outputs.exit-code }}
+        run: |
+          set -euo pipefail
+          test "$SAME" = 0 && test "$DRIFT" = 1 && test "$DRIFT_OK" = false && test "$APPLIED" = 0
+          jq -e '[.plan.items[] | select(.action == "create") | .name] == ["CI_CHECK"]' "$DRIFT_FILE"
+      - name: The API's log
+        if: failure()
+        run: cat "$RUNNER_TEMP/api/log.txt"
 
   export:
     # S16: every template exports to every target; the deploy files lint; each export passes its own tests with its
     # own pinned packages; one is deployed for real with Docker Compose and one on Kubernetes (kind), then checked
     # with make doctor and make smoke as the guides say. Cloud targets get a syntax check: CI holds no cloud accounts.
+    # DEV-11: every framework's export carries the deploy kit too: its deploy files lint with the others, its own
+    # tests include the service's, and a Python flow (OpenAI Agents SDK, Postgres) and a Mastra service (Node.js,
+    # paused runs as files) are deployed for real with Docker Compose in DEMO_MODE.
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    needs: [api]
+    timeout-minutes: 75
+    needs: [lint]  # not the API tests: they take longest, and a failure there fails the run anyway
     env: { EXPORTS: "${{ github.workspace }}/exports" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
-        with:  # downloads cached across runs, keyed on the lock and the framework pins in the Makefile
+        with:  # downloads cached across runs, keyed on the API lock and the framework environments' locks
           enable-cache: true
           cache-dependency-glob: |
             apps/api/uv.lock
-            Makefile
+            apps/api/framework-locks/*.txt
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0; S36: Mastra exports are TypeScript projects
         with: { node-version: 22 }
       - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310  # v5.0.1
@@ -309,15 +519,23 @@ jobs:
         run: |
           set -o pipefail
           for s in "$EXPORTS"/*/*/*/deploy/*/deploy.sh; do bash -n "$s"; done
-          for c in "$EXPORTS"/kubernetes/*/*/deploy/kubernetes/chart; do
+          mkdir -p "$RUNNER_TEMP/schemas"
+          for c in "$EXPORTS"/kubernetes/*/*/deploy/kubernetes/chart; do  # with every framework's (kubernetes/<framework>-<template>)
             helm lint "$c" --set image.repository=example/app
             helm template x "$c" --set image.repository=example/app --set ingress.enabled=true --set ingress.host=a.example.com \
-              --set autoscaling.enabled=true | docker run --rm -i ghcr.io/yannh/kubeconform:v0.6.7-alpine -strict -summary -kubernetes-version 1.31.0 - >/dev/null
+              --set autoscaling.enabled=true > "$RUNNER_TEMP/chart.yaml"
+            # the schemas are downloaded: kept for the next chart, and a download that fails is tried again
+            for try in 1 2 3; do
+              docker run --rm -i -v "$RUNNER_TEMP/schemas:/schemas" ghcr.io/yannh/kubeconform:v0.6.7-alpine \
+                -strict -summary -cache /schemas -kubernetes-version 1.31.0 - < "$RUNNER_TEMP/chart.yaml" && break
+              [ "$try" -lt 3 ] || { echo "::error::$c does not match the Kubernetes schemas"; exit 1; }
+              sleep 5
+            done
           done
-          for d in "$EXPORTS"/local/*/* "$EXPORTS"/server/*/*; do
-            [ -d "$d/deploy" ] || continue  # a framework's own project has no deploy files; its tests run below
+          for f in "$EXPORTS"/*/*/*/deploy/local/docker-compose.yml "$EXPORTS"/*/*/*/deploy/server/docker-compose.yml; do
+            d="${f%/deploy/*}"  # every target's and every framework's (DEV-11) Compose files
             touch "$d/.env"
-            DOMAIN=a.example.com POSTGRES_PASSWORD=x docker compose -f "$d"/deploy/*/docker-compose.yml config -q
+            DOMAIN=a.example.com POSTGRES_PASSWORD=x docker compose -f "$f" config -q
             rm "$d/.env"  # make setup creates the real one below
           done
           for t in "$EXPORTS"/aws/*/*/deploy/aws/task-definition.json; do python3 -m json.tool "$t" >/dev/null; done
@@ -325,7 +543,7 @@ jobs:
         run: |
           for d in "$EXPORTS"/local/*/*; do [ -f "$d/Makefile" ] || continue; (cd "$d" && make -s test) || exit 1; done  # S28: make install sets up parts
           for d in "$EXPORTS"/openai_agents/*/* "$EXPORTS"/crewai/*/* "$EXPORTS"/google_adk/*/* "$EXPORTS"/pydantic_ai/*/* "$EXPORTS"/agno/*/* "$EXPORTS"/microsoft_agent_framework/*/* "$EXPORTS"/strands/*/* "$EXPORTS"/llamaindex/*/*; do (cd "$d" && uv sync -q && uv run pytest -q) || exit 1; done
-          for d in "$EXPORTS"/mastra/*/*; do (cd "$d" && npm ci -s --no-audit --no-fund && npm test) || exit 1; done  # S36: TypeScript
+          for d in "$EXPORTS"/mastra/*/*; do (cd "$d" && make -s test) || exit 1; done  # S36: TypeScript; make install sets up a Python helper too
       - name: Docker Compose, for real (support triage; DEMO_MODE, no model keys)
         working-directory: exports/local/ticket_triage/support-triage
         run: |
@@ -336,6 +554,22 @@ jobs:
           docker compose --env-file .env -f deploy/local/docker-compose.yml down -v
       - name: Docker Compose, for real, a mixed flow (S28; OpenAI Agents SDK in the host, CrewAI as a part)
         working-directory: exports/local/mixed_team/mixed-framework-team
+        run: |
+          make setup && sed -i 's/^DEMO_MODE=false/DEMO_MODE=true/' .env
+          make doctor
+          make deploy
+          make smoke
+          docker compose --env-file .env -f deploy/local/docker-compose.yml down -v
+      - name: Docker Compose, for real, a flow framework's service (DEV-11; OpenAI Agents SDK, paused runs in Postgres)
+        working-directory: exports/openai_agents/approval_workflow/approval-workflow-openai-agents
+        run: |
+          make setup && sed -i 's/^DEMO_MODE=false/DEMO_MODE=true/' .env
+          make doctor
+          make deploy
+          make smoke
+          docker compose --env-file .env -f deploy/local/docker-compose.yml down -v
+      - name: Docker Compose, for real, a Mastra service (DEV-11; Node.js, paused runs as files)
+        working-directory: exports/mastra/approval_workflow/approval-workflow-mastra
         run: |
           make setup && sed -i 's/^DEMO_MODE=false/DEMO_MODE=true/' .env
           make doctor
@@ -361,26 +595,38 @@ jobs:
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    needs: [api, web]
+    needs: [lint, web]  # not the API tests (as export)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
-        with:  # downloads cached across runs, keyed on the lock and the framework pins in the Makefile
+        with:  # downloads cached across runs, keyed on the API lock and the framework environments' locks
           enable-cache: true
           cache-dependency-glob: |
             apps/api/uv.lock
-            Makefile
+            apps/api/framework-locks/*.txt
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115  # v6.1.1 (pnpm's version: package.json packageManager)
         with: { package_json_file: apps/web/package.json }
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with: { node-version: 22, cache: pnpm, cache-dependency-path: apps/web/pnpm-lock.yaml }
       - run: cd apps/api && uv sync --frozen
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:  # the framework environments (make crewai/framework) and the Pythons they link to; Mastra's npm ci starts over anyway
+          path: |
+            apps/api/.frameworks
+            !apps/api/.frameworks/mastra
+            ~/.local/share/uv/python
+          key: frameworks-${{ runner.os }}-${{ hashFiles('apps/api/framework-locks/*.txt', 'Makefile') }}
+          restore-keys: frameworks-${{ runner.os }}-  # an older set: uv pip sync brings each one to its lock
       - run: make crewai  # S27: the CrewAI journey runs a CrewAI flow
       - run: make framework FW=google_adk  # S29: the Google ADK journey runs an ADK workflow
       - run: make framework FW=pydantic_ai && make framework FW=agno  # S32: the Pydantic AI and Agno journeys
       - run: make framework FW=microsoft_agent_framework  # S33–S34: the Microsoft Agent Framework journey
       - run: make framework FW=strands && make framework FW=llamaindex  # S35: the Strands and LlamaIndex journeys
       - run: make mastra  # S36: the Mastra journey runs a TypeScript flow on Node.js
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:  # the browser download; its system libraries still come from apt (--with-deps)
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('apps/web/pnpm-lock.yaml') }}
       - run: cd apps/web && pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium
       - run: uv tool install py-spy==0.4.4  # scripts/e2e-watchdog.sh reads the API's stacks with it
       - name: Browser suite (scripts/e2e-watchdog.sh writes down why, if the API stops answering)
@@ -390,6 +636,14 @@ jobs:
       - name: What the watchdog saw
         if: always()
         run: cat "$RUNNER_TEMP/e2e-watchdog.txt" 2>/dev/null || true
+      - name: Upload the watchdog's report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: e2e-watchdog
+          path: ${{ runner.temp }}/e2e-watchdog.txt
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Print the page state of failed tests
         if: failure()
         run: for f in apps/web/test-results/*/error-context.md; do [ -f "$f" ] && { echo "::group::$f"; cat "$f"; echo "::endgroup::"; }; done; true

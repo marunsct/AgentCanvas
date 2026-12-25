@@ -62,6 +62,41 @@
         "default": 0,
         "description": "Drop passages scoring below this, 0-1 (0 = keep the best ones whatever their score). Keywords: relative to the best match; meaning: the cosine similarity; hybrid: 1 is first in both rankings, 0.5 first in one"
       },
+      "filter": {
+        "type": "object",
+        "title": "Only documents where",
+        "format": "key_values",
+        "maxProperties": 20,
+        "additionalProperties": {
+          "anyOf": [
+            {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": [
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              }
+            }
+          ]
+        },
+        "description": "Optional: search only the documents whose metadata (set on the Knowledge page) has these values, e.g. {\"team\": \"{{ state.team }}\", \"year\": 2026}; a list matches any of its values. Text values are Jinja templates; one that comes out empty does not filter. This narrows what is searched; it is not access control."
+      },
+      "rerank": {
+        "type": "boolean",
+        "title": "Rerank",
+        "default": true,
+        "description": "Use the knowledge base's reranker, when it has one (Knowledge page): more passages are found and the reranker keeps the best ones, in its order. Off: the search's own order."
+      },
       "output": {
         "type": "string",
         "title": "Save the passages in",

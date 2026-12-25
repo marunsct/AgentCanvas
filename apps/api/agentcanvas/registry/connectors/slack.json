@@ -1,0 +1,169 @@
+{
+  "id": "slack",
+  "title": "Slack",
+  "description": "Post and read messages, react to them, list channels, look people up, and react to new messages in channels.",
+  "category": "Communication",
+  "icon": "message-square",
+  "docs": "https://api.slack.com/methods",
+  "auth": {
+    "type": "oauth2",
+    "issuer": "https://slack.com",
+    "authorize_url": "https://slack.com/oauth/v2/authorize",
+    "token_url": "https://slack.com/api/oauth.v2.access",
+    "revoke_url": "https://slack.com/api/auth.revoke",
+    "scope_separator": ",",
+    "pkce": false,
+    "token_types": ["bot", "bearer"],
+    "help": "Create a Slack app at api.slack.com/apps, add the bot scopes listed here, and register the redirect address shown."
+  },
+  "base_url": "https://slack.com/api",
+  "allowed_hosts": ["slack.com"],
+  "error_ok_path": "ok",
+  "error_message_path": "error",
+  "test": "who_am_i",
+  "actions": [
+    {
+      "name": "who_am_i",
+      "title": "Check the connection",
+      "description": "The workspace and bot user the connection signs in as.",
+      "effect": "read",
+      "request": {"method": "GET", "path": "/auth.test"},
+      "output": {"fields": ["team", "team_id", "user", "user_id"]}
+    },
+    {
+      "name": "post_message",
+      "title": "Post a message",
+      "description": "Post a message to a channel (by ID, e.g. C0123456789), optionally as a reply in a thread.",
+      "effect": "write",
+      "scopes": ["chat:write"],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "channel": {"type": "string", "minLength": 1, "maxLength": 100, "description": "channel ID"},
+          "text": {"type": "string", "minLength": 1, "maxLength": 40000},
+          "thread_ts": {"type": "string", "maxLength": 40, "description": "reply in this message's thread"}
+        },
+        "required": ["channel", "text"],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "POST",
+        "path": "/chat.postMessage",
+        "body": {"channel": "{{ args.channel }}", "text": "{{ args.text }}", "thread_ts": "{{ args.thread_ts }}"}
+      },
+      "output": {"fields": ["channel", "ts"]}
+    },
+    {
+      "name": "list_channels",
+      "title": "List channels",
+      "description": "The workspace's public channels that are not archived.",
+      "effect": "read",
+      "scopes": ["channels:read"],
+      "request": {
+        "method": "GET",
+        "path": "/conversations.list",
+        "query": {"limit": 200, "types": "public_channel", "exclude_archived": "true"}
+      },
+      "items_path": "channels",
+      "paginate": {"style": "cursor", "cursor_path": "response_metadata.next_cursor", "cursor_param": "cursor", "max_pages": 10},
+      "output": {"fields": ["id", "name", "is_private", "num_members"]}
+    },
+    {
+      "name": "read_messages",
+      "title": "Read a channel's messages",
+      "description": "A channel's latest messages, newest first (up to 100), optionally only those after a time (a message ts).",
+      "effect": "read",
+      "scopes": ["channels:history"],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "channel": {"type": "string", "minLength": 1, "maxLength": 100, "description": "channel ID"},
+          "oldest": {"type": "string", "pattern": "^[0-9]{1,12}(\\.[0-9]{1,6})?$", "description": "only messages after this ts"},
+          "limit": {"type": "integer", "minimum": 1, "maximum": 100}
+        },
+        "required": ["channel"],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "GET",
+        "path": "/conversations.history",
+        "query": {"channel": "{{ args.channel }}", "oldest": "{{ args.oldest }}", "limit": "{{ args.limit }}"}
+      },
+      "items_path": "messages",
+      "paginate": {"style": "cursor", "cursor_path": "response_metadata.next_cursor", "cursor_param": "cursor", "max_pages": 5, "limit_arg": "limit"},
+      "output": {"fields": ["ts", "user", "text", "thread_ts", "reply_count"]}
+    },
+    {
+      "name": "add_reaction",
+      "title": "React to a message",
+      "description": "Add an emoji reaction (its name without colons, e.g. white_check_mark) to a message.",
+      "effect": "write",
+      "scopes": ["reactions:write"],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "channel": {"type": "string", "minLength": 1, "maxLength": 100, "description": "channel ID"},
+          "timestamp": {"type": "string", "pattern": "^[0-9]{1,12}\\.[0-9]{1,6}$", "description": "the message's ts"},
+          "name": {"type": "string", "pattern": "^[a-z0-9_+'-]{1,100}$"}
+        },
+        "required": ["channel", "timestamp", "name"],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "POST",
+        "path": "/reactions.add",
+        "body": {"channel": "{{ args.channel }}", "timestamp": "{{ args.timestamp }}", "name": "{{ args.name }}"}
+      }
+    },
+    {
+      "name": "find_user_by_email",
+      "title": "Find a person by e-mail",
+      "description": "The Slack user with this e-mail address.",
+      "effect": "read",
+      "scopes": ["users:read", "users:read.email"],
+      "input_schema": {
+        "type": "object",
+        "properties": {"email": {"type": "string", "format": "email", "maxLength": 320}},
+        "required": ["email"],
+        "additionalProperties": false
+      },
+      "request": {"method": "GET", "path": "/users.lookupByEmail", "query": {"email": "{{ args.email }}"}},
+      "output": {"path": "user", "fields": ["id", "name", "real_name", "tz"]}
+    }
+  ],
+  "triggers": [
+    {
+      "name": "new_message",
+      "title": "New message in a channel",
+      "description": "A message posted in a channel the app is in.",
+      "scopes": ["channels:history"],
+      "input_schema": {
+        "type": "object",
+        "properties": {"channel": {"type": "string", "minLength": 1, "maxLength": 100, "description": "channel ID"}},
+        "required": ["channel"],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "GET",
+        "path": "/conversations.history",
+        "query": {"channel": "{{ args.channel }}", "oldest": "{{ cursor }}", "limit": 100}
+      },
+      "items_path": "messages",
+      "id_path": "ts",
+      "cursor": {"field": "ts", "param": "oldest"},
+      "paginate": {"style": "cursor", "cursor_path": "response_metadata.next_cursor", "cursor_param": "cursor", "max_pages": 10},
+      "order": "newest_first",
+      "sample": {"type": "message", "user": "U0123456789", "text": "Hello", "ts": "1766570400.000100"}
+    }
+  ],
+  "pickers": {
+    "channel": {"title": "a channel", "action": "list_channels", "value": "id", "label": "name", "address": "/archives/([A-Z0-9]{3,})"}
+  },
+  "options_from": {
+    "channel": "channel"
+  },
+  "typed": {
+    "thread_ts": "It comes from an earlier step or the trigger: the ts of the message to answer under",
+    "timestamp": "It comes from an earlier step or the trigger: the ts of the message"
+  }
+}

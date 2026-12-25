@@ -1,7 +1,17 @@
 {{- if .Values.sandbox.enabled }}
 {{- $name := include "agentcanvas.fullname" . }}
+{{- $sbx := .Values.sandbox }}
+{{- $scaled := or $sbx.autoscaling.enabled $sbx.keda.enabled }}
+{{- $metrics := .Values.observability.metrics.enabled }}
+{{- if and $scaled (not $metrics) }}
+{{- fail "sandbox.autoscaling and sandbox.keda follow the sandbox pods' metrics: they need observability.metrics.enabled" }}
+{{- end }}
+{{- if and (eq $sbx.seccompProfile.type "Localhost") (not $sbx.seccompProfile.localhostProfile) }}
+{{- fail "sandbox.seccompProfile.type Localhost needs sandbox.seccompProfile.localhostProfile (its path under the kubelet's seccomp folder, e.g. agentcanvas/sandbox-seccomp.json)" }}
+{{- end }}
 # Runs workspace code for the API (config.scriptExecution: remote). Same image; it gets only the sandbox token, none of
-# the API's secrets; its NetworkPolicy lets only the API pods in and nothing out.
+# the API's secrets; its NetworkPolicy lets only the API pods in and nothing out. Each pod runs one call at a time and
+# is ready only while free (/readyz), so the Service sends new calls to free pods (OPS-9).
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -10,7 +20,9 @@ metadata:
     {{- include "agentcanvas.labels" . | nindent 4 }}
     app.kubernetes.io/component: sandbox
 spec:
-  replicas: {{ .Values.sandbox.replicas }}
+  {{- if not $scaled }}
+  replicas: {{ $sbx.replicas }}   # with autoscaling the HorizontalPodAutoscaler (or KEDA) sets it
+  {{- end }}
   selector:
     matchLabels:
       {{- include "agentcanvas.selector" (dict "root" . "component" "sandbox") | nindent 6 }}
@@ -19,11 +31,30 @@ spec:
       labels:
         {{- include "agentcanvas.labels" . | nindent 8 }}
         app.kubernetes.io/component: sandbox
+      {{- if and $metrics .Values.observability.metrics.podAnnotations }}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8091"
+        prometheus.io/path: /metrics
+      {{- end }}
     spec:
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets: {{ toYaml . | nindent 8 }}
       {{- end }}
       automountServiceAccountToken: false
+      enableServiceLinks: false   # no <SERVICE>_PORT variables (see api.yaml)
+      # the pod's own process, IPC and user namespaces (SEC-9): nothing a call leaves in shared memory or message
+      # queues is seen outside the pod, and the service sweeps it after each call
+      hostPID: false
+      hostIPC: false
+      {{- if not $sbx.hostUsers }}
+      hostUsers: false   # a user namespace: root in the pod (it never is) maps to no one on the node
+      {{- end }}
+      {{- with $sbx.runtimeClassName }}
+      runtimeClassName: {{ . }}   # e.g. gVisor or Kata: a kernel of the sandbox's own between its code and the node
+      {{- end }}
+      # a scaled-down or replaced pod finishes the call it runs (uvicorn waits for it; a call runs 600 s at most)
+      terminationGracePeriodSeconds: {{ $sbx.terminationGracePeriodSeconds }}
       securityContext:
         {{- include "agentcanvas.podSecurity" . | nindent 8 }}
       {{- include "agentcanvas.spread" (dict "root" . "component" "sandbox") | nindent 6 }}
@@ -34,10 +65,17 @@ spec:
           command: ["uvicorn", "agentcanvas.sandbox.service:app", "--host", "0.0.0.0", "--port", "8090"]
           ports:
             - { name: http, containerPort: 8090 }
+            {{- if $metrics }}
+            - { name: metrics, containerPort: 8091 }
+            {{- end }}
           env:
             # one call at a time per pod, and after each nothing it started or wrote is left (S-2); scale with replicas
             - name: AGENTCANVAS_SANDBOX_SWEEP
               value: "1"
+            {{- if $metrics }}
+            - name: AGENTCANVAS_SANDBOX_METRICS_PORT   # the slots in use, for Prometheus and the autoscaler
+              value: "8091"
+            {{- end }}
             - name: AGENTCANVAS_SANDBOX_TOKEN
               valueFrom:
                 secretKeyRef:
@@ -45,9 +83,15 @@ spec:
                   key: AGENTCANVAS_SANDBOX_TOKEN
           volumeMounts:
             - { name: tmp, mountPath: /tmp }
+            - { name: shm, mountPath: /dev/shm }
+          # ready while its slot is free: a busy pod leaves the Service's endpoints within a second or two, and comes
+          # back when its call ends (a call that reaches a busy pod anyway is answered busy at once and tried again)
           readinessProbe:
-            httpGet: { path: /healthz, port: http }
-            periodSeconds: 10
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 1
+            timeoutSeconds: 1
+            failureThreshold: 1
+            successThreshold: 1
           livenessProbe:
             httpGet: { path: /healthz, port: http }
             periodSeconds: 20
@@ -56,9 +100,17 @@ spec:
           securityContext:
             {{- include "agentcanvas.containerSecurity" . | nindent 12 }}
             readOnlyRootFilesystem: true
+            seccompProfile:
+              type: {{ $sbx.seccompProfile.type }}
+              {{- if eq $sbx.seccompProfile.type "Localhost" }}
+              localhostProfile: {{ $sbx.seccompProfile.localhostProfile }}
+              {{- end }}
       volumes:
         - name: tmp
           emptyDir: { sizeLimit: 512Mi }
+        # POSIX shared memory (Chromium, multiprocessing) in the pod's memory, bounded; emptied after each call
+        - name: shm
+          emptyDir: { medium: Memory, sizeLimit: {{ $sbx.shmSize }} }
       {{- with .Values.sandbox.nodeSelector }}
       nodeSelector: {{ toYaml . | nindent 8 }}
       {{- end }}
@@ -81,6 +133,82 @@ spec:
     {{- include "agentcanvas.selector" (dict "root" . "component" "sandbox") | nindent 4 }}
   ports:
     - { name: http, port: 8090, targetPort: http }
+{{- if $sbx.keda.enabled }}
+---
+# KEDA scales the sandbox pods on what they are asked for: the slots in use (agentcanvas_sandbox_slots_busy, from
+# the pods) and the calls waiting for one (agentcanvas_sandbox_waiting, from the API and worker pods), targetBusy of a
+# pod's slot each, between minReplicas and maxReplicas; it makes the HorizontalPodAutoscaler itself
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ $name }}-sandbox
+  labels:
+    {{- include "agentcanvas.labels" . | nindent 4 }}
+    app.kubernetes.io/component: sandbox
+spec:
+  scaleTargetRef:
+    name: {{ $name }}-sandbox
+  minReplicaCount: {{ $sbx.autoscaling.minReplicas }}
+  maxReplicaCount: {{ $sbx.autoscaling.maxReplicas }}
+  cooldownPeriod: 300
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: {{ required "sandbox.keda.serverAddress is required (your Prometheus)" $sbx.keda.serverAddress | quote }}
+        query: {{ printf "(sum(agentcanvas_sandbox_slots_busy{namespace=%q}) or vector(0)) + (sum(agentcanvas_sandbox_waiting{namespace=%q}) or vector(0))" .Release.Namespace .Release.Namespace | quote }}
+        threshold: {{ $sbx.autoscaling.targetBusy | toString | quote }}
+{{- else if $sbx.autoscaling.enabled }}
+---
+# the sandbox pods follow their slots in use (agentcanvas_sandbox_slots_busy per pod) and the calls waiting for one
+# (agentcanvas_sandbox_waiting, from the API and worker pods), both served by an adapter such as prometheus-adapter
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $name }}-sandbox
+  labels:
+    {{- include "agentcanvas.labels" . | nindent 4 }}
+    app.kubernetes.io/component: sandbox
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ $name }}-sandbox
+  minReplicas: {{ $sbx.autoscaling.minReplicas }}
+  maxReplicas: {{ $sbx.autoscaling.maxReplicas }}
+  metrics:
+    - type: Pods
+      pods:
+        metric: { name: agentcanvas_sandbox_slots_busy }
+        target: { type: AverageValue, averageValue: {{ printf "%dm" (int (mulf $sbx.autoscaling.targetBusy 1000)) | quote }} }
+    - type: External
+      external:
+        metric: { name: agentcanvas_sandbox_waiting }
+        target: { type: AverageValue, averageValue: {{ printf "%dm" (int (mulf $sbx.autoscaling.targetBusy 1000)) | quote }} }
+  behavior:
+    scaleDown:   # slowly: a leaving pod finishes its call first
+      stabilizationWindowSeconds: 300
+      policies: [{ type: Pods, value: 1, periodSeconds: 60 }]
+{{- end }}
+{{- if and $metrics .Values.observability.serviceMonitor.enabled }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: {{ $name }}-sandbox
+  labels:
+    {{- include "agentcanvas.labels" . | nindent 4 }}
+    app.kubernetes.io/component: sandbox
+    {{- with .Values.observability.serviceMonitor.labels }}{{ toYaml . | nindent 4 }}{{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "agentcanvas.selector" (dict "root" . "component" "sandbox") | nindent 6 }}
+  podMetricsEndpoints:
+    - port: metrics
+      path: /metrics
+      interval: {{ .Values.observability.serviceMonitor.interval }}
+      scrapeTimeout: {{ .Values.observability.serviceMonitor.scrapeTimeout }}
+{{- end }}
 {{- if .Values.networkPolicy.enabled }}
 ---
 apiVersion: networking.k8s.io/v1
@@ -99,8 +227,25 @@ spec:
         - podSelector:
             matchLabels:
               {{- include "agentcanvas.selector" (dict "root" . "component" "api") | nindent 14 }}
+        {{- if .Values.worker.enabled }}
+        - podSelector:   # the workers run the runs, and so their workspace code
+            matchLabels:
+              {{- include "agentcanvas.selector" (dict "root" . "component" "worker") | nindent 14 }}
+        {{- end }}
+        {{- if .Values.tests.doctor.enabled }}
+        - podSelector:   # `helm test`: the doctor checks the service answers and accepts the token
+            matchLabels:
+              {{- include "agentcanvas.selector" (dict "root" . "component" "doctor") | nindent 14 }}
+        {{- end }}
       ports:
         - { port: 8090 }
+    {{- if $metrics }}
+    - from:   # Prometheus, to the metrics port only (the slots in use)
+        - namespaceSelector:
+            {{- toYaml .Values.observability.metrics.scraperNamespaceSelector | nindent 12 }}
+      ports:
+        - { port: 8091 }
+    {{- end }}
   {{- if .Values.sandbox.egress.enabled }}
   # only the egress proxy, which decides which hosts, per project. No DNS: the API gives the sandbox the proxy's
   # address (AGENTCANVAS_EGRESS_PROXY_RESOLVE), and names the code looks up could carry data out through the
@@ -142,6 +287,7 @@ spec:
       imagePullSecrets: {{ toYaml . | nindent 8 }}
       {{- end }}
       automountServiceAccountToken: false
+      enableServiceLinks: false   # no <SERVICE>_PORT variables (see api.yaml)
       securityContext:
         {{- include "agentcanvas.podSecurity" . | nindent 8 }}
       {{- include "agentcanvas.spread" (dict "root" . "component" "egress") | nindent 6 }}
@@ -200,6 +346,11 @@ spec:
         - podSelector:
             matchLabels:
               {{- include "agentcanvas.selector" (dict "root" . "component" "sandbox") | nindent 14 }}
+        {{- if .Values.tests.doctor.enabled }}
+        - podSelector:   # `helm test`: the doctor checks the proxy accepts connections (it holds no signed list)
+            matchLabels:
+              {{- include "agentcanvas.selector" (dict "root" . "component" "doctor") | nindent 14 }}
+        {{- end }}
       ports:
         - { port: 3128 }
   egress:

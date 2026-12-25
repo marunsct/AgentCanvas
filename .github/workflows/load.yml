@@ -1,0 +1,176 @@
+# Scale proof (OPS-10): load, queue, soak and chaos runs against compose prod with demo models (infra/load), on a
+# GitHub-hosted runner. Manual (choose the sizes) and weekly. No model provider is called and no secret is needed.
+# The report, docs/developer/scale-results/<date>.md, is an artifact and the job summary: copy it into the
+# repository when it is a result worth keeping. Real-hardware runs (several nodes, hours, Kubernetes chaos) are the
+# owner's: docs/developer/scale-results/README.md.
+name: load
+
+on:
+  workflow_dispatch:
+    inputs:
+      vus:
+        description: Users at each step of the mixed load (space-separated)
+        default: "20 50 100"
+      hold:
+        description: How long each mixed step holds (k6 duration)
+        default: 5m
+      soak:
+        description: How long the soak runs (k6 duration; 0 skips it)
+        default: 30m
+      rates:
+        description: Runs started a second, one rate after the other, on two API servers and two workers (empty skips it)
+        default: "5 10 20 30"
+      chaos:
+        description: Break things under load (infra/load/chaos.sh)
+        type: boolean
+        default: true
+  schedule:
+    - cron: "17 3 * * 0"   # Sundays 03:17 UTC: the full set, with a two-hour soak
+
+permissions:
+  contents: read
+
+concurrency:
+  group: load
+  cancel-in-progress: false
+
+jobs:
+  load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      VUS: ${{ inputs.vus || '20 50 100' }}
+      HOLD: ${{ inputs.hold || '5m' }}
+      SOAK: ${{ inputs.soak || '2h' }}
+      CHAOS: ${{ github.event_name == 'schedule' || inputs.chaos }}
+      API_IMAGE: agentcanvas-api:load
+      WEB_IMAGE: agentcanvas-web:load
+      POSTGRES_PASSWORD: load-only
+      POSTGRES_APP_PASSWORD: load-only-app
+      LANGGRAPH_AES_KEY: load-only-aes-key-0123456789abcd
+      AGENTCANVAS_SECRET_KEY: load-only-secret-key-not-for-real-use-0123456789abcdef0123456789abcdef
+      AGENTCANVAS_SANDBOX_TOKEN: load-only-sandbox-token-0123456789abcdef01
+      AGENTCANVAS_EGRESS_SECRET: load-only-egress-secret-0123456789abcdef01
+      AGENTCANVAS_OIDC_ISSUER: https://login.example.com/realms/load
+      AGENTCANVAS_OIDC_AUDIENCE: agentcanvas-api
+      AGENTCANVAS_OIDC_CLIENT_ID: agentcanvas-web
+      K6_IMAGE: grafana/k6:1.4.2@sha256:3656673de3f30424e8ebcfa46acd9558d83b6a43612d0f668ffeac953950c6c7
+      OUT: ${{ github.workspace }}/load-results
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+      - name: Build the API image (LangGraph only, which the load workflow uses)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+        with:
+          context: apps/api
+          file: infra/Dockerfile.api
+          build-args: GIT_SHA=${{ github.sha }}
+          load: true
+          tags: agentcanvas-api:load
+          cache-from: type=gha,scope=api-load
+          cache-to: type=gha,mode=max,scope=api-load
+      - name: Build the web image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+        with:
+          context: .
+          file: infra/Dockerfile.web
+          build-args: GIT_SHA=${{ github.sha }}
+          load: true
+          tags: agentcanvas-web:load
+          cache-from: type=gha,scope=web
+      - name: Start compose prod with demo models (two API replicas)
+        run: |
+          mkdir -p "$OUT"
+          docker compose -f infra/compose.prod.yml -f infra/load/compose.load.yml up -d --wait --wait-timeout 240
+          nproc > "$OUT/runner-cpus.txt"; free -m > "$OUT/runner-memory.txt"
+      - name: Mixed load at each size
+        run: |
+          set -euo pipefail
+          for vus in $VUS; do
+            docker run --rm --network host -v "$PWD/infra/load:/load:ro" -v "$OUT:/out" "$K6_IMAGE" run --quiet \
+              -e VUS="$vus" -e HOLD="$HOLD" -e SUMMARY="/out/k6-mixed-$vus.json" /load/mixed.js || echo "mixed $vus: thresholds crossed" | tee -a "$OUT/crossed.txt"
+          done
+      - name: The run queue under a burst
+        run: |
+          docker run --rm --network host -v "$PWD/infra/load:/load:ro" -v "$OUT:/out" "$K6_IMAGE" run --quiet \
+            -e RUNS=200 -e LIMIT=20 -e SUMMARY=/out/k6-queue.json /load/queue.js || echo "queue: thresholds crossed" | tee -a "$OUT/crossed.txt"
+      - name: Soak, sampling the API's memory and the database's connections every minute
+        if: env.SOAK != '0'
+        run: |
+          set -euo pipefail
+          echo "t_s,container,mem_mib,pg_connections" > "$OUT/soak-stats.csv"
+          (
+            start=$SECONDS
+            while sleep 60; do
+              conns=$(docker compose -f infra/compose.prod.yml exec -T postgres psql -U agentcanvas -tAc \
+                "SELECT count(*) FROM pg_stat_activity WHERE datname = 'agentcanvas'" || echo "")
+              docker stats --no-stream --format '{{.Name}},{{.MemUsage}}' | grep -- '-api-' | while IFS=, read -r name mem; do
+                echo "$((SECONDS - start)),$name,$(echo "$mem" | cut -d/ -f1 | tr -d ' '),$conns"
+              done >> "$OUT/soak-stats.csv"
+            done
+          ) &
+          sampler=$!
+          docker run --rm --network host -v "$PWD/infra/load:/load:ro" -v "$OUT:/out" "$K6_IMAGE" run --quiet \
+            -e VUS=20 -e HOLD="$SOAK" -e SUMMARY=/out/k6-soak.json /load/soak.js || echo "soak: thresholds crossed" | tee -a "$OUT/crossed.txt"
+          kill "$sampler" || true
+      - name: Chaos under load
+        if: env.CHAOS == 'true'
+        run: |
+          infra/load/chaos.sh || echo "chaos: did not recover" | tee -a "$OUT/crossed.txt"
+      - name: The report
+        if: always()
+        run: |
+          date=$(date -u +%Y-%m-%d)
+          mkdir -p docs/developer/scale-results
+          python3 infra/load/report.py "$OUT" --k6 > "docs/developer/scale-results/$date.md"
+          cat "docs/developer/scale-results/$date.md" >> "$GITHUB_STEP_SUMMARY"
+          cp "docs/developer/scale-results/$date.md" "$OUT/"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: always()
+        with: { name: scale-results, path: load-results/ }
+      - name: Logs
+        if: failure()
+        run: docker compose -f infra/compose.prod.yml -f infra/load/compose.load.yml logs --no-color --tail 300
+      - name: Did every run stay within its thresholds?
+        run: test ! -s "$OUT/crossed.txt" || { cat "$OUT/crossed.txt"; exit 1; }
+
+  tiers:
+    # two API servers and two workers under a steady rate (infra/load/tiers.sh), on a runner of its own
+    if: github.event_name == 'schedule' || inputs.rates != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      RATES: ${{ inputs.rates || '5 10 20 30' }}
+      HOLD_S: "300"
+      API_IMAGE: agentcanvas-api:load
+      WEB_IMAGE: agentcanvas-web:load
+      OUT: ${{ github.workspace }}/load-results
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+      - name: Build the API image (LangGraph only, which the load workflow uses)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+        with:
+          context: apps/api
+          file: infra/Dockerfile.api
+          build-args: GIT_SHA=${{ github.sha }}
+          load: true
+          tags: agentcanvas-api:load
+          cache-from: type=gha,scope=api-load
+      - name: Build the web image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+        with:
+          context: .
+          file: infra/Dockerfile.web
+          build-args: GIT_SHA=${{ github.sha }}
+          load: true
+          tags: agentcanvas-web:load
+          cache-from: type=gha,scope=web
+      - name: Two API servers and two workers, one rate after the other
+        run: |
+          infra/load/tiers.sh
+          cat "$OUT/report.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: always()
+        with: { name: tier-results, path: load-results/ }

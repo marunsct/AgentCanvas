@@ -1,5 +1,6 @@
 /** Settings › You › API tokens (G-13): a person's own tokens for scripts and CI. A token acts as them in this
- * organisation with at most the role picked; it is shown once, when made. Admins also see and revoke everyone's. */
+ * organisation with at most the role picked, and may be limited to some permissions, projects and environments
+ * (SEC-5); it is shown once, when made. Admins also see and revoke everyone's. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { apiFetch } from "../api/client";
@@ -8,8 +9,9 @@ import { useCanOrg, useMe, type Role } from "../api/session";
 import { confirmDialog, toast } from "../ui/dialog";
 import { QueryStatus } from "../ui/QueryStatus";
 import { ago, exact } from "../ui/time";
+import { describeLimits, NO_LIMITS, TokenLimits, type Limits } from "./tokenLimits";
 
-const ROLES: Role[] = ["viewer", "reviewer", "builder", "admin"];
+const ROLES: Role[] = ["user", "viewer", "reviewer", "builder", "admin"];
 const EXPIRY: [string, number | null][] = [["30 days", 30], ["90 days", 90], ["1 year", 365], ["Never", null]];
 
 /** The lifetimes offered when the organisation allows at most `cap` days (0: no limit, and "Never" too). */
@@ -47,10 +49,11 @@ export function ApiTokens() {
   const [picked, setDays] = useState<number | null>(90);
   const days = choices.some(([, n]) => n === picked) ? picked : choices[choices.length - 1][1]; // the longest allowed
   const [made, setMade] = useState<TokenCreated | null>(null);
+  const [limits, setLimits] = useState<Limits>(NO_LIMITS);
   const refresh = () => void qc.invalidateQueries({ queryKey: ["tokens"] });
   const create = useMutation({
-    mutationFn: () => apiFetch<TokenCreated>("/me/tokens", { method: "POST", json: { name: name.trim(), role, expires_in_days: days } }),
-    onSuccess: (t) => { setMade(t); setName(""); refresh(); },
+    mutationFn: () => apiFetch<TokenCreated>("/me/tokens", { method: "POST", json: { name: name.trim(), role, expires_in_days: days, ...limits } }),
+    onSuccess: (t) => { setMade(t); setName(""); setLimits(NO_LIMITS); refresh(); },
   });
   const revoke = useMutation({
     mutationFn: ({ id, path }: { id: string; path: "me" | "org" }) => apiFetch(`/${path}/tokens/${encodeURIComponent(id)}`, { method: "DELETE" }),
@@ -63,7 +66,7 @@ export function ApiTokens() {
   };
   const table = (rows: TokenOut[], path: "me" | "org") => (
     <table className="table" aria-label={path === "me" ? "your tokens" : "everyone's tokens"}>
-      <thead><tr><th>Name</th>{path === "org" && <th>Person</th>}<th>Token</th><th>Role</th><th>Expires</th><th>Last used</th><th aria-label="actions" /></tr></thead>
+      <thead><tr><th>Name</th>{path === "org" && <th>Person</th>}<th>Token</th><th>Role</th><th>Limits</th><th>Expires</th><th>Last used</th><th aria-label="actions" /></tr></thead>
       <tbody>
         {rows.map((t) => {
           const state = tokenState(t);
@@ -73,6 +76,7 @@ export function ApiTokens() {
               {path === "org" && <td>{t.email}</td>}
               <td><code>{t.prefix}…</code></td>
               <td>{t.role}</td>
+              <td className="small">{describeLimits(t)}</td>
               <td title={t.expires_at ? exact(t.expires_at) : undefined}>
                 {state === "revoked" ? "revoked" : state === "expired" ? "expired" : t.expires_at ? new Date(t.expires_at).toLocaleDateString() : "never"}
               </td>
@@ -92,8 +96,8 @@ export function ApiTokens() {
       <h2>API tokens</h2>
       <p className="muted small">
         For scripts and CI: send <code>Authorization: Bearer act_…</code> to the API. A token acts as you in this
-        organisation, with at most the role you pick (and never more than your role now). Removing you from the
-        organisation stops your tokens.
+        organisation, with at most the role you pick (and never more than your role now), and can be limited to some
+        permissions, projects and environments. Removing you from the organisation stops your tokens.
       </p>
       {made && (
         <div className="callout" role="status" aria-label="new token">
@@ -120,6 +124,8 @@ export function ApiTokens() {
         </label>
         <button type="submit" className="primary" disabled={!name.trim() || create.isPending}>Create token</button>
       </form>
+      <TokenLimits value={limits} onChange={setLimits} role={role} label="new token"
+        extraScopes={[{ key: "operator", label: "Operator API only (the service's operators)" }]} />
       {create.error && <p className="error-text small" role="alert">Could not create the token: {(create.error as Error).message}</p>}
       <QueryStatus q={list} what="your tokens" />
       {list.data && list.data.length === 0 && <p className="empty-state">No tokens yet.</p>}

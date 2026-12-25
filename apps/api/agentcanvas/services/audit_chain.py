@@ -9,23 +9,28 @@ matches its `row_hash`, and an entry deleted from the middle leaves the next one
 Retention deletes the oldest entries on purpose; it records the last deleted entry's hash in `audit_anchor`, where
 the remaining chain starts. Entries written before the chain existed have no hash and are reported as such.
 
-What it cannot show on its own: someone able to rewrite the whole table could recompute every hash. Forwarded entries
-carry their hashes, so the copy in the SIEM anchors the chain against that; and on Postgres the API's own role may
-not change or delete audit rows at all (`db/app_role.py`).
+What it cannot show on its own: someone able to rewrite the whole table could recompute every hash, or cut the newest
+entries off. Forwarded entries carry their hashes, so the copy in the SIEM anchors the chain against that; signed
+checkpoints in a bucket nobody can change (`audit_checkpoint.py`) fix where it stood every hour; and on Postgres the
+API's own role may not change or delete audit rows at all (`db/app_role.py`).
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.db.models import AuditAnchor, AuditLog, Organization
+
+if TYPE_CHECKING:
+    from agentcanvas.services.audit_checkpoint import Checkpoint
 
 BATCH = 1000
 COLUMNS = (
@@ -126,6 +131,8 @@ class Report:
     head_hash: str | None = None  # compare with the last forwarded entry's `row_hash` in the SIEM
     anchor: dict[str, Any] | None = None  # where retention left the chain
     problems: list[dict[str, Any]] = field(default_factory=list)
+    checkpoints: int = 0  # checkpoints compared (verify with `checkpoints`)
+    last_checkpoint: dict[str, Any] | None = None  # the newest one that could be trusted
 
     def problem(self, row_id: int, kind: str, message: str) -> None:
         self.ok = False
@@ -133,8 +140,9 @@ class Report:
             self.problems.append({"id": row_id, "kind": kind, "message": message})
 
 
-async def verify(session: AsyncSession, org_id: str) -> Report:
-    """Recompute an organisation's chain from its start (a batch of entries at a time)."""
+async def verify(session: AsyncSession, org_id: str, checkpoints: Sequence[Checkpoint] | None = None) -> Report:
+    """Recompute an organisation's chain from its start (a batch of entries at a time), and compare it with its
+    checkpoints from the bucket when given (`audit_checkpoint.check`)."""
     report = Report(org_id)
     anchor = (
         await session.scalars(
@@ -179,4 +187,8 @@ async def verify(session: AsyncSession, org_id: str) -> Report:
                 )
             expected = row.row_hash
     report.head_hash = expected
+    if checkpoints is not None:
+        from agentcanvas.services import audit_checkpoint
+
+        await audit_checkpoint.check(session, report, checkpoints)
     return report

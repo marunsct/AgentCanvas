@@ -29,6 +29,8 @@ async def matura_event(request: Request, settings: Settings = Depends(get_settin
         verify(settings.matura_webhook_secret, request.headers.get("matura-signature"), body)
     except BadSignature as exc:
         raise Unauthorized(str(exc)) from None
+    except (TypeError, ValueError):  # the SDK compares text: a non-ASCII signature or timestamp raises (fixed upstream)
+        raise Unauthorized("malformed Matura-Signature") from None
     try:
         event = json.loads(body)
     except ValueError:

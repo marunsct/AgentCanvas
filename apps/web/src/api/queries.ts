@@ -5,7 +5,7 @@ import { maturaMode } from "./auth";
 import { apiFetch } from "./client";
 import { canOrg, setProjectRole, type Role } from "./session";
 import type { AdapterManifest, AgentFrameworkOut, ModelInfo, NodeManifest, ProviderInfo, SetupOut, TemplateInfo, WorkflowPage } from "./types";
-import type { InterruptOut, McpConnector, ModelOption, WorkspaceOut } from "./generated";
+import type { InterruptOut, McpConnector, ModelHealth, ModelOption, WaitingPage, WorkspaceOut } from "./generated";
 
 /** The project the app works in, chosen at startup (see `chooseProject`); a live binding, so pages read the choice. */
 export let PROJECT_ID = "prj_default";
@@ -106,9 +106,13 @@ export function useNodeTypes() {
 }
 
 export interface WorkspaceCatalog {
-  tools: { name: string; import_path: string; description: string; workflow?: string | null }[];
+  /** `library`: from the organisation library's version the project pins (`org.` import paths, DEV-9b) */
+  tools: { name: string; import_path: string; description: string; workflow?: string | null; library?: boolean }[];
   nodes: string[];
-  scripts: { name: string; import_path: string; description: string; workflow?: string | null }[];
+  scripts: {
+    name: string; import_path: string; description: string; workflow?: string | null; language?: "python" | "javascript";
+    library?: boolean;
+  }[];
   handlers: { name: string; type: string; filter: string | null; dedup_key: string | null; import_path: string; targets: string[] }[];
   problems: { path: string; message: string; code?: string }[];
   schemas: string[];
@@ -163,6 +167,15 @@ export function useChatModels() {
   });
 }
 
+/** Whether a model can answer in the current project now (the project's model when `model` is omitted): ready,
+ * no_key, unreachable, unknown or not_set, with why. The server keeps local answers 30 s. */
+export function useModelHealth(model?: string | null, enabled = true) {
+  return useQuery({
+    queryKey: ["model-health", PROJECT_ID, model ?? null], staleTime: 30_000, enabled,
+    queryFn: () => apiFetch<ModelHealth>(`/projects/${PROJECT_ID}/model-health${model ? `?model=${encodeURIComponent(model)}` : ""}`),
+  });
+}
+
 /** The embedding models a knowledge base can use in the current project: built-in, keyed, or served locally. */
 export function useEmbeddingModels() {
   return useQuery({
@@ -183,7 +196,13 @@ export function useSetup() {
 
 /** Names of the current project's secrets (values never leave the server). */
 export function useSecretNames() {
-  return useQuery({ queryKey: ["secrets"], queryFn: () => apiFetch<{ name: string }[]>(`/projects/${PROJECT_ID}/secrets`) });
+  return useQuery({ queryKey: ["secrets"], queryFn: () => apiFetch<{ name: string; environment?: string | null }[]>(`/projects/${PROJECT_ID}/secrets`) });
+}
+
+/** The environments a project's values can differ in (DEV-2): the organisation's list, or the usual three. */
+export function useEnvironments(): string[] {
+  const q = useQuery({ queryKey: ["org-settings"], queryFn: () => apiFetch<{ offered_environments?: string[] }>("/org/settings") });
+  return q.data?.offered_environments ?? ["dev", "staging", "prod"];
 }
 
 export function useTemplates() {
@@ -210,8 +229,29 @@ export function useWorkflows() {
  * (E-6). */
 export type InboxItem = InterruptOut;
 
-export function useInbox() {
-  return useQuery({ queryKey: ["inbox"], queryFn: () => apiFetch<InboxItem[]>("/inbox"), refetchInterval: 5000 });
+/** What waits for a person; `batch`: only the rows of that bulk run. */
+export function useInbox(batch: string | null = null) {
+  return useQuery({
+    queryKey: batch ? ["inbox", "batch", batch] : ["inbox"], refetchInterval: 5000,
+    queryFn: () => apiFetch<InboxItem[]>(batch ? `/inbox?batch_id=${encodeURIComponent(batch)}&limit=500` : "/inbox"),
+  });
+}
+
+/** What a step names the signed-in person for (Waiting for me): all that someone who only runs apps sees of an Inbox. */
+export function useWaiting() {
+  return useQuery({
+    queryKey: ["waiting"], refetchInterval: 10_000,
+    queryFn: async (): Promise<WaitingPage["items"]> => { // every page: the count in the bar and the list are whole
+      const items: WaitingPage["items"] = [];
+      let cursor: string | null | undefined;
+      do {
+        const page: WaitingPage = await apiFetch<WaitingPage>(`/waiting${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`);
+        items.push(...page.items);
+        cursor = page.next_cursor;
+      } while (cursor && items.length < 1_000);
+      return items;
+    },
+  });
 }
 
 /** Inbox items withdrawn because their conversation moved on past the question (its state was edited, it went back

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -60,5 +60,67 @@ describe("EditorPage loading (W-5)", () => {
     await act(async () => { await router.navigate("/workflows/b"); });
     await act(async () => loads.get("a")!.reject(new Error("not found")));
     expect(screen.queryByText(/Could not load workflow/)).toBeNull();
+  });
+});
+
+describe("SaveState", () => {
+  it("says the edits are not saved and will be sent again while the server cannot be reached", async () => {
+    const { SaveState } = await import("./EditorPage");
+    render(<SaveState saving unsaved={null} retrying="Your edits are kept in this tab: the server could not be reached." />);
+    const badge = screen.getByTestId("save-state");
+    expect(badge.textContent).toBe("Not saved — retrying"); // not "Saving…" for ever, and never "Edit rejected"
+    expect(badge.getAttribute("title")).toMatch(/kept in this tab/);
+  });
+});
+
+describe("HistoryButtons", () => {
+  it("are off with nothing to undo or redo, and for a viewer", async () => {
+    const { HistoryButtons } = await import("./EditorPage");
+    const undo = () => screen.getByRole("button", { name: "Undo" }) as HTMLButtonElement;
+    const redo = () => screen.getByRole("button", { name: "Redo" }) as HTMLButtonElement;
+    const { rerender } = render(<HistoryButtons canBuild />);
+    expect([undo().disabled, redo().disabled]).toEqual([true, true]); // they used to look ready and do nothing
+    act(() => useEditor.setState({ undoStack: [[{ op: "UpdateMeta", name: "a" } as never]] }));
+    expect([undo().disabled, redo().disabled]).toEqual([false, true]);
+    act(() => useEditor.setState({ undoStack: [], redoStack: [[{ op: "UpdateMeta", name: "a" } as never]] }));
+    expect([undo().disabled, redo().disabled]).toEqual([true, false]);
+    rerender(<HistoryButtons canBuild={false} />);
+    expect([undo().disabled, redo().disabled]).toEqual([true, true]);
+  });
+});
+
+describe("the editor bar's actions", () => {
+  it("▶ Test and ✦ Copilot close the Publish drawer that lies over the side panel", async () => {
+    const { EditorActions } = await import("./EditorPage");
+    const { useUi } = await import("./ui");
+    const onTab = vi.fn();
+    const router = createMemoryRouter([{ path: "/", element: <EditorActions onTab={onTab} /> }]);
+    render(<QueryClientProvider client={new QueryClient()}><RouterProvider router={router} /></QueryClientProvider>);
+    act(() => useUi.getState().setPublish("triggers"));
+    expect(screen.getByTestId("publish-button").getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getAllByRole("button").filter((b) => b.classList.contains("primary")).map((b) => b.textContent)).toEqual(["▶ Test"]);
+    fireEvent.click(screen.getByRole("button", { name: "▶ Test" }));
+    expect(onTab).toHaveBeenCalledWith("run");
+    expect(useUi.getState().publish).toBeNull(); // the Run tab it shows is under the drawer: it used to seem to do nothing
+    act(() => useUi.getState().setPublish("api"));
+    fireEvent.click(screen.getByTestId("copilot-button"));
+    expect(useUi.getState().publish).toBeNull();
+  });
+
+  it("opens the Publish drawer on the tab a link names (?publish=triggers)", async () => {
+    const { useUi } = await import("./ui");
+    openEditor("a?publish=triggers");
+    expect(useUi.getState().publish).toBe("triggers");
+    act(() => useUi.getState().setPublish(null));
+  });
+
+  it("opens the step or the side tab a link names, where the go-live page sends people", async () => {
+    const { linkedSide } = await import("./EditorPage");
+    const at = (q: string) => linkedSide(new URLSearchParams(q));
+    expect([at("side=tests"), at("side=run"), at("side=code"), at("node=n_1"), at("")]).toEqual(["tests", "run", null, "inspect", null]);
+    openEditor("a?node=n_1");
+    const out = wfOut("a");
+    await act(async () => loads.get("a")!.resolve({ ...out, ir: { ...out.ir, nodes: [{ id: "n_1", type: "core.set", name: "one", config: {} }] } }));
+    expect(useEditor.getState().selected).toBe("n_1");
   });
 });

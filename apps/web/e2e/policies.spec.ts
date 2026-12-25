@@ -34,6 +34,16 @@ test("add a policy, see it in the editor, switch it off and delete it", async ({
   await form.getByLabel("description").fill("edited: a person approves first");
   await form.getByRole("button", { name: "Save policy" }).click();
   await expect(row).toContainText("edited: a person approves first");
+  // one that only warns says what blocking would refuse (this test's draft), and blocks with one click
+  await row.getByRole("button", { name: "Edit" }).click();
+  await form.getByLabel("when a run starts").selectOption("warn");
+  await form.getByRole("button", { name: "Save policy" }).click();
+  await row.getByRole("button", { name: "Switch on" }).click();
+  await expect(row).toContainText("Only warns at run start, since");
+  await expect(row).toContainText("Blocking would now refuse runs of 1 draft or live deployment");
+  await expect(row.getByRole("link", { name })).toBeVisible();
+  await row.getByRole("button", { name: "Block from now on" }).click();
+  await expect(row).toContainText("refuses runs that break it");
   await row.getByRole("button", { name: "Delete" }).click();
   await answerDialog(page);
   await expect(row).toHaveCount(0);

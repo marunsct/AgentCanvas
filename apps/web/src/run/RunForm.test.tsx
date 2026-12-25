@@ -1,0 +1,138 @@
+// @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { normalize, type Channel } from "../ir/model";
+
+const apiFetch = vi.fn(async () => ({ values: { messages: [] } }));
+vi.mock("../api/client", () => ({ ApiError: class extends Error {}, apiFetch: (...a: unknown[]) => apiFetch(...(a as [])) }));
+vi.mock("../api/session", () => ({ can: () => true, canOrg: () => true, useCan: () => true, useCanOrg: () => true, ME: { role: "admin" } }));
+const session = vi.hoisted(() => ({
+  startRun: vi.fn(async (_input: Record<string, unknown>, _opts?: object) => {}), cancelRun: vi.fn(async () => true),
+  debugAids: () => ({}), continueRun: vi.fn(), resumeRun: vi.fn(), stopWaiting: vi.fn(),
+}));
+vi.mock("./session", () => session);
+// counts the input form's renders: it must not re-render for each streamed token
+const built = vi.hoisted(() => ({ count: 0 }));
+vi.mock("./inputForm", async (original) => {
+  const m = await original<typeof import("./inputForm")>();
+  return { ...m, buildInput: (...a: Parameters<typeof m.buildInput>) => { built.count++; return m.buildInput(...a); } };
+});
+
+const { RunPanel } = await import("./RunPanel");
+const { useRun } = await import("./runStore");
+const { useEditor } = await import("../editor/store");
+const { useInputDrafts } = await import("./InputForm");
+
+const brief = (channels: Channel[]) => normalize({
+  id: "wf_1", name: "brief", metadata: { sample_input: { question: "Which energy grows fastest?", topics: ["solar", "wind"] } },
+  state: { channels },
+});
+const CHANNELS: Channel[] = [
+  { name: "question", type: { type: "string" }, io: "in", description: "What the brief should answer" },
+  { name: "topics", type: { type: "array" }, io: "in" },
+];
+
+function mount() {
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><RunPanel /></QueryClientProvider>);
+}
+
+beforeEach(() => {
+  useEditor.setState({ wf: brief(CHANNELS), diagnostics: [], pending: [], inflight: false, breakpoints: [], pins: {}, mocks: {} });
+  useRun.setState({ threadId: null, runId: null, running: false, starting: false, stopping: false, error: null, output: {}, finalOutput: null, warnings: [] });
+  session.startRun.mockClear();
+  useInputDrafts.setState({ byWf: {} }); // what an earlier test typed
+});
+afterEach(cleanup);
+
+describe("the run input form", () => {
+  it("is filled with the template's sample input and runs it", () => {
+    mount();
+    expect((screen.getByLabelText(/^question/) as HTMLTextAreaElement).value).toBe("Which energy grows fastest?");
+    expect(screen.getByText("What the brief should answer")).toBeTruthy(); // the state field's description is its help
+    expect((screen.getByLabelText(/^topics/) as HTMLTextAreaElement).value).toBe("solar\nwind");
+    fireEvent.change(screen.getByLabelText(/^topics/), { target: { value: "tea\ncoffee\n" } });
+    fireEvent.click(screen.getByRole("button", { name: "▶ Run" }));
+    expect(session.startRun).toHaveBeenCalledWith({ question: "Which energy grows fastest?", topics: ["tea", "coffee"] }, { continueThread: false });
+  });
+
+  it("keeps what was typed when switching to JSON and back", () => {
+    mount();
+    fireEvent.change(screen.getByLabelText(/^question/), { target: { value: "Hot drinks?" } });
+    fireEvent.click(screen.getByRole("radio", { name: "JSON" }));
+    const json = screen.getByLabelText("run input") as HTMLTextAreaElement;
+    expect(JSON.parse(json.value)).toEqual({ question: "Hot drinks?", topics: ["solar", "wind"] });
+    fireEvent.change(json, { target: { value: JSON.stringify({ question: "Cold drinks?", topics: ["juice"] }) } });
+    fireEvent.click(screen.getByRole("radio", { name: "Form" }));
+    expect((screen.getByLabelText(/^question/) as HTMLTextAreaElement).value).toBe("Cold drinks?");
+    expect((screen.getByLabelText(/^topics/) as HTMLTextAreaElement).value).toBe("juice");
+  });
+
+  it("keeps what was typed when the Run tab is closed and opened again (HELP-10)", () => {
+    mount();
+    fireEvent.change(screen.getByLabelText(/^question/), { target: { value: "Is wind cheaper than coal?" } });
+    cleanup();
+    mount();
+    expect((screen.getByLabelText(/^question/) as HTMLTextAreaElement).value).toBe("Is wind cheaper than coal?");
+    expect(JSON.parse(sessionStorage.getItem("agentcanvas.inputDrafts") ?? "{}").wf_1.question).toBe("Is wind cheaper than coal?");
+  });
+
+  it("follows a state field added after it was shown", () => {
+    mount();
+    act(() => useEditor.setState({ wf: brief([...CHANNELS, { name: "audience", io: "in", description: "Who reads it" }]) }));
+    expect(screen.getByLabelText(/^audience/)).toBeTruthy();
+  });
+
+  it("does not run with a field it cannot read", () => {
+    useEditor.setState({ wf: brief([...CHANNELS, { name: "depth", type: { type: "integer" }, io: "in" }]) });
+    mount();
+    fireEvent.change(screen.getByLabelText(/^depth/), { target: { value: "2.5" } });
+    expect(screen.getByRole("alert").textContent).toBe("Must be a whole number.");
+    expect((screen.getByRole("button", { name: "▶ Run" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("is not drawn again for each streamed token", () => {
+    useRun.setState({ running: true, runId: "run_1" });
+    mount();
+    const before = built.count;
+    act(() => {
+      for (let i = 0; i < 20; i++) useRun.getState().apply({ type: "TEXT_MESSAGE_CONTENT", canvas_node_id: "n1", delta: "tok " });
+    });
+    expect(screen.getByText(/tok tok/)).toBeTruthy(); // the streamed text shows
+    expect(built.count).toBe(before);
+  });
+});
+
+describe("Stop", () => {
+  it("says Stopping… until the run has ended", () => {
+    useRun.setState({ running: true, runId: "run_1" });
+    mount();
+    act(() => useRun.setState({ stopping: true })); // what cancelRun sets
+    const stop = screen.getByRole("button", { name: "Stopping…" }) as HTMLButtonElement;
+    expect(stop.disabled).toBe(true);
+    act(() => useRun.getState().apply({ type: "RUN_ERROR", message: "Stopped" }));
+    expect(screen.queryByRole("button", { name: /Stop/ })).toBeNull();
+    expect(useRun.getState().stopping).toBe(false);
+  });
+});
+
+describe("New conversation during a run", () => {
+  it("stops the run first instead of leaving it going on without a Stop", async () => {
+    useEditor.setState({ wf: normalize({ id: "wf_1", name: "chat", state: { channels: [{ name: "messages", reducer: "add_messages" }] } }) });
+    useRun.setState({ threadId: "t1", running: true, runId: "run_1" });
+    mount();
+    session.cancelRun.mockClear();
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Stop and start a new conversation" })));
+    expect(session.cancelRun).toHaveBeenCalledTimes(1);
+    expect(useRun.getState().threadId).toBeNull();
+  });
+
+  it("keeps the conversation when the run could not be stopped", async () => {
+    useEditor.setState({ wf: normalize({ id: "wf_1", name: "chat", state: { channels: [{ name: "messages", reducer: "add_messages" }] } }) });
+    useRun.setState({ threadId: "t1", running: true, runId: "run_1" });
+    session.cancelRun.mockResolvedValueOnce(false);
+    mount();
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Stop and start a new conversation" })));
+    expect(useRun.getState().threadId).toBe("t1");
+  });
+});

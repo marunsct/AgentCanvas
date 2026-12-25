@@ -1,0 +1,1489 @@
+{
+  "$defs": {
+    "Action": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Name",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "description": {
+          "title": "Description",
+          "type": "string"
+        },
+        "effect": {
+          "enum": [
+            "read",
+            "write"
+          ],
+          "title": "Effect",
+          "type": "string"
+        },
+        "opt_in": {
+          "default": false,
+          "description": "offered to an agent only when its block lists it, not by a block that lists none (\"every action\"): for a write action added to a connector already in use, so an upgrade gives no agent a new power",
+          "title": "Opt In",
+          "type": "boolean"
+        },
+        "input_schema": {
+          "additionalProperties": true,
+          "title": "Input Schema",
+          "type": "object"
+        },
+        "request": {
+          "$ref": "#/$defs/Request"
+        },
+        "output": {
+          "$ref": "#/$defs/Output",
+          "default": {
+            "path": null,
+            "fields": null
+          }
+        },
+        "items_path": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "with paginate: where each page's items are",
+          "title": "Items Path"
+        },
+        "paginate": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Paginate"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "scopes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Scopes",
+          "type": "array"
+        },
+        "lookup": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Request"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "a GET made first, whose answer the request's templates read as `found` (the e-mail a reply answers); when it fails, the action's own request is not sent"
+        }
+      },
+      "required": [
+        "name",
+        "title",
+        "description",
+        "effect",
+        "request"
+      ],
+      "title": "Action",
+      "type": "object"
+    },
+    "ApiKey": {
+      "additionalProperties": false,
+      "description": "A key (or personal access token) each person, or an admin for the service identity, pastes in. It goes in a\nheader (by default `Authorization: Bearer <key>`); a query parameter only where the provider insists.",
+      "properties": {
+        "type": {
+          "const": "api_key",
+          "title": "Type",
+          "type": "string"
+        },
+        "header": {
+          "default": "Authorization",
+          "title": "Header",
+          "type": "string"
+        },
+        "prefix": {
+          "default": "Bearer ",
+          "title": "Prefix",
+          "type": "string"
+        },
+        "query": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "send the key as this query parameter instead of a header",
+          "title": "Query"
+        },
+        "help": {
+          "default": "",
+          "title": "Help",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "ApiKey",
+      "type": "object"
+    },
+    "Basic": {
+      "additionalProperties": false,
+      "description": "A user name and password (or e-mail and API token, as Atlassian and Zendesk take) sent as HTTP Basic.",
+      "properties": {
+        "type": {
+          "const": "basic",
+          "title": "Type",
+          "type": "string"
+        },
+        "username_label": {
+          "default": "User name",
+          "title": "Username Label",
+          "type": "string"
+        },
+        "password_label": {
+          "default": "Password",
+          "title": "Password Label",
+          "type": "string"
+        },
+        "help": {
+          "default": "",
+          "title": "Help",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "Basic",
+      "type": "object"
+    },
+    "Cursor": {
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "description": "the item field that only grows (a timestamp or an increasing id)",
+          "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+          "title": "Field",
+          "type": "string"
+        },
+        "param": {
+          "description": "sent as `cursor` to the request's templates",
+          "title": "Param",
+          "type": "string"
+        },
+        "start_now": {
+          "default": false,
+          "description": "the first poll keeps the time it was made (`now`) as the cursor when the app answers nothing newer: for an app whose list cannot be asked for its newest items, so the first poll asks only for what changed from now on (Asana's modified_since)",
+          "title": "Start Now",
+          "type": "boolean"
+        },
+        "exclusive": {
+          "default": false,
+          "description": "the app answers only what comes after the cursor, never items at it, though several can share it (Gmail's history): a poll cut among those goes back to the value before",
+          "title": "Exclusive",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "field",
+        "param"
+      ],
+      "title": "Cursor",
+      "type": "object"
+    },
+    "GraphQL": {
+      "additionalProperties": false,
+      "properties": {
+        "query": {
+          "title": "Query",
+          "type": "string"
+        },
+        "variables": {
+          "additionalProperties": true,
+          "title": "Variables",
+          "type": "object"
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "title": "GraphQL",
+      "type": "object"
+    },
+    "Knowledge": {
+      "additionalProperties": false,
+      "properties": {
+        "config_schema": {
+          "additionalProperties": true,
+          "description": "a knowledge source's settings (the folder it follows), checked before they are saved",
+          "title": "Config Schema",
+          "type": "object"
+        },
+        "browse": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Request"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "the folders under `args.path` (None: the top), to pick one"
+        },
+        "browse_items_path": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Browse Items Path"
+        },
+        "browse_id_path": {
+          "default": "id",
+          "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+          "title": "Browse Id Path",
+          "type": "string"
+        },
+        "browse_title_path": {
+          "default": "name",
+          "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+          "title": "Browse Title Path",
+          "type": "string"
+        },
+        "browse_path_pattern": {
+          "default": "^[A-Za-z0-9_-]{1,200}$",
+          "description": "what a folder id looks like",
+          "title": "Browse Path Pattern",
+          "type": "string"
+        },
+        "changes": {
+          "$ref": "#/$defs/KnowledgeList",
+          "description": "what the source holds now, a page at a time"
+        },
+        "fetch": {
+          "$ref": "#/$defs/KnowledgeFetch"
+        },
+        "folders": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/KnowledgeFolders"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "permissions": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/KnowledgePermissions"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "who may read an item (permission mirroring)"
+        },
+        "scopes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Scopes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "changes",
+        "fetch"
+      ],
+      "title": "Knowledge",
+      "type": "object"
+    },
+    "KnowledgeFetch": {
+      "additionalProperties": false,
+      "description": "How an item's content is read. `follow_redirect`: the provider answers with a redirect to a short-lived,\npre-signed download address (Microsoft Graph's `/content`); it is followed once, only to one of the connector's\nhosts, and sent without the connection's credential (the address carries its own).",
+      "properties": {
+        "request": {
+          "$ref": "#/$defs/Request"
+        },
+        "kind": {
+          "default": "bytes",
+          "enum": [
+            "bytes",
+            "text",
+            "html"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "follow_redirect": {
+          "default": false,
+          "title": "Follow Redirect",
+          "type": "boolean"
+        },
+        "content_path": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "the answer is JSON and the content is the text at this path (Confluence's body.storage.value)",
+          "title": "Content Path"
+        }
+      },
+      "required": [
+        "request"
+      ],
+      "title": "KnowledgeFetch",
+      "type": "object"
+    },
+    "KnowledgeFolders": {
+      "additionalProperties": false,
+      "description": "Items that are folders: not fetched, but listed in turn (with the source's settings and `arg` set to the\nfolder's id), so a source follows a folder and the folders inside it.",
+      "properties": {
+        "path": {
+          "description": "the item field that tells a folder (Drive's mimeType)",
+          "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+          "title": "Path",
+          "type": "string"
+        },
+        "equals": {
+          "description": "its value for a folder",
+          "title": "Equals",
+          "type": "string"
+        },
+        "arg": {
+          "description": "the setting the folder's id is listed with",
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Arg",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "equals",
+        "arg"
+      ],
+      "title": "KnowledgeFolders",
+      "type": "object"
+    },
+    "KnowledgeList": {
+      "additionalProperties": false,
+      "description": "Everything a source holds now (its `args` are the source's settings), a page at a time: the next page is asked\nfor with `cursor` (the answer's `next_cursor_path`). An item no longer listed was deleted; so is one whose\n`deleted_path` is true.",
+      "properties": {
+        "request": {
+          "$ref": "#/$defs/Request"
+        },
+        "items_path": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Items Path"
+        },
+        "id_path": {
+          "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+          "title": "Id Path",
+          "type": "string"
+        },
+        "rev_path": {
+          "description": "changes whenever the item does (a version or modified time)",
+          "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+          "title": "Rev Path",
+          "type": "string"
+        },
+        "title_path": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Title Path"
+        },
+        "deleted_path": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "true when the item was deleted",
+          "title": "Deleted Path"
+        },
+        "next_cursor_path": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Next Cursor Path"
+        },
+        "size_path": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "its size in bytes (one over the cap is not fetched)",
+          "title": "Size Path"
+        },
+        "mime_path": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "its media type",
+          "title": "Mime Path"
+        },
+        "url_path": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "where people open it (search results cite it)",
+          "title": "Url Path"
+        }
+      },
+      "required": [
+        "request",
+        "id_path",
+        "rev_path"
+      ],
+      "title": "KnowledgeList",
+      "type": "object"
+    },
+    "KnowledgePermissions": {
+      "additionalProperties": false,
+      "description": "Who may read an item there (permission mirroring, COMP-8): asked once per item at each sync of a source that\nmirrors permissions (`item` is the listed item, `args` the source's settings). The answer, as the connector's\n`shape` hook reshapes it (kind `knowledge`, name `permissions`), lists principals at `principals_path`: `anyone`,\n`user:<address>`, `group:<id or address>` or `domain:<domain>` (`services/knowledge_acl.py`); anything else names\nno one.",
+      "properties": {
+        "request": {
+          "$ref": "#/$defs/Request"
+        },
+        "principals_path": {
+          "default": "principals",
+          "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+          "title": "Principals Path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "request"
+      ],
+      "title": "KnowledgePermissions",
+      "type": "object"
+    },
+    "OAuth2": {
+      "additionalProperties": false,
+      "description": "Authorization code with (by default) PKCE against endpoints the manifest names: business providers publish no\ndiscovery documents an MCP server would. An admin enters the client id and secret made at the provider.",
+      "properties": {
+        "type": {
+          "const": "oauth2",
+          "title": "Type",
+          "type": "string"
+        },
+        "issuer": {
+          "description": "the provider's sign-in server, as admins' client credentials are keyed",
+          "title": "Issuer",
+          "type": "string"
+        },
+        "authorize_url": {
+          "title": "Authorize Url",
+          "type": "string"
+        },
+        "token_url": {
+          "title": "Token Url",
+          "type": "string"
+        },
+        "revoke_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Revoke Url"
+        },
+        "scopes": {
+          "description": "asked for always; each action adds its own",
+          "items": {
+            "type": "string"
+          },
+          "title": "Scopes",
+          "type": "array"
+        },
+        "scope_separator": {
+          "default": " ",
+          "title": "Scope Separator",
+          "type": "string"
+        },
+        "pkce": {
+          "default": true,
+          "title": "Pkce",
+          "type": "boolean"
+        },
+        "send_resource": {
+          "const": false,
+          "default": false,
+          "title": "Send Resource",
+          "type": "boolean"
+        },
+        "authorize_params": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "e.g. Google's access_type=offline",
+          "title": "Authorize Params",
+          "type": "object"
+        },
+        "token_auth": {
+          "default": "post",
+          "enum": [
+            "post",
+            "basic"
+          ],
+          "title": "Token Auth",
+          "type": "string"
+        },
+        "token_types": {
+          "description": "token_type values accepted",
+          "items": {
+            "type": "string"
+          },
+          "title": "Token Types",
+          "type": "array"
+        },
+        "help": {
+          "default": "",
+          "title": "Help",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "issuer",
+        "authorize_url",
+        "token_url"
+      ],
+      "title": "OAuth2",
+      "type": "object"
+    },
+    "Output": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "the part of the answer to return",
+          "title": "Path"
+        },
+        "fields": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "keep only these keys (of the object, or of each item)",
+          "title": "Fields"
+        }
+      },
+      "title": "Output",
+      "type": "object"
+    },
+    "Paginate": {
+      "additionalProperties": false,
+      "description": "How to get the next page: a cursor from the answer (`cursor`), the whole address of the next page in the answer\n(`next_url`), the `Link: rel=\"next\"` header (`link`), a page number (`page`) or an offset (`offset`). At most\n`max_pages` pages are read in one call; the result says when that stopped it.",
+      "properties": {
+        "style": {
+          "enum": [
+            "cursor",
+            "next_url",
+            "link",
+            "page",
+            "offset"
+          ],
+          "title": "Style",
+          "type": "string"
+        },
+        "cursor_path": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_\\-@]+(\\.[A-Za-z0-9_\\-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "the answer's cursor (or, with next_url, the next page's address)",
+          "title": "Cursor Path"
+        },
+        "cursor_param": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cursor Param"
+        },
+        "cursor_in": {
+          "default": "query",
+          "description": "where the cursor is sent: the address, the JSON body, or the GraphQL variables",
+          "enum": [
+            "query",
+            "body",
+            "variables"
+          ],
+          "title": "Cursor In",
+          "type": "string"
+        },
+        "cursor_query": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "the value at cursor_path is an address: the cursor is this query parameter of it",
+          "title": "Cursor Query"
+        },
+        "last_item_path": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "the cursor is this field of the page's last item (Stripe's starting_after)",
+          "title": "Last Item Path"
+        },
+        "more_path": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "false here means this was the last page",
+          "title": "More Path"
+        },
+        "page_param": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "page and offset: the query parameter; without one, the request's templates use `page`",
+          "title": "Page Param"
+        },
+        "page_size": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "page and offset: a page with fewer items is the last",
+          "title": "Page Size"
+        },
+        "start": {
+          "default": 1,
+          "title": "Start",
+          "type": "integer"
+        },
+        "max_pages": {
+          "default": 5,
+          "maximum": 50,
+          "minimum": 1,
+          "title": "Max Pages",
+          "type": "integer"
+        },
+        "limit_arg": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]{0,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "actions: the argument that says how many items to return at most",
+          "title": "Limit Arg"
+        },
+        "limit_default": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "how many when that argument is left out (no limit)",
+          "title": "Limit Default"
+        },
+        "keep_body": {
+          "default": false,
+          "description": "actions: return the last page's whole answer with every page's items in it, instead of `{items, more}` (an answer whose other fields people read)",
+          "title": "Keep Body",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "style"
+      ],
+      "title": "Paginate",
+      "type": "object"
+    },
+    "Param": {
+      "additionalProperties": false,
+      "description": "A setting an admin gives once for the organisation (a Zendesk subdomain). It may go into a host name, so it\nmust match `pattern`, which is anchored.",
+      "properties": {
+        "name": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Name",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "description": {
+          "default": "",
+          "title": "Description",
+          "type": "string"
+        },
+        "pattern": {
+          "description": "the whole value must match this regular expression (anchored with ^ and $)",
+          "title": "Pattern",
+          "type": "string"
+        },
+        "example": {
+          "description": "a value that matches; the manifest's hosts are checked with it",
+          "title": "Example",
+          "type": "string"
+        },
+        "required": {
+          "default": true,
+          "title": "Required",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "title",
+        "pattern",
+        "example"
+      ],
+      "title": "Param",
+      "type": "object"
+    },
+    "Picker": {
+      "additionalProperties": false,
+      "description": "How a field that takes the id of something in the app (a channel, a folder, a project) is chosen from a list\ninstead: a list action, and which parts of its items are the value to fill in and the words to show.",
+      "properties": {
+        "title": {
+          "description": "what is picked, as people say it: a channel",
+          "title": "Title",
+          "type": "string"
+        },
+        "action": {
+          "description": "what lists them: a read action, or one of the connector's `lists`",
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Action",
+          "type": "string"
+        },
+        "value": {
+          "pattern": "^([A-Za-z0-9_\\-]+|\\*)(\\.([A-Za-z0-9_\\-]+|\\*))*$",
+          "title": "Value",
+          "type": "string"
+        },
+        "label": {
+          "pattern": "^([A-Za-z0-9_\\-]+|\\*)(\\.([A-Za-z0-9_\\-]+|\\*))*$",
+          "title": "Label",
+          "type": "string"
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "pattern": "^([A-Za-z0-9_\\-]+|\\*)(\\.([A-Za-z0-9_\\-]+|\\*))*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "more words, to tell two of the same name apart",
+          "title": "Detail"
+        },
+        "args": {
+          "additionalProperties": true,
+          "description": "arguments the list is always asked with",
+          "title": "Args",
+          "type": "object"
+        },
+        "search": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "the list's argument for typed words; left out: AgentCanvas looks for them in the first pages of the list",
+          "title": "Search"
+        },
+        "needs": {
+          "description": "fields the list needs first (a channel's team), given to its arguments of the same name. One the action does not have is asked for with that field's own picker",
+          "items": {
+            "type": "string"
+          },
+          "title": "Needs",
+          "type": "array"
+        },
+        "uses": {
+          "description": "fields the list takes when they are filled in",
+          "items": {
+            "type": "string"
+          },
+          "title": "Uses",
+          "type": "array"
+        },
+        "only": {
+          "additionalProperties": true,
+          "description": "items whose field (a dotted path) has this value; true: has any value",
+          "title": "Only",
+          "type": "object"
+        },
+        "browse": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PickerBrowse"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "sets": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "other fields a choice fills in: name -> item path (a repository's owner)",
+          "title": "Sets",
+          "type": "object"
+        },
+        "address": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "a regular expression whose first group is the id in a pasted web address",
+          "title": "Address"
+        }
+      },
+      "required": [
+        "title",
+        "action",
+        "value",
+        "label"
+      ],
+      "title": "Picker",
+      "type": "object"
+    },
+    "PickerBrowse": {
+      "additionalProperties": false,
+      "description": "Options that are folders: opened, they list what is inside them (`arg` of the list set to the folder's id).",
+      "properties": {
+        "arg": {
+          "description": "the list's argument for the folder to look in",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$",
+          "title": "Arg",
+          "type": "string"
+        },
+        "start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "its value for the top level (Google Drive's root); left out: none",
+          "title": "Start"
+        },
+        "path": {
+          "description": "the item field that tells a folder",
+          "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+          "title": "Path",
+          "type": "string"
+        },
+        "equals": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "its value for a folder; left out: any value tells one",
+          "title": "Equals"
+        },
+        "folders_only": {
+          "default": false,
+          "description": "the field takes a folder: other items are left out",
+          "title": "Folders Only",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "arg",
+        "path"
+      ],
+      "title": "PickerBrowse",
+      "type": "object"
+    },
+    "Request": {
+      "additionalProperties": false,
+      "description": "One HTTP request. `path` is added to the manifest's `base_url`; `url` is a whole address instead (it must still\nbe on an allowed host). Body and query values are templates; a value that is only `{{ args.x }}` keeps its type\n(a list stays a list) and is left out when `x` was not given.",
+      "properties": {
+        "method": {
+          "default": "GET",
+          "enum": [
+            "GET",
+            "POST",
+            "PUT",
+            "PATCH",
+            "DELETE"
+          ],
+          "title": "Method",
+          "type": "string"
+        },
+        "path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Path"
+        },
+        "url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Url"
+        },
+        "query": {
+          "additionalProperties": true,
+          "title": "Query",
+          "type": "object"
+        },
+        "headers": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Headers",
+          "type": "object"
+        },
+        "body": {
+          "default": null,
+          "title": "Body"
+        },
+        "body_type": {
+          "default": "json",
+          "enum": [
+            "json",
+            "form"
+          ],
+          "title": "Body Type",
+          "type": "string"
+        },
+        "graphql": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GraphQL"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "Request",
+      "type": "object"
+    },
+    "Trigger": {
+      "additionalProperties": false,
+      "description": "Polled: each poll asks for what changed after `cursor` (the largest `cursor.field` seen so far). A provider\nthat says where to start next time (Gmail's `historyId`) names it with `next_cursor_path`: it is kept when every\nnew item was returned, so the cursor moves on even when nothing happened.\n\nItems may share a cursor value (a timestamp): the ids already seen at it are kept beside it, so the request should\nask for items at the cursor and after (`>=`), or the ones that appear there later are missed.",
+      "properties": {
+        "name": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Name",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "description": {
+          "title": "Description",
+          "type": "string"
+        },
+        "input_schema": {
+          "additionalProperties": true,
+          "title": "Input Schema",
+          "type": "object"
+        },
+        "request": {
+          "$ref": "#/$defs/Request"
+        },
+        "items_path": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Items Path"
+        },
+        "id_path": {
+          "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+          "title": "Id Path",
+          "type": "string"
+        },
+        "cursor": {
+          "$ref": "#/$defs/Cursor"
+        },
+        "next_cursor_path": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "the answer's own cursor for the next poll",
+          "title": "Next Cursor Path"
+        },
+        "sample": {
+          "additionalProperties": true,
+          "description": "one item as the provider sends it, for mapping fields",
+          "title": "Sample",
+          "type": "object"
+        },
+        "paginate": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Paginate"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "how to read further pages of one poll"
+        },
+        "order": {
+          "anyOf": [
+            {
+              "enum": [
+                "newest_first",
+                "oldest_first"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "how the app sorts its answer to a poll after the first (by the cursor's field): pages are read only as far as needed; without it, every page up to the cap",
+          "title": "Order"
+        },
+        "exclude": {
+          "additionalProperties": true,
+          "description": "items whose field (a dotted path) has this value are not events (Google Calendar's cancelled events, which a 'changed since' list includes)",
+          "title": "Exclude",
+          "type": "object"
+        },
+        "scopes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Scopes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "title",
+        "description",
+        "request",
+        "id_path",
+        "cursor",
+        "sample"
+      ],
+      "title": "Trigger",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "pattern": "^[a-z][a-z0-9_]{1,40}$",
+      "title": "Id",
+      "type": "string"
+    },
+    "title": {
+      "title": "Title",
+      "type": "string"
+    },
+    "description": {
+      "title": "Description",
+      "type": "string"
+    },
+    "category": {
+      "title": "Category",
+      "type": "string"
+    },
+    "icon": {
+      "default": "plug",
+      "title": "Icon",
+      "type": "string"
+    },
+    "docs": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Docs"
+    },
+    "version": {
+      "default": "1.0.0",
+      "title": "Version",
+      "type": "string"
+    },
+    "auth": {
+      "discriminator": {
+        "mapping": {
+          "api_key": "#/$defs/ApiKey",
+          "basic": "#/$defs/Basic",
+          "oauth2": "#/$defs/OAuth2"
+        },
+        "propertyName": "type"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/OAuth2"
+        },
+        {
+          "$ref": "#/$defs/ApiKey"
+        },
+        {
+          "$ref": "#/$defs/Basic"
+        }
+      ],
+      "title": "Auth"
+    },
+    "params": {
+      "items": {
+        "$ref": "#/$defs/Param"
+      },
+      "title": "Params",
+      "type": "array"
+    },
+    "base_url": {
+      "title": "Base Url",
+      "type": "string"
+    },
+    "allowed_hosts": {
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Allowed Hosts",
+      "type": "array"
+    },
+    "error_ok_path": {
+      "anyOf": [
+        {
+          "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "false here means the call failed (Slack's ok)",
+      "title": "Error Ok Path"
+    },
+    "error_message_path": {
+      "anyOf": [
+        {
+          "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Error Message Path"
+    },
+    "error_path": {
+      "anyOf": [
+        {
+          "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "a non-empty value here means the call failed, whatever the status (GraphQL's errors)",
+      "title": "Error Path"
+    },
+    "actions": {
+      "items": {
+        "$ref": "#/$defs/Action"
+      },
+      "minItems": 1,
+      "title": "Actions",
+      "type": "array"
+    },
+    "triggers": {
+      "items": {
+        "$ref": "#/$defs/Trigger"
+      },
+      "title": "Triggers",
+      "type": "array"
+    },
+    "lists": {
+      "description": "read actions that only fill pickers: not offered to agents or as steps, so what those may do does not grow with them",
+      "items": {
+        "$ref": "#/$defs/Action"
+      },
+      "title": "Lists",
+      "type": "array"
+    },
+    "pickers": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Picker"
+      },
+      "title": "Pickers",
+      "type": "object"
+    },
+    "options_from": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "field -> the picker it is chosen with, for every action and trigger that has the field, or `<action>.<field>` for one of them",
+      "title": "Options From",
+      "type": "object"
+    },
+    "typed": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "fields that look like an id but have no picker, with why, in words for the person filling them in (field, or `<action>.<field>`)",
+      "title": "Typed",
+      "type": "object"
+    },
+    "knowledge": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Knowledge"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "hooks": {
+      "items": {
+        "enum": [
+          "after_connect",
+          "build_body",
+          "sign",
+          "shape"
+        ],
+        "type": "string"
+      },
+      "title": "Hooks",
+      "type": "array"
+    },
+    "test": {
+      "description": "a read action that checks a connection works",
+      "title": "Test",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "title",
+    "description",
+    "category",
+    "auth",
+    "base_url",
+    "allowed_hosts",
+    "actions",
+    "test"
+  ],
+  "title": "AgentCanvas business connector manifest",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

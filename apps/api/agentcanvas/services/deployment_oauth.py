@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+import weakref
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -157,7 +158,9 @@ def _default_client(public_only: bool) -> httpx.AsyncClient:
         from agentcanvas.adapters.langchain.pinned import public_async_client
 
         return public_async_client(timeout=10, follow_redirects=False)
-    return httpx.AsyncClient(timeout=10, follow_redirects=False)
+    from agentcanvas.adapters.langchain.pinned import no_metadata_async_client  # M3: never the metadata address
+
+    return no_metadata_async_client(timeout=10, follow_redirects=False)
 
 
 # the HTTP client for issuers' discovery documents and keys; tests substitute one that reaches a fake issuer
@@ -180,7 +183,7 @@ class AccessTokens:
         self.settings = settings
         self._static = {iss: PyJWKSet.from_dict(s) for iss, s in (jwks or {}).items()}
         self._cache: dict[str, _Keys] = {}
-        self._locks: dict[str, asyncio.Lock] = {}
+        self._locks: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()  # dropped when idle
 
     async def check(self, issuer: str) -> None:
         """Load the issuer's keys now (when a builder names it), so a wrong address is told at once (502)."""

@@ -29,8 +29,34 @@ export async function answerDialog(page: import("@playwright/test").Page, text?:
   await expect(dialog).toHaveCount(0);
 }
 
+/** Go to a page through the top bar's More menu (app/AppShell.tsx). */
+export async function openMore(page: import("@playwright/test").Page, testId: string): Promise<void> {
+  await page.getByTestId("nav-more").click();
+  await page.getByTestId(testId).click();
+}
+
+/** Open the editor's Publish drawer (release/PublishDrawer.tsx) on one of its tabs. */
+export async function openPublish(
+  page: import("@playwright/test").Page, tab: "Publish & API" | "Share & embed" | "Triggers & schedules" | "Export" = "Publish & API",
+): Promise<void> {
+  const drawer = page.getByTestId("publish-drawer");
+  if (!(await drawer.isVisible())) await page.getByTestId("publish-button").click();
+  await drawer.getByRole("tab", { name: tab }).click();
+}
+
 /** Every section of the Settings page (settings/SettingsPage.tsx), for sweeps that visit every page. */
 export const SETTINGS = ["general", "models", "copilot", "secrets", "sandbox", "observability", "organisation", "members", "policies", "audit", "server", "appearance", "shortcuts"].map((s) => `/settings/${s}`);
+
+/** The pages a business user works in, for the accessibility scans: the wizards, apps, what is live, and the settings
+ * that connect to something or say who is told. */
+export const BUSINESS = ["/wizards", "/wizards/approve_requests", "/wizards/support_inbox", "/apps", "/live",
+  ...["action-connections", "connectors", "connections", "notifications", "your-notices"].map((s) => `/settings/${s}`)];
+
+/** The Run tab's input as JSON (the "run input" box): the tab shows a form by default, JSON one click away. */
+export async function runInput(page: import("@playwright/test").Page): Promise<import("@playwright/test").Locator> {
+  await page.getByRole("radiogroup", { name: "input mode" }).getByRole("radio", { name: "JSON" }).click();
+  return page.getByLabel("run input");
+}
 
 /** The finished run's output (the Run panel's Output block) as an object, once the run has finished. Tests assert on its
  * shape (which fields are there, that a step answered at all), never on what a model said: that changes with the
@@ -66,5 +92,52 @@ export async function runnableWorkflow(api: import("@playwright/test").APIReques
     ],
   };
   expect((await api.put(`/api/v1/workflows/${wf.id}`, { data: { ir }, headers: { "If-Match": "1" } })).ok()).toBeTruthy();
+  return wf;
+}
+
+/** Past the "Set up a model first" prompt when it shows: the e2e server's fake models answer without one. */
+async function pastModelGate(scope: import("@playwright/test").Locator, go: import("@playwright/test").Locator): Promise<void> {
+  const anyway = scope.getByTestId("model-gate-anyway");
+  await expect(go.or(anyway).first()).toBeVisible();
+  if (await anyway.isVisible()) await anyway.click();
+}
+
+/** "Use this template" in an open template preview (a card click or Enter opens it). */
+export async function confirmTemplate(page: import("@playwright/test").Page): Promise<void> {
+  const preview = page.getByTestId("template-preview");
+  const use = preview.getByTestId("use-template");
+  await pastModelGate(preview, use);
+  await use.click();
+}
+
+/** A new workflow from a gallery template on the home page: its card opens a preview, then "Use this template". */
+export async function fromTemplate(page: import("@playwright/test").Page, id: string): Promise<void> {
+  await page.getByTestId(`template-${id}`).click();
+  await confirmTemplate(page);
+}
+
+/** The guided build from the home page, past the "Set up a model first" prompt when it shows. */
+export async function startGuidedBuild(page: import("@playwright/test").Page): Promise<void> {
+  await page.getByTestId("start-tour").click();
+  const gate = page.getByTestId("tour-model-gate");
+  await expect(page.getByTestId("tutor").or(gate).first()).toBeVisible();
+  if (await gate.isVisible()) await gate.getByTestId("model-gate-anyway").click();
+}
+
+/** A run that waits for the signed-in person by name (dev@localhost), so that Waiting for me has something in it. */
+export async function waitsForMe(api: import("@playwright/test").APIRequestContext, name: string, step = "Approve the refund"): Promise<{ id: string }> {
+  const wf = await (await api.post("/api/v1/projects/prj_default/workflows", { data: { name } })).json();
+  const ir = {
+    ...wf.ir, state: { channels: [{ name: "ask" }, { name: "decision" }] },
+    nodes: [{ id: "n_ok", type: "core.approval", name: "check", label: step, config: { show: "ask", output: "decision", approvers: { people: ["dev@localhost"] } } }],
+    edges: [
+      { id: "e1", kind: "flow", source: { node: "START" }, target: { node: "n_ok" } },
+      { id: "e2", kind: "flow", source: { node: "n_ok" }, target: { node: "END" } },
+    ],
+  };
+  const put = await api.put(`/api/v1/workflows/${wf.id}`, { data: { ir }, headers: { "If-Match": "1" } });
+  expect(put.ok(), await put.text()).toBeTruthy();
+  const run = await api.post(`/api/v1/workflows/${wf.id}/runs/stream`, { data: { input: { ask: "Refund 80 EUR to Sam Lee for the broken lamp" } } });
+  expect(run.ok(), await run.text()).toBeTruthy();
   return wf;
 }

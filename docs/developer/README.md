@@ -18,6 +18,8 @@ run it for a team, read the [user guide](../user-guide/index.md) instead.
 |---|---|---|
 | [hardening.md](hardening.md) | Open items, the improvement plan (F-1 to F-14), what we decided not to build, dated things to watch, the owner's to-dos | In every PR: delete what you closed, add what you found |
 | [decisions.md](decisions.md) | Judgment calls made without asking the owner, newest first, each with how to reverse it | When you make one |
+| [owner-items-2026-12-24.md](owner-items-2026-12-24.md) | The owner's checklist after the enterprise-readiness work (OAuth apps per connector, live checks, pen test, certifications, prices, publishing) and its known limits | Tick items as they are done; move what is left to hardening.md |
+| [scale-results/](scale-results/README.md) | Measured load, queue, soak and chaos runs, one file per date with its machine and settings; the tools that make them (`infra/load`) | Add a file per run worth keeping; update [sizing](../user-guide/sizing.md) and [SLOs](../user-guide/slo.md) when their numbers change |
 | [CHANGELOG.md](https://github.com/marunsct/AgentCanvas/blob/main/CHANGELOG.md) | What changed, release by release; "Unreleased" at the top | In every PR |
 | [handover.md](handover.md) | How to work on the project (see above) | When a convention, a command or an owner decision changes |
 | [spec/](spec/README.md) | The functional and technical specification (v0.6), the [node catalog](spec/04-node-catalog.md), the [identity and tenancy plan](spec/18-identity-and-tenancy-plan.md), the [threat model](spec/19-threat-model.md), and [notes per framework adapter](spec/adapters/README.md) | The threat model when a boundary moves; the rest is the design as specified |
@@ -31,10 +33,12 @@ run it for a team, read the [user guide](../user-guide/index.md) instead.
 |---|---|
 | Set up, run the API and the web app, run the checks | [handover.md §3](handover.md#3-setup-and-commands) and [§4 CI](handover.md#4-ci); `make check`, `make ci` |
 | Add a node type | [build-guide/07-compiler-and-node-types.md](build-guide/07-compiler-and-node-types.md) |
+| Add a business connector (Slack, Stripe…), or start one from an OpenAPI document | [connector-authoring.md](connector-authoring.md); `make connector-check` |
 | Write tests the right way (fake models, Postgres, e2e) | [build-guide/08-testing-and-quality.md](build-guide/08-testing-and-quality.md) |
 | Move a framework to a new version | [build-guide/16-framework-upgrades.md](build-guide/16-framework-upgrades.md) |
 | Measure the Copilot with a real model | [build-guide/14-copilot-evaluation.md](build-guide/14-copilot-evaluation.md) |
 | Change a security boundary (sandbox, network, secrets, tenants) | [spec/19-threat-model.md](spec/19-threat-model.md) and a [decisions.md](decisions.md) entry |
+| Show text in the web app, its e-mails or public pages (in every language) | [i18n.md](i18n.md) |
 | Fix a known build or library problem | [build-guide/11-troubleshooting-faq.md](build-guide/11-troubleshooting-faq.md) |
 
 ## Keeping the docs current
@@ -49,6 +53,14 @@ run it for a team, read the [user guide](../user-guide/index.md) instead.
   `apps/api/agentcanvas/copilot/knowledge/user-guide/`, which the Copilot searches; commit the copies with the page.
   [Server settings](../user-guide/server-settings.md) is generated from `apps/api/agentcanvas/settings.py` by
   `apps/api/scripts/export_settings_reference.py`; `tests/test_settings_reference.py` fails when it is stale.
+- **The API reference is generated.** `make schema` also writes `docs/user-guide/api-reference/` (one page per
+  OpenAPI tag, the schemas, what is deprecated) from `packages/ir-schema/openapi.json` with
+  `apps/api/scripts/gen_api_reference.py`, which takes each endpoint's sign-in from `security/permissions.py` and its
+  client method from `scripts/gen_clients.py`. Never edit those pages: change the route's docstring, its
+  `Field(description=…)` or its tag, and regenerate; `tests/test_api_reference.py` fails when they are stale, and a
+  new route that takes no bearer token needs its sign-in in `OWN_SIGN_IN`. `tests/test_developer_docs.py` checks the
+  endpoints, client calls, commands and event types that the developer pages (API conventions, client libraries,
+  cookbook, event webhooks) show.
 - **Tests read some pages by path:** `test_deploy_files.py` (Deploy and operate, and the Operations reference, whose
   runbook anchors `infra/observability/alerts.yaml` links to), `test_copilot_evals.py` (the Copilot page and
   build-guide/14), `test_framework_pins.py` (Connect to other agents and tools) and `test_settings_reference.py`.

@@ -8,6 +8,8 @@ import type { NodeManifest } from "../api/types";
 import { routeEdgeChanges } from "../canvas/connect";
 import { useEditor } from "../editor/store";
 import type { IRNode, IRResource } from "../ir/model";
+import { KeyValuesField } from "./ActionFields";
+import { ConnectorActionsField, ConnectorArgsField } from "./ConnectorFields";
 import { JsonSchemaField } from "./JsonSchemaField";
 import { SecretRefField } from "./SecretRefField";
 import { SubgraphField } from "./SubgraphField";
@@ -15,10 +17,15 @@ import { diffToMergePatch, uiSchemaFromFormats } from "./schema";
 import { waitUi } from "./wait";
 import { WIDGETS } from "./widgets";
 
-const FIELDS = { json_schema: JsonSchemaField, subgraph: SubgraphField, secret_ref: SecretRefField };
+const FIELDS = {
+  json_schema: JsonSchemaField, subgraph: SubgraphField, secret_ref: SecretRefField,
+  connector_actions: ConnectorActionsField, connector_args: ConnectorArgsField, key_values: KeyValuesField,
+};
+const text = (v: unknown) => (typeof v === "string" ? v : undefined);
 
-export function ConfigForm({ element, manifest, isResource }: {
-  element: IRNode | IRResource; manifest: NodeManifest; isResource: boolean;
+/** `readonly`: a viewer sees the settings but cannot change them (the form used to accept edits the server refused). */
+export function ConfigForm({ element, manifest, isResource, readonly = false }: {
+  element: IRNode | IRResource; manifest: NodeManifest; isResource: boolean; readonly?: boolean;
 }) {
   const dispatch = useEditor((s) => s.dispatch);
   const schema = useMemo(() => withItemDefaults(manifest.config_schema as Record<string, unknown>), [manifest.config_schema]);
@@ -37,10 +44,14 @@ export function ConfigForm({ element, manifest, isResource }: {
   return (
     <Form
       schema={schema} uiSchema={uiSchema} formData={config} validator={validator} widgets={WIDGETS} fields={FIELDS}
-      formContext={{ timezone: typeof config.timezone === "string" ? config.timezone : undefined }}
+      formContext={{
+        timezone: text(config.timezone), connector: text(config.connector), identity: text(config.identity), action: text(config.action), connection: text(config.connection), nodeType: manifest.type,
+        elementId: isResource ? undefined : element.id,
+      }}
       templates={{ ButtonTemplates: BUTTON_TEMPLATES }}
-      liveValidate showErrorList={false} noHtml5Validate idPrefix={`cfg_${element.id}`}
+      liveValidate showErrorList={false} noHtml5Validate idPrefix={`cfg_${element.id}`} readonly={readonly}
       onChange={(e) => {
+        if (readonly) return;
         const next = (e.formData ?? {}) as Record<string, unknown>;
         if (!Object.keys(diffToMergePatch(filled, next)).length) return; // nothing the person changed
         const patch = diffToMergePatch(config, next);

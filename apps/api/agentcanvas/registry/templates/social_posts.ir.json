@@ -2,13 +2,21 @@
   "ir_version": "1.1",
   "id": "tpl_social_posts",
   "name": "Social media posts",
-  "description": "Turns one announcement into a LinkedIn post, a post for X and an Instagram caption, one step per network.",
+  "description": "Turns one announcement into a LinkedIn post, a post for X and an Instagram caption, one step per network. It reads the newest entries of the Content calendar table first, so the new posts do not repeat them, and adds the new ones to it (Tables page) for someone to review and post.",
   "state": {
     "channels": [
       {
         "name": "announcement",
         "io": "in",
         "description": "What you want to announce"
+      },
+      {
+        "name": "earlier_posts",
+        "type": {
+          "type": "object"
+        },
+        "io": "private",
+        "description": "The newest rows of the Content calendar; before the first run there is no such table, and the posts are written without it"
       },
       {
         "name": "linkedin_post",
@@ -21,6 +29,11 @@
       {
         "name": "instagram_caption",
         "io": "out"
+      },
+      {
+        "name": "calendar_row",
+        "io": "out",
+        "description": "The row added to the Content calendar (a test run only says what it would add)"
       }
     ]
   },
@@ -36,6 +49,18 @@
   ],
   "nodes": [
     {
+      "id": "n_past",
+      "type": "action.read_rows",
+      "name": "read_calendar",
+      "label": "Read the last posts",
+      "config": {
+        "table": "Content calendar",
+        "limit": 5,
+        "output": "earlier_posts",
+        "on_error": "continue"
+      }
+    },
+    {
       "id": "n_li",
       "type": "core.llm",
       "name": "write_linkedin",
@@ -49,7 +74,7 @@
         }
       },
       "config": {
-        "prompt": "Write a LinkedIn post (at most 120 words, professional, 2 or 3 hashtags) announcing:\n\n{{ state.announcement }}",
+        "prompt": "Write a LinkedIn post (at most 120 words, professional, 2 or 3 hashtags) announcing:\n\n{{ state.announcement }}{% if state.earlier_posts and state.earlier_posts.ok %}\n\nEarlier posts, so that you open differently and do not repeat their wording:{% for row in state.earlier_posts.rows %}\n- {{ row.linkedin }}{% endfor %}{% endif %}",
         "output": "linkedin_post"
       }
     },
@@ -67,7 +92,7 @@
         }
       },
       "config": {
-        "prompt": "Write a post for X (at most 270 characters, one hashtag) announcing:\n\n{{ state.announcement }}",
+        "prompt": "Write a post for X (at most 270 characters, one hashtag) announcing:\n\n{{ state.announcement }}{% if state.earlier_posts and state.earlier_posts.ok %}\n\nEarlier posts, so that you open differently and do not repeat their wording:{% for row in state.earlier_posts.rows %}\n- {{ row.x }}{% endfor %}{% endif %}",
         "output": "x_post"
       }
     },
@@ -85,8 +110,25 @@
         }
       },
       "config": {
-        "prompt": "Write an Instagram caption (friendly, emojis welcome, 5 hashtags at the end) announcing:\n\n{{ state.announcement }}",
+        "prompt": "Write an Instagram caption (friendly, emojis welcome, 5 hashtags at the end) announcing:\n\n{{ state.announcement }}{% if state.earlier_posts and state.earlier_posts.ok %}\n\nEarlier posts, so that you open differently and do not repeat their wording:{% for row in state.earlier_posts.rows %}\n- {{ row.instagram }}{% endfor %}{% endif %}",
         "output": "instagram_caption"
+      }
+    },
+    {
+      "id": "n_cal",
+      "type": "action.add_row",
+      "name": "add_to_calendar",
+      "label": "Add to the content calendar",
+      "config": {
+        "table": "Content calendar",
+        "values": {
+          "announcement": "{{ state.announcement }}",
+          "linkedin": "{{ state.linkedin_post }}",
+          "x": "{{ state.x_post }}",
+          "instagram": "{{ state.instagram_caption }}",
+          "status": "to review"
+        },
+        "output": "calendar_row"
       }
     }
   ],
@@ -96,6 +138,16 @@
       "kind": "flow",
       "source": {
         "node": "START"
+      },
+      "target": {
+        "node": "n_past"
+      }
+    },
+    {
+      "id": "e4",
+      "kind": "flow",
+      "source": {
+        "node": "n_past"
       },
       "target": {
         "node": "n_li"
@@ -119,16 +171,6 @@
       },
       "target": {
         "node": "n_ig"
-      }
-    },
-    {
-      "id": "e4",
-      "kind": "flow",
-      "source": {
-        "node": "n_ig"
-      },
-      "target": {
-        "node": "END"
       }
     },
     {
@@ -163,6 +205,26 @@
         "node": "n_ig",
         "port": "model"
       }
+    },
+    {
+      "id": "h9e21",
+      "kind": "flow",
+      "source": {
+        "node": "n_ig"
+      },
+      "target": {
+        "node": "n_cal"
+      }
+    },
+    {
+      "id": "h9e22",
+      "kind": "flow",
+      "source": {
+        "node": "n_cal"
+      },
+      "target": {
+        "node": "END"
+      }
     }
   ],
   "metadata": {
@@ -170,7 +232,8 @@
       "category": "Content",
       "tags": [
         "social media",
-        "marketing"
+        "marketing",
+        "tables"
       ],
       "difficulty": "beginner",
       "sample_input": {

@@ -1,0 +1,200 @@
+# Prometheus alerting rules for AgentCanvas (M8-T3). Load with `rule_files:` or a PrometheusRule resource.
+groups:
+  - name: agentcanvas
+    rules:
+      - alert: AgentCanvasHighErrorRate
+        expr: |
+          sum(rate(agentcanvas_http_requests_total{status=~"5.."}[10m]))
+            / clamp_min(sum(rate(agentcanvas_http_requests_total[10m])), 1e-9) > 0.05
+        for: 10m
+        labels: { severity: page }
+        annotations:
+          summary: More than 5 % of API requests fail with a server error
+          runbook: docs/user-guide/operations.md#runbooks
+      - alert: AgentCanvasRunsFailing
+        expr: |
+          sum(increase(agentcanvas_runs_finished_total{status="error"}[30m]))
+            / clamp_min(sum(increase(agentcanvas_runs_finished_total[30m])), 1) > 0.2
+        for: 15m
+        labels: { severity: ticket }
+        annotations:
+          summary: More than 20 % of runs end in an error (check model providers and recent publishes)
+          runbook: docs/user-guide/operations.md#runbooks
+      - alert: AgentCanvasSlowRequests
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(agentcanvas_http_request_duration_seconds_bucket{route!~".*/stream|.*/events"}[10m]))) > 2
+        for: 15m
+        labels: { severity: ticket }
+        annotations:
+          summary: API p95 latency (streams excluded) is above 2 s
+      - alert: AgentCanvasApiDown
+        # by a series only the API exports (an unlabelled gauge, there from start-up), not by the scrape job's name:
+        # the usual kubernetes-pods job (prometheus.io/* annotations) is called "kubernetes-pods", which a job-name
+        # match never found, so the alert fired forever. With several installs in one Prometheus, narrow it by the
+        # labels your relabelling keeps, e.g. absent(agentcanvas_runs_active{namespace="agentcanvas"}) (with
+        # `labelmap: __meta_kubernetes_pod_label_(.+)`, pod labels such as app_kubernetes_io_instance as well).
+        expr: absent(agentcanvas_runs_active)
+        for: 5m
+        labels: { severity: page }
+        annotations:
+          summary: Prometheus has no metrics from any AgentCanvas API pod (all down, crash-looping, or not scraped)
+          runbook: docs/user-guide/operations.md#runbooks
+      - alert: AgentCanvasEvaluationDrift
+        # every API pod reports the open drift alerts from the database once a minute (S13 FR-EVAL-06)
+        expr: max by (deployment, evaluator, kind) (agentcanvas_eval_alert_open) > 0
+        for: 5m
+        labels: { severity: ticket }
+        annotations:
+          summary: "Online evaluator {{ $labels.evaluator }} drifted ({{ $labels.kind }}) on deployment {{ $labels.deployment }}"
+          runbook: docs/user-guide/operations.md#runbooks
+      - alert: AgentCanvasOnlineScoringBehind
+        # finished runs wait to be scored by online evaluators (AIQ-08a): no worker runs, or judges are too slow
+        expr: max(agentcanvas_online_scoring_oldest_seconds) > 1800
+        for: 15m
+        labels: { severity: ticket }
+        annotations:
+          summary: Deployment runs have waited over 30 minutes to be scored by online evaluators (see the backlog gauge)
+          runbook: docs/user-guide/operations.md#runbooks
+      - alert: AgentCanvasCostAlert
+        # a workflow's spending reached a share of its day or month budget (S26); the app lists the alert too
+        expr: sum by (period) (increase(agentcanvas_cost_alerts_total[15m])) > 0
+        labels: { severity: ticket }
+        annotations:
+          summary: "A workflow reached a cost alert on its {{ $labels.period }} budget (see the workflow's Spending panel)"
+      - alert: AgentCanvasModelFailover
+        # backup models are answering: a model provider is failing (S26)
+        expr: sum(rate(agentcanvas_model_fallbacks_total[10m])) > 0.05
+        for: 10m
+        labels: { severity: ticket }
+        annotations:
+          summary: Backup models are answering model calls; a model provider may be down
+          runbook: docs/user-guide/operations.md#runbooks
+      - alert: AgentCanvasBackgroundJobFailing
+        # hand-over, cron triggers, Wait steps, retention, crawls, experiments, secrets sync, online metrics, Matura
+        # feed: a round that raised is only logged by the job, so the counter is what can page
+        expr: sum by (job) (increase(agentcanvas_job_failures_total[15m])) > 0
+        for: 15m
+        labels: { severity: ticket }
+        annotations:
+          summary: "Background job {{ $labels.job }} keeps failing (search the logs for its *_failed event)"
+          runbook: docs/user-guide/operations.md#runbooks
+      - alert: AgentCanvasBackgroundJobStale
+        # no pod finished a round for many intervals (hung, or failing everywhere); retention and the Matura feed run
+        # hourly, the others every minute or less (crawls: 5 min)
+        expr: |
+          (time() - max by (job) (agentcanvas_job_last_success_timestamp_seconds{job!~"retention|matura_feed"})) > 1800
+            or (time() - max by (job) (agentcanvas_job_last_success_timestamp_seconds{job=~"retention|matura_feed"})) > 4 * 3600
+        for: 5m
+        labels: { severity: ticket }
+        annotations:
+          summary: "Background job {{ $labels.job }} has not finished a round on any pod for a long time"
+      - alert: AgentCanvasApprovalNotificationsFailing
+        # approval notifications given up after every retry: a mail server, a Slack webhook or an organisation's own
+        # webhook that refuses them; the Inbox still has the items, but nobody is told
+        expr: sum by (channel) (increase(agentcanvas_approval_notifications_total{outcome="failed"}[1h])) > 0
+        for: 5m
+        labels: { severity: ticket }
+        annotations:
+          summary: Approval notifications on {{ $labels.channel }} are failing after every retry
+          runbook: docs/user-guide/operations.md#runbooks
+      - alert: AgentCanvasRunQueueSlow
+        # runs wait for a slot (AGENTCANVAS_MAX_CONCURRENT_RUNS or an organisation's own limit): too low a limit, a
+        # busy project filling it, or runs that hold their slots too long
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(agentcanvas_run_queue_wait_seconds_bucket[15m]))) > 120
+          or sum(increase(agentcanvas_run_queue_timeouts_total[15m])) > 0
+        for: 10m
+        labels: { severity: ticket }
+        annotations:
+          summary: Runs wait more than 2 minutes for a slot in the run queue, or give up waiting
+          runbook: docs/user-guide/operations.md#runbooks
+      - alert: AgentCanvasSandboxSaturated
+        # workspace code (AGENTCANVAS_SCRIPT_EXECUTION=remote) waits for a free sandbox: each replica runs one call at
+        # a time, and a call gives up after 60 s; too few replicas, sandbox.autoscaling at its maxReplicas, or scripts
+        # that run close to their time limit
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(agentcanvas_sandbox_wait_seconds_bucket[15m]))) > 10
+          or sum(increase(agentcanvas_sandbox_busy_total[15m])) > 0
+        for: 10m
+        labels: { severity: ticket }
+        annotations:
+          summary: Calls of workspace code wait more than 10 s for a free sandbox (p95), or give up waiting
+          runbook: docs/user-guide/operations.md#runbooks
+      - alert: AgentCanvasRunStuck
+        # a run still going more than a minute past its time limit plus the close timeout: the time limit stops runs
+        # (their budget's, else AGENTCANVAS_MAX_RUN_SECONDS), so this one is stuck saving or in a framework call that
+        # ignores cancellation, and holds its conversation and a slot of the run queue
+        expr: max by (instance) (agentcanvas_runs_overdue) > 0
+        for: 10m
+        labels: { severity: ticket }
+        annotations:
+          summary: "A run is still going well past its time limit on {{ $labels.instance }} (agentcanvas_oldest_run_seconds says how long)"
+          runbook: docs/user-guide/operations.md#runbooks
+      - alert: AgentCanvasAuditForwardingFailing
+        # a SIEM destination (webhook, Splunk, Matura, syslog, Sentinel, Datadog, S3) refuses or does not answer:
+        # entries wait in the outbox and are retried with a growing delay, and given up on (dead) after
+        # AGENTCANVAS_AUDIT_FORWARD_MAX_ATTEMPTS
+        expr: |
+          sum by (destination) (increase(agentcanvas_audit_forward_failed_total[15m])) > 0
+            unless sum by (destination) (increase(agentcanvas_audit_forwarded_total[15m])) > 0
+        for: 15m
+        labels: { severity: ticket }
+        annotations:
+          summary: "Audit entries cannot be delivered to {{ $labels.destination }} (search the logs for audit.forward_failed)"
+          runbook: docs/user-guide/operations.md#runbooks
+      - alert: AgentCanvasAuditUndelivered
+        # entries given up on after the last attempt, or waiting for a destination this server no longer has: the
+        # SIEM misses them until an operator sends them again or discards them (python -m agentcanvas.audit)
+        expr: |
+          max by (destination) (agentcanvas_audit_outbox{state="dead"}) > 0
+            or max by (destination) (agentcanvas_audit_outbox{state="pending"}) > 1000
+        for: 30m
+        labels: { severity: ticket }
+        annotations:
+          summary: "Audit entries for {{ $labels.destination }} were given up on, or pile up undelivered"
+          runbook: docs/user-guide/operations.md#runbooks
+      - alert: AgentCanvasReadReplicaDown
+        # AGENTCANVAS_DATABASE_READ_URL is set and not read: the lists and reports read the database instead, which
+        # carries their load again. The log says why (replica.down)
+        expr: max by (instance) (agentcanvas_read_replica_down) > 0
+        for: 10m
+        labels: { severity: ticket }
+        annotations:
+          summary: "{{ $labels.instance }} does not read the read replica; its reads go to the database"
+          runbook: docs/user-guide/operations.md#runbooks
+      - alert: AgentCanvasReadReplicaBehind
+        # the lists and reports are minutes old: replication is slow or stopped (a slot, the network, a long query)
+        expr: max(agentcanvas_read_replica_lag_seconds) > 300
+        for: 10m
+        labels: { severity: ticket }
+        annotations:
+          summary: "The read replica is {{ $value | humanizeDuration }} behind the database"
+          runbook: docs/user-guide/operations.md#runbooks
+      - alert: AgentCanvasRunCodeMissing
+        # a published version's workspace commit is not in the project's history, so its runs are refused: a workspace
+        # restored from an older backup than the database, or a standby whose bucket lagged behind at the failover.
+        # python -m agentcanvas.ops.verify lists every version it concerns, called or not
+        expr: sum(increase(agentcanvas_run_code_missing_total[15m])) > 0
+        labels: { severity: page }
+        annotations:
+          summary: Runs of a published workflow are refused because its workspace code is missing
+          runbook: docs/user-guide/operations.md#runbooks
+      - alert: AgentCanvasBackupStale
+        # the Helm chart's nightly backup (backup.enabled) has not succeeded for more than a day and a bit: from
+        # kube-state-metrics, which most clusters run (the backup is a Job, not a pod Prometheus scrapes). Compose:
+        # watch the exit code of the cron entry that runs python -m agentcanvas.ops.backup instead
+        expr: time() - max by (namespace, cronjob) (kube_cronjob_status_last_successful_time{cronjob=~".*agentcanvas-backup"}) > 26 * 3600
+        for: 30m
+        labels: { severity: ticket }
+        annotations:
+          summary: "No backup of {{ $labels.namespace }} has succeeded for more than 26 hours"
+          runbook: docs/user-guide/operations.md#runbooks
+      - alert: AgentCanvasBackupFailed
+        # a backup Job (nightly or pre-upgrade) failed: its pod's log says which step (pg_dump, the workspaces, the
+        # target) and why
+        expr: max by (namespace, job_name) (kube_job_status_failed{job_name=~".*agentcanvas-(backup|predump)-.*"}) > 0
+        for: 5m
+        labels: { severity: ticket }
+        annotations:
+          summary: "The backup Job {{ $labels.job_name }} failed"
+          runbook: docs/user-guide/operations.md#runbooks

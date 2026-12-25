@@ -25,10 +25,11 @@ from agentcanvas.db.models import AuditLog, Membership, Organization
 from agentcanvas.db.repositories import AuditRepo, MemberRepo
 from agentcanvas.errors import Conflict
 from agentcanvas.log import get_logger
+from agentcanvas.security import permissions
 
 log = get_logger(__name__)
-RANK = {"viewer": 0, "reviewer": 1, "builder": 2, "admin": 3}
-Role = Literal["admin", "builder", "reviewer", "viewer"]
+RANK = permissions.RANK
+Role = Literal["admin", "builder", "reviewer", "viewer", "user"]
 MAX_GROUPS = 100
 
 

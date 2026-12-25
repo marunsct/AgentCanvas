@@ -99,4 +99,6 @@ class MastraAdapter(FlowAdapter):
         """A TypeScript project of its own (see `packager`)."""
         from agentcanvas.adapters.mastra.packager import package
 
-        return package(wf, self.generate(wf, registry), workspace=workspace, test_cases=test_cases, version=version)
+        return package(
+            wf, self.generate(wf, registry), workspace=workspace, test_cases=test_cases, version=version, target=target
+        )

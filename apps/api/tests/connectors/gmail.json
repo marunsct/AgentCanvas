@@ -1,0 +1,618 @@
+{
+ "connector": "gmail",
+ "params": {},
+ "actions": [
+  {
+   "name": "who am I",
+   "action": "who_am_i",
+   "args": {},
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://gmail.googleapis.com/gmail/v1/users/me/profile",
+      "query": {}
+     },
+     "response": {
+      "json": {
+       "emailAddress": "ana@example.com",
+       "messagesTotal": 120,
+       "threadsTotal": 80,
+       "historyId": "4321"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "emailAddress": "ana@example.com",
+    "messagesTotal": 120,
+    "threadsTotal": 80
+   }
+  },
+  {
+   "name": "send a plain e-mail: the MIME message base64url-encoded in raw",
+   "action": "send_email",
+   "args": {
+    "to": [
+     "ana@example.com"
+    ],
+    "subject": "Hello",
+    "text": "Hi Ana"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
+      "json": {
+       "raw": "VG86IGFuYUBleGFtcGxlLmNvbQ0KU3ViamVjdDogSGVsbG8NCkNvbnRlbnQtVHlwZTogdGV4dC9wbGFpbjsgY2hhcnNldD0idXRmLTgiDQpDb250ZW50LVRyYW5zZmVyLUVuY29kaW5nOiA3Yml0DQpNSU1FLVZlcnNpb246IDEuMA0KDQpIaSBBbmENCg"
+      }
+     },
+     "response": {
+      "json": {
+       "id": "18d3",
+       "threadId": "18d3",
+       "labelIds": [
+        "SENT"
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "id": "18d3",
+    "threadId": "18d3",
+    "labelIds": [
+     "SENT"
+    ]
+   }
+  },
+  {
+   "name": "reply in a thread",
+   "action": "send_email",
+   "args": {
+    "to": [
+     "ana@example.com"
+    ],
+    "cc": [
+     "bo@example.com"
+    ],
+    "subject": "Re: Hello",
+    "text": "Thanks",
+    "html": "<p>Thanks</p>",
+    "thread_id": "18d2c4f5a6b7c8d0",
+    "in_reply_to": "<inv42@mail.example.com>"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
+      "json_subset": {
+       "threadId": "18d2c4f5a6b7c8d0"
+      }
+     },
+     "response": {
+      "json": {
+       "id": "18d4",
+       "threadId": "18d2c4f5a6b7c8d0",
+       "labelIds": [
+        "SENT"
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "threadId": "18d2c4f5a6b7c8d0"
+   }
+  },
+  {
+   "name": "a refused send says why",
+   "action": "send_email",
+   "args": {
+    "to": [
+     "ana@example.com"
+    ],
+    "subject": "Hello",
+    "text": "Hi Ana"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://gmail.googleapis.com/gmail/v1/users/me/messages/send"
+     },
+     "response": {
+      "status": 403,
+      "json": {
+       "error": {
+        "code": 403,
+        "message": "Request had insufficient authentication scopes.",
+        "status": "PERMISSION_DENIED"
+       }
+      }
+     }
+    }
+   ],
+   "error": "403: Request had insufficient authentication scopes."
+  },
+  {
+   "name": "search over two pages",
+   "action": "search_emails",
+   "args": {
+    "query": "subject:invoice is:unread"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://gmail.googleapis.com/gmail/v1/users/me/messages",
+      "query": {
+       "q": "subject:invoice is:unread",
+       "maxResults": 100
+      }
+     },
+     "response": {
+      "json": {
+       "messages": [
+        {
+         "id": "a1",
+         "threadId": "t1"
+        }
+       ],
+       "nextPageToken": "p2",
+       "resultSizeEstimate": 2
+      }
+     }
+    },
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://gmail.googleapis.com/gmail/v1/users/me/messages",
+      "query": {
+       "q": "subject:invoice is:unread",
+       "maxResults": 100,
+       "pageToken": "p2"
+      }
+     },
+     "response": {
+      "json": {
+       "messages": [
+        {
+         "id": "a2",
+         "threadId": "t2"
+        }
+       ],
+       "resultSizeEstimate": 2
+      }
+     }
+    }
+   ],
+   "expect": {
+    "items": [
+     {
+      "id": "a1",
+      "threadId": "t1"
+     },
+     {
+      "id": "a2",
+      "threadId": "t2"
+     }
+    ],
+    "more": false
+   }
+  },
+  {
+   "name": "search finds nothing",
+   "action": "search_emails",
+   "args": {
+    "query": "from:nobody@example.com",
+    "label": "INBOX"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://gmail.googleapis.com/gmail/v1/users/me/messages",
+      "query": {
+       "q": "from:nobody@example.com",
+       "labelIds": "INBOX",
+       "maxResults": 100
+      }
+     },
+     "response": {
+      "json": {
+       "messages": [],
+       "resultSizeEstimate": 0
+      }
+     }
+    }
+   ],
+   "expect": {
+    "items": [],
+    "more": false
+   }
+  },
+  {
+   "name": "read an e-mail: headers, text and attachments",
+   "action": "read_email",
+   "args": {
+    "id": "18d2c4f5a6b7c8d9"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://gmail.googleapis.com/gmail/v1/users/me/messages/18d2c4f5a6b7c8d9",
+      "query": {
+       "format": "full"
+      }
+     },
+     "response": {
+      "json": {
+       "id": "18d2c4f5a6b7c8d9",
+       "threadId": "18d2c4f5a6b7c8d0",
+       "labelIds": [
+        "INBOX",
+        "UNREAD"
+       ],
+       "snippet": "Your invoice &amp; receipt",
+       "payload": {
+        "mimeType": "multipart/mixed",
+        "headers": [
+         {
+          "name": "From",
+          "value": "Billing <billing@example.com>"
+         },
+         {
+          "name": "To",
+          "value": "ana@example.com"
+         },
+         {
+          "name": "Subject",
+          "value": "Invoice 42"
+         },
+         {
+          "name": "Date",
+          "value": "Thu, 24 Dec 2026 09:00:00 +0000"
+         },
+         {
+          "name": "Message-ID",
+          "value": "<inv42@mail.example.com>"
+         }
+        ],
+        "parts": [
+         {
+          "mimeType": "multipart/alternative",
+          "parts": [
+           {
+            "mimeType": "text/plain",
+            "body": {
+             "size": 22,
+             "data": "UGxlYXNlIGZpbmQgaW52b2ljZSA0Mi4"
+            }
+           },
+           {
+            "mimeType": "text/html",
+            "body": {
+             "size": 40,
+             "data": "PHA-UGxlYXNlIGZpbmQgPGI-aW52b2ljZSA0MjwvYj4uPC9wPg"
+            }
+           }
+          ]
+         },
+         {
+          "mimeType": "application/pdf",
+          "filename": "invoice-42.pdf",
+          "body": {
+           "size": 52000,
+           "attachmentId": "ANGjdJ8"
+          }
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "id": "18d2c4f5a6b7c8d9",
+    "thread_id": "18d2c4f5a6b7c8d0",
+    "from": "Billing <billing@example.com>",
+    "subject": "Invoice 42",
+    "message_id": "<inv42@mail.example.com>",
+    "snippet": "Your invoice & receipt",
+    "text": "Please find invoice 42.",
+    "truncated": false,
+    "attachments": [
+     {
+      "filename": "invoice-42.pdf",
+      "mime_type": "application/pdf",
+      "size": 52000,
+      "attachment_id": "ANGjdJ8"
+     }
+    ]
+   }
+  },
+  {
+   "name": "an HTML-only e-mail is read as text",
+   "action": "read_email",
+   "args": {
+    "id": "18d2c4f5a6b7c8e1"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://gmail.googleapis.com/gmail/v1/users/me/messages/18d2c4f5a6b7c8e1",
+      "query": {
+       "format": "full"
+      }
+     },
+     "response": {
+      "json": {
+       "id": "18d2c4f5a6b7c8e1",
+       "threadId": "18d2c4f5a6b7c8e1",
+       "labelIds": [
+        "INBOX"
+       ],
+       "snippet": "Hi",
+       "payload": {
+        "mimeType": "text/html",
+        "headers": [
+         {
+          "name": "Subject",
+          "value": "News"
+         }
+        ],
+        "body": {
+         "size": 60,
+         "data": "PHN0eWxlPnB7fTwvc3R5bGU-PHA-SGVsbG8gJmFtcDsgd2VsY29tZTwvcD48cD5MaW5lIHR3bzwvcD4"
+        }
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "subject": "News",
+    "text": "Hello & welcome\nLine two",
+    "attachments": []
+   }
+  },
+    {"name": "a reply reads the e-mail it answers first, and goes into its conversation", "action": "reply", "args": {"id": "18d2", "text": "Thanks"}, "exchanges": [{"request": {"method": "GET", "url": "https://gmail.googleapis.com/gmail/v1/users/me/messages/18d2", "query": {"format": "metadata"}}, "response": {"json": {"id": "18d2", "threadId": "18d0", "labelIds": ["INBOX"], "payload": {"headers": [{"name": "From", "value": "Ana <ana@example.com>"}, {"name": "Subject", "value": "Hello"}, {"name": "Message-ID", "value": "<inv42@mail.example.com>"}]}}}}, {"request": {"method": "POST", "url": "https://gmail.googleapis.com/gmail/v1/users/me/messages/send", "json": {"raw": "VG86IGFuYUBleGFtcGxlLmNvbQ0KU3ViamVjdDogUmU6IEhlbGxvDQpJbi1SZXBseS1UbzogPGludjQyQG1haWwuZXhhbXBsZS5jb20-DQpSZWZlcmVuY2VzOiA8aW52NDJAbWFpbC5leGFtcGxlLmNvbT4NCkNvbnRlbnQtVHlwZTogdGV4dC9wbGFpbjsgY2hhcnNldD0idXRmLTgiDQpDb250ZW50LVRyYW5zZmVyLUVuY29kaW5nOiA3Yml0DQpNSU1FLVZlcnNpb246IDEuMA0KDQpUaGFua3MNCg", "threadId": "18d0"}}, "response": {"json": {"id": "18d5", "threadId": "18d0", "labelIds": ["SENT"]}}}], "expect": {"id": "18d5", "threadId": "18d0"}},
+    {"name": "a reply to an e-mail that is gone sends nothing", "action": "reply", "args": {"id": "18ff", "text": "Thanks"}, "exchanges": [{"request": {"method": "GET", "url": "https://gmail.googleapis.com/gmail/v1/users/me/messages/18ff"}, "response": {"status": 404, "json": {"error": {"code": 404, "message": "Requested entity was not found."}}}}], "error": "404"},
+    {"name": "a draft is kept, not sent", "action": "create_draft", "args": {"to": ["ana@example.com"], "subject": "Hello", "text": "Hi Ana", "thread_id": "18d0"}, "exchanges": [{"request": {"method": "POST", "url": "https://gmail.googleapis.com/gmail/v1/users/me/drafts", "json": {"message": {"raw": "VG86IGFuYUBleGFtcGxlLmNvbQ0KU3ViamVjdDogSGVsbG8NCkNvbnRlbnQtVHlwZTogdGV4dC9wbGFpbjsgY2hhcnNldD0idXRmLTgiDQpDb250ZW50LVRyYW5zZmVyLUVuY29kaW5nOiA3Yml0DQpNSU1FLVZlcnNpb246IDEuMA0KDQpIaSBBbmENCg", "threadId": "18d0"}}}, "response": {"json": {"id": "r1", "message": {"id": "18d6", "threadId": "18d0", "labelIds": ["DRAFT"]}}}}], "expect": {"id": "r1", "message": {"id": "18d6"}}},
+    {"name": "a conversation comes as its messages, readable", "action": "read_thread", "args": {"thread_id": "18d0"}, "exchanges": [{"request": {"method": "GET", "url": "https://gmail.googleapis.com/gmail/v1/users/me/threads/18d0", "query": {"format": "full"}}, "response": {"json": {"id": "18d0", "historyId": "9", "messages": [{"id": "18d2", "threadId": "18d0", "labelIds": ["INBOX"], "payload": {"headers": [{"name": "From", "value": "Ana <ana@example.com>"}, {"name": "Subject", "value": "Hello"}, {"name": "Message-ID", "value": "<inv42@mail.example.com>"}]}}, {"id": "18d5", "threadId": "18d0", "payload": {"mimeType": "text/plain", "headers": [{"name": "From", "value": "me@example.com"}], "body": {"data": "VGhhbmtz"}}}]}}}], "expect": {"id": "18d0", "messages": [{"id": "18d2", "from": "Ana <ana@example.com>", "subject": "Hello"}, {"id": "18d5", "text": "Thanks"}]}},
+    {"name": "put a label on", "action": "add_label", "args": {"id": "18d2", "label": "Label_12"}, "exchanges": [{"request": {"method": "POST", "url": "https://gmail.googleapis.com/gmail/v1/users/me/messages/18d2/modify", "json": {"addLabelIds": ["Label_12"]}}, "response": {"json": {"id": "18d2", "threadId": "18d0", "labelIds": ["INBOX", "Label_12"]}}}], "expect": {"id": "18d2", "labelIds": ["INBOX", "Label_12"]}},
+    {"name": "take a label off: out of the inbox", "action": "remove_label", "args": {"id": "18d2", "label": "INBOX"}, "exchanges": [{"request": {"method": "POST", "url": "https://gmail.googleapis.com/gmail/v1/users/me/messages/18d2/modify", "json": {"removeLabelIds": ["INBOX"]}}, "response": {"json": {"id": "18d2", "threadId": "18d0", "labelIds": ["Label_12"]}}}], "expect": {"id": "18d2", "labelIds": ["Label_12"]}},
+    {"name": "mark as read", "action": "mark_as_read", "args": {"id": "18d2"}, "exchanges": [{"request": {"method": "POST", "url": "https://gmail.googleapis.com/gmail/v1/users/me/messages/18d2/modify", "json": {"removeLabelIds": ["UNREAD"]}}, "response": {"json": {"id": "18d2", "threadId": "18d0", "labelIds": ["INBOX"]}}}], "expect": {"id": "18d2", "labelIds": ["INBOX"]}}
+  ],
+ "triggers": [
+  {
+   "name": "the first poll reads where history stands; later polls list new messages",
+   "trigger": "new_email",
+   "inputs": {},
+   "polls": [
+    {
+     "cursor": null,
+     "exchanges": [
+      {
+       "request": {
+        "method": "GET",
+        "url": "https://gmail.googleapis.com/gmail/v1/users/me/profile",
+        "query": {}
+       },
+       "response": {
+        "json": {
+         "emailAddress": "ana@example.com",
+         "messagesTotal": 120,
+         "threadsTotal": 80,
+         "historyId": "5000"
+        }
+       }
+      }
+     ],
+     "ids": [],
+     "next_cursor": 5000
+    },
+    {
+     "cursor": 5000,
+     "exchanges": [
+      {
+       "request": {
+        "method": "GET",
+        "url": "https://gmail.googleapis.com/gmail/v1/users/me/history",
+        "query": {
+         "startHistoryId": 5000,
+         "historyTypes": "messageAdded",
+         "labelId": "INBOX",
+         "maxResults": 500
+        }
+       },
+       "response": {
+        "json": {
+         "history": [
+          {
+           "id": "5003",
+           "messages": [
+            {
+             "id": "m2",
+             "threadId": "t2"
+            }
+           ],
+           "messagesAdded": [
+            {
+             "message": {
+              "id": "m2",
+              "threadId": "t2",
+              "labelIds": [
+               "INBOX"
+              ]
+             }
+            }
+           ]
+          },
+          {
+           "id": "5001",
+           "messages": [
+            {
+             "id": "m1",
+             "threadId": "t1"
+            }
+           ],
+           "messagesAdded": [
+            {
+             "message": {
+              "id": "m1",
+              "threadId": "t1",
+              "labelIds": [
+               "INBOX",
+               "UNREAD"
+              ]
+             }
+            }
+           ]
+          }
+         ],
+         "historyId": "5010"
+        }
+       }
+      }
+     ],
+     "ids": [
+      "m1",
+      "m2"
+     ],
+     "next_cursor": 5010
+    },
+    {
+     "cursor": 5010,
+     "exchanges": [
+      {
+       "request": {
+        "method": "GET",
+        "url": "https://gmail.googleapis.com/gmail/v1/users/me/history",
+        "query": {
+         "startHistoryId": 5010,
+         "historyTypes": "messageAdded",
+         "labelId": "INBOX",
+         "maxResults": 500
+        }
+       },
+       "response": {
+        "json": {
+         "historyId": "5020"
+        }
+       }
+      }
+     ],
+     "ids": [],
+     "next_cursor": 5020
+    }
+   ]
+  },
+  {
+   "name": "another label; the pages after the first are read, and the next check starts after all of them",
+   "trigger": "new_email",
+   "inputs": {
+    "label": "Label_7"
+   },
+   "polls": [
+    {
+     "cursor": null,
+     "exchanges": [
+      {
+       "request": {
+        "method": "GET",
+        "url": "https://gmail.googleapis.com/gmail/v1/users/me/profile",
+        "query": {}
+       },
+       "response": {
+        "json": {
+         "emailAddress": "ana@example.com",
+         "historyId": "100"
+        }
+       }
+      }
+     ],
+     "ids": [],
+     "next_cursor": 100
+    },
+    {
+     "cursor": 100,
+     "exchanges": [
+      {
+       "request": {
+        "method": "GET",
+        "url": "https://gmail.googleapis.com/gmail/v1/users/me/history",
+        "query": {
+         "startHistoryId": 100,
+         "historyTypes": "messageAdded",
+         "labelId": "Label_7",
+         "maxResults": 500
+        }
+       },
+       "response": {
+        "json": {
+         "history": [
+          {
+           "id": "104",
+           "messagesAdded": [
+            {
+             "message": {
+              "id": "m9",
+              "threadId": "t9"
+             }
+            }
+           ]
+          }
+         ],
+         "nextPageToken": "more",
+         "historyId": "900"
+        }
+       }
+      },
+      {
+       "request": {
+        "method": "GET",
+        "url": "https://gmail.googleapis.com/gmail/v1/users/me/history",
+        "query": {
+         "startHistoryId": 100,
+         "historyTypes": "messageAdded",
+         "labelId": "Label_7",
+         "maxResults": 500,
+         "pageToken": "more"
+        }
+       },
+       "response": {
+        "json": {
+         "history": [
+          {
+           "id": "108",
+           "messagesAdded": [
+            {
+             "message": {
+              "id": "m10",
+              "threadId": "t10"
+             }
+            }
+           ]
+          }
+         ],
+         "historyId": "900"
+        }
+       }
+      }
+     ],
+     "ids": [
+      "m9",
+      "m10"
+     ],
+     "next_cursor": 900
+    }
+   ]
+  }
+ ]
+}

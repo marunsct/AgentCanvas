@@ -13,6 +13,12 @@ be one that framework can run, natively or by emulation, as its manifest (`regis
 * P007 warning — the workflow's framework does not apply node policies (retry, timeout, cache, error route).
 * P008 warning — the workflow has file or image fields (G-5) and its framework does not show them to a model: only
   LangChain / LangGraph does, so on the others the file is carried as plain data.
+* P009 warning — an export to the workflow's framework reaches models over the OpenAI API, and a model block's
+  provider has no OpenAI-compatible address (Bedrock, Azure, Vertex AI, a server with no Base URL): the export stops.
+* P010 warning — an Agent block's structured output schema is one the framework's code cannot write as classes
+  (`anyOf`, `$ref`, ...): the agent answers in plain text there.
+* P011 warning — a model block or the budget does something an export to the framework leaves out (backup models,
+  the cheapest model, the answer cache, the time limit, the budget's limits). Runs here keep them.
 
 An Agent block may name an agent framework (`designs.AGENT_FRAMEWORKS`, e.g. OpenAI Agents SDK) as its engine: the
 workflow's framework then runs it as a step in that framework's own code, if it can (the `agent_designs` ability).
@@ -24,6 +30,7 @@ from collections.abc import Iterator
 
 from agentcanvas import designs
 from agentcanvas.designs import managed
+from agentcanvas.ir.models import BUDGET_LIMITS, unenforced_limits
 from agentcanvas.registry import adapters
 from agentcanvas.validation.engine import Diagnostic, ValidationContext, error, info, rule, warning
 
@@ -182,3 +189,58 @@ def framework_applies_node_policies(ctx: ValidationContext) -> Iterator[Diagnost
                 node_id=n.id,
                 path="policies",
             )
+
+
+@rule
+def export_keeps_the_models(ctx: ValidationContext) -> Iterator[Diagnostic]:
+    """P009-P011 (2026-12-23 review, A2-A4): what an export to the workflow's framework would get wrong or leave out
+    was said only in GAPS.md inside the zip, or not at all."""
+    wf = ctx.wf
+    target = adapters.manifest(wf.framework)
+    if target is None or wf.framework == "langchain":
+        return
+    label = f"a {target.label} export"
+    if wf.framework in adapters.OPENAI_API_EXPORTS:
+        for r in wf.resources:
+            if r.type != "model.chat":
+                continue
+            models = [str(r.config.get("model") or "")]
+            if wf.framework in adapters.KEEPS_BACKUP_MODELS:  # else they are not exported (P011)
+                models += [str(b) for b in r.config.get("fallbacks") or [] if b]
+            for i, model in enumerate(models):
+                if not model or not (
+                    provider := adapters.unreachable_model(model, None if i else r.config.get("base_url"))
+                ):
+                    continue
+                yield warning(
+                    "P009",
+                    f"{label} reaches models over the OpenAI API, and '{provider}' ({model}) has no OpenAI-compatible "
+                    "address here: the export stops until it has one",
+                    node_id=r.id,
+                    path="config.base_url" if i == 0 else "config.fallbacks",
+                    hint=f"{adapters.reach_hint(model).capitalize()}. Runs here are not affected.",
+                )
+    for n in wf.nodes:
+        if n.type != "core.agent" or str(n.engine) in designs.AGENT_FRAMEWORKS:  # a designed agent: P005 says it
+            continue
+        schema = n.config.get("response_format")
+        if isinstance(schema, dict) and schema and (why := designs.schema_problem(schema)):
+            yield warning(
+                "P010",
+                f"{target.label} cannot take this structured output: the schema {why}, so the agent answers in plain "
+                "text there",
+                node_id=n.id,
+                path="config.response_format",
+                hint="Use an object whose fields are plain types, enums, arrays or nested objects (no anyOf or $ref), "
+                "or run this workflow on LangChain.",
+            )
+    for r, text in adapters.model_gaps(wf, wf.framework, label):
+        yield warning("P011", f"in {label}, {text} Runs here are not affected", node_id=r.id)
+    if found := unenforced_limits(wf, langgraph=False):
+        what = ", ".join(BUDGET_LIMITS[f] for f in found)
+        yield warning(
+            "P011",
+            f"{label} does not enforce the workflow's budget ({what}): its runs are not stopped at a limit. Runs "
+            "here are",
+            path="settings.budget",
+        )

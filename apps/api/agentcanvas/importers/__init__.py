@@ -4,7 +4,8 @@
 validated), a report of everything that did not carry over or needs a look, and the canvas positions of the
 original. Each importer (`langflow`, `flowise`, `n8n`) reads its builder's graph and describes it to a `Builder`:
 steps (AI steps, agents, paths, values, approvals), the model and tool blocks they use, and which step follows
-which. The Builder writes the IR: the chat as the `messages` field when the original was a chatbot, one field per
+which. App steps, web requests and triggers map onto ours (`steps`, `n8n_apps`). The
+Builder writes the IR: the chat as the `messages` field when the original was a chatbot, one field per
 step's answer, a Wait for all where a step needs several earlier ones, and placeholders (with a report line) for
 what AgentCanvas cannot run. Pure functions over dicts: nothing from those builders is installed or called.
 """
@@ -19,11 +20,14 @@ from typing import Any
 from urllib.parse import urlparse
 
 from agentcanvas.agentspec import ident
+from agentcanvas.importers.steps import clean_url, without_secrets
 from agentcanvas.sampling import refuses
 
 CHAT_INPUT = "{{ state.messages[-1].content }}"  # the person's latest chat message
 AGENT_REPLY = "{{ state.messages[-1].content }}"  # an agent's answer: the last message of the chat
 MAX_STEPS = 2000  # steps in one imported file
+MAX_TRIGGERS = 20  # triggers one imported file makes
+TRIGGERS = "import_triggers"  # where an imported document's `metadata` carries them, until they are made
 
 
 class ImportError_(ValueError):
@@ -60,6 +64,7 @@ class Builder:
         self.names: set[str] = set()  # step and block names: one namespace (E000)
         self.outputs: list[str] = []
         self.chat = False
+        self.triggers: list[dict[str, Any]] = []  # {kind, config, name}: made switched off, after the workflow
         self._unders: dict[str, dict[str, str]] = {}  # step key -> _under(key), reset by build()
 
     # ---- fields ----
@@ -106,7 +111,9 @@ class Builder:
 
     def http_tool(self, name: str, url: str, *, method: str = "GET", description: str = "") -> str | None:
         """An HTTP tool block for a URL (its host becomes the only allowed domain); None when the URL is unusable."""
-        url = str(url or "").strip()
+        url, dropped = clean_url(str(url or "").strip())
+        if dropped:
+            self.note(f"Tool '{name}': its address held a key, which stayed behind; sign in with a connection.")
         host = urlparse(url).hostname if url.startswith(("http://", "https://")) else None
         if not host or "{{" in url.split("?")[0].split("//", 1)[-1].split("/")[0]:
             return None
@@ -116,6 +123,16 @@ class Builder:
             "description": (description or f"Calls {host}")[:500], "method": method, "url": url,
             "allowed_domains": [host]}})  # fmt: skip
         return rid
+
+    def app_block(self, connector: str) -> dict[str, Any]:
+        """A business app block with no actions yet, set as one added on the canvas: it acts as `auto`, and an action
+        that changes something asks a person first. The caller adds the actions (none would mean every action)."""
+        block = {"id": f"r_{len(self.resources) + 1}", "type": "connector.app",
+                 "name": ident(connector, self.names, "app"),
+                 "config": {"connector": connector, "actions": [], "identity": "auto",
+                            "approval": "writes"}}  # fmt: skip
+        self.resources.append(block)
+        return block
 
     # ---- steps ----
     def step(self, key: str, type_: str, name: str, config: dict[str, Any], *, label: str | None = None,
@@ -132,14 +149,15 @@ class Builder:
         return st
 
     def placeholder(self, key: str, name: str, what: str, *, position: dict[str, float] | None = None,
-                    label: str | None = None, instead: str | None = None) -> _Step:  # fmt: skip
+                    label: str | None = None, instead: str | None = None, why: str | None = None) -> _Step:  # fmt: skip
         """A stand-in step for something AgentCanvas cannot run (a Set values step that writes a TODO); `instead`
-        names what to replace it with, when that is known."""
+        names what to replace it with, when that is known, and `why` why it did not map though its kind does."""
         out = self.channel(f"{name}_result")
         st = self.step(key, "core.set", name, {"values": {out: f"TODO: replace this step ({what})"}}, label=label,
                        position=position)  # fmt: skip
         with_ = f" with {instead}" if instead else ""
-        self.note(f"Step '{st.name}': {what} has no counterpart in AgentCanvas; it is a placeholder to replace{with_}.")
+        because = f"could not be mapped ({why})" if why else "has no counterpart in AgentCanvas"
+        self.note(f"Step '{st.name}': {what} {because}; it is a placeholder to replace{with_}.")
         return st
 
     def after(self, key: str, earlier: str, route: str | None = None) -> None:
@@ -147,6 +165,14 @@ class Builder:
         st = self.steps[key]
         if (earlier, route) not in st.after:
             st.after.append((earlier, route))
+
+    def trigger(self, kind: str, config: dict[str, Any], name: str) -> bool:
+        """A trigger of the workflow, made switched off once it is saved; False: one too many."""
+        if len(self.triggers) >= MAX_TRIGGERS:
+            self.note(f"'{name}': an import makes at most {MAX_TRIGGERS} triggers; add this one under Publish.")
+            return False
+        self.triggers.append({"kind": kind, "config": config, "name": name[:120]})
+        return True
 
     def note(self, line: str) -> None:
         if line not in self.report:
@@ -252,7 +278,9 @@ class Builder:
         outs = [c for c in self.outputs if any(ch["name"] == c for ch in channels)]
         if outs and not (self.chat and outs == ["messages"]):
             ir["settings"] = {"output_channels": list(dict.fromkeys((["messages"] if self.chat else []) + outs))}
-        return ir, self.report, layout
+        if self.triggers:
+            ir["metadata"][TRIGGERS] = self.triggers
+        return without_secrets(ir), without_secrets(self.report), layout
 
 
 def _wire(res: str, node: str, port: str) -> dict[str, Any]:

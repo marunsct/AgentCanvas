@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures";
+import { confirmTemplate, expect, runInput, test } from "./fixtures";
 
 // Records the README's demo (docs/assets/demo.gif): pick a template, run it through a tool approval, read the
 // generated LangGraph code, switch the framework and read that code too. Not part of the normal run: `make demo`
@@ -50,14 +50,16 @@ test("demo", async ({ page }) => {
   await pause(1200);
   await glide(template);
   await template.click();
+  await pause(1200); // the preview: its steps and what it needs
+  await confirmTemplate(page);
   await expect(page.getByTestId("node-reply_drafter")).toBeVisible();
   await page.getByRole("button", { name: "fit view" }).click(); // as large as the canvas allows
   await pause(1800);
 
   // run it: the tool call waits for a person
-  await glide(page.getByRole("tab", { name: "Run" }));
-  await page.getByRole("tab", { name: "Run" }).click();
-  await page.getByLabel("run input").fill('{"ticket": "Where is my invoice?"}');
+  await glide(page.getByRole("tab", { name: "Run", exact: true }));
+  await page.getByRole("tab", { name: "Run", exact: true }).click();
+  await (await runInput(page)).fill('{"ticket": "Where is my invoice?"}');
   await pause(600);
   const run = page.getByRole("button", { name: "▶ Run" });
   await glide(run);

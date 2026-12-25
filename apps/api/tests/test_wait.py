@@ -374,7 +374,7 @@ async def test_the_kill_switch_cancels_waiting_runs_of_its_scope(app, api_client
     r = await api_client.post(f"/v1/workflows/{other}/runs/stream", json={"thread_id": "th_other"})
     assert events(r.text)[-1]["status"] == "interrupted"
     r = await api_client.post("/v1/org/runs/stop", json={"reason": "stop everything", "workflow_id": wf})
-    assert r.status_code == 200 and r.json() == {"stopping": [], "cancelled": [item.run_id]}
+    assert r.status_code == 200 and r.json() == {"stopping": [], "cancelled": [item.run_id], "hold": None}
     async with app.state.db.sessionmaker() as s:
         statuses = dict((await s.execute(select(InterruptTask.thread_id, InterruptTask.status))).all())
     assert statuses == {"th_wait": "cancelled", "th_other": "pending"}  # only the workflow it named

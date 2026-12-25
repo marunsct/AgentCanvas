@@ -1,4 +1,5 @@
-import { answerDialog, expect, runnableWorkflow, test } from "./fixtures";
+import { readFileSync } from "node:fs";
+import { answerDialog, expect, openMore, runnableWorkflow, test } from "./fixtures";
 
 // The app shell and Settings: make a project from the top bar's project menu, rename it in Settings › General,
 // then delete it (typing its name) and land in another project. Uses a project of its own.
@@ -28,7 +29,14 @@ test("create, rename and delete a project from the shell and Settings", async ({
 test("the top bar reaches every page, and the old addresses lead into Settings", async ({ page }) => {
   await page.goto("/");
   for (const [link, url] of [["knowledge-link", /\/knowledge$/], ["memory-link", /\/memory$/], ["events-link", /\/events$/],
-    ["inbox-link", /\/inbox$/], ["workspace-link", /\/workspace$/], ["workflows-link", /\/$/]] as const) {
+    ["workspace-link", /\/workspace$/]] as const) {
+    await openMore(page, link);
+    await expect(page).toHaveURL(url);
+    await expect(page.getByTestId("nav-more")).toContainText("More: "); // the bar still says where you are
+  }
+  await page.setViewportSize({ width: 1400, height: 800 }); // room for all the links people use daily
+  for (const [link, url] of [["inbox-link", /\/inbox$/], ["wizards-link", /\/wizards$/], ["apps-link", /\/apps$/], ["runs-link", /\/runs$/],
+    ["live-link", /\/live$/], ["workflows-link", /\/$/]] as const) {
     await page.getByTestId(link).click();
     await expect(page).toHaveURL(url);
     await expect(page.getByTestId(link)).toHaveClass(/active/);
@@ -96,22 +104,23 @@ test("the workflow list renames, duplicates and deletes, and finds by name", asy
   await expect(list.locator("tr")).toHaveCount(1);
 });
 
-test("the workflow list shows five at a time, with pages, and filters by when it changed", async ({ page }) => {
+test("the workflow list shows 25 at a time, with pages, and filters by when it changed", async ({ page }) => {
   const stamp = Date.now();
-  for (let i = 1; i <= 7; i++) {
+  for (let i = 1; i <= 27; i++) {
     await page.request.post("/api/v1/projects/prj_default/workflows", { data: { name: `Paged ${stamp} ${i}` } });
   }
   await page.goto("/");
   await page.getByLabel("search workflows").fill(`Paged ${stamp}`);
   const list = page.getByTestId("workflow-list");
-  await expect(list.locator("tr")).toHaveCount(5);
-  await expect(page.getByTestId("workflow-count")).toContainText("7 of");
+  await expect(list.locator("tr")).toHaveCount(25);
+  await expect(page.getByTestId("workflow-count")).toContainText("27 of");
+  await expect(page.getByTestId(`wf-status-Paged ${stamp} 27`)).toHaveText("Draft"); // never published
   const pager = page.getByRole("navigation", { name: "workflow pages" });
-  await expect(pager).toContainText("1–5 of 7");
+  await expect(pager).toContainText("1–25 of 27");
   await pager.getByRole("button", { name: "next page" }).click();
   await expect(list.locator("tr")).toHaveCount(2);
   await expect(pager.getByRole("button", { name: "page 2" })).toHaveAttribute("aria-current", "page");
-  await page.getByLabel("changed").selectOption("older"); // all seven were just made: none is older than 30 days
+  await page.getByLabel("changed").selectOption("older"); // all of them were just made: none is older than 30 days
   await expect(page.locator(".empty-state")).toContainText("changed older than 30 days");
   await expect(pager).toHaveCount(0);
 });
@@ -134,7 +143,7 @@ test("the editor's History tab lists this workflow's runs and opens one in the T
   const ran = await page.request.post(`/api/v1/workflows/${wf.id}/runs/stream`, { data: { input: {} } });
   const thread = ran.headers()["x-thread-id"];
   await page.goto(`/workflows/${wf.id}`);
-  await page.getByRole("tab", { name: "History", exact: true }).click();
+  await page.getByRole("tab", { name: "Run history", exact: true }).click();
   const row = page.getByTestId("run-history").locator("tbody tr").first();
   await expect(row).toContainText("Editor");
   await row.click();
@@ -142,14 +151,55 @@ test("the editor's History tab lists this workflow's runs and opens one in the T
   expect(thread).toMatch(/^th_/);
 });
 
-test("on a 1024-px laptop the top bar keeps Settings and the person menu in sight; page names stay readable", async ({ page }) => {
+test("every menu of the top bars can be clicked where it is drawn: nothing cuts it off", async ({ page }) => {
+  // asked of the page itself: a click by Playwright scrolls a cut-off menu into sight first, which nobody can do by hand
+  const reachable = async (what: string) => {
+    const lost = await page.evaluate(() => {
+      const items = [...document.querySelectorAll<HTMLElement>("[role=menu] [role^=menuitem]")].filter((el) => el.offsetParent !== null || getComputedStyle(el).display !== "none");
+      const list = document.querySelector<HTMLElement>("[role=menu]")!.getBoundingClientRect();
+      return { count: items.length, lost: items.filter((el) => {
+        const r = el.getBoundingClientRect();
+        if (r.top + r.height / 2 > list.bottom) return false; // a long menu scrolls by itself
+        return !el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      }).map((el) => el.textContent) };
+    });
+    expect(lost.count, what).toBeGreaterThan(0);
+    expect(lost.lost, what).toEqual([]);
+    await page.keyboard.press("Escape");
+  };
+  const wf = await (await page.request.post("/api/v1/projects/prj_default/workflows", { data: { name: `Menus ${Date.now()}` } })).json();
+  for (const width of [1400, 900, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/");
+    for (const id of ["nav-more", "project-switcher", "me"]) {
+      await page.getByTestId(id).click();
+      await reachable(`${id} at ${width}`);
+    }
+  }
+  await page.setViewportSize({ width: 1400, height: 844 });
+  await page.goto(`/workflows/${wf.id}`);
+  for (const id of ["more-menu", "me"]) {
+    await page.getByTestId(id).click();
+    await reachable(`${id} in the editor`);
+  }
+});
+
+test("on a 1024-px laptop the top bar keeps Settings and the person menu in sight, and every link its name", async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 700 });
   await page.goto("/runs");
-  for (const id of ["settings-link", "me", "events-link"]) {
+  for (const id of ["settings-link", "me", "nav-more", "inbox-link"]) {
     const box = await page.getByTestId(id).boundingBox();
     expect(box && box.x + box.width, id).toBeLessThanOrEqual(1024);
   }
-  await expect(page.getByRole("link", { name: "Events" })).toHaveAttribute("title", "Events"); // shown on hover
+  await expect(page.getByTestId("inbox-link").getByText("Inbox", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("runs-link")).toBeHidden(); // no room for it: it is under More
+  await page.getByTestId("nav-more").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("more-wizards-link")).toBeFocused(); // by keyboard, it opens on its first item
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId("more-runs-link")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("nav-more")).toBeFocused();
   await page.getByRole("link", { name: "Settings" }).click();
   await expect(page).toHaveURL(/\/settings/);
 });
@@ -180,4 +230,32 @@ test("an admin stops all runs from Settings, with a reason", async ({ page }) =>
   await answerDialog(page, "an agent is looping");
   await expect(page.getByText("Stopping 2 runs")).toBeVisible();
   expect(sent).toEqual({ reason: "an agent is looping" });
+});
+
+test("a project's files: download them, see what an import would change, and make a project from them", async ({ page }) => {
+  const stamp = Date.now();
+  await page.goto("/"); // a project of its own: the default one holds what other tests make
+  await page.getByTestId("project-switcher").click();
+  await page.getByTestId("new-project").click();
+  await answerDialog(page, `Files ${stamp}`);
+  await expect(page.getByTestId("project-name")).toHaveText(`Files ${stamp}`);
+  const all = (await (await page.request.get("/api/v1/projects")).json()) as { id: string; name: string }[];
+  const project = all.find((p) => p.name === `Files ${stamp}`)!.id;
+  expect((await page.request.post(`/api/v1/projects/${project}/workflows`, { data: { name: "Greeter" } })).ok()).toBeTruthy();
+  await page.goto("/settings/general");
+  const downloading = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download the files" }).click();
+  const zip = await (await downloading).path();
+
+  await page.getByTestId("project-files-input").setInputFiles({ name: "project.zip", mimeType: "application/zip", buffer: readFileSync(zip) });
+  const plan = page.getByTestId("project-files-plan");
+  await expect(plan.getByText("Nothing to change", { exact: false })).toBeVisible();
+  await expect(plan.getByRole("button", { name: "Import these changes" })).toBeDisabled();
+
+  await plan.getByRole("radio", { name: "As a new project" }).check();
+  await expect(plan.getByText("greeter", { exact: true })).toBeVisible();
+  await plan.getByLabel("Name of the new project").fill(`Copy ${stamp}`);
+  await plan.getByRole("button", { name: "Make the project" }).click();
+  await page.getByRole("button", { name: "Open the project" }).click();
+  await expect(page.getByTestId("project-name")).toHaveText(`Copy ${stamp}`);
 });

@@ -1,0 +1,799 @@
+{
+  "id": "hubspot",
+  "title": "HubSpot",
+  "description": "Find, create and update contacts and deals, add notes, and react to new contacts and deals.",
+  "category": "CRM",
+  "icon": "users",
+  "docs": "https://developers.hubspot.com/docs/api/crm/understanding-the-crm",
+  "auth": {
+    "type": "oauth2",
+    "issuer": "https://app.hubspot.com",
+    "authorize_url": "https://app.hubspot.com/oauth/authorize",
+    "token_url": "https://api.hubapi.com/oauth/v1/token",
+    "scopes": [
+      "oauth"
+    ],
+    "pkce": false,
+    "help": "Create a public app (or a project app with OAuth) in your HubSpot developer account, add the scopes listed here under Auth, and register the redirect address shown."
+  },
+  "base_url": "https://api.hubapi.com",
+  "allowed_hosts": [
+    "api.hubapi.com"
+  ],
+  "test": "check_connection",
+  "actions": [
+    {
+      "name": "check_connection",
+      "title": "Check the connection",
+      "description": "Reads one contact to check the connection works.",
+      "effect": "read",
+      "scopes": [
+        "crm.objects.contacts.read"
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/crm/v3/objects/contacts",
+        "query": {
+          "limit": 1,
+          "properties": "email"
+        }
+      },
+      "output": {
+        "fields": [
+          "results"
+        ]
+      }
+    },
+    {
+      "name": "find_contact_by_email",
+      "title": "Find a contact by e-mail",
+      "description": "The contact with this e-mail address.",
+      "effect": "read",
+      "scopes": [
+        "crm.objects.contacts.read"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 320,
+            "pattern": "^[^\\s@]+@[^\\s@]+$"
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "GET",
+        "path": "/crm/v3/objects/contacts/{{ args.email }}",
+        "query": {
+          "idProperty": "email",
+          "properties": "email,firstname,lastname,phone,company,jobtitle,lifecyclestage,createdate"
+        }
+      },
+      "output": {
+        "fields": [
+          "id",
+          "properties",
+          "createdAt",
+          "updatedAt"
+        ]
+      }
+    },
+    {
+      "name": "search_contacts",
+      "title": "Search contacts",
+      "description": "Contacts whose name, e-mail, phone or company matches, 100 at a time.",
+      "effect": "read",
+      "scopes": [
+        "crm.objects.contacts.read"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "maxLength": 3000,
+            "description": "words to find in the default searchable properties (names, e-mail, phone, domain...)"
+          },
+          "after": {
+            "type": "string",
+            "pattern": "^[0-9]{1,20}$",
+            "description": "the paging.next.after of the previous answer, for the next 100"
+          }
+        },
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "POST",
+        "path": "/crm/v3/objects/contacts/search",
+        "body": {
+          "query": "{{ args.query }}",
+          "after": "{{ args.after }}",
+          "properties": [
+            "email",
+            "firstname",
+            "lastname",
+            "phone",
+            "company",
+            "jobtitle",
+            "lifecyclestage",
+            "createdate"
+          ],
+          "limit": 100
+        }
+      },
+      "items_path": "results",
+      "paginate": {
+        "style": "cursor",
+        "cursor_path": "paging.next.after",
+        "cursor_param": "after",
+        "cursor_in": "body",
+        "max_pages": 5,
+        "keep_body": true
+      },
+      "output": {
+        "fields": [
+          "total",
+          "results",
+          "paging"
+        ]
+      }
+    },
+    {
+      "name": "create_contact",
+      "title": "Create a contact",
+      "description": "Create a contact (the e-mail address must not be taken).",
+      "effect": "write",
+      "scopes": [
+        "crm.objects.contacts.write"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 320,
+            "pattern": "^[^\\s@]+@[^\\s@]+$"
+          },
+          "firstname": {
+            "type": "string",
+            "maxLength": 255,
+            "pattern": "^[^\\r\\n]*$"
+          },
+          "lastname": {
+            "type": "string",
+            "maxLength": 255,
+            "pattern": "^[^\\r\\n]*$"
+          },
+          "phone": {
+            "type": "string",
+            "maxLength": 50,
+            "pattern": "^[^\\r\\n]*$"
+          },
+          "company": {
+            "type": "string",
+            "maxLength": 255,
+            "pattern": "^[^\\r\\n]*$"
+          },
+          "jobtitle": {
+            "type": "string",
+            "maxLength": 255,
+            "pattern": "^[^\\r\\n]*$"
+          },
+          "lifecyclestage": {
+            "type": "string",
+            "pattern": "^[a-z0-9_]{1,50}$",
+            "description": "e.g. lead, marketingqualifiedlead, customer"
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "POST",
+        "path": "/crm/v3/objects/contacts",
+        "body": {
+          "properties": {
+            "email": "{{ args.email }}",
+            "firstname": "{{ args.firstname }}",
+            "lastname": "{{ args.lastname }}",
+            "phone": "{{ args.phone }}",
+            "company": "{{ args.company }}",
+            "jobtitle": "{{ args.jobtitle }}",
+            "lifecyclestage": "{{ args.lifecyclestage }}"
+          }
+        }
+      },
+      "output": {
+        "fields": [
+          "id",
+          "properties",
+          "createdAt"
+        ]
+      }
+    },
+    {
+      "name": "update_contact",
+      "title": "Update a contact",
+      "description": "Set some of a contact's properties (by their internal names, e.g. phone, lifecyclestage).",
+      "effect": "write",
+      "scopes": [
+        "crm.objects.contacts.write"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "contact_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,20}$"
+          },
+          "properties": {
+            "type": "object",
+            "minProperties": 1,
+            "maxProperties": 50,
+            "propertyNames": {
+              "pattern": "^[a-z][a-z0-9_]{0,99}$"
+            },
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "description": "property internal names and their new values"
+          }
+        },
+        "required": [
+          "contact_id",
+          "properties"
+        ],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "PATCH",
+        "path": "/crm/v3/objects/contacts/{{ args.contact_id }}",
+        "body": {
+          "properties": "{{ args.properties }}"
+        }
+      },
+      "output": {
+        "fields": [
+          "id",
+          "properties",
+          "updatedAt"
+        ]
+      }
+    },
+    {
+      "name": "search_deals",
+      "title": "Search deals",
+      "description": "Deals whose name matches, 100 at a time.",
+      "effect": "read",
+      "scopes": [
+        "crm.objects.deals.read"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "maxLength": 3000,
+            "description": "words to find in the default searchable properties (names, e-mail, phone, domain...)"
+          },
+          "after": {
+            "type": "string",
+            "pattern": "^[0-9]{1,20}$",
+            "description": "the paging.next.after of the previous answer, for the next 100"
+          }
+        },
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "POST",
+        "path": "/crm/v3/objects/deals/search",
+        "body": {
+          "query": "{{ args.query }}",
+          "after": "{{ args.after }}",
+          "properties": [
+            "dealname",
+            "amount",
+            "dealstage",
+            "pipeline",
+            "closedate",
+            "createdate"
+          ],
+          "limit": 100
+        }
+      },
+      "items_path": "results",
+      "paginate": {
+        "style": "cursor",
+        "cursor_path": "paging.next.after",
+        "cursor_param": "after",
+        "cursor_in": "body",
+        "max_pages": 5,
+        "keep_body": true
+      },
+      "output": {
+        "fields": [
+          "total",
+          "results",
+          "paging"
+        ]
+      }
+    },
+    {
+      "name": "get_deal",
+      "title": "Read a deal",
+      "description": "One deal's name, amount, stage, pipeline and dates.",
+      "effect": "read",
+      "scopes": [
+        "crm.objects.deals.read"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "deal_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,20}$"
+          }
+        },
+        "required": [
+          "deal_id"
+        ],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "GET",
+        "path": "/crm/v3/objects/deals/{{ args.deal_id }}",
+        "query": {
+          "properties": "dealname,amount,dealstage,pipeline,closedate,createdate"
+        }
+      },
+      "output": {
+        "fields": [
+          "id",
+          "properties",
+          "createdAt",
+          "updatedAt"
+        ]
+      }
+    },
+    {
+      "name": "create_deal",
+      "title": "Create a deal",
+      "description": "Create a deal. Without pipeline and stage it goes to the default pipeline's first stage.",
+      "effect": "write",
+      "scopes": [
+        "crm.objects.deals.write"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "dealname": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "^[^\\r\\n]+$"
+          },
+          "amount": {
+            "type": [
+              "number",
+              "string"
+            ],
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          },
+          "pipeline": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,100}$",
+            "description": "pipeline id, e.g. default"
+          },
+          "dealstage": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,100}$",
+            "description": "stage id, e.g. appointmentscheduled"
+          },
+          "closedate": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9:.]+Z)?$",
+            "description": "YYYY-MM-DD"
+          }
+        },
+        "required": [
+          "dealname"
+        ],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "POST",
+        "path": "/crm/v3/objects/deals",
+        "body": {
+          "properties": {
+            "dealname": "{{ args.dealname }}",
+            "amount": "{{ args.amount }}",
+            "pipeline": "{{ args.pipeline }}",
+            "dealstage": "{{ args.dealstage }}",
+            "closedate": "{{ args.closedate }}"
+          }
+        }
+      },
+      "output": {
+        "fields": [
+          "id",
+          "properties",
+          "createdAt"
+        ]
+      }
+    },
+    {
+      "name": "update_deal",
+      "title": "Update a deal",
+      "description": "Set some of a deal's properties (e.g. dealstage, amount, closedate).",
+      "effect": "write",
+      "scopes": [
+        "crm.objects.deals.write"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "deal_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,20}$"
+          },
+          "properties": {
+            "type": "object",
+            "minProperties": 1,
+            "maxProperties": 50,
+            "propertyNames": {
+              "pattern": "^[a-z][a-z0-9_]{0,99}$"
+            },
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "description": "property internal names and their new values"
+          }
+        },
+        "required": [
+          "deal_id",
+          "properties"
+        ],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "PATCH",
+        "path": "/crm/v3/objects/deals/{{ args.deal_id }}",
+        "body": {
+          "properties": "{{ args.properties }}"
+        }
+      },
+      "output": {
+        "fields": [
+          "id",
+          "properties",
+          "updatedAt"
+        ]
+      }
+    },
+    {
+      "name": "associate_deal_with_contact",
+      "title": "Link a deal to a contact",
+      "description": "Link a deal and a contact (HubSpot's default link).",
+      "effect": "write",
+      "scopes": [
+        "crm.objects.deals.write"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "deal_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,20}$"
+          },
+          "contact_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,20}$"
+          }
+        },
+        "required": [
+          "deal_id",
+          "contact_id"
+        ],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/crm/v4/objects/deals/{{ args.deal_id }}/associations/default/contacts/{{ args.contact_id }}"
+      },
+      "output": {
+        "fields": [
+          "status"
+        ]
+      }
+    },
+    {
+      "name": "add_note_to_contact",
+      "title": "Add a note to a contact",
+      "description": "Add a note to a contact's timeline, dated now.",
+      "effect": "write",
+      "scopes": [
+        "crm.objects.contacts.write"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "contact_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,20}$"
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 65536,
+            "description": "the note (plain text or simple HTML)"
+          }
+        },
+        "required": [
+          "contact_id",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "POST",
+        "path": "/crm/v3/objects/notes",
+        "body": {
+          "properties": {
+            "hs_note_body": "{{ args.body }}",
+            "hs_timestamp": "{{ now }}"
+          },
+          "associations": [
+            {
+              "to": {
+                "id": "{{ args.contact_id }}"
+              },
+              "types": [
+                {
+                  "associationCategory": "HUBSPOT_DEFINED",
+                  "associationTypeId": 202
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "output": {
+        "fields": [
+          "id",
+          "createdAt"
+        ]
+      }
+    },
+    {
+      "name": "add_note_to_deal",
+      "title": "Add a note to a deal",
+      "description": "Add a note to a deal's timeline, dated now.",
+      "effect": "write",
+      "scopes": [
+        "crm.objects.deals.write"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "deal_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,20}$"
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 65536,
+            "description": "the note (plain text or simple HTML)"
+          }
+        },
+        "required": [
+          "deal_id",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "POST",
+        "path": "/crm/v3/objects/notes",
+        "body": {
+          "properties": {
+            "hs_note_body": "{{ args.body }}",
+            "hs_timestamp": "{{ now }}"
+          },
+          "associations": [
+            {
+              "to": {
+                "id": "{{ args.deal_id }}"
+              },
+              "types": [
+                {
+                  "associationCategory": "HUBSPOT_DEFINED",
+                  "associationTypeId": 214
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "output": {
+        "fields": [
+          "id",
+          "createdAt"
+        ]
+      }
+    }
+  ],
+  "triggers": [
+    {
+      "name": "new_contact",
+      "title": "New contact",
+      "description": "A contact is created in HubSpot.",
+      "scopes": [
+        "crm.objects.contacts.read"
+      ],
+      "request": {
+        "method": "POST",
+        "path": "/crm/v3/objects/contacts/search",
+        "body": {
+          "filterGroups": [
+            {
+              "filters": [
+                {
+                  "propertyName": "hs_object_id",
+                  "operator": "GT",
+                  "value": "{{ cursor or 0 }}"
+                }
+              ]
+            }
+          ],
+          "sorts": [
+            {
+              "propertyName": "hs_object_id",
+              "direction": "{{ 'ASCENDING' if cursor else 'DESCENDING' }}"
+            }
+          ],
+          "properties": [
+            "email",
+            "firstname",
+            "lastname",
+            "phone",
+            "company",
+            "jobtitle",
+            "lifecyclestage",
+            "createdate"
+          ],
+          "limit": 100
+        }
+      },
+      "items_path": "results",
+      "id_path": "id",
+      "cursor": {
+        "field": "id",
+        "param": "hs_object_id"
+      },
+      "paginate": {
+        "style": "cursor",
+        "cursor_path": "paging.next.after",
+        "cursor_param": "after",
+        "cursor_in": "body",
+        "max_pages": 10
+      },
+      "order": "oldest_first",
+      "sample": {
+        "id": "51",
+        "properties": {
+          "email": "ana@example.com",
+          "firstname": "Ana",
+          "lastname": "Silva",
+          "company": "Acme",
+          "createdate": "2026-12-24T09:00:00.000Z",
+          "hs_object_id": "51"
+        },
+        "createdAt": "2026-12-24T09:00:00.000Z",
+        "updatedAt": "2026-12-24T09:00:00.000Z",
+        "archived": false
+      }
+    },
+    {
+      "name": "new_deal",
+      "title": "New deal",
+      "description": "A deal is created in HubSpot.",
+      "scopes": [
+        "crm.objects.deals.read"
+      ],
+      "request": {
+        "method": "POST",
+        "path": "/crm/v3/objects/deals/search",
+        "body": {
+          "filterGroups": [
+            {
+              "filters": [
+                {
+                  "propertyName": "hs_object_id",
+                  "operator": "GT",
+                  "value": "{{ cursor or 0 }}"
+                }
+              ]
+            }
+          ],
+          "sorts": [
+            {
+              "propertyName": "hs_object_id",
+              "direction": "{{ 'ASCENDING' if cursor else 'DESCENDING' }}"
+            }
+          ],
+          "properties": [
+            "dealname",
+            "amount",
+            "dealstage",
+            "pipeline",
+            "closedate",
+            "createdate"
+          ],
+          "limit": 100
+        }
+      },
+      "items_path": "results",
+      "id_path": "id",
+      "cursor": {
+        "field": "id",
+        "param": "hs_object_id"
+      },
+      "paginate": {
+        "style": "cursor",
+        "cursor_path": "paging.next.after",
+        "cursor_param": "after",
+        "cursor_in": "body",
+        "max_pages": 10
+      },
+      "order": "oldest_first",
+      "sample": {
+        "id": "9001",
+        "properties": {
+          "dealname": "Acme renewal",
+          "amount": "12000",
+          "dealstage": "appointmentscheduled",
+          "pipeline": "default",
+          "closedate": "2027-01-31T00:00:00Z",
+          "createdate": "2026-12-24T09:00:00.000Z",
+          "hs_object_id": "9001"
+        },
+        "createdAt": "2026-12-24T09:00:00.000Z",
+        "archived": false
+      }
+    }
+  ],
+  "lists": [
+    {"name": "find_contacts", "title": "Contacts, the newest first", "description": "Contacts, the newest first, to pick one.", "effect": "read", "scopes": ["crm.objects.contacts.read"], "input_schema": {"type": "object", "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^\\r\\n]+$"}}, "additionalProperties": false}, "request": {"method": "POST", "path": "/crm/v3/objects/contacts/search", "body": {"query": "{{ args.text }}", "after": "{{ cursor }}", "properties": ["email", "firstname", "lastname"], "sorts": [{"propertyName": "createdate", "direction": "DESCENDING"}], "limit": 50}}, "items_path": "results", "paginate": {"style": "cursor", "cursor_path": "paging.next.after", "cursor_param": "after"}},
+    {"name": "find_deals", "title": "Deals, the newest first", "description": "Deals, the newest first, to pick one.", "effect": "read", "scopes": ["crm.objects.deals.read"], "input_schema": {"type": "object", "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^\\r\\n]+$"}}, "additionalProperties": false}, "request": {"method": "POST", "path": "/crm/v3/objects/deals/search", "body": {"query": "{{ args.text }}", "after": "{{ cursor }}", "properties": ["dealname", "dealstage"], "sorts": [{"propertyName": "createdate", "direction": "DESCENDING"}], "limit": 50}}, "items_path": "results", "paginate": {"style": "cursor", "cursor_path": "paging.next.after", "cursor_param": "after"}},
+    {"name": "list_pipelines", "title": "The deal pipelines", "description": "The deal pipelines, to pick one.", "effect": "read", "scopes": ["crm.objects.deals.read"], "input_schema": {"type": "object", "properties": {}, "additionalProperties": false}, "request": {"method": "GET", "path": "/crm/v3/pipelines/deals"}, "items_path": "results"},
+    {"name": "list_stages", "title": "The stages of a deal pipeline", "description": "The stages of a deal pipeline, to pick one.", "effect": "read", "scopes": ["crm.objects.deals.read"], "input_schema": {"type": "object", "properties": {"pipeline": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,100}$"}}, "additionalProperties": false, "required": ["pipeline"]}, "request": {"method": "GET", "path": "/crm/v3/pipelines/deals/{{ args.pipeline }}/stages"}, "items_path": "results"}
+  ],
+  "pickers": {
+    "contact": {"title": "a contact", "action": "find_contacts", "value": "id", "label": "properties.email", "detail": "properties.lastname", "search": "text", "address": "/(?:contact|record/0-1)/([0-9]+)"},
+    "deal": {"title": "a deal", "action": "find_deals", "value": "id", "label": "properties.dealname", "detail": "properties.dealstage", "search": "text", "address": "/(?:deal|record/0-3)/([0-9]+)"},
+    "pipeline": {"title": "a pipeline", "action": "list_pipelines", "value": "id", "label": "label"},
+    "stage": {"title": "a deal stage", "action": "list_stages", "value": "id", "label": "label", "needs": ["pipeline"]}
+  },
+  "options_from": {
+    "contact_id": "contact",
+    "deal_id": "deal",
+    "pipeline": "pipeline",
+    "dealstage": "stage"
+  }
+}

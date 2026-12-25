@@ -1,8 +1,9 @@
 /** Settings › Organisation › Security (E-8): the networks the organisation's requests may come from, and whether its
  * members must sign in with multi-factor authentication. The list covers every credential acting in the organisation
  * (sign-ins, API tokens, deployment keys, share links, SCIM); the server refuses a list that leaves out the admin
- * saving it, and requiring MFA from an admin whose own sign-in is not; and whether projects are private (E-10). Admins
- * change them. */
+ * saving it, and requiring MFA from an admin whose own sign-in is not; whether projects are private (E-10); whether
+ * those who build may also publish (separation of duties, SEC-4); the organisation's encryption key (SEC-7a,
+ * `OrgEncryptionKey`); and what is due for rotation (SEC-7b, `RotationDue`). Admins change them. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { apiFetch } from "../api/client";
@@ -10,6 +11,8 @@ import type { OrgSettingsOut } from "../api/generated";
 import { useCanOrg } from "../api/session";
 import { toast } from "../ui/dialog";
 import { QueryStatus } from "../ui/QueryStatus";
+import { OrgEncryptionKey } from "./OrgEncryptionKey";
+import { RotationDue } from "./RotationDue";
 
 /** The lines of the text box as list entries: trimmed, blank lines dropped. */
 export function networkLines(text: string): string[] {
@@ -24,8 +27,12 @@ export function OrgSecurity() {
   const [text, setText] = useState("");
   const [requireMfa, setRequireMfa] = useState(false);
   const [privateProjects, setPrivateProjects] = useState(false);
+  const [separatePublish, setSeparatePublish] = useState(false);
   useEffect(() => {
-    if (sec) { setText(sec.allowed_networks.join("\n")); setRequireMfa(sec.require_mfa); setPrivateProjects(sec.private_projects); }
+    if (sec) {
+      setText(sec.allowed_networks.join("\n")); setRequireMfa(sec.require_mfa); setPrivateProjects(sec.private_projects);
+      setSeparatePublish(sec.separate_publish ?? false);
+    }
   }, [sec]);
   const save = useMutation({
     mutationFn: () => apiFetch<OrgSettingsOut>("/org/settings", {
@@ -35,6 +42,7 @@ export function OrgSecurity() {
         allowed_networks: networkLines(text),
         ...(requireMfa !== sec?.require_mfa ? { require_mfa: requireMfa } : {}),
         ...(privateProjects !== sec?.private_projects ? { private_projects: privateProjects } : {}),
+        ...(separatePublish !== (sec?.separate_publish ?? false) ? { separate_publish: separatePublish } : {}),
       } },
     }),
     onSuccess: (out) => { qc.setQueryData(["org-settings"], out); toast("Saved the security settings"); },
@@ -81,10 +89,23 @@ export function OrgSecurity() {
           ? "Each project is seen only by organisation admins and its own members (Settings › Project › Members), with the role given there. Add each team to its projects first: someone who belongs to no project sees none."
           : "Every member sees every project with their organisation role; a project's own members can only be given more there."}
       </p>
+      <h3>Separation of duties</h3>
+      <label className="row">
+        <input type="checkbox" data-testid="separate-publish" checked={separatePublish} disabled={!admin}
+          onChange={(e) => setSeparatePublish(e.target.checked)} />
+        Those who build may not publish
+      </label>
+      <p className="muted small">
+        {separatePublish
+          ? "Whoever may change workflows in a project may not publish, promote or roll them back there: a publisher (a ready-made role in Settings › Organisation › Roles), or an admin, releases what builders made. It adds to the environments' release rules and to approving your own runs."
+          : "Builders publish what they build. Turn this on so that someone else, a publisher or an admin, releases it."}
+      </p>
       {admin
         ? <button type="button" className="primary" disabled={save.isPending} onClick={() => save.mutate()}>Save</button>
         : <p className="muted small">Only an admin can change the organisation's security settings.</p>}
       {save.error && <p className="error-text small" role="alert">Could not save: {(save.error as Error).message}</p>}
+      <OrgEncryptionKey />
+      <RotationDue />
     </section>
   );
 }

@@ -15,7 +15,9 @@ from typing import Any
 MAX_EVENTS = 2000
 MAX_TEXT = 8000  # characters of one string
 MAX_ITEMS = 200  # items of one list
-KEPT = {"ac.model_reply", "ac.tool_io", "ac.agent", "ac.interrupt", "ac.usage", "ac.dry_run", "ac.warning"}
+KEPT = {
+    "ac.model_reply", "ac.tool_io", "ac.agent", "ac.interrupt", "ac.usage", "ac.dry_run", "ac.warning", "ac.action",
+}  # fmt: skip
 TERMINAL = ("RUN_FINISHED", "RUN_ERROR")
 
 

@@ -16,7 +16,16 @@ The same job deletes audit-log rows older than `AGENTCANVAS_AUDIT_RETENTION_DAYS
 `AGENTCANVAS_MEMORY_RETENTION_DAYS` is set (off by default), long-term memories not updated for that long (S12).
 Files people attached to runs (G-5) follow conversations: one no run has used for the organisation's conversation
 retention is deleted. So does the event log, which holds what other systems sent (webhook bodies, customer records);
-an event handler's dedup values go after `AGENTCANVAS_EVENT_DEDUP_DAYS` (30), never later than the event log.
+an event handler's dedup values go after `AGENTCANVAS_EVENT_DEDUP_DAYS` (30), never later than the event log. Web
+sessions (cookie sessions) that ended go after 30 days, and SAML assertions once their time limits passed.
+
+**High-risk systems (AIQ-11).** The conversations and guard decisions of a deployment whose AI-system record says
+`risk_class: high` are kept at least `HIGH_RISK_DAYS` (183, the AI Act's six months for a high-risk system's logs,
+Art. 19 and 26(6)), whatever shorter retention the organisation set. A longer retention still applies; erasing a
+person's data on request (services/data_subjects.py) is not held back.
+
+What a legal hold covers (`services/legal_holds.py`) is left alone: held conversations, files, events, guard decisions
+and memories stay, and the audit log of an organisation with any hold on is not expired at all.
 
 Every API replica runs the job. Each conversation is claimed before it is deleted (its row locked, skipping one
 another replica holds, on Postgres) and the age and status are checked again under that lock, so replicas share the
@@ -32,7 +41,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
 from prometheus_client import Counter
-from sqlalchemy import delete, func, select, text, update
+from sqlalchemy import delete, func, or_, select, text, true, update
 
 from agentcanvas import observability
 from agentcanvas.adapters.spi import MemoryAbility, supports
@@ -41,11 +50,14 @@ from agentcanvas.db.models import (
     AuditLog,
     EventDedup,
     EventLog,
+    GuardEvent,
     InterruptTask,
     Organization,
     Project,
     Run,
+    StoredFile,
     Thread,
+    Trigger,
     WorkflowRow,
 )
 from agentcanvas.db.repositories import delete_thread_rows
@@ -53,9 +65,11 @@ from agentcanvas.db.retry import retrying
 from agentcanvas.errors import Unavailable
 from agentcanvas.log import get_logger
 from agentcanvas.runtime.types import CLIENT_TOOL
-from agentcanvas.services import org_settings
+from agentcanvas.security.profile import conversation_days
+from agentcanvas.services import legal_holds, org_settings
 from agentcanvas.services.approvers import Approvers
-from agentcanvas.services.files import expire_files
+from agentcanvas.services.files import expire_files, forget_deleted_blobs
+from agentcanvas.services.incidents import HIGH_RISK_DAYS, high_risk_deployments
 from agentcanvas.services.notifier import escalate, smtp_ready
 from agentcanvas.settings import Settings
 
@@ -64,8 +78,22 @@ log = get_logger(__name__)
 DELETED = Counter("agentcanvas_threads_expired_total", "Conversations deleted by the retention job")
 EVENTS_DELETED = Counter("agentcanvas_events_expired_total", "Event-log rows deleted by the retention job")
 APPROVALS_EXPIRED = Counter("agentcanvas_approvals_expired_total", "Inbox items nobody decided in time")
+PRUNED = Counter("agentcanvas_checkpoints_pruned_total", "Conversations whose checkpoints were cut to the latest")
 BATCH = 500
 BUDGET_S = 300.0  # the most a tick spends deleting conversations; the rest is the next tick's
+BLOB_SWEEP_EVERY = timedelta(hours=24)  # how often each server deletes blobs no row names
+
+
+# a high-risk floor: the organisation's high-risk deployments, and the time before which theirs may go too
+Floor = tuple[set[str], datetime]
+
+
+def _outside(deployment: Any, at: Any, kept: Floor) -> Any:
+    """Rows a high-risk floor does not hold back: of no high-risk deployment, or older than the floor."""
+    deps, floor = kept
+    if not deps:
+        return true()  # nothing held back
+    return or_(deployment.is_(None), deployment.not_in(deps), at < floor)
 
 
 def _expired(cutoff: datetime) -> tuple[Any, ...]:
@@ -88,6 +116,7 @@ class RetentionJob:
         self.audit_days, self.memory_days = audit_days, memory_days
         self.server = server or Settings(audit_retention_days=audit_days, memory_retention_days=memory_days)
         self._task: asyncio.Task | None = None
+        self._swept_at: datetime | None = None
 
     def start(self) -> None:
         observability.job_started("retention")
@@ -107,8 +136,13 @@ class RetentionJob:
                 log.exception("retention.tick_failed")
             await asyncio.sleep(self.interval_s)
 
-    async def _expired(self, org_id: str, cutoff: datetime, after: str) -> list[str]:
-        """The next batch of an organisation's expired conversations, by id after `after`."""
+    async def _held(self, org_id: str) -> legal_holds.Held:
+        async with self.db.sessionmaker() as s:
+            return await legal_holds.held(s, org_id)
+
+    async def _expired(self, org_id: str, cutoff: datetime, after: str, free: tuple[Any, ...] = ()) -> list[str]:
+        """The next batch of an organisation's expired conversations no legal hold keeps, by id after `after`
+        (`free`: the hold's conditions and, for high-risk deployments, the AI Act floor's)."""
         async with self.db.sessionmaker() as s:
             return list(
                 (
@@ -116,14 +150,23 @@ class RetentionJob:
                         select(Thread.id)
                         .join(WorkflowRow, WorkflowRow.id == Thread.workflow_id)
                         .join(Project, Project.id == WorkflowRow.project_id)
-                        .where(Project.org_id == org_id, Thread.id > after, *_expired(cutoff))
+                        .where(Project.org_id == org_id, Thread.id > after, *_expired(cutoff), *free)
                         .order_by(Thread.id)
                         .limit(BATCH)
                     )
                 ).all()
             )
 
-    async def _delete(self, thread_id: str, cutoff: datetime) -> bool:
+    async def floors(self, now: datetime) -> dict[str, Floor]:
+        """Each organisation's high-risk deployments, kept at least HIGH_RISK_DAYS (AIQ-11)."""
+        async with self.db.sessionmaker() as s:
+            found = await high_risk_deployments(s)
+        out: dict[str, Floor] = {}
+        for dep, org_id in found:
+            out.setdefault(org_id, (set(), now - timedelta(days=HIGH_RISK_DAYS)))[0].add(dep.id)
+        return out
+
+    async def _delete(self, thread_id: str, cutoff: datetime, free: tuple[Any, ...] = ()) -> bool:
         """Delete one conversation if it is still expired, holding its row so no run starts on it meanwhile and no
         other replica deletes it too (one that holds it is skipped). False when it was kept."""
         if thread_id in self.runner.active_by_thread:  # started since the scan
@@ -132,13 +175,16 @@ class RetentionJob:
 
             async def rows() -> bool:
                 claimed = await s.scalar(
-                    select(Thread.id).where(Thread.id == thread_id, *_expired(cutoff)).with_for_update(skip_locked=True)
+                    select(Thread.id)
+                    .where(Thread.id == thread_id, *_expired(cutoff), *free)  # a hold placed since the scan keeps it
+                    .with_for_update(skip_locked=True)
                 )
                 if claimed is None:  # touched since the scan, gone, or another replica's
                     return False
                 await self.runner.forget_thread(thread_id)  # checkpoints first: rows are the index
                 await delete_thread_rows(s, thread_id)
                 await s.commit()
+                await forget_deleted_blobs(s)  # its runs' archived content (OPS-12)
                 return True
 
             try:  # a deadlock's victim (something still writing under it) runs again, claim and all
@@ -155,17 +201,24 @@ class RetentionJob:
         until = time.monotonic() + BUDGET_S
         async with self.db.sessionmaker() as s:
             orgs = (await s.execute(select(Organization.id, Organization.retention_days))).all()
+        floors = await self.floors(now)
         for org_id, own in orgs:
-            days = self.default_days if own is None else own
+            days = conversation_days(self.server, own, self.default_days)
             if days <= 0:
                 continue
+            held = await self._held(org_id)  # SEC-6a: what a legal hold keeps is not deleted
+            if held.org:
+                continue
             cutoff, after, gone = now - timedelta(days=days), "", 0
+            kept = floors.get(org_id) if days < HIGH_RISK_DAYS else None  # AIQ-11: a high-risk system's floor
+            floor = () if kept is None else (_outside(Thread.deployment_id, Thread.updated_at, kept),)
+            free = (*held.free_threads(), *floor)
             while time.monotonic() < until:
-                batch = await self._expired(org_id, cutoff, after)
+                batch = await self._expired(org_id, cutoff, after, free)
                 for thread_id in batch:
                     if time.monotonic() >= until:
                         break
-                    if await self._delete(thread_id, cutoff):
+                    if await self._delete(thread_id, cutoff, free):
                         deleted.append(thread_id)
                         gone += 1
                 if len(batch) < BATCH:
@@ -174,15 +227,148 @@ class RetentionJob:
             if gone:
                 log.info("retention.deleted", org_id=org_id, threads=gone, days=days)
             async with self.db.sessionmaker() as s:  # G-5: files no run has used for as long go too
-                files = await expire_files(s, org_id, now - timedelta(days=days))
+                files = await expire_files(s, org_id, now - timedelta(days=days), *held.free_files(StoredFile))
                 await s.commit()
+                await forget_deleted_blobs(s)
             if files:
                 log.info("retention.files_deleted", org_id=org_id, files=files, days=days)
         DELETED.inc(len(deleted))
-        await self.expire_events(now, [(org_id, self.default_days if own is None else own) for org_id, own in orgs])
+        kept = [(org_id, conversation_days(self.server, own, self.default_days)) for org_id, own in orgs]
+        await self.expire_events(now, kept)
+        await self.expire_guard_events(now, kept, floors)
+        await self.expire_batches(now, kept)
         await self.expire_audit(now)
         await self.expire_memory(now, [org_id for org_id, _ in orgs])
+        await self.expire_trigger_samples(now)
+        await self.expire_sessions(now)
+        await self.expire_support(now)
+        await self.archive_runs(now)
+        await self.prune_checkpoints(now, [org_id for org_id, _ in orgs])
+        await self.sweep_blobs(now)
+        await self.sweep_versions()
         return deleted
+
+    async def archive_runs(self, now: datetime) -> int:
+        """OPS-12: move the events and recording of runs that ended AGENTCANVAS_RUN_ARCHIVE_DAYS ago to the blob store
+        (services/run_archive.py); nothing without a store."""
+        from agentcanvas.services import run_archive
+        from agentcanvas.storage import blob
+
+        store, days = blob.current(), self.server.run_archive_days
+        if days <= 0 or store is None:
+            return 0
+        try:
+            return await run_archive.archive_runs(self.db, store, now, days, BUDGET_S)
+        except Exception:
+            log.exception("retention.archive_failed")
+            return 0
+
+    async def prune_checkpoints(self, now: datetime, org_ids: list[str]) -> list[str]:
+        """OPS-12: a conversation inactive for AGENTCANVAS_CHECKPOINT_PRUNE_DAYS, with no run going or waiting for a
+        person, keeps only its latest checkpoint (it continues from there; its earlier states go). Each is claimed
+        like a deletion (a run starting on it waits, another replica skips it), and what a legal hold keeps is left
+        whole. Returns the conversations pruned."""
+        days = self.server.checkpoint_prune_days
+        if days <= 0:
+            return []
+        cutoff, until, pruned = now - timedelta(days=days), time.monotonic() + BUDGET_S, []
+        due = (*_expired(cutoff), or_(Thread.pruned_at.is_(None), Thread.pruned_at < Thread.updated_at))
+        for org_id in org_ids:
+            held = await self._held(org_id)
+            if held.org:
+                continue
+            free, after = (*due, *held.free_threads()), ""
+            while time.monotonic() < until:
+                batch = await self._expired(org_id, cutoff, after, free)
+                for thread_id in batch:
+                    if time.monotonic() >= until:
+                        break
+                    if await self._prune(thread_id, free, now):
+                        pruned.append(thread_id)
+                if len(batch) < BATCH:
+                    break
+                after = batch[-1]
+        if pruned:
+            PRUNED.inc(len(pruned))
+            log.info("retention.checkpoints_pruned", threads=len(pruned), days=days)
+        return pruned
+
+    async def _prune(self, thread_id: str, free: tuple[Any, ...], now: datetime) -> bool:
+        if thread_id in self.runner.active_by_thread:
+            return False
+        async with self.db.sessionmaker() as s:
+            claimed = await s.scalar(
+                select(Thread.id).where(Thread.id == thread_id, *free).with_for_update(skip_locked=True)
+            )
+            if claimed is None:
+                return False
+            try:
+                if thread_id not in await self.runner.prune_threads([thread_id]):
+                    return False  # its saver cannot (SQLite's: AGENTCANVAS_CHECKPOINT_PRUNE_DAYS warns at start)
+            except Exception:  # its saver refused (another writer meanwhile): the next tick tries again
+                log.warning("retention.prune_failed", thread_id=thread_id, exc_info=True)
+                return False
+            # pruned_at only: the conversation's own clock (updated_at, what retention counts from) stays as it was
+            await s.execute(
+                update(Thread).where(Thread.id == thread_id).values(pruned_at=now, updated_at=Thread.updated_at)
+            )
+            await s.commit()
+            return True
+
+    async def expire_support(self, now: datetime) -> int:
+        """Delete the service operator's support seats whose time is over (they stopped counting then already)."""
+        from agentcanvas.services import operator
+
+        return len(await operator.expire_support(self.db, now))
+
+    async def sweep_versions(self) -> None:
+        """The workspace files this server keeps of versions (services/version_code.py), of projects that another
+        server deleted."""
+        code = getattr(self.runner, "code", None)
+        try:
+            if code is not None:
+                await code.forget_deleted()
+        except Exception:
+            log.exception("retention.versions_sweep_failed")
+
+    async def sweep_blobs(self, now: datetime) -> dict[str, int]:
+        """Once a day: delete the blob store's blobs no row names (files and export parts whose project, deployment
+        or organisation was deleted with them, `agentcanvas/storage/blob.py`)."""
+        from agentcanvas.storage import blob, rows
+
+        store = blob.current()
+        if store is None or (self._swept_at is not None and now - self._swept_at < BLOB_SWEEP_EVERY):
+            return {}
+        self._swept_at = now
+        try:
+            return await rows.sweep_orphans(self.db, store)
+        except Exception:
+            log.exception("retention.blob_sweep_failed")
+            return {}
+
+    async def expire_sessions(self, now: datetime) -> int:
+        """Delete web sessions (cookie sessions) that ended or expired a month ago: Settings > Sessions lists the
+        recent ones, and the audit log keeps each sign-in."""
+        from agentcanvas.services import saml_replay, sessions
+
+        async with self.db.sessionmaker() as s:
+            ended = await sessions.purge(s, now)
+            await saml_replay.purge(s, now)  # SAML assertions and identity tokens that ended (refused anyway)
+            return ended
+
+    async def expire_trigger_samples(self, now: datetime) -> int:
+        """Drop the sample deliveries webhooks kept for mapping (HELP-3) once they are a day old: a delivery can
+        hold personal data, and the mapper needs it only while someone sets the mapping up."""
+        from agentcanvas.services.triggers import SAMPLE_TTL
+
+        async with self.db.sessionmaker() as s:
+            gone = await s.execute(
+                update(Trigger)
+                .where(Trigger.sample_at.is_not(None), Trigger.sample_at < now - SAMPLE_TTL)
+                .values(sample_enc=None, sample_at=None)
+            )
+            await s.commit()
+        return gone.rowcount  # type: ignore[attr-defined]
 
     async def expire_approvals(self, now: datetime) -> int:
         """Mark the Inbox items nobody decided within the approval expiry as expired. A conversation left with
@@ -326,7 +512,10 @@ class RetentionJob:
         dedup_days = self.server.event_dedup_days
         n = 0
         for org_id, days in orgs:
-            projects = select(Project.id).where(Project.org_id == org_id)
+            held = await self._held(org_id)
+            if held.org:
+                continue
+            projects = select(Project.id).where(Project.org_id == org_id, Project.id.not_in(sorted(held.projects)))
             if days > 0:
                 gone = await self._delete_old(EventLog, projects, now - timedelta(days=days), until)
                 if gone:
@@ -335,6 +524,79 @@ class RetentionJob:
             if window := min((d for d in (days, dedup_days) if d > 0), default=0):
                 await self._delete_old(EventDedup, projects, now - timedelta(days=window), until)
         EVENTS_DELETED.inc(n)
+        return n
+
+    async def expire_guard_events(
+        self, now: datetime, orgs: list[tuple[str, int]], floors: dict[str, Floor] | None = None
+    ) -> int:
+        """Each organisation's guard decisions older than its conversation retention (AIQ-02: they hold no text,
+        but say which runs were checked), a high-risk system's not before the floor. Returns the rows deleted."""
+        until, n = time.monotonic() + BUDGET_S, 0
+        for org_id, days in orgs:
+            if days <= 0:
+                continue
+            held = await self._held(org_id)
+            if held.org:
+                continue
+            cutoff = now - timedelta(days=days)
+            kept = (floors or {}).get(org_id) if days < HIGH_RISK_DAYS else None
+            floor = () if kept is None else (_outside(GuardEvent.deployment_id, GuardEvent.created_at, kept),)
+            free = (*held.free_guard_events(GuardEvent), *floor)
+            while time.monotonic() < until:
+                batch = select(GuardEvent.id).where(GuardEvent.org_id == org_id, GuardEvent.created_at < cutoff, *free)
+                async with self.db.sessionmaker() as s:
+                    res = await s.execute(delete(GuardEvent).where(GuardEvent.id.in_(batch.limit(BATCH))))
+                    await s.commit()
+                rows = res.rowcount or 0  # type: ignore[attr-defined]
+                n += rows
+                if rows < BATCH:
+                    break
+        if n:
+            log.info("retention.guard_events_deleted", rows=n)
+        return n
+
+    async def expire_batches(self, now: datetime, orgs: list[tuple[str, int]]) -> int:
+        """Each organisation's bulk runs (HELP-7) that ended longer ago than its conversation retention, with their
+        rows' inputs (their runs go with the conversations). Returns the bulk runs deleted."""
+        from agentcanvas.db.models import BatchItem, BatchRun, Deployment, WorkflowRow
+
+        n = 0
+        for org_id, days in orgs:
+            if days <= 0:
+                continue
+            held = await self._held(org_id)  # SEC-6a: a held scope keeps its bulk runs' inputs too
+            if held.org:
+                continue
+            free: list[Any] = []
+            if held.deployments:
+                free.append(BatchRun.deployment_id.not_in(sorted(held.deployments)))
+            if held.users:
+                free.append(BatchRun.created_by.not_in(sorted(held.users)))
+            if held.workflows or held.projects:
+                kept = (
+                    select(Deployment.id)
+                    .join(WorkflowRow, WorkflowRow.id == Deployment.workflow_id)
+                    .where(
+                        or_(
+                            WorkflowRow.id.in_(sorted(held.workflows)),
+                            WorkflowRow.project_id.in_(sorted(held.projects)),
+                        )
+                    )
+                )
+                free.append(BatchRun.deployment_id.not_in(kept))
+            cutoff = now - timedelta(days=days)
+            old = select(BatchRun.id).where(
+                BatchRun.org_id == org_id, BatchRun.status != "running", BatchRun.ended_at < cutoff, *free
+            )
+            async with self.db.sessionmaker() as s:
+                ids = list((await s.scalars(old.limit(BATCH))).all())
+                if ids:
+                    await s.execute(delete(BatchItem).where(BatchItem.batch_id.in_(ids)))
+                    await s.execute(delete(BatchRun).where(BatchRun.id.in_(ids)))
+                    await s.commit()
+            n += len(ids)
+        if n:
+            log.info("retention.batches_deleted", batches=n)
         return n
 
     async def _delete_old(self, table: Any, projects: Any, cutoff: datetime, until: float) -> int:
@@ -371,6 +633,8 @@ class RetentionJob:
         for org_id in [*org_ids, None]:
             days = await self._days(org_id, "audit_retention_days")
             if days <= 0:
+                continue
+            if org_id is not None and (await self._held(org_id)).any:  # the log is the record of what was held
                 continue
             gone = await self._expire_audit(org_id, now - timedelta(days=days))
             if gone:
@@ -426,8 +690,26 @@ class RetentionJob:
             days = await self._days(org_id, "memory_retention_days")
             if days <= 0:
                 continue
-            gone = await memory.memory_expire((f"org:{org_id}",), now - timedelta(days=days))
+            held = await self._held(org_id)
+            if held.org:
+                continue
+            gone = await self._expire_memory(memory, org_id, now - timedelta(days=days), held)
             if gone:
                 log.info("retention.memory_deleted", org_id=org_id, items=gone, days=days)
             n += gone
         return n
+
+    @staticmethod
+    async def _expire_memory(memory: MemoryAbility, org_id: str, before: datetime, held: legal_holds.Held) -> int:
+        """An organisation's memories updated before `before`. With a member or end user held, namespace by
+        namespace, leaving those that name them and every namespace above one of those (expiring a namespace
+        expires the ones under it)."""
+        root = (f"org:{org_id}",)
+        if not held.users and not held.end_users:
+            return await memory.memory_expire(root, before)
+        from agentcanvas.services.data_subjects import NAMESPACES
+
+        found = [tuple(ns) for ns in await memory.memory_namespaces(root, limit=NAMESPACES)]
+        kept = [ns for ns in found if held.holds_namespace(ns)]
+        free = [ns for ns in found if not any(k[: len(ns)] == ns for k in kept)]
+        return sum([await memory.memory_expire(ns, before) for ns in free])

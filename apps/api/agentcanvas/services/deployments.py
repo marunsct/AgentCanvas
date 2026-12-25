@@ -23,7 +23,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agentcanvas.db import rls
 from agentcanvas.db.models import (
     Deployment,
+    DeploymentApp,
     DeploymentKey,
+    DeploymentRelease,
     DeploymentShare,
     ShareThread,
     WorkflowRow,
@@ -33,15 +35,20 @@ from agentcanvas.db.repositories import ScopeRepo
 from agentcanvas.errors import Conflict, InvalidInput, NotFound, Unauthorized
 from agentcanvas.ids import new_id
 from agentcanvas.ir.models import Workflow
-from agentcanvas.services import offboarding
+from agentcanvas.services import offboarding, outbound
 
 KEY_PREFIX = "ac_"
 MAX_KEYS = 20  # keys that work at once, per deployment
-USED_EVERY = timedelta(minutes=1)  # how often a key's last use is written down
+USED_EVERY = timedelta(minutes=1)
+EVENTS = {
+    "publish": "deployment.published",
+    "promote": "deployment.promoted",
+    "rollback": "deployment.rolled_back",
+}  # how often a key's last use is written down
 
 
 class Check(BaseModel):
-    name: str  # validation | tests | secrets
+    name: str  # validation | policies | secrets | model keys | tests | …
     ok: bool
     detail: str = ""
     items: list[str] = Field(default_factory=list)
@@ -55,14 +62,20 @@ def hash_key(key: str) -> str:
     return hashlib.sha256(key.encode()).hexdigest()
 
 
-def secret_refs(value: Any) -> set[str]:
+def secret_refs(value: Any, key: str = "$secret") -> set[str]:
+    """The names of every `{"$secret": NAME}` (or, with `key` "$var", `{"$var": NAME}`) reference in `value`."""
     if isinstance(value, dict):
-        if isinstance(value.get("$secret"), str):
-            return {value["$secret"]}
-        return set().union(set(), *(secret_refs(v) for v in value.values()))
+        if isinstance(value.get(key), str):
+            return {value[key]}
+        return set().union(set(), *(secret_refs(v, key) for v in value.values()))
     if isinstance(value, list):
-        return set().union(set(), *(secret_refs(v) for v in value))
+        return set().union(set(), *(secret_refs(v, key) for v in value))
     return set()
+
+
+def var_refs(value: Any) -> set[str]:
+    """The names of every `{"$var": NAME}` reference in `value` (DEV-2)."""
+    return secret_refs(value, "$var")
 
 
 class DeploymentService:
@@ -89,9 +102,16 @@ class DeploymentService:
         wf: Workflow,
         errors: list[str],
         project_secrets: set[str],
-        run_tests: Callable[[], Any],
+        run_tests: Callable[[], Any] | None,
         policies: list[str] | None = None,
+        demo: bool = False,
+        project_variables: set[str] | None = None,
+        environment: str | None = None,
     ) -> list[Check]:
+        """`demo`: every model answers on this server (the key-less demo server), so none needs a key. `run_tests`
+        None: the test cases are not run (a rollback to a version that passed them when it went live).
+        `project_secrets` and `project_variables`: the names `environment` has, every environment's included
+        (DEV-2): a reference only another environment can resolve fails here."""
         broken = policies or []
         checks = [
             Check(name="validation", ok=not errors, detail=f"{len(errors)} error(s)" if errors else "no errors",
@@ -99,13 +119,25 @@ class DeploymentService:
             Check(name="policies", ok=not broken, items=broken[:10],
                   detail=f"{len(broken)} violation(s)" if broken else "every organisation policy holds"),
         ]  # fmt: skip
-        missing = sorted(secret_refs(wf.model_dump(mode="json")) - project_secrets)
+        ir = wf.model_dump(mode="json")
+        where = f" (in {environment})" if environment else ""
+        missing = sorted(secret_refs(ir) - project_secrets)
         checks.append(
             Check(name="secrets", ok=not missing, items=missing,
-                  detail=f"missing: {', '.join(missing)}" if missing else "every $secret reference resolves")
+                  detail=f"missing: {', '.join(missing)}{where}" if missing else "every $secret reference resolves")
         )  # fmt: skip
+        if used := var_refs(ir):
+            unset = sorted(used - (project_variables or set()))
+            checks.append(
+                Check(name="variables", ok=not unset, items=unset,
+                      detail=f"missing: {', '.join(unset)}{where}" if unset else "every $var reference resolves")
+            )  # fmt: skip
+        checks.append(await self._model_keys(wf, project_secrets, demo))
         if errors:  # a workflow with errors cannot run its tests
             checks.append(Check(name="tests", ok=False, detail="not run: fix the validation errors first"))
+            return checks
+        if run_tests is None:
+            checks.append(Check(name="tests", ok=True, detail="not run again: this version passed them before"))
             return checks
         results = await run_tests()
         failed = [r for r in results if not r.passed]
@@ -120,13 +152,46 @@ class DeploymentService:
         )
         return checks
 
+    async def _model_keys(self, wf: Workflow, project_secrets: set[str], demo: bool) -> Check:
+        """Model blocks whose provider's key is not set here (W033). A warning, not a refusal: the version can be
+        published and the key added afterwards, but its calls fail until then, so the checklist says so."""
+        from agentcanvas.services.projects import PROJECT_OF
+        from agentcanvas.services.workflows import (
+            missing_key_text,
+            missing_keys,
+            project_default_model,
+            with_project_model,
+        )
+
+        wf = with_project_model(wf, await project_default_model(self.s, PROJECT_OF.get(wf.id)))  # as its runs see it
+        found = [] if demo else missing_keys(wf.model_dump(mode="json"), dict.fromkeys(project_secrets, "set"))
+        items = [missing_key_text(str(b.get("name")), m, k, backup) for b, m, k, backup in found]
+        detail = (
+            f"warning: {len(items)} model(s) without their provider's key; add it in Settings > Secrets"
+            if items
+            else "every model's provider key is set"
+        )
+        return Check(name="model keys", ok=True, detail=detail, items=items[:10])
+
     async def publish(
-        self, row: WorkflowRow, environment: str, version: WorkflowVersion, created_by: str | None = None
+        self,
+        row: WorkflowRow,
+        environment: str,
+        version: WorkflowVersion,
+        created_by: str | None = None,
+        *,
+        action: str = "publish",
+        from_environment: str | None = None,
+        approved_by: list[str] | None = None,
+        request_id: str | None = None,
+        message: str = "",
     ) -> tuple[Deployment, str | None]:
         """Point the environment's deployment at `version`; returns (deployment, new key or None). Two first
-        publishes at once: the one that loses the race (unique per workflow and environment) moves the winner's."""
+        publishes at once: the one that loses the race (unique per workflow and environment) moves the winner's.
+        Each call is one release in the deployment's history (`action`: publish, promote or rollback)."""
         q = select(Deployment).where(Deployment.workflow_id == row.id, Deployment.environment == environment)
         dep = await self.s.scalar(q)
+        previous = dep.version_id if dep is not None and dep.active else None
         key = None
         if dep is None:
             dep = Deployment(id=new_id("dep"), workflow_id=row.id, version_id=version.id, environment=environment)
@@ -145,6 +210,21 @@ class DeploymentService:
                 _, key = self._add_key(dep.id, "default", created_by, None)
             dep.version_id, dep.active = version.id, True
             dep.tool_drift = None  # the new version pins the tools as they were browsed for it
+        release_id = new_id("rel")
+        self.s.add(
+            DeploymentRelease(
+                id=release_id, deployment_id=dep.id, version_id=version.id, semver=version.semver,
+                previous_version_id=previous, action=action, from_environment=from_environment,
+                released_by=created_by, approved_by=list(approved_by or []), request_id=request_id,
+                message=message[:500], created_at=datetime.now(UTC),  # to the microsecond: the history's order
+            )
+        )  # fmt: skip
+        event = EVENTS.get(action, "deployment.published")
+        await outbound.emit_for_workflow(
+            self.s, row.id, event,
+            {"deployment_id": dep.id, "version_id": version.id, "environment": environment, "semver": version.semver,
+             "release_id": release_id, "from_environment": from_environment, "request_id": request_id},
+        )  # fmt: skip
         await self.s.commit()
         await self.s.refresh(dep)
         return dep, key
@@ -247,11 +327,9 @@ class DeploymentService:
         return new, value
 
     async def unpublish(self, dep_id: str) -> None:
-        """Like the keys, the share link and OAuth sign-in are turned off: sharing goes off with a new token and the
-        visitors' conversations end, so publishing again does not bring back an old link, its conversations or a
-        sign-in nobody turned on again."""
-        from agentcanvas.services.share import new_token
-
+        """Like the keys, the share link, its app and OAuth sign-in are turned off: sharing goes off and its link is
+        dropped (the next save makes a new one) and the visitors' conversations end, so publishing again does not bring
+        back an old link, its conversations, an app or a sign-in nobody turned on again."""
         dep = await self.require(dep_id)
         dep.active = False
         dep.oauth = None  # nor does sign-in come back on its own
@@ -259,9 +337,15 @@ class DeploymentService:
         await self.s.execute(
             update(DeploymentShare)
             .where(DeploymentShare.deployment_id == dep_id)
-            .values(enabled=False, token=new_token())
+            .values(enabled=False, token_hash=None, token_enc=None, legacy_token=None)
         )
         await self.s.execute(delete(ShareThread).where(ShareThread.deployment_id == dep_id))
+        # its app (HELP-6) leaves the gallery too: publishing again does not put it back before a builder does
+        await self.s.execute(update(DeploymentApp).where(DeploymentApp.deployment_id == dep_id).values(enabled=False))
+        await outbound.emit_for_workflow(
+            self.s, dep.workflow_id, "deployment.unpublished",
+            {"deployment_id": dep.id, "version_id": dep.version_id, "environment": dep.environment},
+        )  # fmt: skip
         await self.s.commit()
 
     async def authenticate(self, dep_id: str, authorization: str | None) -> tuple[Deployment, Workflow]:

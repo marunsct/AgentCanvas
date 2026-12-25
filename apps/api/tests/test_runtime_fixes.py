@@ -285,7 +285,7 @@ async def test_every_outbound_check_sees_through_ipv6_forms_of_private_addresses
 
     assert not is_public(address) and egress._private(address)
     with pytest.raises(pinned.RefusedAddress):
-        await pinned.public_address(address, 443)
+        await pinned.public_addresses(address, 443)
 
     async def getaddrinfo(host, port, *a, **k):
         return [(socket.AF_INET6, socket.SOCK_STREAM, 6, "", (address, port, 0, 0))]
@@ -294,7 +294,7 @@ async def test_every_outbound_check_sees_through_ipv6_forms_of_private_addresses
     from langchain_core.tools import ToolException
 
     with pytest.raises(ToolException, match="private or internal"):
-        await nodes._public_address("rebinding.example", 443)
+        await nodes._public_addresses("rebinding.example", 443)
 
 
 @pytest.mark.parametrize("address", ["8.8.8.8", "2606:4700:4700::1111", "64:ff9b::808:808", "::ffff:8.8.8.8"])
@@ -391,3 +391,38 @@ async def test_worker_frameworks_usage_of_a_stopped_run_still_counts(monkeypatch
         await pending
     await events.aclose()
     assert [r["input_tokens"] for r in late] == [120, 7]
+
+
+# ------------------------------------------------------- run finalisation ----
+class StopFails:
+    """An adapter's event stream that ends, then fails to close."""
+
+    def __init__(self, spec: Any):
+        self.spec = spec
+        self.sent = False
+
+    def __aiter__(self) -> StopFails:
+        return self
+
+    async def __anext__(self) -> dict[str, Any]:
+        if self.sent:
+            raise StopAsyncIteration
+        self.sent = True
+        return {"type": "RUN_FINISHED", "outcome": "success", "result": {}}
+
+    async def aclose(self) -> None:
+        raise RuntimeError("the worker would not stop")
+
+
+async def test_a_stream_that_fails_to_close_still_saves_the_run(app, api_client, monkeypatch):
+    """Closing the adapter's stream and saving the outcome shared one `try`: when closing raised, the run stayed
+    "running" until the orphan sweep ran it again."""
+    from test_publish import make_greeter
+
+    real = app.state.runner.adapters["langchain"]
+    monkeypatch.setattr(real, "execute", lambda spec, resources: StopFails(spec))
+    wf = await make_greeter(api_client)
+    r = await api_client.post(f"/v1/workflows/{wf}/runs/stream", json={"input": {"who": "Ada"}, "stream": False})
+    await app.state.runner.wait(r.json()["run_id"])
+    run = (await api_client.get(f"/v1/runs/{r.json()['run_id']}")).json()
+    assert run["status"] == "success" and run["ended_at"]

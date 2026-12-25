@@ -15,7 +15,8 @@ and the hand-over continues it from its last checkpoint like a drained one.
 
 **New versions.** A conversation of a deployment continues on the deployment's current version only when that
 version can resume it (`resume_compatible`: the same state channels and pause points); otherwise it finishes on
-the version it started on, and new conversations get the new version.
+the version it started on, and new conversations get the new version. While a canary rollout is active, a
+conversation that started on its candidate stays there (services/rollout.py).
 """
 
 from __future__ import annotations
@@ -30,7 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas import observability
 from agentcanvas.adapters.spi import supports
-from agentcanvas.db.models import InterruptTask, Run, Thread, WorkflowVersion
+from agentcanvas.db.models import InterruptTask, Run, Thread, Trigger, WorkflowVersion
 from agentcanvas.errors import (
     Conflict,
     DomainError,
@@ -48,6 +49,9 @@ from agentcanvas.log import get_logger
 from agentcanvas.runtime.admission import NAMES
 from agentcanvas.runtime.runner import STOPPED_BY_ADMIN, TEST_NOT_CONTINUED
 from agentcanvas.runtime.types import ResumeSpec
+from agentcanvas.services.run_hold import RunsHeld
+from agentcanvas.services.triggers import mark_skipped, note_skipped, skipped
+from agentcanvas.workspace.versions import CodeMissing, uses_code
 
 log = get_logger(__name__)
 
@@ -57,7 +61,9 @@ NO_STATE = "its server stopped, and this framework keeps no saved state to conti
 NO_INPUT = "its server stopped while it waited for a run slot, and its input was not kept; send it again"
 HANDOVER_ATTEMPTS = 5  # a hand-over that fails for a passing reason is tried on this many ticks, then the run ends
 # failures that trying again cannot fix: the workflow, deployment or thread is gone or broken, or a rule refuses it
-LASTING = (NotFound, WorkflowHasErrors, InvalidInput, Forbidden, Unauthorized, PreconditionRequired)
+LASTING = (
+    NotFound, WorkflowHasErrors, InvalidInput, Forbidden, Unauthorized, PreconditionRequired, CodeMissing,
+)  # fmt: skip
 # (session, thread_id, version_id of the handed-over run) -> (workflow, Runner.start kwargs)
 Target = Callable[[AsyncSession, str, str | None], Awaitable[tuple[Workflow, dict[str, Any]]]]
 
@@ -81,7 +87,8 @@ def resume_compatible(old: Workflow, new: Workflow) -> list[str]:
 
 async def thread_version(session: AsyncSession, thread_id: str, current: WorkflowVersion) -> WorkflowVersion:
     """The version a deployment's conversation continues on: the deployment's `current` one, unless the
-    conversation started on another version that `current` cannot resume (then that one)."""
+    conversation started on another version that `current` cannot resume (then that one), or it is paused on a version
+    pinned to other workspace code than `current` loads: a paused run is resumed with the code it began with."""
     pinned_id = await session.scalar(
         select(Run.workflow_version_id)
         .where(Run.thread_id == thread_id, Run.workflow_version_id.is_not(None))
@@ -93,7 +100,17 @@ async def thread_version(session: AsyncSession, thread_id: str, current: Workflo
     pinned = await session.get(WorkflowVersion, pinned_id)
     if pinned is None:
         return current
+    from agentcanvas.services import rollout
+
+    if await rollout.stays_on(session, thread_id, pinned_id, current.id):  # a canary's conversation (AIQ-03)
+        return pinned
     reasons = resume_compatible(Workflow.model_validate(pinned.ir), Workflow.model_validate(current.ir))
+    if not reasons and pinned.code_pinned and (pinned.workspace_commit, True) != (
+        current.workspace_commit, current.code_pinned,
+    ):  # fmt: skip
+        status = await session.scalar(select(Thread.status).where(Thread.id == thread_id))
+        if status == "interrupted" and (uses_code(pinned.ir) or uses_code(current.ir)):
+            reasons = ["it is paused, and the workspace code has changed since"]
     if not reasons:
         return current
     log.info("redeploy.thread_pinned", thread_id=thread_id, version=pinned.semver, reasons=reasons)
@@ -161,6 +178,25 @@ class HandoverJob:
             run_id, thread_id, f"its server stopped and it could not continue: {reason}; start the run again"
         )
 
+    async def _skipped(self, trigger_id: str, text: str, run_id: str) -> None:
+        await mark_skipped(self.db, trigger_id, text)
+        async with self.db.sessionmaker() as s:
+            trig = await s.get(Trigger, trigger_id)
+        if trig is not None:
+            await note_skipped(self.db, trig, {"run_id": run_id})
+
+    async def _trigger_failed(self, trigger_id: str, text: str) -> None:
+        try:
+            async with self.db.sessionmaker() as s:
+                await s.execute(
+                    update(Trigger)
+                    .where(Trigger.id == trigger_id)
+                    .values(last_error=text[:500], failures=Trigger.failures + 1)
+                )
+                await s.commit()
+        except Exception:  # the run's own error says it
+            log.warning("handover.trigger_outcome_not_saved", trigger=trigger_id, exc_info=True)
+
     async def _again(self, pending: dict[str, Any], thread_id: str) -> dict[str, Any]:
         """Runner.start arguments that start a waiting run again as it was asked. The Inbox items it answered go
         back to waiting for that answer (a server that died did not put them back), so it can answer them again."""
@@ -178,7 +214,12 @@ class HandoverJob:
                 "mocks", "dry_run", "user_id", "service_connection")  # fmt: skip
         out = {k: pending[k] for k in keep if k in pending}
         out["resume"] = (
-            ResumeSpec(value=resume["value"], interrupt_id=resume.get("interrupt_id"), wake=bool(resume.get("wake")))
+            ResumeSpec(
+                value=resume["value"],
+                interrupt_id=resume.get("interrupt_id"),
+                wake=bool(resume.get("wake")),
+                by_id=bool(resume.get("by_id")),
+            )
             if resume
             else None
         )
@@ -188,7 +229,12 @@ class HandoverJob:
     async def sweep(self, now: datetime | None = None) -> list[str]:
         """Hand over the runs whose instance stopped without draining; returns their ids."""
         cutoff = (now or datetime.now(UTC)) - timedelta(seconds=self.orphan_after_s)
-        stale = (Run.status == "running", func.coalesce(Run.heartbeat_at, Run.started_at) < cutoff)
+        # a dispatched run no worker took yet (`running` and `handover`) has no server to lose: it waits for one
+        stale = (
+            Run.status == "running",
+            Run.handover.is_(False),
+            func.coalesce(Run.heartbeat_at, Run.started_at) < cutoff,
+        )
         mine = set(self.runner.active())
         swept: list[str] = []
         async with self.db.sessionmaker() as s:
@@ -229,6 +275,9 @@ class HandoverJob:
         if not self.runner.draining:
             await self.sweep()
         started: list[str] = []
+        room = self.runner.room()  # AGENTCANVAS_MAX_RUNS_PER_SERVER: a full server continues none (another one will)
+        if room == 0:
+            return started
         async with self.db.sessionmaker() as s:
             rows = (
                 await s.execute(
@@ -242,12 +291,16 @@ class HandoverJob:
                         func.coalesce(Run.queue_key, Run.id),
                         Run.origin,
                         Run.event_depth,
+                        Run.trigger_id,
                     )
-                    .where(Run.handover.is_(True), Run.stop_requested.is_(False))
-                    .limit(BATCH)
+                    # `running` ones were dispatched by an API server: services/dispatch.py takes them
+                    .where(Run.handover.is_(True), Run.stop_requested.is_(False), Run.status != "running")
+                    .limit(min(room or BATCH, BATCH))
                 )
             ).all()
-        for run_id, thread_id, version_id, priority, queued, pending, queue_key, origin, depth in rows:
+        for run_id, thread_id, version_id, priority, queued, pending, queue_key, origin, depth, trigger_id in rows:
+            if self.runner.room() == 0:
+                break
             if self.runner.draining or not await self._mark(run_id, False):  # another instance claimed it
                 continue
             if origin == "test":  # handed over by a server that still did that: see `sweep`
@@ -270,8 +323,15 @@ class HandoverJob:
                     kw["input"] = None  # it continues from its last checkpoint
                 h = await self.runner.start(  # in the queue, it keeps the place its run had
                     wf, thread_id=thread_id, origin=origin or "user", priority=NAMES.get(priority),
-                    queue_key=queue_key, event_depth=depth, handed_over=True, **kw,
+                    queue_key=queue_key, event_depth=depth, handed_over=True, trigger_id=trigger_id,
+                    readmit=bool(queued),  # a trigger's run that never began: would its trigger start it now?
+                    **kw,
                 )  # fmt: skip
+            except RunsHeld as exc:  # a trigger's waiting run, and new runs are held now: skipped, as its trigger's are
+                await self._fail(run_id, thread_id, skipped(exc), "cancelled")
+                if trigger_id:
+                    await self._skipped(trigger_id, skipped(exc), run_id)
+                continue
             except Conflict:  # someone already continued the conversation
                 continue
             except Unavailable:  # this instance began draining meanwhile: leave it to the next one
@@ -280,6 +340,8 @@ class HandoverJob:
             except Exception as exc:
                 log.exception("handover.failed", run_id=run_id, thread_id=thread_id)
                 await self._failed(run_id, thread_id, exc)
+                if trigger_id and queued and isinstance(exc, LASTING):  # a policy refused it: its trigger shows why
+                    await self._trigger_failed(trigger_id, str(exc))
                 continue
             log.info("handover.resumed", run_id=run_id, thread_id=thread_id, new_run_id=h.run_id)
             started.append(h.run_id)

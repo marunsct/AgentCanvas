@@ -1,7 +1,4 @@
-/** Test-run panel (M4-T1): JSON input or chat, debug runs with breakpoints, approvals, continue/stop. */
-import { runErrorHelp } from "../help/diagnostics";
-import { useCopilot } from "../copilot/copilot";
-import { HelpText } from "../help/HelpText";
+/** Test-run panel (M4-T1): an input form (or JSON), or chat, debug runs with breakpoints, approvals, continue/stop. */
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
@@ -19,8 +16,12 @@ import { testCaseFromRun } from "../release/testcases";
 import { cancelRun, continueRun, debugAids, resumeRun, startRun, stopWaiting } from "./session";
 import { promptDialog } from "../ui/dialog";
 import { FilePicker } from "../ui/FilePicker";
-import { isFileSchema, type FileRef } from "../ir/files";
+import type { FileRef } from "../ir/files";
 import { fileFields, uploadProjectFile, withFiles } from "./files";
+import { RunError } from "./RunError";
+import { RunModels } from "./RunModels";
+import { useInputForm } from "./InputForm";
+import { sampleOf, toDraft } from "./inputForm";
 
 /** Open the run's LangSmith trace in a new tab (asks the API for the URL: a plain link carries no sign-in). */
 async function openTrace(runId: string) {
@@ -43,22 +44,16 @@ interface ChatMessage {
   name?: string;
 }
 
-/** Chat mode when `messages` (add_messages) is the only input channel; otherwise a JSON/form input. */
+/** Chat mode when `messages` (add_messages) is the only input channel; otherwise the input form. */
 export function isChat(wf: WF): boolean {
   const inputs = wf.state.channels.filter((c) => (c.io ?? "inout") === "inout" || c.io === "in");
   const hasMessages = inputs.some((c) => c.name === "messages" && c.reducer === "add_messages");
   return hasMessages && inputs.every((c) => c.name === "messages");
 }
 
-const EMPTY: Record<string, unknown> = { string: "", array: [], object: {}, number: 0, integer: 0, boolean: false };
+export { sampleInput } from "./inputForm";
 
-/** A starter input: one key per input channel, typed (`topics: []`, `question: ""`). */
-export function sampleInput(wf: WF): string {
-  const inputs = wf.state.channels.filter((c) => (c.io ?? "inout") === "inout" || c.io === "in");
-  const fields = inputs.filter((c) => c.reducer !== "add_messages" && !isFileSchema(c.type)).slice(0, 4); // files: attached below
-  const empty = (c: (typeof fields)[number]) => EMPTY[(c.type as { type?: string } | undefined)?.type ?? "string"] ?? "";
-  return JSON.stringify(Object.fromEntries(fields.map((c) => [c.name, empty(c)])), null, 2);
-}
+type Mode = "form" | "json" | "chat";
 
 export function RunPanel() {
   const wf = useEditor((s) => s.wf);
@@ -69,12 +64,22 @@ export function RunPanel() {
   const pinned = useEditor((s) => Object.keys(s.pins).length);
   const mocked = useEditor((s) => Object.keys(s.mocks).length);
   const dryRun = useUi((s) => s.dryRun);
-  const run = useRun();
-  const [chatOverride, setChatOverride] = useState<boolean | null>(null);
+  // not the streamed text: the panel (and the input being typed in) re-rendered on every token
+  const run = useRun(useShallow((s) => ({
+    running: s.running, starting: s.starting, stopping: s.stopping, reconnecting: s.reconnecting, breakpoint: s.breakpoint,
+    next: s.next, usage: s.usage, durationMs: s.durationMs, traced: s.traced, runId: s.runId, warnings: s.warnings,
+    rubric: s.rubric, finalOutput: s.finalOutput,
+  })));
+  const [modeOverride, setMode] = useState<Mode | null>(null);
   if (!wf) return null;
   const builder = can("builder"); // running needs builder (the API answers 403 otherwise)
   const blocked = run.running || run.starting || errors > 0 || !builder;
-  const chat = chatOverride ?? isChat(wf);
+  const mode: Mode = modeOverride ?? (isChat(wf) ? "chat" : "form");
+  const chat = mode === "chat";
+  const modes: [Mode, string, string][] = [
+    ["form", "Form", "A field for each input of the workflow"], ["json", "JSON", "The whole input as JSON"],
+    ["chat", "Chat", "A conversation: each message is a run"],
+  ];
 
   return (
     <div className="panel-body run-panel">
@@ -86,24 +91,34 @@ export function RunPanel() {
           </small>
         )}
       </h3>
+      <RunModels wf={wf} />
       <div className="row gap mode-toggle" role="radiogroup" aria-label="input mode">
-        <button type="button" role="radio" aria-checked={!chat} className={!chat ? "active" : ""} onClick={() => setChatOverride(false)}>JSON</button>
-        <button type="button" role="radio" aria-checked={chat} className={chat ? "active" : ""} onClick={() => setChatOverride(true)}>Chat</button>
+        {modes.map(([m, label, title]) => (
+          <button key={m} type="button" role="radio" aria-checked={mode === m} className={mode === m ? "active" : ""} title={title}
+            onClick={() => setMode(m)}>{label}</button>
+        ))}
       </div>
       <label className="row small" title="Tools that write, send or execute only record what they would have done">
         <input type="checkbox" checked={dryRun && builder} disabled={!builder}
           onChange={(e) => useUi.getState().setDryRun(e.target.checked)} aria-label="dry run" />
         Dry run (tools that change things are only recorded)
       </label>
-      {chat ? <ChatInput wf={wf} disabled={blocked} /> : <FormInput wf={wf} disabled={blocked || busyEditing} />}
+      {chat ? <ChatInput wf={wf} disabled={blocked} /> : <FormInput wf={wf} json={mode === "json"} disabled={blocked || busyEditing} />}
       {errors > 0 && <p className="muted">{errors} problem(s) must be fixed before you can run — see Problems at the bottom; each one says how to fix it.</p>}
       {!builder && <p className="muted small">Your role can look at runs but not start them.</p>}
       <div className="row gap">
-        {run.running && builder && <button type="button" onClick={() => void cancelRun()}>■ Stop</button>}
+        {run.running && builder && (
+          <button type="button" disabled={run.stopping} aria-busy={run.stopping || undefined} onClick={() => void cancelRun()}>
+            {run.stopping ? "Stopping…" : "■ Stop"}
+          </button>
+        )}
         {run.breakpoint && !run.running && builder && (
           <button type="button" className="primary" disabled={run.starting} onClick={() => void continueRun()}>⏵ Continue</button>
         )}
       </div>
+      {run.reconnecting && run.running && (
+        <p className="muted small" role="status" data-testid="run-reconnecting">Connection lost — following the run again…</p>
+      )}
       {run.breakpoint && !run.running && (
         <p className="muted">Paused at a breakpoint before {run.next.map((id) => wf.nodes.find((n) => n.id === id)?.name ?? id).join(", ")}.</p>
       )}
@@ -131,23 +146,9 @@ export function RunPanel() {
           ))}
         </ul>
       )}
-      {run.error && <p className="error-text" role="alert">{run.error}</p>}
-      {run.error && <HelpText help={runErrorHelp(run.error)} className="run-hint" />}
-      {run.error && (
-        <button type="button" className="link small" data-testid="ask-copilot-why"
-          onClick={() => useCopilot.getState().askFor(`Why did the last run fail? The error was: ${run.error}`, "ask")}>
-          ✦ Ask the Copilot why
-        </button>
-      )}
+      <RunError />
       <Pauses workflowId={wf.id} onStop={builder ? () => void stopWaiting() : undefined} />
-      {Object.keys(run.output).length > 0 && !chat && (
-        <>
-          <h4>Streamed output</h4>
-          {Object.entries(run.output).map(([id, text]) => (
-            <p key={id} className="stream"><code>{wf.nodes.find((n) => n.id === id)?.name ?? id}</code> {text}</p>
-          ))}
-        </>
-      )}
+      {!chat && <StreamedOutput wf={wf} />}
       {run.finalOutput && !chat && (
         <>
           <h4>Output</h4>
@@ -156,6 +157,20 @@ export function RunPanel() {
       )}
       {builder && <SaveAsTest />}
     </div>
+  );
+}
+
+/** The text each step streams while it runs: the one part of the panel that changes with every token. */
+function StreamedOutput({ wf }: { wf: WF }) {
+  const output = useRun((s) => s.output);
+  if (Object.keys(output).length === 0) return null;
+  return (
+    <>
+      <h4>Streamed output</h4>
+      {Object.entries(output).map(([id, text]) => (
+        <p key={id} className="stream"><code>{wf.nodes.find((n) => n.id === id)?.name ?? id}</code> {text}</p>
+      ))}
+    </>
   );
 }
 
@@ -183,30 +198,29 @@ export function Pauses({ workflowId, onStop }: { workflowId: string; onStop?: ()
   });
 }
 
-function FormInput({ wf, disabled }: { wf: WF; disabled: boolean }) {
-  const initial = useMemo(() => sampleInput(wf), [wf]);
-  const [input, setInput] = useState(initial);
+/** The run's input: the workflow's input form, or (JSON) the whole input as text (run/InputForm.tsx, shared with a
+ * new schedule and a new test case); switching keeps what was typed, and so does leaving the tab. */
+function FormInput({ wf, disabled, json }: { wf: WF; disabled: boolean; json: boolean }) {
+  const files = useMemo(() => fileFields(wf), [wf]);
+  const form = useInputForm(wf, {
+    json, empty: files.length === 0 ? <p className="muted small">This workflow takes no input: press Run.</p> : <></>,
+  });
   const [cont, setCont] = useState(false);
   const [attached, setAttached] = useState<Record<string, FileRef[]>>({});
-  const files = useMemo(() => fileFields(wf), [wf]);
   const threadId = useRun((s) => s.threadId);
   const busy = useRun((s) => s.running || s.starting);
+  const invalid = !json && form.problem !== null;
   const start = () => {
-    let parsed: Record<string, unknown>;
-    try {
-      parsed = JSON.parse(input || "{}");
-    } catch {
+    if (form.input === null) {
       useRun.getState().apply({ type: "RUN_ERROR", message: "input is not valid JSON" });
       return;
     }
-    void startRun(withFiles(parsed, files, attached), { continueThread: cont });
+    if (invalid) return;
+    void startRun(withFiles(form.input, files, attached), { continueThread: cont });
   };
   return (
     <>
-      <label>
-        Input (JSON)
-        <textarea className="mono" rows={5} value={input} onChange={(e) => setInput(e.target.value)} aria-label="run input" />
-      </label>
+      {form.view}
       {files.map((f) => (
         <FilePicker key={f.name} label={f.name} accept={f.accept} multiple={f.multiple} disabled={disabled}
           value={attached[f.name] ?? []} upload={(file) => uploadProjectFile(file, f.accept)}
@@ -216,20 +230,30 @@ function FormInput({ wf, disabled }: { wf: WF; disabled: boolean }) {
         <input type="checkbox" checked={cont} disabled={!threadId} onChange={(e) => setCont(e.target.checked)} />
         continue thread <code>{threadId ?? "—"}</code>
       </label>
-      <button type="button" className="primary" onClick={start} disabled={disabled}>{busy ? "Running…" : "▶ Run"}</button>
+      <button type="button" className="primary" onClick={start} disabled={disabled || invalid}
+        title={invalid ? "Fix the fields marked in red first" : undefined}>{busy ? "Running…" : "▶ Run"}</button>
     </>
   );
 }
 
+/** The sample's message (a template's), offered as the first message of a new conversation. */
+function sampleMessage(wf: WF): string {
+  const messages = sampleOf(wf).messages;
+  return messages === undefined ? "" : String(toDraft({ name: "messages", kind: "message", primary: true }, messages));
+}
+
 export function ChatInput({ wf, disabled }: { wf: WF; disabled: boolean }) {
-  const run = useRun();
-  const [text, setText] = useState("");
+  const threadId = useRun((s) => s.threadId);
+  const runSeq = useRun((s) => s.runSeq);
+  const busy = useRun((s) => s.running || s.starting);
+  const running = useRun((s) => s.running);
+  const [text, setText] = useState(() => (threadId ? "" : sampleMessage(wf)));
   const thread = useQuery({
-    queryKey: ["thread", run.threadId, run.runSeq],
-    queryFn: () => apiFetch<{ values: { messages?: ChatMessage[] } }>(`/threads/${run.threadId}`),
-    enabled: Boolean(run.threadId),
+    queryKey: ["thread", threadId, runSeq],
+    queryFn: () => apiFetch<{ values: { messages?: ChatMessage[] } }>(`/threads/${threadId}`),
+    enabled: Boolean(threadId),
     // the same conversation refetched after a run: keep it on screen meanwhile
-    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === run.threadId ? keepPreviousData(prev) : undefined),
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === threadId ? keepPreviousData(prev) : undefined),
   });
   const messages = thread.data?.values.messages ?? [];
   const humans = messages.filter((m) => m.type === "human").length;
@@ -240,8 +264,14 @@ export function ChatInput({ wf, disabled }: { wf: WF; disabled: boolean }) {
     if (!text.trim()) return;
     const content = text.trim();
     setText("");
-    setSent({ text: content, humans: run.threadId ? humans : 0 });
+    setSent({ text: content, humans: threadId ? humans : 0 });
     void startRun({ messages: [{ role: "user", content }] }, { continueThread: true });
+  };
+  // during a run, a new conversation stops it first: it used to go on unseen, with no Stop left to press
+  const fresh = async () => {
+    if (busy && !(await cancelRun())) return; // not started yet, or it could not be stopped (the panel says why)
+    setSent(null);
+    useRun.getState().setThread(null);
   };
   return (
     <div className="chat" data-testid="chat">
@@ -249,15 +279,26 @@ export function ChatInput({ wf, disabled }: { wf: WF; disabled: boolean }) {
         {messages.length === 0 && !pending && <p className="muted">Send a message to start a conversation with “{wf.name}”.</p>}
         {messages.map((m, i) => <ChatBubble key={i} m={m} />)}
         {pending && <div className="bubble human" data-testid="chat-sent">{pending}</div>}
-        {run.running && Object.values(run.output).map((t, i) => <div key={`s${i}`} className="bubble ai streaming">{t}</div>)}
+        <StreamingBubbles />
       </div>
       <form className="row gap" onSubmit={(e) => { e.preventDefault(); send(); }}>
         <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Message…" aria-label="chat message" disabled={disabled} />
         <button type="submit" className="primary" disabled={disabled}>Send</button>
       </form>
-      <button type="button" className="link small" onClick={() => { setSent(null); useRun.getState().setThread(null); }}>New conversation</button>
+      <button type="button" className="link small" onClick={() => void fresh()} disabled={busy && !running}
+        title={busy ? "The run going on now is stopped first" : undefined}>
+        {busy ? "Stop and start a new conversation" : "New conversation"}
+      </button>
     </div>
   );
+}
+
+/** The replies being streamed: only they change with every token, not the message being typed. */
+function StreamingBubbles() {
+  const running = useRun((s) => s.running);
+  const output = useRun((s) => s.output);
+  if (!running) return null;
+  return Object.values(output).map((t, i) => <div key={`s${i}`} className="bubble ai streaming">{t}</div>);
 }
 
 function ChatBubble({ m }: { m: ChatMessage }) {

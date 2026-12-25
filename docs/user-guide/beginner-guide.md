@@ -24,10 +24,18 @@ for example look up an order, then write a reply based on what it found.
 | **Arrow** (grey) | Decides what runs next. Drag from the dot on the right of a block to the dot at the top-left of the next one. |
 | **AI model** | The AI “brain” (Claude, GPT, Gemini, a local model…). AI steps need one plugged into their *model* input. |
 | **Add-on** (dashed outline) | Something that plugs into a step instead of running on its own: an AI model, a tool, a limit, a safety check. It connects with a coloured, dashed line. |
-| **Data field** (channel) | The workflow's notepad: named boxes like `question` and `answer` that steps read and write. In text you write, insert one with `{{ state.question }}`. |
+| **Data field** | The workflow's notepad: named boxes like `question` and `answer` that steps read and write. In text you write, put one in with **Insert data**; it shows as a named pill. |
 | **Agent** | An AI that works in a loop: think, use a tool, look at the result, repeat until done. |
 | **Tool** | Something an agent can use, such as calling a web service or running a Python function. |
 | **Run** | Trying the workflow with some input, in the **Run** tab. |
+
+## Or let a wizard set up a whole job
+
+Want it to do one job for you, such as answering a support inbox or a report every morning? On the home page, under
+**Set up a job in a few questions**, pick the job and answer the questions: pick from lists, type a name or an
+address. It makes the workflow, what starts it, who hears when it fails and a test case. Press **Try the sample** to
+see it work, then **Go live: open the checklist**: the **Go live** list at the top of the **Publish** drawer says
+what is left, and each line has one button that does it or takes you there.
 
 ## Build your first workflow in 5 steps
 
@@ -35,22 +43,22 @@ Before you start, pick your AI model once (the *Set up your model* banner on Hom
 new AI model block uses it automatically.
 
 1. On the home page, type a name and press **Create empty**.
-2. Click empty canvas. In the panel on the right, press **+ Channel** twice and name the fields `question` and
+2. Click empty canvas. In the panel on the right, press **+ Data field** twice and name the fields `question` and
    `answer`.
 3. Click the dot on the right of **▶ Start** and choose **Ask AI**. The block is added and already connected.
-4. In the right panel, write the instructions, e.g. `Answer simply: {{ state.question }}`, and set
-   **Save the reply in** to `answer`.
+4. In the right panel, write the instructions, e.g. *Answer simply:*, then press **Insert data** and pick
+   `question`: it shows as a *question* pill under the text. Set **Save the reply in** to `answer`.
 5. Click the coloured square marked **model** on the Ask AI block and choose **AI model**. Then click the Ask AI
    block's right-hand dot and choose **Finish (END)**.
 
 The **Problems** list at the bottom now says *No problems — the workflow can run.* Open the **Run** tab, type
-`{"question": "What is an AI agent?"}` and press **▶ Run**. The block turns green and the answer appears.
+*What is an AI agent?* in the **question** box and press **▶ Run**. The block turns green and the answer appears.
 
 Want a person to check the answer before it is used? Click the arrow into Finish, press Delete, then click the
 Ask AI block's right-hand dot and choose **Ask for approval**; connect that to Finish and run again.
 
-Prefer to learn by doing with a checklist? On the home page, press **Start the guided build**: a card walks you
-through six steps and ticks each one off as you do it.
+Prefer to learn by doing with a checklist? On the home page, press **Start the guided build**: it opens a workflow
+that is ready to run, and a card walks you through four steps, ticking each one off as you do it.
 
 ## Try a model first: the Playground
 
@@ -93,8 +101,8 @@ Built something in Langflow, Flowise or n8n before? [Import it](switching.md).
 | *needs a ChatModel connected to its 'model' port* | The AI step has no AI model. | Click its **model** square and choose **AI model**. |
 | *no path from START to END* | A run could never finish. | Connect Start to your first step and your last step to Finish. |
 | *has no outgoing flow edge* | A dead end: nothing comes after this step. | Click its right-hand dot and choose the next step, or Finish. |
-| *refers to unknown state channel* | A step uses a data field that does not exist. | Click empty canvas and add the field with **+ Channel**, using the exact name. |
-| *template error* | A `{{ }}` is not closed. | Every `{{` needs a matching `}}`. |
+| *…which is not a data field of this workflow* | A step uses a data field that does not exist. | Click empty canvas and add the field with **+ Data field**, using the exact name. |
+| *template error* | Inserted data is not closed: a `{{` without its `}}`. | Delete the broken part and put the field in again with **Insert data**. |
 | The run says the API key is wrong | The AI provider refused your key. | Re-enter it in **Settings › Models**, or replace the secret in **Settings › Secrets**. |
 | The run says connection refused | The AI model's server could not be reached. | If you use Ollama or LM Studio, make sure it is running. |
 

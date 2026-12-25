@@ -11,9 +11,11 @@ import builtins
 import json
 import keyword
 import re
+import textwrap
 from typing import Any
 
 from agentcanvas import designs
+from agentcanvas.adapters.checked import python_only, require_valid
 from agentcanvas.adapters.langchain.codegen import doc_line, one_line
 from agentcanvas.ir.contract import output_names
 from agentcanvas.ir.models import Node, Resource, Workflow
@@ -22,9 +24,12 @@ from agentcanvas.sampling import without_sampling
 
 SDK_VERSION = "0.24.0"
 RUNTIME_IMPORT = "from agentcanvas.adapters.openai_agents import runtime as rt"
+# steps that act: every framework's flow hands them to its host, which runs one shared implementation
+# (adapters/langchain/actions.py) on the server and in exports
+ACTION_STEPS = ("action.http", "action.email", "action.message", "action.add_row", "action.read_rows")
 STEP_TYPES = {
     "core.set", "core.router", "core.join", "core.approval", "core.human_input", "core.script", "core.llm",
-    "core.agent", "knowledge.search", "core.decide",
+    "core.agent", "knowledge.search", "core.decide", *ACTION_STEPS,
 }  # fmt: skip
 RESOURCE_TYPES = {"model.chat", "tool.python", "mw.model_call_limit"}
 _TAKEN = {"rt", "Agent", "ModelSettings", "BaseModel", "Field", "Any", "Literal", "FLOW", "annotations"}
@@ -47,6 +52,12 @@ def _py(value: Any) -> str:
     if isinstance(value, dict):
         return "{" + ", ".join(f"{_py(k)}: {_py(v)}" for k, v in value.items()) + "}"
     return repr(value)
+
+
+def action_call(n: Node, state: str = ", state") -> str:
+    """The body of a step that acts: `run.action("action.email", {<its settings>}, state)`."""
+    settings = "".join(f"\n    {_py(k)}: {_py(v)}," for k, v in n.config.items() if v is not None)
+    return f"return await run.action({_py(n.type)}, {{{settings}\n}}{state})"
 
 
 def model_settings(m: Resource) -> dict[str, Any]:
@@ -75,7 +86,9 @@ class _Names:
         return name
 
 
-def generate(wf: Workflow) -> str:
+def generate(wf: Workflow, *, validated: bool = False) -> str:
+    if not validated:  # a workflow with errors is refused, not half-generated
+        require_valid(wf)
     names = _Names()
     fns = {n.id: names.take(n.name) for n in wf.nodes if n.type not in ("core.router", "core.join")}
     blocks: list[str] = []
@@ -164,6 +177,7 @@ def _step(wf: Workflow, n: Node, fn: str, names: _Names) -> tuple[str, str]:
         schema = f", schema={_py(c['response_schema'])}" if c.get("response_schema") else ""
         return head + f"    return run.ask(state, prompt={_lit(c['prompt'])}, output={_py(c['output'])}{schema})", ""
     if n.type == "core.script":
+        python_only(n, "the OpenAI Agents SDK")
         return head + f"    return await run.script({_py(c['import_path'])}, state)", ""
     if n.type == "knowledge.search":
         kw = [f"output={_py(c.get('output', 'passages'))}"]
@@ -176,6 +190,8 @@ def _step(wf: Workflow, n: Node, fn: str, names: _Names) -> tuple[str, str]:
             f"    return await run.search(\n        {_py(c['knowledge_base'])}, rt.render({_lit(query)}, state), "
             + ", ".join(kw) + ",\n    )"
         ), ""  # fmt: skip
+    if n.type in ACTION_STEPS:
+        return head + textwrap.indent(action_call(n), "    "), ""
     raise NotImplementedError(f"the OpenAI Agents SDK flow cannot run '{n.type}' blocks")
 
 

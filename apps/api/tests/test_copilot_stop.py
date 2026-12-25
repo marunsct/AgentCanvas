@@ -75,8 +75,7 @@ async def test_stop_ends_the_turn_on_the_server_and_keeps_what_was_said(app, api
     convo = (await api_client.get(f"/v1/workflows/{wf_id}/copilot")).json()
     assert [m["role"] for m in convo["messages"]] == ["user", "assistant"]
     assert convo["messages"][-1]["stopped"] is True
-    if engine == "deepagents":  # streamed text: what was said so far stays
-        assert convo["messages"][-1]["content"].startswith("Looking at it")
+    assert convo["messages"][-1]["content"].startswith("Looking at it")  # streamed: what was said so far stays
 
     # the lease is released: the next message is taken, and a second Stop finds nothing to stop
     again = await api_client.post(f"/v1/workflows/{wf_id}/copilot/stop")

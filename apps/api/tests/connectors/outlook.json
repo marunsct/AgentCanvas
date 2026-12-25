@@ -1,0 +1,411 @@
+{
+ "connector": "outlook",
+ "params": {
+  "tenant": "contoso.onmicrosoft.com"
+ },
+ "actions": [
+  {
+   "name": "who am I",
+   "action": "who_am_i",
+   "args": {},
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://graph.microsoft.com/v1.0/me",
+      "query": {
+       "$select": "id,displayName,mail,userPrincipalName"
+      }
+     },
+     "response": {
+      "status": 200,
+      "json": {
+       "@odata.context": "x",
+       "id": "u1",
+       "displayName": "Ana Silva",
+       "mail": "ana@contoso.com",
+       "userPrincipalName": "ana@contoso.com"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "displayName": "Ana Silva",
+    "mail": "ana@contoso.com"
+   }
+  },
+  {
+   "name": "the newest unread e-mails in the inbox",
+   "action": "list_emails",
+   "args": {
+    "unread_only": true,
+    "top": 5
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages",
+      "query": {
+       "$top": 5,
+       "$select": "id,subject,from,toRecipients,receivedDateTime,isRead,hasAttachments,bodyPreview,conversationId,webLink",
+       "$filter": "isRead eq false"
+      }
+     },
+     "response": {
+      "status": 200,
+      "json": {
+       "value": [
+        {
+         "id": "m1",
+         "subject": "Mail m1",
+         "receivedDateTime": "2026-12-24T09:00:00Z",
+         "isRead": false
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "items": [
+     {
+      "id": "m1",
+      "subject": "Mail m1"
+     }
+    ]
+   }
+  },
+  {
+   "name": "all e-mails of another folder",
+   "action": "list_emails",
+   "args": {
+    "folder": "archive"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://graph.microsoft.com/v1.0/me/mailFolders/archive/messages",
+      "query": {
+       "$top": 25,
+       "$select": "id,subject,from,toRecipients,receivedDateTime,isRead,hasAttachments,bodyPreview,conversationId,webLink"
+      }
+     },
+     "response": {
+      "status": 200,
+      "json": {
+       "value": []
+      }
+     }
+    }
+   ],
+   "expect": {
+    "items": []
+   }
+  },
+  {
+   "name": "a search's quotes cannot end Outlook's own",
+   "action": "search_emails",
+   "args": {
+    "query": "invoice \"Q4\" from:ana"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://graph.microsoft.com/v1.0/me/messages",
+      "query": {
+       "$search": "\"invoice Q4 from:ana\"",
+       "$top": 25,
+       "$select": "id,subject,from,toRecipients,receivedDateTime,isRead,hasAttachments,bodyPreview,conversationId,webLink"
+      }
+     },
+     "response": {
+      "status": 200,
+      "json": {
+       "value": [
+        {
+         "id": "m2",
+         "subject": "Mail m2",
+         "receivedDateTime": "2026-12-24T09:05:00Z",
+         "isRead": false
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "items": [
+     {
+      "id": "m2"
+     }
+    ]
+   }
+  },
+  {
+   "name": "read one e-mail as text; its id stays in its segment",
+   "action": "read_email",
+   "args": {
+    "message_id": "AAMk=+/x"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://graph.microsoft.com/v1.0/me/messages/AAMk=+/x",
+      "headers": {
+       "prefer": "outlook.body-content-type=\"text\""
+      },
+      "query": {
+       "$select": "id,subject,from,toRecipients,receivedDateTime,isRead,hasAttachments,bodyPreview,conversationId,webLink,ccRecipients,body"
+      }
+     },
+     "response": {
+      "status": 200,
+      "json": {
+       "id": "AAMk=+/x",
+       "subject": "Hi",
+       "body": {
+        "contentType": "text",
+        "content": "Hello"
+       },
+       "@odata.etag": "x"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "id": "AAMk=+/x",
+    "body": {
+     "content": "Hello"
+    }
+   }
+  },
+  {
+   "name": "a missing e-mail says so",
+   "action": "read_email",
+   "args": {
+    "message_id": "gone"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://graph.microsoft.com/v1.0/me/messages/gone"
+     },
+     "response": {
+      "status": 404,
+      "json": {
+       "error": {
+        "code": "ErrorItemNotFound",
+        "message": "The specified object was not found in the store."
+       }
+      }
+     }
+    }
+   ],
+   "error": "not found in the store"
+  },
+  {
+   "name": "send an e-mail to several people",
+   "action": "send_email",
+   "args": {
+    "to": [
+     "ana@example.com",
+     "bo@example.com"
+    ],
+    "cc": [
+     "cy@example.com"
+    ],
+    "subject": "Invoice 1042",
+    "body": "<p>Attached.</p>",
+    "html": true
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://graph.microsoft.com/v1.0/me/sendMail",
+      "json": {
+       "message": {
+        "subject": "Invoice 1042",
+        "body": {
+         "contentType": "HTML",
+         "content": "<p>Attached.</p>"
+        },
+        "toRecipients": [
+         {
+          "emailAddress": {
+           "address": "ana@example.com"
+          }
+         },
+         {
+          "emailAddress": {
+           "address": "bo@example.com"
+          }
+         }
+        ],
+        "ccRecipients": [
+         {
+          "emailAddress": {
+           "address": "cy@example.com"
+          }
+         }
+        ]
+       },
+       "saveToSentItems": true
+      }
+     },
+     "response": {
+      "status": 202
+     }
+    }
+   ],
+   "expect": {}
+  },
+  {
+   "name": "reply to the sender",
+   "action": "reply",
+   "args": {
+    "message_id": "m1",
+    "text": "Thanks, paid today."
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://graph.microsoft.com/v1.0/me/messages/m1/reply",
+      "json": {
+       "comment": "Thanks, paid today."
+      }
+     },
+     "response": {
+      "status": 202
+     }
+    }
+   ],
+   "expect": {}
+  },
+  {
+   "name": "mark an e-mail read",
+   "action": "mark_as_read",
+   "args": {
+    "message_id": "m1"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "PATCH",
+      "url": "https://graph.microsoft.com/v1.0/me/messages/m1",
+      "json": {
+       "isRead": true
+      }
+     },
+     "response": {
+      "status": 200,
+      "json": {
+       "id": "m1",
+       "isRead": true,
+       "subject": "x"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "id": "m1",
+    "isRead": true
+   }
+  }
+ ],
+ "triggers": [
+  {
+   "name": "the first poll reads the newest e-mails; later ones those received since the cursor",
+   "trigger": "new_email",
+   "inputs": {},
+   "polls": [
+    {
+     "cursor": null,
+     "exchanges": [
+      {
+       "request": {
+        "method": "GET",
+        "url": "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages",
+        "query": {
+         "$orderby": "receivedDateTime desc",
+         "$top": 50,
+         "$select": "id,subject,from,toRecipients,receivedDateTime,isRead,hasAttachments,bodyPreview,conversationId,webLink"
+        }
+       },
+       "response": {
+        "status": 200,
+        "json": {
+         "value": [
+          {
+           "id": "m2",
+           "subject": "Mail m2",
+           "receivedDateTime": "2026-12-24T09:05:00Z",
+           "isRead": false
+          },
+          {
+           "id": "m1",
+           "subject": "Mail m1",
+           "receivedDateTime": "2026-12-24T09:00:00Z",
+           "isRead": false
+          }
+         ]
+        }
+       }
+      }
+     ],
+     "ids": [
+      "m1",
+      "m2"
+     ],
+     "next_cursor": "2026-12-24T09:05:00Z"
+    },
+    {
+     "cursor": "2026-12-24T09:05:00Z",
+     "exchanges": [
+      {
+       "request": {
+        "method": "GET",
+        "url": "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages",
+        "query": {
+         "$filter": "receivedDateTime ge 2026-12-24T09:05:00Z",
+         "$orderby": "receivedDateTime asc",
+         "$top": 50,
+         "$select": "id,subject,from,toRecipients,receivedDateTime,isRead,hasAttachments,bodyPreview,conversationId,webLink"
+        }
+       },
+       "response": {
+        "status": 200,
+        "json": {
+         "value": [
+          {
+           "id": "m2",
+           "subject": "Mail m2",
+           "receivedDateTime": "2026-12-24T09:05:00Z",
+           "isRead": false
+          },
+          {
+           "id": "m3",
+           "subject": "Mail m3",
+           "receivedDateTime": "2026-12-24T09:07:00Z",
+           "isRead": false
+          }
+         ]
+        }
+       }
+      }
+     ],
+     "ids": [
+      "m3"
+     ],
+     "next_cursor": "2026-12-24T09:07:00Z"
+    }
+   ]
+  }
+ ]
+}

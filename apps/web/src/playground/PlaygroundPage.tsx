@@ -5,10 +5,13 @@ import { Link, useNavigate } from "react-router";
 import { apiFetch } from "../api/client";
 import { postStream } from "../run/sse";
 import { Markdown } from "../ui/Markdown";
-import { PROJECT_ID, useModels, useSetup, useWorkspaceCatalog } from "../api/queries";
+import { PROJECT_ID, useModelHealth, useModels, useSetup, useWorkspaceCatalog } from "../api/queries";
+import { ModelPicker } from "../ui/ModelPicker";
+import { ModelStatus } from "../ui/ModelStatus";
 import { PageHeader } from "../ui/PageHeader";
 import { type Me, useMe } from "../api/session";
 import { takesTemperature } from "./playground";
+import { ErrorWithHelp } from "../run/RunError";
 
 interface ToolCall { name: string; args: Record<string, unknown>; result: string }
 interface Turn { role: "user" | "assistant"; content: string; tools?: ToolCall[] }
@@ -32,6 +35,7 @@ export function PlaygroundPage() {
   const qc = useQueryClient();
   const defaultModel = setup.data?.default_model?.model ?? "";
   const [model, setModel] = useState("");  // "" = the project's default model
+  const health = useModelHealth(model || null, Boolean(model || defaultModel)); // can it answer, before chatting
   const [system, setSystem] = useState("You are a helpful assistant.");
   const key = keyFor(useMe((st) => st.me));
   const [turns, setTurns] = useState<Turn[]>(() => remembered(key));
@@ -108,10 +112,9 @@ export function PlaygroundPage() {
       <div className="playground-grid">
         <section className="stack">
           <label htmlFor="pg-model">Model</label>
-          <select id="pg-model" value={model} onChange={(e) => setModel(e.target.value)}>
-            <option value="">{defaultModel ? `Project default (${defaultModel})` : "Project default (not set yet)"}</option>
-            {(models.data ?? []).map((m) => <option key={m.id} value={m.id}>{m.label} ({m.id})</option>)}
-          </select>
+          <ModelPicker id="pg-model" label="Model" value={model} onChange={setModel}
+            project={defaultModel ? `Project default (${defaultModel})` : "Project default (not set yet)"} />
+          <ModelStatus health={health.data} />
           {!defaultModel && !model && setup.data && (
             <p className="small muted">No default model yet: <Link to="/settings/models">choose one</Link> or pick a model above.</p>
           )}
@@ -151,7 +154,7 @@ export function PlaygroundPage() {
               ? <div className="bubble ai">{liveTools.length > 0 && <ToolCalls calls={liveTools} />}<div className="streaming"><Markdown text={live} /></div></div>
               : <div className="bubble ai" aria-label="Writing an answer">{liveTools.length > 0 && <ToolCalls calls={liveTools} />}…</div>)}
           </div>
-          {send.error && <p className="error-text" role="alert">{(send.error as Error).message}</p>}
+          {send.error && <ErrorWithHelp error={send.error} />}
           <form className="row gap" onSubmit={(e) => { e.preventDefault(); submit(); }}>
             <label htmlFor="pg-input" className="visually-hidden">Your message</label>
             <input id="pg-input" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Ask something…" />

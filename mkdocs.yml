@@ -12,7 +12,9 @@ markdown_extensions:
   [tables, admonition, toc, attr_list, pymdownx.superfences, pymdownx.details, {pymdownx.tabbed: {alternate_style: true}}]
 not_in_nav: |
   /developer/spec/adapters/*
+  /developer/scale-results/2*
   /developer/build-guide/reference/**
+  /user-guide/api-reference/*
 validation:
   links:
     not_found: info
@@ -35,31 +37,97 @@ nav:
           - Choosing a framework: user-guide/frameworks.md
           - AI Copilot: user-guide/copilot.md
           - Block reference: user-guide/widgets.md
+          - "Steps that act: e-mail, messages, rows, web requests": user-guide/actions.md
           - Running and debugging: user-guide/run-and-debug.md
           - Workspace, secrets and events: user-guide/workspace.md
+          - Saved prompts: user-guide/prompts.md
           - Knowledge: user-guide/knowledge.md
           - Memory: user-guide/memory.md
           - Evaluation Studio: user-guide/evaluation.md
       - Ship:
           - Publish and integrate: user-guide/publish.md
+          - Apps for your colleagues: user-guide/apps.md
+          - "Talk to a deployment from Slack or Teams": user-guide/channels.md
           - Connect to other agents and tools: user-guide/agents-and-connectors.md
+          - Business connectors:
+              - Overview: user-guide/connectors/index.md
+              - Airtable: user-guide/connectors/airtable.md
+              - Asana: user-guide/connectors/asana.md
+              - Confluence: user-guide/connectors/confluence.md
+              - Excel (Microsoft 365): user-guide/connectors/excel.md
+              - GitHub: user-guide/connectors/github.md
+              - Gmail: user-guide/connectors/gmail.md
+              - Google Calendar: user-guide/connectors/google_calendar.md
+              - Google Drive: user-guide/connectors/google_drive.md
+              - Google Sheets: user-guide/connectors/google_sheets.md
+              - HubSpot: user-guide/connectors/hubspot.md
+              - Jira Cloud: user-guide/connectors/jira.md
+              - Linear: user-guide/connectors/linear.md
+              - Microsoft Teams: user-guide/connectors/microsoft_teams.md
+              - Notion: user-guide/connectors/notion.md
+              - Outlook mail: user-guide/connectors/outlook.md
+              - Salesforce: user-guide/connectors/salesforce.md
+              - ServiceNow: user-guide/connectors/servicenow.md
+              - SharePoint and OneDrive: user-guide/connectors/sharepoint.md
+              - Slack: user-guide/connectors/slack.md
+              - Stripe: user-guide/connectors/stripe.md
+              - Twilio: user-guide/connectors/twilio.md
+              - Zendesk: user-guide/connectors/zendesk.md
           - Export and deploy: user-guide/export.md
-          - API reference: user-guide/api.md
+          - Projects as code: user-guide/projects-as-code.md
+          - Command line: user-guide/cli.md
+          - CI recipes: user-guide/ci.md
+          - API:
+              - API conventions: user-guide/api.md
+              - Client libraries: user-guide/clients.md
+              - Cookbook: user-guide/cookbook.md
+              - Event webhooks: user-guide/events.md
+              - Every endpoint: user-guide/api-reference/index.md
       - Settings and administration:
           - Settings and moving around: user-guide/settings.md
           - Organisations, roles and policies: user-guide/accounts.md
           - Security, privacy and compliance: user-guide/security.md
+          - High-risk AI systems and the AI Act: user-guide/ai-act.md
           - Licensing: user-guide/licensing.md
+          - Editions and support: user-guide/editions.md
+          - Evaluate AgentCanvas: user-guide/evaluate.md
+          - How AgentCanvas compares: user-guide/compare.md
       - Operate a server:
           - Deploy and operate: user-guide/deploy.md
           - Operations reference: user-guide/operations.md
+          - Reference architectures: user-guide/reference-architectures.md
+          - Sizing: user-guide/sizing.md
+          - Service level objectives: user-guide/slo.md
+          - Backups and disaster recovery: user-guide/disaster-recovery.md
+          - Running the service for many organisations: user-guide/operator.md
           - Server settings: user-guide/server-settings.md
+          - Releases and verifying them: user-guide/releases.md
+          - Upgrade notes: user-guide/upgrade-notes/index.md
+          - Support policy: user-guide/support-policy.md
       - FAQ: user-guide/faq.md
+  - Trust pack:
+      - Overview: trust/index.md
+      - Shared responsibility: trust/shared-responsibility.md
+      - Hardening checklist: trust/hardening.md
+      - SOC 2 mapping: trust/soc2.md
+      - ISO/IEC 27001 mapping: trust/iso27001.md
+      - ISO/IEC 42001 mapping: trust/iso42001.md
+      - HIPAA Security Rule mapping: trust/hipaa.md
+      - Security questionnaire (CAIQ-lite): trust/caiq-lite.md
+      - Cryptography and FIPS 140: trust/crypto.md
+      - Penetration test readiness: trust/pen-test.md
+      - "Template: business associate agreement": trust/templates/baa.md
+      - "Template: sub-processors": trust/templates/sub-processors.md
   - Developer:
       - Start here: developer/README.md
       - Handover: developer/handover.md
       - Status and roadmap (hardening.md): developer/hardening.md
       - Decisions log: developer/decisions.md
+      - Owner checklist (2026-12-24): developer/owner-items-2026-12-24.md
+      - Scale results: developer/scale-results/README.md
+      - Pack and gallery format: developer/gallery-format.md
+      - Writing a business connector: developer/connector-authoring.md
+      - Languages (i18n): developer/i18n.md
       - Build guide:
           - Overview: developer/build-guide/README.md
           - Concepts primer: developer/build-guide/00-concepts-primer.md

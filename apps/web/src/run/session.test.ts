@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { normalize } from "../ir/model";
 import type { RunEvent } from "./events";
 
@@ -8,14 +8,18 @@ vi.mock("./sse", () => ({
   postStream: vi.fn(async (_path: string, _body: unknown, onEvent: (e: RunEvent) => void) => {
     for (const e of events) onEvent(e);
   }),
+  getStream: vi.fn(async () => {}),
 }));
+const apiFetch = vi.hoisted(() => vi.fn(async (_path: string, _init?: object): Promise<unknown> => { throw new TypeError("Failed to fetch"); }));
+vi.mock("../api/client", async (original) => ({ ...(await original<typeof import("../api/client")>()), apiFetch }));
 vi.stubGlobal("requestAnimationFrame", (fn: () => void) => setTimeout(fn, 0) as unknown as number);
 vi.stubGlobal("cancelAnimationFrame", (id: number) => clearTimeout(id));
 
-const { continueRun, forkRun, resumeRun, startRun } = await import("./session");
+const { cancelRun, continueRun, forkRun, resumeRun, showOutcome, startRun } = await import("./session");
+const { ApiError } = await import("../api/client");
 const { useRun } = await import("./runStore");
 const { useEditor } = await import("../editor/store");
-const { postStream } = await import("./sse");
+const { getStream, postStream } = await import("./sse");
 
 describe("run stream (W-2)", () => {
   beforeEach(() => useRun.setState({ threadId: "t1", running: false, error: null }));
@@ -125,5 +129,122 @@ describe("approve, continue and fork", () => {
       expect(postStream).toHaveBeenCalledTimes(1);
       expect(useRun.getState().starting).toBe(false);
     }
+  });
+});
+
+describe("a dropped run stream", () => {
+  const started: RunEvent = { type: "RUN_STARTED", runId: "run_1", threadId: "t1", workflowId: "wf_1", seq: 1 };
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    useRun.setState({ threadId: "t1", running: false, starting: false, error: null, finalOutput: null });
+    vi.mocked(getStream).mockReset();
+    apiFetch.mockReset();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("is followed again from the last event it delivered", async () => {
+    events = [started, { type: "STEP_STARTED", stepName: "a", canvas_node_id: "n1", seq: 2 }]; // then the connection drops
+    vi.mocked(getStream).mockImplementationOnce(async (_path, onEvent) => {
+      expect(useRun.getState()).toMatchObject({ running: true, reconnecting: true });
+      (onEvent as (e: RunEvent) => void)({ type: "RUN_FINISHED", threadId: "t1", outcome: "success", output: { answer: 42 }, seq: 3 });
+    });
+    const done = continueRun();
+    await vi.runAllTimersAsync();
+    await done;
+    expect(getStream).toHaveBeenCalledWith("/runs/run_1/events?after=2", expect.any(Function), expect.any(AbortSignal));
+    expect(useRun.getState()).toMatchObject({ running: false, reconnecting: false, error: null, finalOutput: { answer: 42 } });
+  });
+
+  it("on another server, asks how the run went until it has ended", async () => {
+    events = [started];
+    vi.mocked(getStream).mockRejectedValueOnce(new ApiError(404, { detail: "run 'run_1' is running on another server" }));
+    const status = ["running", "success"];
+    apiFetch.mockImplementation(async (path: string) => {
+      if (path === "/runs/run_1") return { id: "run_1", status: status.shift(), tokens_in: 3, tokens_out: 4, cost_usd: 0 };
+      if (path === "/threads/t1") return { values: { answer: "done", question: "q" }, interrupts: [] };
+      throw new Error(path);
+    });
+    useEditor.setState({ wf: normalize({ id: "wf_1", name: "w", state: { channels: [{ name: "question", io: "in" }, { name: "answer", io: "out" }] } }) });
+    const done = continueRun();
+    await vi.runAllTimersAsync();
+    await done;
+    expect(useRun.getState()).toMatchObject({ running: false, error: null, finalOutput: { answer: "done" } });
+    expect(useRun.getState().usage).toMatchObject({ input_tokens: 3, output_tokens: 4 });
+  });
+
+  it("lets go of a run that reads \"running\" for a quarter of an hour", async () => {
+    events = [started];
+    vi.mocked(getStream).mockRejectedValueOnce(new ApiError(404, { detail: "running on another server" }));
+    apiFetch.mockImplementation(async () => ({ id: "run_1", status: "running" })); // its server stopped: never ends
+    const done = continueRun();
+    await vi.runAllTimersAsync();
+    await done;
+    expect(useRun.getState()).toMatchObject({ running: false, reconnecting: false });
+    expect(useRun.getState().error).toMatch(/Connection lost/);
+  });
+
+  it("gives up after about two minutes and says so", async () => {
+    events = [started];
+    vi.mocked(getStream).mockRejectedValue(new TypeError("Failed to fetch"));
+    const done = continueRun();
+    await vi.runAllTimersAsync();
+    await done;
+    expect(getStream).toHaveBeenCalledTimes(10);
+    expect(useRun.getState()).toMatchObject({ running: false, reconnecting: false });
+    expect(useRun.getState().error).toMatch(/Connection lost/);
+  });
+});
+
+describe("a run that cannot be started", () => {
+  it("says the API cannot be reached, not \"TypeError: Failed to fetch\"", async () => {
+    useRun.setState({ threadId: "t1", running: false, starting: false, error: null });
+    vi.mocked(postStream).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await continueRun();
+    expect(useRun.getState().error).toBe("the API cannot be reached — is the server running?");
+  });
+});
+
+describe("Stop", () => {
+  it("shows Stopping… until the run has ended, and says why it could not stop", async () => {
+    useRun.setState({ runId: "run_1", running: true, stopping: false, warnings: [] });
+    apiFetch.mockResolvedValueOnce({ cancelled: true });
+    expect(await cancelRun()).toBe(true);
+    expect(useRun.getState().stopping).toBe(true);
+    useRun.getState().apply({ type: "RUN_ERROR", message: "Stopped" });
+    expect(useRun.getState().stopping).toBe(false);
+
+    useRun.setState({ running: true });
+    apiFetch.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    expect(await cancelRun()).toBe(false);
+    expect(useRun.getState()).toMatchObject({ stopping: false });
+    expect(useRun.getState().warnings.at(-1)).toMatch(/Could not stop the run: the API cannot be reached/);
+  });
+});
+
+describe("opening a conversation from Runs or History", () => {
+  beforeEach(() => { apiFetch.mockReset(); useRun.setState({ running: false, starting: false }); });
+
+  it("shows why its last run failed", async () => {
+    apiFetch.mockImplementation(async (path: string) => path === "/threads/t9/runs"
+      ? [{ id: "run_a", status: "success" }, { id: "run_b", status: "error", error: "AnthropicConnectionError: Connection error." }]
+      : {});
+    useRun.getState().setThread("t9"); // what the editor does for ?thread=, and a History row
+    await vi.waitFor(() => expect(useRun.getState().error).toBe("AnthropicConnectionError: Connection error."));
+    expect(useRun.getState().runId).toBe("run_b");
+  });
+
+  it("shows the decisions a waiting run asks for", async () => {
+    const pause = { id: "int_1", kind: "approval", canvas_node_id: "n1", payload: {} };
+    apiFetch.mockImplementation(async (path: string) => path === "/threads/t8/runs" ? [{ id: "run_c", status: "interrupted" }] : { interrupts: [pause] });
+    useRun.setState({ threadId: "t8", error: null, interrupts: [] });
+    await showOutcome("t8");
+    expect(useRun.getState()).toMatchObject({ error: null, interrupts: [pause], runId: "run_c" });
+  });
+
+  it("shows nothing when another one was opened meanwhile", async () => {
+    apiFetch.mockResolvedValue([{ id: "run_b", status: "error", error: "boom" }]);
+    useRun.setState({ threadId: "other", error: null });
+    await showOutcome("t9");
+    expect(useRun.getState().error).toBeNull();
   });
 });

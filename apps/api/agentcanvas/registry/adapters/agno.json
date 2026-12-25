@@ -4,7 +4,8 @@
   "framework": "agno 3.1.12",
   "version": "0.1.0",
   "tier": "T2",
-  "description": "The workflow becomes an Agno flow: an async function for each block, Agno Agents (OpenAILike models, tools, output_schema for typed answers) for the AI blocks, and a FLOW that AgentCanvas's flow engine runs as the canvas draws it. Any catalog model works, and tool calls can wait for a person's confirmation (Agno's requires_confirmation). Runs need Agno installed on the server (`make framework FW=agno`); designing and exporting do not. No saved history, state editing or breakpoints; a paused run lives in memory.",
+  "orchestration": "agentcanvas",
+  "description": "Native Agno agents; AgentCanvas's own flow engine runs the steps between them, here and in exports (it ships inside the exported project). The workflow becomes an Agno flow: an async function for each block, Agno Agents (OpenAILike models, tools, output_schema for typed answers) for the AI blocks, and a FLOW that AgentCanvas's flow engine runs as the canvas draws it. Any catalog model works, and tool calls can wait for a person's confirmation (Agno's requires_confirmation). Runs need Agno installed on the server (`make framework FW=agno`); designing and exporting do not. No saved history, state editing or breakpoints; a paused run lives in memory.",
   "languages": [
     "python"
   ],
@@ -24,6 +25,11 @@
     "mw.model_call_limit": "emulated",
     "core.decide": "emulated",
     "core.wait": "unsupported",
+    "action.http": "emulated",
+    "action.email": "emulated",
+    "action.message": "emulated",
+    "action.read_rows": "emulated",
+    "action.add_row": "emulated",
     "*": "unsupported"
   },
   "notes": {
@@ -33,11 +39,18 @@
     "core.join": "the flow engine waits for every branch before the block runs",
     "core.approval": "the run pauses and is saved as JSON; it continues from that step when a person answers",
     "core.human_input": "the run pauses and asks again when an answer does not fit",
-    "core.script": "your workspace function is called from the flow",
-    "knowledge.search": "the flow searches the knowledge base; exports search its file with the built-in embedder",
+    "core.script": "your workspace function is called from the flow; JavaScript code steps do not carry over (LangGraph and Mastra take them)",
+    "knowledge.search": "the flow searches the knowledge base; exports search its file with the built-in embedder; its metadata filter and the reranker apply on LangGraph only",
     "core.llm": "an Agno Agent with the block's model, asked once with agent.arun",
     "core.agent": "an Agno Agent (instructions, model, tools, output_schema); tools named in 'Ask before using' use @tool(requires_confirmation=True): the run pauses, its RunOutput is saved, and acontinue_run goes on once a person confirms, edits or rejects each call",
     "mw.model_call_limit": "the runtime counts the agent's model calls in one turn (Agno's own tool_call_limit counts tool calls): past the limit the agent stops with a note, or the run fails when the block says so",
-    "core.decide": "the step asks its model once (an \"Ask AI\" call) to pick a path and say how sure it is, saves {choice, confidence, reason}, and the flow engine follows the choice (the default path when there is none or it is below the minimum confidence)"
+    "core.decide": "the step asks its model once (an \"Ask AI\" call) to pick a path and say how sure it is, saves {choice, confidence, reason}, and the flow engine follows the choice (the default path when there is none or it is below the minimum confidence)",
+    "connector.app": "business app blocks run on LangGraph flows: run this workflow on LangGraph (Framework in the workflow settings); an Agent block designed for this framework there can still use the app's actions",
+    "connector.action": "business app steps run on LangGraph flows: run this workflow on LangGraph (Framework in the workflow settings)",
+    "action.http": "the step runs on the AgentCanvas server with the same code as on LangGraph (preview in tests, at most once, limits, stop button, audit); an export ships that code and takes its connections from its environment",
+    "action.email": "the step runs on the AgentCanvas server with the same code as on LangGraph (preview in tests, at most once, limits, stop button, audit); an export ships that code and takes its connections from its environment",
+    "action.message": "the step runs on the AgentCanvas server with the same code as on LangGraph (preview in tests, at most once, limits, stop button, audit); an export ships that code and takes its connections from its environment",
+    "action.read_rows": "the step runs on the AgentCanvas server with the same code as on LangGraph; an export has no project table: it reads the CSV file its Add row steps write, or one you put there (AGENTCANVAS_TABLES_DIR)",
+    "action.add_row": "the step runs on the AgentCanvas server with the same code as on LangGraph (preview in tests, at most once, limits, stop button, audit); an export has no project table: it adds the row to a CSV file on its own disk (AGENTCANVAS_TABLES_DIR)"
   }
 }

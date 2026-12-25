@@ -42,13 +42,14 @@ from sqlalchemy.orm.attributes import set_committed_value
 
 from agentcanvas import knowledge_search as ks
 from agentcanvas import observability
-from agentcanvas.db.models import KnowledgeBase, KnowledgeChunk, KnowledgeDocument
+from agentcanvas.db.models import KnowledgeBase, KnowledgeChunk, KnowledgeDocument, KnowledgeMiss, KnowledgeSource, Run
 from agentcanvas.db.repositories import ScopeRepo
 from agentcanvas.errors import Conflict, InvalidInput, NotFound
 from agentcanvas.ids import new_id
 from agentcanvas.log import get_logger
-from agentcanvas.security.addresses import is_public
-from agentcanvas.services import ocr, offboarding
+from agentcanvas.security.addresses import answering, is_public
+from agentcanvas.services import knowledge_acl, knowledge_rerank, ocr, offboarding
+from agentcanvas.services.knowledge_rerank import Complete, RerankSpec
 
 log = get_logger(__name__)
 
@@ -277,7 +278,7 @@ async def public_address(host: str, port: int) -> str:
     for a in addresses:
         if not is_public(a):  # NAT64 and other IPv6 forms of a private IPv4 address too (RT-15)
             raise InvalidInput(f"'{host}' resolves to a private or internal address; only public pages can be added")
-    return addresses[0]
+    return await answering(addresses, port)
 
 
 async def _get(url: str, transport: Any = None) -> tuple[str, str, str | None, bytes]:
@@ -407,9 +408,9 @@ def unpack(data: bytes | None) -> list[float] | None:
     return a.tolist()
 
 
-def nearest_sql(dims: int) -> str:
+def nearest_sql(dims: int, docs: bool = False) -> str:
     """The query for the chunks of a knowledge base nearest to `:q` (cosine): its expression is the one the HNSW
-    index of `dims` dimensions is built on, so Postgres can use it."""
+    index of `dims` dimensions is built on, so Postgres can use it. `docs`: only the documents in `:docs`."""
     kind = ANN_INDEXES.get(dims)
     column, q = (
         (f"CAST(embedding AS {kind}({dims}))", f"CAST(:q AS {kind}({dims}))")
@@ -418,7 +419,7 @@ def nearest_sql(dims: int) -> str:
     )
     return (
         f"SELECT id, 1 - ({column} <=> {q}) AS score FROM knowledge_chunk WHERE kb_id = :kb AND dims = {int(dims)} "
-        f"ORDER BY {column} <=> {q} LIMIT :k"
+        f"{'AND doc_id = ANY(:docs) ' if docs else ''}ORDER BY {column} <=> {q} LIMIT :k"
     )
 
 
@@ -431,6 +432,8 @@ def literal(vector: Sequence[float]) -> str:
 _INDEX: OrderedDict[str, tuple[int, ks.Index, int]] = OrderedDict()  # kb id -> (version, index, its size in bytes)
 _PGVECTOR: dict[str, tuple[int, ...] | None] = {}  # database -> pgvector's version, when the chunks are searched there
 _COMPARABLE: OrderedDict[tuple[str, int, int], bool] = OrderedDict()  # (kb id, version, dims) -> one model's vectors
+# (kb id, version) -> {document id: (its metadata, who may read it)}: what a search's document filter reads (COMP-8)
+_ACCESS: OrderedDict[tuple[str, int], dict[str, tuple[Any, Any]]] = OrderedDict()
 _INSERT = text(
     "INSERT INTO knowledge_chunk (id, kb_id, doc_id, ordinal, text, page, heading, dims, embedding, tsv) VALUES "
     "(:id, :kb_id, :doc_id, :ordinal, :text, :page, :heading, :dims, CAST(:embedding AS vector), "
@@ -438,8 +441,15 @@ _INSERT = text(
 )
 
 
+MAX_META_BYTES = 8 * 1024  # a document's metadata, as JSON
+MAX_MISS_CHARS = 500  # of an unanswered question
+MAX_MISSES_READ = 5000  # rows an unanswered-questions report groups
+
+
 def forget(kb_id: str) -> None:
     _INDEX.pop(kb_id, None)
+    for key in [k for k in _ACCESS if k[0] == kb_id]:
+        _ACCESS.pop(key, None)
 
 
 class KnowledgeService:
@@ -519,7 +529,7 @@ class KnowledgeService:
         ):
             raise Conflict(f"this project already has a knowledge base named '{name}'")
         embedding = embedding or Embedding()
-        self._embedder(embedding.model_dump(exclude_none=True), project_id)  # an unknown model fails now
+        self.embedder_for(embedding.model_dump(exclude_none=True), project_id)  # an unknown model fails now
         kb = KnowledgeBase(
             id=new_id("kb"), project_id=project_id, name=name, description=description,
             embedding=embedding.model_dump(exclude_none=True), chunking=(chunking or Chunking()).model_dump(),
@@ -537,8 +547,10 @@ class KnowledgeService:
         description: str | None = None,
         embedding: Embedding | None = None,
         chunking: Chunking | None = None,
+        rerank: RerankSpec | Literal[False] | None = False,
     ) -> KnowledgeBase:
-        """Rename or reconfigure; a new embedding model or chunking marks it stale until it is reindexed."""
+        """Rename or reconfigure; a new embedding model or chunking marks it stale until it is reindexed. `rerank`:
+        the reranker its searches use (None: none; False, the default: leave it)."""
         kb = await self.get(kb_id)
         if name is not None and name != kb.name:
             if not ks.NAME.match(name):
@@ -551,10 +563,12 @@ class KnowledgeService:
         if description is not None:
             kb.description = description
         if embedding is not None and embedding.model_dump(exclude_none=True) != kb.embedding:
-            self._embedder(embedding.model_dump(exclude_none=True), kb.project_id)
+            self.embedder_for(embedding.model_dump(exclude_none=True), kb.project_id)
             kb.embedding, kb.stale = embedding.model_dump(exclude_none=True), True
         if chunking is not None and chunking.model_dump() != kb.chunking:
             kb.chunking, kb.stale = chunking.model_dump(), True
+        if rerank is not False:
+            kb.rerank = rerank.model_dump(exclude_none=True) if rerank is not None else None
         await self._touch(kb)
         return kb
 
@@ -562,6 +576,7 @@ class KnowledgeService:
         kb = await self.get(kb_id)
         await self.s.execute(delete(KnowledgeChunk).where(KnowledgeChunk.kb_id == kb_id))
         await self.s.execute(delete(KnowledgeDocument).where(KnowledgeDocument.kb_id == kb_id))
+        await self.s.execute(delete(KnowledgeSource).where(KnowledgeSource.kb_id == kb_id))
         await self.s.delete(kb)
         await self.s.commit()
         forget(kb_id)
@@ -656,6 +671,17 @@ class KnowledgeService:
         kb.recrawl = cfg or None
         await self.s.commit()
         return kb
+
+    async def follow_sitemaps(self, kb_id: str, urls: Sequence[str]) -> None:
+        """Follow exactly these sitemaps (projects as code). Nothing is fetched: the next re-crawl adds the pages of a
+        new one. The pages of one no longer followed stay, as pages added by hand do."""
+        kb = await self.get(kb_id)
+        cfg = dict(kb.recrawl or {})
+        was = cfg.pop("sitemaps", None) or {}
+        if urls:
+            cfg["sitemaps"] = {u: was.get(u) or {} for u in urls}
+        kb.recrawl = cfg or None
+        await self.s.commit()
 
     async def add_sitemap(
         self, kb_id: str, url: str, user_id: str | None = None, transport: Any = None
@@ -794,9 +820,15 @@ class KnowledgeService:
         url: str | None = None,
         user_id: str | None = None,
         commit: bool = True,
+        source_id: str | None = None,
+        external_id: str | None = None,
+        external_rev: str | None = None,
+        acl: list[str] | None = None,
     ) -> KnowledgeDocument:
         """Add a document: keep its text, chunk and embed it. The same text twice is refused. `commit=False` leaves
-        the commit (and the version bump) to the caller, which adds more in the same transaction."""
+        the commit (and the version bump) to the caller, which adds more in the same transaction. A synced document
+        names its source and the item's id and revision there (`services/knowledge_sync.py`), and who may read it
+        there when its source mirrors permissions (`acl`, `services/knowledge_acl.py`)."""
         seen = await self.get(kb_id)
         settings = (dict(seen.chunking or {}), dict(seen.embedding or {}))
         text = text.replace("\x00", "").strip()
@@ -809,7 +841,8 @@ class KnowledgeService:
         digest = hashlib.sha256(text.encode()).hexdigest()
         doc = KnowledgeDocument(
             id=new_id("kdoc"), kb_id=kb_id, name=(name or title)[:300], source=kind, url=url, content=text,
-            sha256=digest, created_by=user_id,
+            sha256=digest, created_by=user_id, source_id=source_id, external_id=external_id, external_rev=external_rev,
+            acl=acl,
         )  # fmt: skip
         title = self._title(doc)[:300]  # the title search shows and cites, so the vectors match what is shown
         pieces = await asyncio.to_thread(self._chunks, seen, text, title)
@@ -835,25 +868,75 @@ class KnowledgeService:
             await self.s.flush()  # the next document's duplicate and size checks see this one
         return doc
 
-    async def remove(self, kb_id: str, doc_id: str) -> None:
+    async def remove(self, kb_id: str, doc_id: str, *, synced: bool = False) -> None:
+        """Remove a document. One a source keeps in step is removed by its sync only (`synced`): removed by hand, the
+        next sync would add it back."""
         kb = await self.get(kb_id)
         doc = await self.document(kb_id, doc_id)
+        if doc.source_id is not None and not synced:
+            raise Conflict(
+                f"'{doc.name}' is kept in step with one of this knowledge base's sources: remove it there (the next "
+                "sync removes it here), or remove the source"
+            )
         await self.s.execute(delete(KnowledgeChunk).where(KnowledgeChunk.doc_id == doc_id))
         await self.s.delete(doc)
         await self._touch(kb)
 
-    async def chunks(self, kb_id: str, doc_id: str, limit: int = 200) -> list[KnowledgeChunk]:
-        await self.document(kb_id, doc_id)
-        return list(
-            (
-                await self.s.scalars(
-                    select(KnowledgeChunk)
-                    .where(KnowledgeChunk.doc_id == doc_id)
-                    .order_by(KnowledgeChunk.ordinal)
-                    .limit(limit)
+    async def set_meta(self, kb_id: str, doc_id: str, meta: dict[str, Any] | None) -> KnowledgeDocument:
+        """Set a document's metadata, what a search filter matches (None or {} clears it). Searches see it at once:
+        the knowledge base's version moves, so cached indexes reload."""
+        doc = await self.document(kb_id, doc_id)
+        try:
+            ks.check_filter(meta)  # the same shape as a filter: names to values or lists of values
+        except ValueError as exc:
+            raise InvalidInput(str(exc).replace("search filter", "document's metadata")) from None
+        if meta is not None and len(json.dumps(meta)) > MAX_META_BYTES:
+            raise InvalidInput(f"a document's metadata is at most {MAX_META_BYTES // 1024} KB")
+        doc.meta = meta or None
+        await self._touch(await self.get(kb_id))
+        return doc
+
+    # ------------------------------------------------------------ unanswered ----
+    async def missed(self, kb: KnowledgeBase, query: str, run_id: str) -> None:
+        """Note a question a run's search found nothing for (the unanswered-questions report). Never fails the
+        search: a run whose row is not written yet (or is gone) notes nothing."""
+        try:
+            self.s.add(KnowledgeMiss(id=new_id("kmq"), kb_id=kb.id, run_id=run_id, query=query[:MAX_MISS_CHARS]))
+            await self.s.commit()
+        except Exception:  # noqa: BLE001 - a report row is not worth a failed run
+            await self.s.rollback()
+
+    async def unanswered(self, kb_id: str, *, days: int = 30, limit: int = 100) -> list[dict[str, Any]]:
+        """The questions runs' searches of this knowledge base found nothing for in the last `days` days, the most
+        asked first: {query, count, last_at, run_id (the latest)}. Test runs (experiments, test cases) are left out:
+        their questions are made up."""
+        await self.get(kb_id)
+        since = datetime.now(UTC) - timedelta(days=days)
+        rows = (
+            await self.s.execute(
+                select(KnowledgeMiss.query, KnowledgeMiss.created_at, KnowledgeMiss.run_id)
+                .join(Run, Run.id == KnowledgeMiss.run_id)
+                .where(
+                    KnowledgeMiss.kb_id == kb_id, KnowledgeMiss.created_at >= since,
+                    or_(Run.origin.is_(None), Run.origin.not_in(("test", "shadow"))),
                 )
-            ).all()
-        )
+                .order_by(KnowledgeMiss.created_at.desc())
+                .limit(MAX_MISSES_READ)
+            )
+        ).all()  # fmt: skip
+        grouped: dict[str, dict[str, Any]] = {}
+        for r in rows:  # newest first: the first of a question is its latest
+            key = " ".join(r.query.lower().split())
+            g = grouped.setdefault(key, {"query": r.query, "count": 0, "last_at": r.created_at, "run_id": r.run_id})
+            g["count"] += 1
+        return sorted(grouped.values(), key=lambda g: (-g["count"], -g["last_at"].timestamp()))[:limit]
+
+    async def clear_unanswered(self, kb_id: str) -> int:
+        """Forget the knowledge base's unanswered questions (after adding what they asked for)."""
+        await self.get(kb_id)
+        done = await self.s.execute(delete(KnowledgeMiss).where(KnowledgeMiss.kb_id == kb_id))
+        await self.s.commit()
+        return int(getattr(done, "rowcount", 0) or 0)
 
     async def reindex(self, kb_id: str) -> KnowledgeBase:
         """Chunk and embed every document again with the current settings."""
@@ -938,7 +1021,8 @@ class KnowledgeService:
     def _title(doc: KnowledgeDocument) -> str:
         return title_of(doc.source, doc.name, doc.content)
 
-    def _embedder(self, spec: dict[str, Any], project_id: str) -> Embed:
+    def embedder_for(self, spec: dict[str, Any], project_id: str) -> Embed:
+        """The embedding model of `spec`, or `InvalidInput` when this server or project cannot use it."""
         try:
             return self.embedder(spec, self.secrets(project_id))
         except InvalidInput:
@@ -947,7 +1031,7 @@ class KnowledgeService:
             raise InvalidInput(f"embedding model '{spec.get('model')}' cannot be used: {exc}") from None
 
     async def _embed(self, kb: KnowledgeBase, texts: list[str]) -> list[list[float]]:
-        embed = self._embedder(kb.embedding, kb.project_id)
+        embed = self.embedder_for(kb.embedding, kb.project_id)
         out: list[list[float]] = []
         for i in range(0, len(texts), EMBED_BATCH):
             try:
@@ -959,15 +1043,41 @@ class KnowledgeService:
         return out
 
     # -------------------------------------------------------------------- search ----
-    async def _heads(self, kb_id: str) -> dict[str, tuple[str, str]]:
-        """Per document: (title, source) for search results, read without the documents' whole text (I-6)."""
+    async def _heads(self, kb_id: str) -> dict[str, tuple[str, str, dict[str, Any] | None, Any]]:
+        """Per document: (title, source, metadata, who may read it) for search results, read without the documents'
+        whole text (I-6)."""
         rows = await self.s.execute(
             select(
                 KnowledgeDocument.id, KnowledgeDocument.source, KnowledgeDocument.name, KnowledgeDocument.url,
-                func.substr(KnowledgeDocument.content, 1, 2000).label("head"),
+                func.substr(KnowledgeDocument.content, 1, 2000).label("head"), KnowledgeDocument.meta,
+                KnowledgeDocument.acl,
             ).where(KnowledgeDocument.kb_id == kb_id)
         )  # fmt: skip
-        return {r.id: (title_of(r.source, r.name, r.head or ""), r.url or r.name) for r in rows.all()}
+        return {r.id: (title_of(r.source, r.name, r.head or ""), r.url or r.name, r.meta, r.acl) for r in rows.all()}
+
+    async def _access(self, kb: KnowledgeBase) -> dict[str, tuple[Any, Any]]:
+        """Per document: (metadata, who may read it), cached per version: a change to either moves the version."""
+        key = (kb.id, kb.version)
+        if (found := _ACCESS.get(key)) is not None:
+            _ACCESS.move_to_end(key)
+            return found
+        rows = await self.s.execute(
+            select(KnowledgeDocument.id, KnowledgeDocument.meta, KnowledgeDocument.acl).where(
+                KnowledgeDocument.kb_id == kb.id
+            )
+        )
+        found = {r.id: (r.meta, r.acl) for r in rows.all()}
+        for old in [k for k in _ACCESS if k[0] == kb.id]:
+            _ACCESS.pop(old, None)
+        _ACCESS[key] = found
+        while len(_ACCESS) > INDEX_CACHE:
+            _ACCESS.popitem(last=False)
+        return found
+
+    async def mirrored(self, kb: KnowledgeBase) -> bool:
+        """Whether any document of the knowledge base has an access list (its source mirrors permissions): only then
+        does who searches matter."""
+        return any(acl is not None for _, acl in (await self._access(kb)).values())
 
     async def index(self, kb: KnowledgeBase) -> ks.Index:
         cached = _INDEX.get(kb.id)
@@ -1002,7 +1112,8 @@ class KnowledgeService:
                 continue
             chunks.append({
                 "id": r.id, "doc_id": r.doc_id, "title": head[0], "source": head[1],
-                "text": r.text, "page": r.page, "heading": r.heading, "vector": vector,
+                "text": r.text, "page": r.page, "heading": r.heading, "vector": vector, "meta": head[2],
+                "acl": head[3],
             })  # fmt: skip
         index = await asyncio.to_thread(ks.Index, chunks)
         size = sum(2 * len(c["text"]) + 4 * len(c["vector"] or ()) + 400 for c in chunks)  # roughly, with its terms
@@ -1014,43 +1125,89 @@ class KnowledgeService:
         return index
 
     async def search(
-        self, kb: KnowledgeBase, query: str, *, mode: str = "hybrid", top_k: int = 5, min_score: float = 0.0
+        self,
+        kb: KnowledgeBase,
+        query: str,
+        *,
+        mode: str = "hybrid",
+        top_k: int = 5,
+        min_score: float = 0.0,
+        filter: dict[str, Any] | None = None,
+        rerank: bool = True,
+        complete: Complete | None = None,
+        public_only: bool = False,
+        transport: Any = None,
+        reader: frozenset[str] | None = ks.UNATTENDED,
     ) -> list[dict[str, Any]]:
+        """The best `top_k` passages for `query` (`ks.search`). `filter` keeps the documents whose metadata matches
+        it; with `rerank` (and a reranker on the knowledge base) more candidates are found and the reranker picks
+        and orders the best `top_k` (`complete`: the model service, for a model reranker). `reader` keeps the
+        documents it may read (COMP-8: `services/knowledge_acl.principals`); by default what a run no person
+        started may read."""
         if mode not in ks.MODES:
             raise InvalidInput(f"unknown search mode '{mode}'; use one of {', '.join(ks.MODES)}")
+        try:
+            wanted = ks.check_filter(filter)
+        except ValueError as exc:
+            raise InvalidInput(str(exc)) from None
         if kb.stale:  # the vectors may be another model's: a query embedded with the new one would give noise
             mode = "keyword"
+        reranked = rerank and isinstance(kb.rerank, dict)
+        k = knowledge_rerank.pool(top_k) if reranked else top_k
         if (version := await self.pgvector()) is not None:
-            return await self._search_in_database(kb, query, mode, top_k, min_score, version)
-        index = await self.index(kb)
-        qv = None
-        if mode != "keyword" and query.strip() and index.chunks:
-            qv = (await self._embed(kb, [query]))[0]
-        # ranks every chunk in Python: in a worker thread, so a big base does not stall the server (I-16)
-        return await asyncio.to_thread(
-            ks.search, index, query, mode=mode, top_k=top_k, min_score=min_score, query_vector=qv
-        )
+            found = await self._search_in_database(kb, query, mode, k, min_score, version, wanted, reader)
+        else:
+            index = await self.index(kb)
+            qv = None
+            if mode != "keyword" and query.strip() and index.chunks:
+                qv = (await self._embed(kb, [query]))[0]
+            # ranks every chunk in Python: in a worker thread, so a big base does not stall the server (I-16)
+            found = await asyncio.to_thread(
+                ks.search, index, query, mode=mode, top_k=k, min_score=min_score, query_vector=qv, filter=wanted,
+                reader=reader,
+            )  # fmt: skip
+        if not reranked or not found:
+            return found
+        return await knowledge_rerank.rerank(
+            kb.rerank or {}, query, found, top_k, project_id=kb.project_id, complete=complete,
+            secrets=self.secrets(kb.project_id), public_only=public_only, transport=transport,
+        )  # fmt: skip
 
     async def _search_in_database(
-        self, kb: KnowledgeBase, query: str, mode: str, top_k: int, min_score: float, version: tuple[int, ...]
+        self,
+        kb: KnowledgeBase,
+        query: str,
+        mode: str,
+        top_k: int,
+        min_score: float,
+        version: tuple[int, ...],
+        wanted: dict[str, list[str]] | None = None,
+        reader: frozenset[str] | None = None,
     ) -> list[dict[str, Any]]:
         """`ks.search` run by Postgres: the same modes, scores (0-1) and citations, without loading the chunks."""
         _, total = await self.counts(kb.id)
         if not total or not query.strip():
             return []
+        docs = None
+        access = await self._access(kb) if wanted is not None or reader is not None else {}
+        if wanted is not None or any(acl is not None for _, acl in access.values()):
+            # the documents the filter keeps (`ks.keeps`): few fields of few rows, matched in Python
+            docs = [i for i, (meta, acl) in access.items() if ks.keeps({"meta": meta, "acl": acl}, wanted, reader)]
+            if not docs:
+                return []
         qv = None if mode == "keyword" else (await self._embed(kb, [query]))[0]
         if qv is not None and not await self._comparable(kb, len(qv)):
             qv = None  # another model's vectors (or none): by keywords, as in process
         ranked: list[tuple[str, float]]
         if qv is None:
-            ranked = await self._keyword(kb.id, query, total, top_k)
+            ranked = await self._keyword(kb.id, query, total, top_k, docs)
             top = ranked[0][1] if ranked else 1.0
             ranked = [(i, s / top) for i, s in ranked]
         elif mode == "semantic":
-            ranked = [(i, min(s, 1.0)) for i, s in await self._nearest(kb.id, qv, top_k, version)]
+            ranked = [(i, min(s, 1.0)) for i, s in await self._nearest(kb.id, qv, top_k, version, docs)]
         else:
-            keyword = await self._keyword(kb.id, query, total, ks.FUSED)
-            ranked = ks.fuse(keyword, await self._nearest(kb.id, qv, ks.FUSED, version))
+            keyword = await self._keyword(kb.id, query, total, ks.FUSED, docs)
+            ranked = ks.fuse(keyword, await self._nearest(kb.id, qv, ks.FUSED, version, docs))
         ranked = [(i, s) for i, s in ranked if s > 0 and s >= min_score][:top_k]
         found = await self._details([i for i, _ in ranked])
         return [{**found[i], "score": round(score, 4), "cite": n} for n, (i, score) in enumerate(ranked, start=1)]
@@ -1070,9 +1227,12 @@ class KnowledgeService:
                 _COMPARABLE.popitem(last=False)
         return _COMPARABLE[key]
 
-    async def _keyword(self, kb_id: str, query: str, total: int, limit: int) -> list[tuple[str, float]]:
+    async def _keyword(
+        self, kb_id: str, query: str, total: int, limit: int, docs: list[str] | None = None
+    ) -> list[tuple[str, float]]:
         """The best `limit` chunks by keywords: Postgres full-text search over the query's words (the in-process
-        stop words left out), each word's `ts_rank` (length-normalised) weighted by its BM25 idf in this base."""
+        stop words left out), each word's `ts_rank` (length-normalised) weighted by its BM25 idf in this base.
+        `docs`: only these documents' chunks (a search filter); the idf stays the whole base's."""
         terms = list(dict.fromkeys(ks.words(query)))[:MAX_TERMS]
         if not terms:
             return []
@@ -1083,15 +1243,19 @@ class KnowledgeService:
             f"ln(1 + (CAST(:n AS float8) - df.d{i} + 0.5) / (df.d{i} + 0.5)) * ts_rank(m.tsv, {t}, 1)"
             for i, t in enumerate(q)
         )
+        only = " AND doc_id = ANY(:docs)" if docs is not None else ""
         sql = (
-            f"WITH m AS (SELECT id, tsv FROM knowledge_chunk WHERE kb_id = :kb AND tsv @@ ({any_term})), "
-            f"df AS (SELECT {df} FROM m) SELECT m.id, {score} AS score FROM m, df ORDER BY score DESC, m.id LIMIT :k"
+            f"WITH m AS (SELECT id, doc_id, tsv FROM knowledge_chunk WHERE kb_id = :kb AND tsv @@ ({any_term})), "
+            f"df AS (SELECT {df} FROM m) SELECT m.id, {score} AS score FROM m, df WHERE true{only} "
+            "ORDER BY score DESC, m.id LIMIT :k"
         )
         params: dict[str, Any] = {"kb": kb_id, "n": total, "k": limit} | {f"t{i}": t for i, t in enumerate(terms)}
+        if docs is not None:
+            params["docs"] = docs
         return [(r.id, float(r.score)) for r in (await self.s.execute(text(sql), params)).all() if r.score > 0]
 
     async def _nearest(
-        self, kb_id: str, vector: list[float], limit: int, version: tuple[int, ...]
+        self, kb_id: str, vector: list[float], limit: int, version: tuple[int, ...], docs: list[str] | None = None
     ) -> list[tuple[str, float]]:
         """The `limit` chunks nearest to `vector` by cosine, through the HNSW index of its dimension when there is
         one (scanning on past other bases' rows until enough of this one's are found), else exactly."""
@@ -1099,10 +1263,10 @@ class KnowledgeService:
             await self.s.execute(text(f"SET LOCAL hnsw.ef_search = {min(1000, max(100, 2 * limit))}"))
             if version >= (0, 8):  # iterative index scans: the kb filter does not cut the results short
                 await self.s.execute(text("SET LOCAL hnsw.iterative_scan = relaxed_order"))
-        rows = await self.s.execute(
-            text(nearest_sql(len(vector))),
-            {"kb": kb_id, "q": literal(vector), "k": limit},
-        )
+        params: dict[str, Any] = {"kb": kb_id, "q": literal(vector), "k": limit}
+        if docs is not None:
+            params["docs"] = docs
+        rows = await self.s.execute(text(nearest_sql(len(vector), docs is not None)), params)
         found = [(r.id, float(r.score)) for r in rows.all() if r.score > 0]
         return sorted(found, key=lambda x: -x[1])  # a relaxed-order scan may be slightly out of order
 
@@ -1129,7 +1293,9 @@ class KnowledgeService:
 
     async def export(self, kb: KnowledgeBase) -> str:
         """The knowledge base as `knowledge/<name>.jsonl` for exported projects. A stale one ships without its
-        vectors (they may be another model's than the header names), so the export searches it by keywords too."""
+        vectors (they may be another model's than the header names), so the export searches it by keywords too.
+        A document whose mirrored permissions (COMP-8) keep it from runs no person started is left out: an export
+        cannot check who asks."""
         out = io.StringIO()
         out.write(ks.jsonl_header(kb.name, kb.embedding) + "\n")
         # read from the database a batch at a time, never cached: an export is a one-off (I-6). Built-in vectors
@@ -1169,14 +1335,14 @@ class KnowledgeService:
                     )
                 ).all()
             for r in rows:
-                if (head := heads.get(r.doc_id)) is None:
-                    continue
+                if (head := heads.get(r.doc_id)) is None or not ks.readable(head[3], ks.UNATTENDED):
+                    continue  # COMP-8: an exported project serves no one in particular
                 if not vectors or r.vector is None:
                     vector = None
                 else:
                     vector = json.loads(r.vector) if pg else compact(r.vector)
                 chunk = {"id": r.id, "doc_id": r.doc_id, "title": head[0], "source": head[1], "text": r.text,
-                         "page": r.page, "heading": r.heading, "vector": vector}  # fmt: skip
+                         "page": r.page, "heading": r.heading, "vector": vector, "meta": head[2]}  # fmt: skip
                 out.write(ks.jsonl_row(chunk, keep_vector=vectors) + "\n")
             if len(rows) < EXPORT_BATCH:
                 return out.getvalue()
@@ -1185,7 +1351,7 @@ class KnowledgeService:
     # ------------------------------------------------------------------- samples ----
     async def sample(self, project_id: str, name: str = "handbook", user_id: str | None = None) -> KnowledgeBase:
         """The sample knowledge base: 22 policy pages of a made-up company, with a retrieval eval set."""
-        folder = SAMPLES / name
+        folder = SAMPLES / "handbook"  # the only one: never a path made from `name`
         if name != "handbook" or not folder.is_dir():
             raise InvalidInput(f"no sample knowledge base named '{name}'; try 'handbook'")
         kb = await self.create(
@@ -1199,10 +1365,15 @@ class KnowledgeService:
 
 
 def title_of(source: str, name: str, content: str) -> str:
-    """The title a document is searched and cited by: an upload's first `# ` heading or its file name."""
-    if source == "upload":
+    """The title a document is searched and cited by: an upload's (or a synced file's) first `# ` heading or its file
+    name."""
+    if source in ("upload", "synced"):
         first = content.lstrip().split("\n", 1)[0]
-        return first[2:].strip() if first.startswith("# ") else Path(name).stem
+        if first.startswith("# "):
+            return first[2:].strip()
+        if source == "synced":  # a file's name as it is there ("v1.2 notes" keeps its dot)
+            return name[: -len(Path(name).suffix)] if Path(name).suffix.lower() in SUFFIXES else name
+        return Path(name).stem
     return name
 
 
@@ -1255,19 +1426,51 @@ def sample_eval(name: str = "handbook") -> list[dict[str, Any]]:
 
 
 class Searcher:
-    """What the runtime calls for a Search knowledge block on this server: a project's knowledge base by name."""
+    """What the runtime calls for a Search knowledge block on this server: a project's knowledge base by name.
+    `complete` is the model service's call for model rerankers; `transport` (tests) serves HTTP rerankers. A search
+    in a run that finds nothing is noted for the knowledge base's unanswered-questions report (AIQ-07). A run a person
+    started finds only the synced documents that person may read in the app (COMP-8, `services/knowledge_acl.py`)."""
 
-    def __init__(self, db: Any, embedder: EmbedderFactory, secrets: Callable[[str], dict[str, str]]):
+    def __init__(
+        self,
+        db: Any,
+        embedder: EmbedderFactory,
+        secrets: Callable[[str], dict[str, str]],
+        *,
+        complete: Complete | None = None,
+        public_only: bool = False,
+        transport: Callable[[], Any] = lambda: None,
+    ):
         self.db, self.embedder, self.secrets = db, embedder, secrets
+        self.complete, self.public_only, self.transport = complete, public_only, transport
 
     def for_project(self, project_id: str) -> Callable[..., Awaitable[list[dict[str, Any]]]]:
         async def search(
-            name: str, query: str, *, mode: str = "hybrid", top_k: int = 5, min_score: float = 0.0
+            name: str,
+            query: str,
+            *,
+            mode: str = "hybrid",
+            top_k: int = 5,
+            min_score: float = 0.0,
+            filter: dict[str, Any] | None = None,
+            rerank: bool = True,
         ) -> list[dict[str, Any]]:
+            from agentcanvas.runtime.identity import CURRENT
+
             async with self.db.sessionmaker() as s:
                 svc = KnowledgeService(s, embedder=self.embedder, secrets=self.secrets)
                 kb = await svc.by_name(project_id, name)
-                return await svc.search(kb, query, mode=mode, top_k=top_k, min_score=min_score)
+                who = CURRENT.get()
+                reader = ks.UNATTENDED  # who the run acts for (COMP-8): no one in particular unless a person
+                if who is not None and who.user_id and await svc.mirrored(kb):
+                    reader = await knowledge_acl.principals(s, who.org_id, who.user_id)
+                found = await svc.search(
+                    kb, query, mode=mode, top_k=top_k, min_score=min_score, filter=filter, rerank=rerank,
+                    complete=self.complete, public_only=self.public_only, transport=self.transport(), reader=reader,
+                )  # fmt: skip
+                if not found and query.strip() and who is not None and who.run_id:
+                    await svc.missed(kb, query, who.run_id)
+                return found
 
         return search
 

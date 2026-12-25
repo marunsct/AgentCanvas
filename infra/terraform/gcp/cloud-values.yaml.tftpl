@@ -1,0 +1,23 @@
+# Google Cloud: the API's service account acts as the Google service account (Workload Identity: Cloud KMS, Vertex
+# AI); attached files, the workspaces (no ReadWriteMany volume) and the backups go to the Cloud Storage bucket through
+# its S3-compatible API, with the HMAC key in the Secret.
+api:
+  serviceAccount:
+    create: true
+    name: ${jsonencode(service_account_name)}
+    annotations:
+      iam.gke.io/gcp-service-account: ${jsonencode(google_account)}
+blobStore:
+  kind: s3
+  s3:
+    endpoint: https://storage.googleapis.com
+    bucket: ${jsonencode(bucket)}
+    region: auto
+    prefix: ""
+workspaces:
+  storage: object
+backup:
+  target: s3
+  s3:
+    bucket: ""
+    prefix: backups

@@ -6,6 +6,7 @@ import os
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from owner import owner_session
 from sqlalchemy import delete, select, text, update
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
@@ -48,7 +49,7 @@ async def test_entries_are_chained_and_the_chain_verifies(app, api_client):
 async def test_a_changed_entry_is_found(app, api_client):
     await changes(api_client, 3)
     middle = (await entries(app))[1]
-    async with app.state.db.sessionmaker() as s:  # someone with database access edits history
+    async with owner_session(app.state.settings) as s:  # someone with database access edits history
         await s.execute(update(AuditLog).where(AuditLog.id == middle.id).values(target="name=innocent"))
         await s.commit()
     report = await verify(api_client)
@@ -59,7 +60,7 @@ async def test_a_changed_entry_is_found(app, api_client):
 async def test_a_deleted_entry_is_found(app, api_client):
     await changes(api_client, 3)
     _, middle, last = await entries(app)
-    async with app.state.db.sessionmaker() as s:
+    async with owner_session(app.state.settings) as s:
         await s.execute(delete(AuditLog).where(AuditLog.id == middle.id))
         await s.commit()
     report = await verify(api_client)
@@ -99,7 +100,7 @@ async def test_details_hash_as_they_are_stored(app, api_client):
 async def test_retention_deletes_the_start_of_a_chain_without_breaking_it(app, api_client):
     await changes(api_client, 4)
     rows = await entries(app)
-    async with app.state.db.sessionmaker() as s:  # the first two are past retention
+    async with owner_session(app.state.settings) as s:  # the first two are past retention
         for r in rows[:2]:
             await s.execute(
                 update(AuditLog).where(AuditLog.id == r.id).values(created_at=datetime.now(UTC) - timedelta(days=401))
@@ -107,7 +108,7 @@ async def test_retention_deletes_the_start_of_a_chain_without_breaking_it(app, a
         await s.commit()
     # the update above changed the dates the hashes cover: that is the point of the chain, so give the rows their
     # hashes back as if they had been written then
-    async with app.state.db.sessionmaker() as s:
+    async with owner_session(app.state.settings) as s:
         prev = None
         for r in await s.scalars(select(AuditLog).where(AuditLog.org_id == "org_default").order_by(AuditLog.id)):
             r.prev_hash = prev
@@ -122,7 +123,7 @@ async def test_retention_deletes_the_start_of_a_chain_without_breaking_it(app, a
     assert (await verify(api_client))["ok"]
 
     # everything expires: the next entry links to where retention left the chain
-    async with app.state.db.sessionmaker() as s:
+    async with owner_session(app.state.settings) as s:
         await s.execute(update(AuditLog).values(created_at=datetime.now(UTC) - timedelta(days=401)))
         await s.commit()
     await app.state.retention.expire_audit(datetime.now(UTC))
@@ -144,7 +145,7 @@ async def test_each_organisation_has_its_own_chain(app, api_client):
     await changes(api_client, 2)
     b = await entries(app, "org_b")
     assert b[0].prev_hash is None and b[1].prev_hash == b[0].row_hash
-    async with app.state.db.sessionmaker() as s:
+    async with owner_session(app.state.settings) as s:
         await s.execute(update(AuditLog).where(AuditLog.id == b[1].id).values(target="name=other"))
         await s.commit()
     assert (await verify(api_client))["ok"]  # org_default's chain: B's tampering is not its concern
@@ -182,7 +183,7 @@ async def test_the_command_line_verifies_every_organisation(app, api_client):
     await changes(api_client, 2)
     [report] = await audit_cli.verify(app.state.db)
     assert report.ok and report.org_id == "org_default"
-    async with app.state.db.sessionmaker() as s:
+    async with owner_session(app.state.settings) as s:
         await s.execute(text("UPDATE audit_log SET ip = '10.9.9.9'"))
         await s.commit()
     [report] = await audit_cli.verify(app.state.db, "org_default")
@@ -254,7 +255,7 @@ async def test_the_api_role_may_add_audit_entries_but_never_change_or_delete_the
                 with pytest.raises(DBAPIError) as refused:
                     await s.execute(text(sql))
             assert "permission denied" in str(refused.value) or "younger than a day" in str(refused.value), sql
-        async with app.state.db.sessionmaker() as s:  # the owner ages the first two (and re-hashes them)
+        async with owner_session(app.state.settings) as s:  # the owner ages the first two (and re-hashes them)
             rows = list((await s.scalars(select(AuditLog).order_by(AuditLog.id))).all())
             prev = None
             for i, r in enumerate(rows):
@@ -296,3 +297,46 @@ async def test_the_api_role_is_created_on_an_empty_database_before_a_restore(cap
             await conn.execute(text(f"DROP DATABASE {empty}"))
             await conn.execute(text(f"DROP ROLE IF EXISTS {APP_ROLE}"))
         await engine.dispose()
+
+
+@pytest.mark.skipif(not (os.getenv("TEST_DATABASE_URL") or "").startswith("postgres"), reason="roles need Postgres")
+def test_two_deployments_on_one_server_make_the_role_at_the_same_moment():
+    """Roles belong to the whole server: the second one's CREATE ROLE failed on the first one's, and with it the
+    migration step."""
+    import threading
+
+    import psycopg
+
+    from agentcanvas.db.app_role import ensure
+
+    url = make_url(os.environ["TEST_DATABASE_URL"]).set(drivername="postgresql").render_as_string(False)
+    role = f"agentcanvas_race_{os.getpid()}"
+    failed: list[psycopg.Error] = []
+
+    def second() -> None:
+        try:
+            ensure(url, role, role)
+        except psycopg.Error as exc:
+            failed.append(exc)
+
+    with psycopg.connect(url, autocommit=True) as watch:
+        try:
+            with psycopg.connect(url) as first:
+                first.execute(f"CREATE ROLE {role} LOGIN")  # made, not committed: the other does not see it yet
+                other = threading.Thread(target=second)
+                other.start()
+                for _ in range(200):
+                    waits = watch.execute(
+                        "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE %s",
+                        (f'CREATE ROLE "{role}"%',),
+                    ).fetchone()
+                    if waits and waits[0]:
+                        break
+                    other.join(0.05)
+                else:
+                    raise AssertionError("the second one never waited for the first")
+            other.join(30)
+            assert not failed and not other.is_alive(), failed
+        finally:
+            watch.execute(f"DROP OWNED BY {role}")
+            watch.execute(f"DROP ROLE {role}")

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from typing import Any
 
 import pytest
 
@@ -25,12 +26,20 @@ INPUTS = {
     "blog_writer": {"topic": "Automating weekly reports", "audience": "operations managers"},
     "code_review": {"diff": "-return items[0]\n+return items[0] if items else None", "change_goal": "No crash"},
     "document_qa": {"document": "Cancel with 30 days' notice.", "question": "How do I cancel?"},
-    "email_reply": {"email": "My order arrived damaged.", "tone": "friendly"},
+    "email_reply": {
+        "email": "My order arrived damaged.",
+        "tone": "friendly",
+        "customer_email": "jo@example.com",
+        "subject": "Damaged order",
+    },
     "faq_bot": {"messages": [{"role": "user", "content": "Can I pause my subscription?"}]},
     "feedback_triage": {"feedback": "Support never answered my email."},
     "incident_summary": {"incident_log": "14:02 checkout errors\n14:11 back to normal"},
     "lead_qualification": {"lead": "Ops lead at Northwind, budget approved, need it in 6 weeks."},
-    "meeting_notes": {"transcript": "Ben: I'll finish the onboarding emails by Friday."},
+    "meeting_notes": {
+        "transcript": "Ben: I'll finish the onboarding emails by Friday.",
+        "attendees": "ben@example.com",
+    },
     "onboarding_buddy": {"messages": [{"role": "user", "content": "When do I get paid? ana@example.com"}]},
     "policy_checker": {"policy": "Always include an unsubscribe link.", "document": "Spring sale! Shop now."},
     "product_description": {"product_facts": "Trail Runner 2 backpack, 18 litres, $89"},
@@ -95,6 +104,27 @@ async def test_gallery_endpoint_and_created_workflows_drop_gallery_metadata(api_
     assert infos["support_triage"]["category"] is None  # a template without gallery metadata still lists
     wf = (await api_client.post(f"{P}/workflows", json={"name": "FAQ", "template": "faq_bot"})).json()
     assert "gallery" not in wf["ir"].get("metadata", {})
+    # its sample input is kept: the Run panel starts from it rather than from empty fields
+    assert wf["ir"]["metadata"]["sample_input"] == faq["sample_input"]
+    blank = (await api_client.post(f"{P}/workflows", json={"name": "Blank"})).json()
+    assert "sample_input" not in blank["ir"].get("metadata", {})
+
+
+async def test_gallery_previews_each_templates_steps_and_what_it_needs(api_client):
+    """A template card opens a preview before anything is created: its steps in run order and what it needs."""
+    infos = {t["id"]: t for t in (await api_client.get("/v1/templates")).json()}
+    approval = infos["approval_workflow"]
+    assert [s["block"] for s in approval["steps"]][:2] == ["Ask AI", "Ask for approval"]
+    assert [s["pauses"] for s in approval["steps"]][:2] == [False, True] and approval["needs"]["approvals"] == 1
+    assert approval["needs"]["models"] and all(":" in m for m in approval["needs"]["models"])
+    assert infos["knowledge_qa"]["needs"]["knowledge"] == ["a knowledge base"]
+    assert infos["memory_concierge"]["needs"]["knowledge"] == ["memory"]
+    network = infos["agent_network"]["needs"]
+    assert network["connectors"] == ["log analyst", "issue tracker"] and network["approvals"] == 1  # approve_tools
+    assert set(network["secrets"]) == {"ISSUE_TRACKER_KEY", "PLATFORM_AGENT_KEY"}
+    assert infos["web_research"]["needs"]["tools"] == ["wiki search"]
+    for t in infos.values():  # every template has steps to show
+        assert t["steps"], t["id"]
 
 
 def _agent_network(monkeypatch) -> dict:
@@ -135,6 +165,13 @@ async def test_template_validates_and_runs(app, api_client, name, monkeypatch):
     if name == "mixed_team" and designs.part_python("crewai") is None and not designs.importable("crewai"):
         pytest.skip("its CrewAI writer needs CrewAI's environment (make crewai)")
     demo = demo_resources(app, **(_agent_network(monkeypatch) if name == "agent_network" else {}))
+    if name == "github_issues_to_slack":  # business apps: answered here, as if switched on and connected
+        from agentcanvas import connectors
+
+        async def execute(connector: str, action: str, *_: Any, **__: Any) -> dict:
+            return {"channel": "C0123456789", "ts": "1.1"} if action == "post_message" else {"items": []}
+
+        monkeypatch.setattr(connectors, "execute", execute)
     app.state.resources_factory = lambda thread_id, wf: demo
     if name == "knowledge_qa":  # S24: searches the sample knowledge base, like a project that loaded it
         assert (await api_client.post(f"{P}/knowledge", json={"sample": "handbook"})).status_code == 201

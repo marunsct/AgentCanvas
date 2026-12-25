@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
+from owner import owner_session
 from sqlalchemy import func, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -400,7 +401,7 @@ async def test_postgres_everything_is_gone_as_the_apis_own_role_and_matura_is_to
     await store.aput((f"org:{GLOBEX}", "prefs", "user", BEN), "tea", {"value": "black"})
     workspace = app.state.projects.workspace(project).root
     assert workspace.exists()
-    async with app.state.db.sessionmaker() as s:  # rows of tables the API fills in other ways
+    async with owner_session(app.state.settings) as s:  # rows of tables the API fills in other ways
         s.add(OrgNotifier(org_id=ACME, email=True, email_to=["ana@acme.test"]))
         s.add(SpendCapAlert(id="sca_1", org_id=ACME, scope="", period="day", period_start="2026-12-02", share=1.0,
                             spent_usd=1.0, limit_usd=1.0, message="cap"))  # fmt: skip

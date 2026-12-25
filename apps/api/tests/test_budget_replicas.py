@@ -16,6 +16,7 @@ from test_gateway import Counting
 from agentcanvas.adapters.langchain import nodes
 from agentcanvas.db.models import Run
 from agentcanvas.registry import default_registry
+from agentcanvas.runtime import runner
 
 CALLS = 4  # model calls in one run
 
@@ -47,11 +48,13 @@ def _chain(daily: float) -> dict[str, Any]:
 
 
 async def test_concurrent_runs_on_two_instances_stop_at_the_day_budget(settings, monkeypatch):
+    monkeypatch.setattr(runner, "SPEND_READ_S", 0)  # every model call reads the others' spending afresh
     info = default_registry().model("openai:gpt-5-mini")
     monkeypatch.setattr(info, "price_in_per_mtok", 1000.0)
     monkeypatch.setattr(info, "price_out_per_mtok", 1000.0)
     call = (10 * 1000.0 + 5 * 1000.0) / 1_000_000  # USD per model call
     monkeypatch.setattr(nodes, "init_chat_model", lambda *a, **kw: Slow())
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")  # its key is set: the model is faked
     limit = 5.5 * call  # two runs of four calls want 8 calls; the day allows five and a half
     async with instance(settings) as (app, one), instance(settings) as (_, two):
         wf = await _workflow(one, _chain(limit))
@@ -77,6 +80,7 @@ async def test_a_run_going_on_another_instance_counts_when_a_run_starts(settings
     monkeypatch.setattr(info, "price_in_per_mtok", 1000.0)
     monkeypatch.setattr(info, "price_out_per_mtok", 1000.0)
     monkeypatch.setattr(nodes, "init_chat_model", lambda *a, **kw: Slow())
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")  # its key is set: the model is faked
     call = (10 * 1000.0 + 5 * 1000.0) / 1_000_000
     ir = _chain(1.0)
     ir["settings"] = {"budget": {period: 2.5 * call}}
@@ -93,3 +97,26 @@ async def test_a_run_going_on_another_instance_counts_when_a_run_starts(settings
         await first
     assert blocked["type"] == "RUN_ERROR" and blocked["code"] == "budget_exceeded", blocked
     assert blocked["usage"]["cost_usd"] <= call + 1e-9, blocked  # alone it would have made three calls first
+
+
+async def test_a_workflows_spending_is_read_once_for_its_runs_between_model_calls(settings, monkeypatch):
+    """Each model call of each run summed the workflow's month of runs again; one read now serves every run of the
+    workflow on this server for `SPEND_READ_S`, and a run never counts its own spending twice."""
+    from test_efficiency import statements
+
+    info = default_registry().model("openai:gpt-5-mini")
+    monkeypatch.setattr(info, "price_in_per_mtok", 1000.0)
+    monkeypatch.setattr(info, "price_out_per_mtok", 1000.0)
+    monkeypatch.setattr(nodes, "init_chat_model", lambda *a, **kw: Slow())
+    monkeypatch.setattr(runner, "SPEND_READ_S", 60)
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")  # its key is set: the model is faked
+    call = (10 * 1000.0 + 5 * 1000.0) / 1_000_000
+    async with instance(settings) as (app, one):
+        wf = await _workflow(one, _chain(3.5 * call))  # one run of four calls passes it at its fourth
+        with statements(app) as seen:
+            r = await one.post(f"/v1/workflows/{wf}/runs/stream", json={"input": {"q": "a"}})
+    end = _events(r.text)[-1]
+    sums = [q for q in seen if "sum(" in q.lower() and "thread.workflow_id" in q]
+    assert len(sums) == 2, sums  # when the run starts, and once for its four calls
+    assert end["type"] == "RUN_ERROR" and end["code"] == "budget_exceeded" and "this day" in end["message"], end
+    assert abs(end["usage"]["cost_usd"] - 4 * call) < 1e-9, end  # its own spending, counted once

@@ -5,13 +5,19 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { apiFetch } from "../api/client";
 import type { DeploymentKeyOut, DeploymentOut, KeyCreated } from "../api/generated";
+import { msg, useT } from "../i18n";
+import { formatDateTime } from "../i18n/format";
 import { tokenState } from "../settings/ApiTokens";
 import { confirmDialog, toast } from "../ui/dialog";
 import { ago, exact } from "../ui/time";
 
-const EXPIRY: [string, number | null][] = [["Never", null], ["30 days", 30], ["90 days", 90], ["1 year", 365]];
+const EXPIRY: [string, number | null][] = [
+  [msg("keys.expiry.never"), null], [msg("keys.expiry.30"), 30], [msg("keys.expiry.90"), 90], [msg("keys.expiry.365"), 365],
+];
+const STATE = { active: msg("keys.state.active"), revoked: msg("keys.state.revoked"), expired: msg("keys.state.expired") };
 
 export function DeploymentKeys({ deployment, onNewKey }: { deployment: DeploymentOut; onNewKey: (key: string) => void }) {
+  const t = useT();
   const qc = useQueryClient();
   const queryKey = ["deployment-keys", deployment.id];
   const keys = useQuery({ queryKey, queryFn: () => apiFetch<DeploymentKeyOut[]>(`/deployments/${deployment.id}/keys`) });
@@ -28,10 +34,10 @@ export function DeploymentKeys({ deployment, onNewKey }: { deployment: Deploymen
   });
   const revoke = useMutation({
     mutationFn: (id: string) => apiFetch(`/deployments/${deployment.id}/keys/${encodeURIComponent(id)}`, { method: "DELETE" }),
-    onSuccess: () => { toast("Revoked the key"); refresh(); },
+    onSuccess: () => { toast(t("keys.revoked")); refresh(); },
   });
   const ask = async (k: DeploymentKeyOut) => {
-    if (await confirmDialog({ title: `Revoke "${k.name}"?`, body: "Calls with this key are refused at once.", confirm: "Revoke", danger: true })) {
+    if (await confirmDialog({ title: t("keys.revokeTitle", { name: k.name }), body: t("keys.revokeBody"), confirm: t("keys.revoke"), danger: true })) {
       revoke.mutate(k.id);
     }
   };
@@ -40,11 +46,11 @@ export function DeploymentKeys({ deployment, onNewKey }: { deployment: Deploymen
   const shown = showOld ? all : working;
   return (
     <details className="deployment-keys" data-testid={`keys-${deployment.environment}`}>
-      <summary>API keys ({working.length} working)</summary>
-      {keys.error && <p className="error-text small" role="alert">Could not load the keys: {(keys.error as Error).message}</p>}
+      <summary>{t("keys.title", { n: working.length })}</summary>
+      {keys.error && <p className="error-text small" role="alert">{t("keys.loadFailed", { why: (keys.error as Error).message })}</p>}
       {shown.length > 0 && (
-        <table className="table small" aria-label={`${deployment.environment} keys`}>
-          <thead><tr><th>Name</th><th>Key</th><th>Expires</th><th>Last used</th><th aria-label="actions" /></tr></thead>
+        <table className="table small" aria-label={t("keys.tableLabel", { environment: deployment.environment })}>
+          <thead><tr><th>{t("common.name")}</th><th>{t("keys.key")}</th><th>{t("keys.expires")}</th><th>{t("keys.lastUsed")}</th><th aria-label={t("keys.actions")} /></tr></thead>
           <tbody>
             {shown.map((k) => {
               const state = tokenState(k);
@@ -53,12 +59,12 @@ export function DeploymentKeys({ deployment, onNewKey }: { deployment: Deploymen
                   <td>{k.name}</td>
                   <td><code>{k.prefix}…</code></td>
                   <td title={k.expires_at ? exact(k.expires_at) : undefined}>
-                    {state !== "active" ? state : k.expires_at ? new Date(k.expires_at).toLocaleString() : "never"}
+                    {state !== "active" ? t(STATE[state]) : k.expires_at ? formatDateTime(k.expires_at) : t("keys.neverExpires")}
                   </td>
-                  <td>{k.last_used_at ? ago(k.last_used_at) : "never"}</td>
+                  <td>{k.last_used_at ? ago(k.last_used_at) : t("keys.neverUsed")}</td>
                   <td className="actions">{state === "active" && (
-                    <button type="button" className="link small" aria-label={`revoke ${k.name}`} disabled={revoke.isPending}
-                      onClick={() => void ask(k)}>Revoke</button>
+                    <button type="button" className="link small" aria-label={t("keys.revokeLabel", { name: k.name })} disabled={revoke.isPending}
+                      onClick={() => void ask(k)}>{t("keys.revoke")}</button>
                   )}</td>
                 </tr>
               );
@@ -68,21 +74,21 @@ export function DeploymentKeys({ deployment, onNewKey }: { deployment: Deploymen
       )}
       {all.length > working.length && (
         <button type="button" className="link small" onClick={() => setShowOld((v) => !v)}>
-          {showOld ? "Hide revoked and expired keys" : `Show revoked and expired keys (${all.length - working.length})`}
+          {showOld ? t("keys.hideOld") : t("keys.showOld", { n: all.length - working.length })}
         </button>
       )}
       <form className="row gap wrap" onSubmit={(e) => { e.preventDefault(); if (name.trim()) create.mutate(); }}>
-        <input placeholder="Who uses it, e.g. website backend" value={name} maxLength={100} aria-label="key name"
+        <input placeholder={t("keys.namePlaceholder")} value={name} maxLength={100} aria-label={t("keys.nameLabel")}
           onChange={(e) => setName(e.target.value)} />
-        <label className="row small">Expires
-          <select aria-label="key expiry" value={days ?? ""} onChange={(e) => setDays(e.target.value ? Number(e.target.value) : null)}>
-            {EXPIRY.map(([label, n]) => <option key={label} value={n ?? ""}>{label}</option>)}
+        <label className="row small">{t("keys.expires")}
+          <select aria-label={t("keys.expiryLabel")} value={days ?? ""} onChange={(e) => setDays(e.target.value ? Number(e.target.value) : null)}>
+            {EXPIRY.map(([label, n]) => <option key={label} value={n ?? ""}>{t(label)}</option>)}
           </select>
         </label>
-        <button type="submit" className="small" disabled={!name.trim() || create.isPending}>Add key</button>
+        <button type="submit" className="small" disabled={!name.trim() || create.isPending}>{t("keys.add")}</button>
       </form>
-      {create.error && <p className="error-text small" role="alert">Could not add the key: {(create.error as Error).message}</p>}
-      {revoke.error && <p className="error-text small" role="alert">Could not revoke the key: {(revoke.error as Error).message}</p>}
+      {create.error && <p className="error-text small" role="alert">{t("keys.addFailed", { why: (create.error as Error).message })}</p>}
+      {revoke.error && <p className="error-text small" role="alert">{t("keys.revokeFailed", { why: (revoke.error as Error).message })}</p>}
     </details>
   );
 }

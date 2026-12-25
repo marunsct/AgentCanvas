@@ -51,12 +51,16 @@ class RunSpec:
     # closed by then, so it is handed over here and still counts for the run's tokens and cost
     on_usage: Callable[[dict[str, Any]], None] | None = None
     service_connection: bool = False  # connectors set to the service identity may use it though a person started it
+    unattended: bool = False  # a deployment's run, or a trigger's (also once a person answered it): `identity: auto`
     # deployment and trigger runs: app connectors offer only the tools pinned at publish, unchanged (OWASP ASI04)
     pin_tools: bool = False
     # tools the caller's application runs itself, and what it tells the agents (AG-UI): [{name, description,
     # parameters}] and [{description, value}]; offered to the workflow's agents, a call pauses the run for its result
     client_tools: list[dict[str, Any]] = field(default_factory=list)
     client_context: list[dict[str, str]] = field(default_factory=list)
+    # DEV-2: the environment whose secrets, variables and connections the run uses (a deployment's, or the one a
+    # builder ran the draft as); None: every environment's values only
+    environment: str | None = None
 
 
 @dataclass

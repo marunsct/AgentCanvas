@@ -11,7 +11,7 @@ from agentcanvas.validation.engine import Diagnostic, ValidationContext, error, 
 
 WRITE_EFFECTS = {"external_write", "message_send"}
 # pause before they act (approval first), or remember what they sent so a resumed step does not send it again
-REPLAY_SAFE = {"core.agent", "agent.framework", "agent.a2a", "agent.mcp"}
+REPLAY_SAFE = {"core.agent", "agent.framework", "agent.a2a", "agent.mcp", "connector.action"}  # ask, then act
 
 
 @rule
@@ -22,9 +22,26 @@ def import_paths(ctx: ValidationContext) -> Iterator[Diagnostic]:
             yield error(
                 "E080",
                 f"'{el.name}': import path '{path}' must point into the workspace "
-                "(scripts.|tools.|nodes.<module>:<name>, or flows.<workflow>.scripts.<module>:<name>)",
+                "(scripts.|tools.|nodes.<module>:<name>, flows.<workflow>.scripts.<module>:<name>, or org. for the "
+                "organisation library)",
                 node_id=el.id,
                 path="config.import_path",
+            )
+
+
+@rule
+def javascript_steps(ctx: ValidationContext) -> Iterator[Diagnostic]:
+    """E086: a JavaScript code step on a server that would have to run it outside a sandbox container."""
+    if ctx.javascript is not False:
+        return
+    for n in ctx.wf.nodes:
+        if n.type == "core.script" and n.config.get("language") == "javascript":
+            yield error(
+                "E086",
+                f"'{n.name}' runs JavaScript, which this server runs only in a sandbox container",
+                node_id=n.id,
+                path="config.language",
+                hint="write the step in Python, or ask whoever runs the server to run code in docker or remote mode",
             )
 
 

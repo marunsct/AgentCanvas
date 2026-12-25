@@ -95,7 +95,7 @@ def parallel_write_conflicts(ctx: ValidationContext) -> Iterator[Diagnostic]:
                         "E020",
                         f"'{names[a]}' and '{names[b]}' run in parallel and both write '{ch}' (reducer 'replace')",
                         node_id=b,
-                        hint=f"give '{ch}' a reducer such as 'append', or write different channels",
+                        hint=f"give '{ch}' a reducer such as 'append' (When written again), or write other data fields",
                     )
 
 
@@ -226,7 +226,7 @@ def subgraphs(ctx: ValidationContext) -> Iterator[Diagnostic]:
             continue
         for d in validate(
             inner, ctx.registry, edition=ctx.edition, allow_local_mcp=ctx.allow_local_mcp, isolated=ctx.isolated,
-            sandbox_mcp=ctx.sandbox_mcp,
+            sandbox_mcp=ctx.sandbox_mcp, javascript=ctx.javascript,
         ):  # fmt: skip
             if d.severity == "error":
                 yield error("E018", f"subgraph '{n.name}': {d.code} {d.message}", node_id=n.id, path="config.workflow")
@@ -238,7 +238,7 @@ def subgraphs(ctx: ValidationContext) -> Iterator[Diagnostic]:
                 if ch not in inside:
                     yield error(
                         "E021",
-                        f"subgraph '{n.name}' passes '{ch}' but has no channel of that name inside",
+                        f"subgraph '{n.name}' passes '{ch}' but has no data field of that name inside",
                         node_id=n.id,
                         path=f"config.{key}",
                     )

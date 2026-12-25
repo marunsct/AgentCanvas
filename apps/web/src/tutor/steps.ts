@@ -1,4 +1,5 @@
 /** Guided build (FR-X-24): the steps of the first-run tutorial, each checked against the real workflow. Pure. */
+import type { Command } from "../ir/commands";
 import type { WF } from "../ir/model";
 
 export interface TutorRun {
@@ -33,51 +34,57 @@ function reachable(wf: WF, id: string): Set<string> {
 /** True when `id` lies on a connected flow path from START to END. */
 const onRunPath = (wf: WF, id: string) => reachable(wf, "START").has(id) && reachable(wf, id).has("END");
 
+export const STARTER_PROMPT = "Answer briefly: {{ state.question }}";
+/** The starter's model when the project has none (setup skipped, "Continue anyway"): the one the templates come with,
+ * for a server with a key of its own. */
+export const FALLBACK_MODEL = { model: "anthropic:claude-haiku-5-5" };
+
+/** The workflow a guided build starts from, as editor commands (one undo step): ▶ Start → Ask AI → ■ Finish with
+ * `question` in and `answer` out, and an AI model plugged in — following the project's model from setup, when it has
+ * one (as a block added on the canvas does). */
+export function starterCommands(model: Record<string, unknown> | null): Command[] {
+  return [
+    { op: "SetChannels", channels: [
+      { name: "question", io: "in", description: "What to ask" }, { name: "answer", io: "out", description: "The AI's reply" },
+    ] },
+    { op: "AddNode", node: { id: "n_ask", type: "core.llm", name: "ask_ai", label: "Ask AI", config: { prompt: STARTER_PROMPT, output: "answer" } } },
+    { op: "Connect", edge: { id: "e_start", kind: "flow", source: { node: "START" }, target: { node: "n_ask" } } },
+    { op: "Connect", edge: { id: "e_end", kind: "flow", source: { node: "n_ask" }, target: { node: "END" } } },
+    { op: "AddResource", resource: { id: "r_model", type: "model.chat", name: "model", config: model ? { ...model, use_project_model: true } : FALLBACK_MODEL } },
+    { op: "Connect", edge: { id: "w_model", kind: "wiring", source: { node: "r_model" }, target: { node: "n_ask", port: "model" } } },
+  ];
+}
+
+/** The guided build: a first result in the first step (the starter workflow is ready to run), then data fields,
+ * paths and a person in the loop. */
 export const STEPS: TutorStep[] = [
   {
-    id: "state",
-    title: "Give the workflow a memory",
-    concept: "Data fields are the workflow's notepad: named boxes every step can read and write. (Technically: state channels; a field's reducer decides whether a new value replaces the old one or is appended.)",
-    todo: "Click empty canvas, then in the right panel press “+ Channel” twice and name the fields question and answer.",
-    done: (wf) => ["question", "answer"].every((c) => wf.state.channels.some((ch) => ch.name === c)),
-  },
-  {
-    id: "llm",
-    title: "Add a step that thinks",
-    concept: "Steps are the blocks. An “Ask AI” step sends your instructions (the prompt) to an AI model and saves the reply in a data field.",
-    todo: "Click the dot on the right of ▶ Start and choose “Ask AI” (or drag it from the left). In the right panel set the instructions to {{ state.question }} and “Save the reply in” to answer.",
-    done: (wf) => nodesOf(wf, "core.llm").some((n) => n.config?.output === "answer" && String(n.config?.prompt ?? "").includes("state.question")),
-  },
-  {
-    id: "flow",
-    title: "Connect the flow",
-    concept: "Arrows decide what runs next. A run begins at ▶ Start and is done when it reaches ■ Finish.",
-    todo: "Connect ▶ Start to your Ask AI step (if it isn't yet), then click the Ask AI step's right-hand dot and choose Finish.",
-    done: (wf) => nodesOf(wf, "core.llm").some((n) => onRunPath(wf, n.id)),
-  },
-  {
-    id: "model",
-    title: "Plug in a model",
-    concept: "Add-ons (AI models, tools, memory) plug into steps instead of running on their own. One AI model can power several steps.",
-    todo: "Click the coloured “model” square on the Ask AI step and choose “AI model”. It is added and plugged in for you.",
-    done: (wf) => {
-      const models = new Set(wf.resources.filter((r) => r.type === "model.chat").map((r) => r.id));
-      const llms = new Set(nodesOf(wf, "core.llm").map((n) => n.id));
-      return wf.edges.some((e) => e.kind === "wiring" && models.has(e.source.node) && llms.has(e.target.node));
-    },
-  },
-  {
     id: "run",
-    title: "Run it",
-    concept: "A run tries the workflow with real input. Every step is saved as it happens, so you can look back at (and replay) any point in the Timeline below.",
-    todo: "Open the Run tab, enter {\"question\": \"What is a graph?\"} and press ▶ Run.",
+    title: "Run your first workflow",
+    concept: "This workflow is ready: ▶ Start → Ask AI → ■ Finish, with an AI model plugged in. A run tries it with real input; every step is saved as it happens, so you can look back at (and replay) any point in the Timeline below.",
+    todo: "Open the Run tab, type a question (for example: What is a graph?) and press ▶ Run.",
     done: (_wf, run) => run.finished,
+  },
+  {
+    id: "state",
+    title: "Give it another data field",
+    concept: "question and answer are data fields: named boxes every step can read and write. The Ask AI step's instructions use them through Insert data, which writes {{ state.<field> }} and shows it as a pill.",
+    todo: "Click empty canvas, press “+ Data field” in the right panel and name the field tone. Then click Ask AI and add {{ state.tone }} to its instructions, e.g. Answer in a {{ state.tone }} tone: {{ state.question }}.",
+    done: (wf) => wf.state.channels.some((c) => c.name === "tone")
+      && nodesOf(wf, "core.llm").some((n) => String(n.config?.prompt ?? "").includes("state.tone")),
+  },
+  {
+    id: "route",
+    title: "Choose a path",
+    concept: "A “Choose a path” step sends each run down one of several paths by a rule, such as state.tone == \"formal\". Arrows from its outputs decide where each path goes.",
+    todo: "Drag “Choose a path” from the left onto the canvas. Connect ▶ Start to it (instead of to Ask AI), and its default output to Ask AI.",
+    done: (wf) => nodesOf(wf, "core.router").some((n) => onRunPath(wf, n.id)),
   },
   {
     id: "approval",
     title: "Put a human in the loop",
     concept: "An “Ask for approval” step pauses the run until a person approves or rejects in the Run tab or the Inbox; the run then continues exactly where it stopped.",
-    todo: "Add an “Ask for approval” step between Ask AI and Finish (what the person reviews: answer), then run again and approve it.",
+    todo: "Add an “Ask for approval” step between Ask AI and Finish (what the person reviews: answer), then run again (fill in tone in the Run tab, e.g. friendly) and approve it.",
     done: (wf, run) => nodesOf(wf, "core.approval").some((n) => onRunPath(wf, n.id)) && run.interrupted,
   },
 ];

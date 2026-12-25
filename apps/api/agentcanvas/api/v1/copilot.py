@@ -15,7 +15,7 @@ import hashlib
 import json
 import re
 from collections import OrderedDict
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
@@ -27,36 +27,49 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agentcanvas.api.deps import RANK, CurrentUser, current_user, get_session, get_settings_dep
+from agentcanvas.api import audit, paging
+from agentcanvas.api.deps import CurrentUser, current_user, get_session, get_settings_dep, if_match
 from agentcanvas.api.v1.model_choices import ModelOption, ready_chat_models
 from agentcanvas.api.v1.runs import _context as run_context
+from agentcanvas.api.v1.workflows import CommandResult
+from agentcanvas.api.v1.workflows import _out as _workflow_out
 from agentcanvas.api.v1.workspace import _off_loop
+from agentcanvas.copilot import service as copilot_service
 from agentcanvas.copilot import settings as copilot_settings
+from agentcanvas.copilot.apps import AppsAccess
 from agentcanvas.copilot.ask_runs import ask_runs
 from agentcanvas.copilot.pack import Pack, build_pack
 from agentcanvas.copilot.runs import RunAccess, RunFinder
-from agentcanvas.copilot.service import CopilotTurn, diff
+from agentcanvas.copilot.service import CopilotTurn, context_window, diff, sized, window_problem
 from agentcanvas.copilot.settings import CopilotSettings, ResolvedModel
 from agentcanvas.copilot.tools import ToolContext, carry_pending
-from agentcanvas.db.models import CopilotConversation, WorkflowRow
+from agentcanvas.db import held
+from agentcanvas.db.models import CopilotConversation, TestCase, WorkflowRow
 from agentcanvas.db.repositories import ProjectRepo, WorkflowRepo
 from agentcanvas.errors import Conflict, Forbidden, InvalidInput, NotFound, TooManyRequests
 from agentcanvas.ids import new_id
 from agentcanvas.ir.commands import CommandError, apply_batch, parse_commands
 from agentcanvas.ir.models import Workflow
+from agentcanvas.log import get_logger
+from agentcanvas.model_errors import safe_failure
 from agentcanvas.observability import counted_stream
-from agentcanvas.registry import Registry, billed_tokens, default_registry
+from agentcanvas.registry import ModelOverlay, Registry, billed_tokens, default_registry, use_models
 from agentcanvas.runtime.runner import tokens_of, usage_cost
 from agentcanvas.services.knowledge import KnowledgeService
 from agentcanvas.services.run_search import FoundRun
-from agentcanvas.services.testcases import Expect, TestCaseService
+from agentcanvas.services.testcases import Expect
+from agentcanvas.services.triggers import TriggerIn, TriggerService
 from agentcanvas.services.workflows import WorkflowService, WorkflowView, list_templates
 from agentcanvas.settings import Settings
+from agentcanvas.validation.allow_lists import AllowLists
 from agentcanvas.validation.policies import Policy
+from agentcanvas.workspace import remote
 
 router = APIRouter(tags=["copilot"])
+log = get_logger(__name__)
 SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
 LEASE = timedelta(minutes=15)  # a turn holds its conversation this long at most (a crashed server's lease expires)
+RENEW_S = 120.0  # a running turn renews its lease this often, so a long one (a busy local server) keeps it
 PACKS = 16  # knowledge packs kept, least recently used dropped first
 _packs: OrderedDict[str, Pack] = OrderedDict()
 STOP_WAIT_S = 10.0  # Stop waits this long for the stopped answer to be saved
@@ -86,6 +99,7 @@ class ProposalDecision(BaseModel):
     )
     tests: list[int] | None = Field(None, description="accepted: the indices of the tests to save; null = all")
     files: list[int] | None = Field(None, description="accepted: the indices of the files to write; null = all")
+    triggers: list[int] | None = Field(None, description="accepted: the indices of the triggers to make; null = all")
     notes: bool = Field(True, description="accepted: add the proposal's notes to the project's Copilot notes")
 
 
@@ -170,9 +184,20 @@ async def _model(
     mode: str = "build",
     override: str | None = None,
 ) -> ResolvedModel:
-    registry = svc.registry(view.row.project_id) or default_registry()
+    registry = await svc.org_registry(view.row.project_id) or default_registry()
     policies = await svc.policies(view.row.project_id)
-    return copilot_settings.resolve(cs, project_settings, view.workflow, registry, policies, mode, override)
+    lists = await svc.allow_lists(view.row.project_id)  # the organisation's approved models (AIQ-06a)
+    return copilot_settings.resolve(cs, project_settings, view.workflow, registry, policies, mode, override, lists)
+
+
+async def _pricing(request: Request, svc: WorkflowService, project_id: str, model: str) -> ModelOverlay:
+    """The organisation's model registry the Copilot's calls are priced with; refused (422) when the organisation
+    refuses models without a price, this one has none and a spending cap binds the project."""
+    overlay = await svc.models(project_id)
+    org_models = getattr(request.app.state, "org_models", None)
+    if org_models is not None:
+        await org_models.refuse_unpriced(project_id, model, overlay)
+    return overlay
 
 
 def _pending(conv: CopilotConversation | None, view: WorkflowView) -> dict[str, Any] | None:
@@ -201,12 +226,13 @@ async def get_conversation(
     project = await ProjectRepo(session).require(view.row.project_id)
     cs = copilot_settings.load(project.settings)
     conv = await _conversation(session, wf_id, user.id)
+    registry = svc.registry(view.row.project_id) or default_registry()
     try:
         m = await _model(svc, view, project.settings or {}, cs, override=conv.model if conv else None)
-        model = ModelInfoOut(model=m.model, origin=m.origin)
+        # a window too small for a turn is said before the person types (the turn refuses it too)
+        model = ModelInfoOut(model=m.model, origin=m.origin, problem=window_problem(context_window(m, registry)))
     except InvalidInput as exc:
         model = ModelInfoOut(problem=str(exc))
-    registry = svc.registry(view.row.project_id) or default_registry()
     return ConversationOut(
         id=conv.id if conv else None,
         enabled=cs.enabled,
@@ -261,10 +287,10 @@ def merge_proposals(stored: list[dict[str, Any]], turn: list[dict[str, Any]]) ->
 
 def _without_carried(p: dict[str, Any], carried: dict[str, Any], written: list[dict[str, Any]]) -> dict[str, Any]:
     """A proposal without the accepted one it started from: its commands are applied and its files (`written`)
-    written already. Commands, tests and notes only grow after the carried ones; files do not keep their places (a
-    file proposed again moves to the end), so a carried file is recognised by its path and content. A file of this
-    turn that rewrites a written one now starts from what was written."""
-    rest = {k: list(p.get(k) or [])[int(carried.get(k) or 0) :] for k in ("commands", "tests", "notes")}
+    written already. Commands, tests, notes and triggers only grow after the carried ones; files do not keep
+    their places (a file proposed again moves to the end), so a carried file is recognised by its path and
+    content. A file of this turn that rewrites a written one now starts from what was written."""
+    rest = {k: list(p.get(k) or [])[int(carried.get(k) or 0) :] for k in ("commands", "tests", "notes", "triggers")}
     on_disk = {f.get("path"): f.get("content") for f in written}
     rest["files"] = [
         {**f, "before": on_disk[f.get("path")]} if f.get("path") in on_disk else f
@@ -290,7 +316,7 @@ async def send_message(
     user: CurrentUser = Depends(current_user),
 ) -> StreamingResponse:
     """Ask the Copilot (`ask`: questions only, any role) or have it build (`build`: builders) — an SSE stream."""
-    if body.mode == "build" and RANK.get(user.role, -1) < RANK["builder"]:
+    if body.mode == "build" and not user.can("workflow.edit"):
         raise Forbidden("only builders can have the Copilot change workflows; use Ask mode for questions")
     leased: list[str] = []
     try:
@@ -333,6 +359,7 @@ async def _start_turn(
     now = datetime.now(UTC)
     conv = await _conversation(session, wf_id, user.id, lock=True)  # the lease: one turn at a time, on any replica
     model = await _model(svc, view, project.settings or {}, cs, body.mode, conv.model if conv else None)
+    overlay = await _pricing(request, svc, project_id, model.model)
     if conv is None:
         conv = CopilotConversation(id=new_id("cpc"), workflow_id=wf_id, user_id=user.id, messages=[], proposals=[])
         conv.usage = {}
@@ -369,12 +396,25 @@ async def _start_turn(
             for kb, documents, chunks in rows
         ]  # fmt: skip
 
+    async def go_live_list() -> dict[str, Any]:  # the stream outlives this request's session
+        from agentcanvas.api.v1.recipes import _checklist
+
+        async with db.sessionmaker() as s:
+            out = await _checklist(request, s, settings, wf_id, user)
+        return out.model_dump(mode="json")
+
+    async def exported(wf: Workflow) -> Workflow:  # the stream outlives this request's session
+        async with db.sessionmaker() as s:
+            return await WorkflowService(s, settings, request.app.state.projects.registry).for_export(wf, project_id)
+
+    await remote.fresh(project_id)  # the Copilot reads the workspace's code
     ctx = ToolContext(
         workflow=view.workflow, registry=registry, templates=templates, validate=validate, brief=conv.brief,
         runs=runs, run_finder=RunFinder(request.app.state.run_search, project_id),
         secret_names=sorted(request.app.state.projects.secrets.get(project_id, {})),
         allow_real_runs=body.allow_real_runs, workspace=request.app.state.projects.workspace(project_id),
-        knowledge=knowledge_bases,
+        knowledge=knowledge_bases, go_live=go_live_list, exported=exported,
+        apps=AppsAccess(db, project.org_id, user.id, project_id, wf_id, settings.connectors_enabled),
     )  # fmt: skip
     carry_pending(ctx, list(conv.proposals or []))
     factory = getattr(request.app.state, "resources_factory", None)
@@ -397,7 +437,7 @@ async def _start_turn(
     async def save() -> None:
         """Merge this turn into the row as it is now: decisions taken meanwhile (another tab) are kept."""
         spent = {k: v - usage_before.get(k, 0) for k, v in turn.usage.items() if v > usage_before.get(k, 0)}
-        cost = usage_cost(model.model, spent) if spent else None  # each model call priced on its own
+        cost = usage_cost(model.model, spent, overlay) if spent else None  # each model call priced on its own
         if spent:  # the spending caps count it, whatever becomes of the conversation
             await caps.record(project_id, "copilot", cost, spent.get("input_tokens", 0), spent.get("output_tokens", 0))
         async with db.sessionmaker() as s:
@@ -425,7 +465,7 @@ async def _start_turn(
         if event["type"] in ("usage", "done"):  # what the conversation has cost so far, when the price is known
             used = event["usage"]
             turn_used = {k: v - usage_before.get(k, 0) for k, v in used.items() if isinstance(v, int)}
-            now = usage_cost(model.model, turn_used)  # this turn, on top of the earlier answers (as a reload)
+            now = usage_cost(model.model, turn_used, overlay)  # this turn, on top of the earlier answers (as a reload)
             total = None if now is None and spent_before is None else (spent_before or 0) + (now or 0)
             return {**event, "usage": tokens_of(used), "cost_usd": total}
         return event
@@ -433,22 +473,40 @@ async def _start_turn(
     async def pump(queue: asyncio.Queue[Any]) -> None:
         """The turn runs in a task of its own, so `POST …/copilot/stop` can end it however long a model call takes."""
         try:
-            async for event in turn.run(body.text.strip(), body.mode):
-                queue.put_nowait(event)
+            with use_models(overlay):  # each call is priced with the organisation's registry as it is made
+                async for event in turn.run(body.text.strip(), body.mode):
+                    queue.put_nowait(event)
         except Exception as exc:  # noqa: BLE001 - the stream turns it into an `error` event
             queue.put_nowait(exc)
         finally:
             queue.put_nowait(None)
+
+    async def renew() -> None:
+        """Keep the lease while the turn runs: a turn may outlast LEASE (a local server's queue, test runs), and
+        another tab or replica must not start a second turn meanwhile. A crashed server stops renewing."""
+        while True:
+            await asyncio.sleep(RENEW_S)
+            try:
+                async with db.sessionmaker() as s:
+                    row = await s.get(CopilotConversation, conv_id, with_for_update=True)
+                    if row is None or row.busy_until is None:
+                        return
+                    row.busy_until = datetime.now(UTC) + LEASE
+                    await s.commit()
+            except Exception:  # a missed renewal is tried again; the lease still runs for LEASE
+                log.warning("copilot.lease_renewal_failed", conversation=conv_id, exc_info=True)
 
     async def stream() -> AsyncIterator[str]:
         done = False
         queue: asyncio.Queue[Any] = asyncio.Queue()
         running = _Running(asyncio.create_task(pump(queue)))
         _running[conv_id] = running
+        renewing = asyncio.create_task(renew())
 
         async def finish() -> None:
             running.task.cancel()  # a dropped connection ends the turn too
-            await asyncio.gather(running.task, return_exceptions=True)
+            renewing.cancel()
+            await asyncio.gather(running.task, renewing, return_exceptions=True)
             try:
                 await save()
             finally:
@@ -471,7 +529,7 @@ async def _start_turn(
         except Exception as exc:  # the stream still ends with `error` and `done`, never just stops
             if done:
                 raise
-            failed = {"type": "error", "message": f"the Copilot failed: {type(exc).__name__}: {exc}"[:300]}
+            failed = {"type": "error", "message": safe_failure(exc, where="copilot", prefix="the Copilot failed")}
             yield f"data: {json.dumps(failed)}\n\n"
             yield f"data: {json.dumps({'type': 'done', 'usage': dict(turn.usage), 'cap': turn.token_cap})}\n\n"
         finally:
@@ -497,6 +555,7 @@ async def stop_turn(
     if running is None or running.task.done():
         return StopOut(stopped=False)
     running.task.cancel()
+    await held.release("waiting for the answer to be saved")  # saving it needs a connection
     with contextlib.suppress(TimeoutError):  # the answer is saved before this returns: the panel reloads it next
         await asyncio.wait_for(running.saved.wait(), STOP_WAIT_S)
     return StopOut(stopped=True)
@@ -523,8 +582,116 @@ async def decide_proposal(
     session: AsyncSession = Depends(get_session),
     user: CurrentUser = Depends(current_user),
 ) -> Response:
-    """Record what the person did with a proposal (the editor applies accepted commands itself; tests, notes and
-    workspace files are saved here)."""
+    """Record what the person did with a proposal: rejected, or accepted with its commands already applied by the
+    client (tests, notes and workspace files are saved here). The editor accepts through `…/accept` instead, which
+    applies the commands too, all or nothing."""
+    conv, proposals, match = await _open_proposal(session, wf_id, proposal_id, user)
+    _decide(match, body, user)
+    conv.proposals = proposals
+    if body.status == "accepted":
+        kept_tests, kept_files = _kept(match, body)
+        await _check_files(request, session, wf_id, kept_files)
+        await _save_extras(session, wf_id, match, kept_tests, body.notes, user)
+        await _save_triggers(request, session, wf_id, match, body.triggers)
+        undo = await _write_files(request, session, wf_id, match, kept_files, user)
+        async with _undone_on_failure(undo):
+            await session.commit()
+        return Response(status_code=204)
+    await session.commit()
+    return Response(status_code=204)
+
+
+class AcceptIn(BaseModel):
+    commands: list[int] | None = Field(None, description="the indices of the changes to apply; null = all")
+    tests: list[int] | None = Field(None, description="the indices of the tests to save; null = all")
+    files: list[int] | None = Field(None, description="the indices of the files to write; null = all")
+    triggers: list[int] | None = Field(
+        None, description="the indices of the triggers to make, switched off; null = all"
+    )
+    notes: bool = Field(True, description="add the proposal's notes to the project's Copilot notes")
+
+
+class AcceptOut(BaseModel):
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)  # every field is sent
+
+    workflow: CommandResult | None = Field(
+        None, description="the saved draft and the inverse batch (one undo step); null when no change was kept"
+    )
+
+
+@router.post("/workflows/{wf_id}/copilot/proposals/{proposal_id}/accept", response_model=AcceptOut)
+async def accept_proposal(
+    wf_id: str,
+    proposal_id: str,
+    body: AcceptIn,
+    request: Request,
+    response: Response,
+    version: int = Depends(if_match),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
+    user: CurrentUser = Depends(current_user),
+) -> AcceptOut:
+    """Accept a proposal, or the ticked part of it, all or nothing: the kept changes are applied to the draft the
+    editor has (`If-Match`), its tests and notes saved, its triggers made (switched off), its workspace files
+    written and the proposal marked accepted, or none of it happens. Refused (409) when the draft or a file changed
+    since in a way the proposal no longer fits; refused (422) when leaving changes out would break the
+    workflow (a step without the field it writes, a wire without its step)."""
+    conv, proposals, match = await _open_proposal(session, wf_id, proposal_id, user)
+    decision = ProposalDecision(status="accepted", **body.model_dump())
+    kept_tests, kept_files = _kept(match, decision)
+    svc = _service(request, session, settings)
+    row = await session.get(WorkflowRow, wf_id, with_for_update=True, populate_existing=True)  # held to the commit
+    if row is None:
+        raise NotFound(f"workflow '{wf_id}' not found")
+    if row.version != version:
+        raise Conflict(
+            "the workflow was changed since you opened it (another tab or person); reload it and review the "
+            "proposal again",
+            expected_version=version,
+        )
+    commands = list(match.get("commands") or [])
+    keep = sorted(set(range(len(commands)) if body.commands is None else body.commands))
+    result: CommandResult | None = None
+    new: Workflow | None = None
+    inverse: list[Any] = []
+    if keep:
+        current = Workflow.model_validate(row.draft_ir)
+        try:
+            new, inverse = apply_batch(current, parse_commands([commands[i] for i in keep]))
+        except (CommandError, ValueError) as exc:
+            raise Conflict(f"the proposal no longer fits the workflow: {exc}; ask the Copilot again") from exc
+        if len(keep) < len(commands):  # partly accepted: never a draft broken by what was left out
+            await _check_subset(svc, row.project_id, current, commands, new)
+    await _check_files(request, session, wf_id, kept_files)
+    _decide(match, decision, user)
+    conv.proposals = proposals
+    await _save_extras(session, wf_id, match, kept_tests, body.notes, user)
+    await _save_triggers(request, session, wf_id, match, body.triggers)
+    undo = await _write_files(request, session, wf_id, match, kept_files, user)
+    async with _undone_on_failure(undo):  # saving the draft fails: the files written go back as they were
+        if new is not None:
+            view = await svc._save(wf_id, new, version)  # commits everything above with it
+            response.headers["ETag"] = f'"{view.row.version}"'
+            result = CommandResult(**_workflow_out(view).model_dump(), inverse=inverse)
+        else:
+            await session.commit()
+    return AcceptOut(workflow=result)
+
+
+@contextlib.asynccontextmanager
+async def _undone_on_failure(undo: Callable[[], Awaitable[None]]) -> AsyncIterator[None]:
+    """What follows the file writes (the draft's save, the commit) fails: the files are put back, so an accept is
+    all or nothing, its workspace files included."""
+    try:
+        yield
+    except BaseException:
+        await asyncio.shield(undo())
+        raise
+
+
+async def _open_proposal(
+    session: AsyncSession, wf_id: str, proposal_id: str, user: CurrentUser
+) -> tuple[CopilotConversation, list[dict[str, Any]], dict[str, Any]]:
     conv = await _conversation(session, wf_id, user.id, lock=True)  # two tabs cannot both accept it
     proposals = [dict(p) for p in (conv.proposals if conv else [])]
     match = next((p for p in proposals if p["id"] == proposal_id), None)
@@ -532,56 +699,150 @@ async def decide_proposal(
         raise NotFound(f"proposal '{proposal_id}' not found")
     if match["status"] != "pending":
         raise Conflict(f"proposal '{proposal_id}' is already {match['status']}")
-    match["status"] = body.status
-    match["decided_by"], match["decided_at"] = user.id, datetime.now(UTC).isoformat()  # a version credits it
+    return conv, proposals, match
+
+
+def _check_indices(match: dict[str, Any], body: ProposalDecision) -> None:
     for what, kept, noun in (("commands", body.commands, "changes"), ("tests", body.tests, "tests"),
-                             ("files", body.files, "files")):  # fmt: skip
+                             ("files", body.files, "files"), ("triggers", body.triggers, "triggers")):  # fmt: skip
         total = len(match.get(what) or [])
         if body.status == "accepted" and kept is not None and any(not 0 <= i < total for i in kept):
             raise InvalidInput(f"the proposal has {total} {noun}; keep indices from 0 to {total - 1}")
+
+
+def _decide(match: dict[str, Any], body: ProposalDecision, user: CurrentUser) -> None:
+    _check_indices(match, body)
+    match["status"] = body.status
+    match["decided_by"], match["decided_at"] = user.id, datetime.now(UTC).isoformat()  # a version credits it
     if body.status == "accepted" and body.commands is not None:  # partly accepted: what was kept, for the record
         match["accepted_commands"] = sorted(set(body.commands))
-    kept_tests = list(match.get("tests") or [])
-    if body.tests is not None:
-        kept_tests = [t for i, t in enumerate(kept_tests) if i in set(body.tests)]
-    kept_files = list(match.get("files") or [])
-    if body.files is not None:
-        kept_files = [f for i, f in enumerate(kept_files) if i in set(body.files)]
-        match["accepted_files"] = sorted({f["path"] for f in kept_files})
-    conv.proposals = proposals
-    if body.status == "accepted" and kept_files:  # one commit per file, credited to the person who accepted
-        row = await WorkflowRepo(session).require(wf_id)
-        ws = request.app.state.projects.workspace(row.project_id)
-        who = user.email or user.id
-        for f in kept_files:  # every file is checked before any is written
-            await _off_loop(ws, lambda f=f: ws.check(f["path"], f["content"]))
-        # a file edited (or created, or deleted) since the Copilot read it would lose those edits: none is written
-        if changed := [f["path"] for f in kept_files if "before" in f and await _current(ws, f["path"]) != f["before"]]:
-            raise Conflict(
-                f"{', '.join(changed)} changed since the proposal; ask the Copilot again so it starts from the "
-                "current version"
-            )
-        for f in kept_files:
+    if body.status == "accepted" and body.files is not None:
+        match["accepted_files"] = sorted({f["path"] for i, f in enumerate(match.get("files") or []) if i in body.files})
+
+
+def _kept(match: dict[str, Any], body: ProposalDecision) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """The tests and files the person kept."""
+    _check_indices(match, body)
+    tests = [t for i, t in enumerate(match.get("tests") or []) if body.tests is None or i in body.tests]
+    files = [f for i, f in enumerate(match.get("files") or []) if body.files is None or i in body.files]
+    return tests, files
+
+
+async def _check_subset(
+    svc: WorkflowService, project_id: str, current: Workflow, commands: list[dict[str, Any]], subset: Workflow
+) -> None:
+    """The ticked changes must not leave the draft with errors the whole proposal would not have."""
+
+    def key(d: Any) -> tuple[Any, ...]:
+        return d.code, d.node_id, d.edge_id, d.message
+
+    try:
+        whole, _ = apply_batch(current, parse_commands(commands))
+        expected = {key(d) for d in await svc._validate(whole, project_id) if d.severity == "error"}
+    except (CommandError, ValueError):  # the whole proposal no longer applies: judge the part on its own
+        expected = {key(d) for d in await svc._validate(current, project_id) if d.severity == "error"}
+    new = [d for d in await svc._validate(subset, project_id) if d.severity == "error" and key(d) not in expected]
+    if new:
+        listed = "; ".join(f"{d.code} {d.message}" for d in new[:3])
+        raise InvalidInput(
+            f"without the changes you left out the workflow would have {len(new)} new problem"
+            f"{'s' if len(new) > 1 else ''}: {listed}. Tick the changes these need, or accept them all"
+        )
+
+
+async def _check_files(request: Request, session: AsyncSession, wf_id: str, files: list[dict[str, Any]]) -> None:
+    """Every file can be written, and none changed since the Copilot read it (those edits would be lost)."""
+    if not files:
+        return
+    row = await WorkflowRepo(session).require(wf_id)
+    ws = request.app.state.projects.workspace(row.project_id)
+    for f in files:  # every file is checked before any is written
+        await _off_loop(ws, lambda f=f: ws.check(f["path"], f["content"]))
+    if changed := [f["path"] for f in files if "before" in f and await _current(ws, f["path"]) != f["before"]]:
+        raise Conflict(
+            f"{', '.join(changed)} changed since the proposal; ask the Copilot again so it starts from the "
+            "current version"
+        )
+
+
+async def _write_files(
+    request: Request,
+    session: AsyncSession,
+    wf_id: str,
+    match: dict[str, Any],
+    files: list[dict[str, Any]],
+    user: CurrentUser,
+) -> Callable[[], Awaitable[None]]:
+    """One commit per file, credited to the person who accepted. A write that fails puts back the files already
+    written (as the proposal found them), so nothing is half done. Returns what puts them all back, for a failure
+    after the writes (saving the draft)."""
+    written: list[dict[str, Any]] = []
+
+    async def undo() -> None:
+        for f in reversed(written):
+            with contextlib.suppress(Exception):
+                if f.get("before") is None:
+                    await _off_loop(ws, lambda f=f: ws.delete(f["path"]))
+                else:
+                    await _off_loop(ws, lambda f=f: ws.write(f["path"], f["before"], f"Copilot: undo {f['path']}"))
+        written.clear()
+
+    if not files:
+        return undo
+    row = await WorkflowRepo(session).require(wf_id)
+    ws = request.app.state.projects.workspace(row.project_id)
+    who = user.email or user.id
+    try:
+        for f in files:
             message = f"Copilot: {match.get('summary') or 'change'} ({f['path']}, accepted by {who})"[:300]
             await _off_loop(ws, lambda f=f, message=message: ws.write(f["path"], f["content"], message))
-    if body.status == "accepted":  # the editor applied the commands; tests and notes are saved here
-        tests = TestCaseService(session)
-        for t in kept_tests:
-            await tests.add(
-                wf_id, name=t["name"], input=t["input"], expect=Expect.model_validate(t.get("expect") or {}),
-                mocks=t.get("mocks") or {}, created_by=user.id,
-            )  # fmt: skip
-        if body.notes and (notes := match.get("notes")):
-            row = await WorkflowRepo(session).require(wf_id)
-            project = await ProjectRepo(session).require(row.project_id, lock=True)
-            cs = copilot_settings.load(project.settings)
-            merged = "\n".join([cs.notes, *(f"- {n}" for n in notes)]).strip()[-4000:]
-            project.settings = {
-                **(project.settings or {}),
-                "copilot": {**cs.model_dump(exclude_none=True), "notes": merged},
-            }
-    await session.commit()
-    return Response(status_code=204)
+            written.append(f)
+    except Exception:
+        await undo()
+        raise
+    return undo
+
+
+async def _save_extras(
+    session: AsyncSession,
+    wf_id: str,
+    match: dict[str, Any],
+    tests: list[dict[str, Any]],
+    notes: bool,
+    user: CurrentUser,
+) -> None:
+    """The accepted proposal's tests (as test cases) and notes (into the project's Copilot notes), not committed."""
+    for t in tests:  # as TestCaseService.add, which commits: these are saved with the rest of the accept
+        session.add(TestCase(
+            id=new_id("tc"), workflow_id=wf_id, name=t["name"], input=t["input"], context=None,
+            mocks=t.get("mocks") or {}, pins={},
+            expect=Expect.model_validate(t.get("expect") or {}).model_dump(mode="json"), created_by=user.id,
+        ))  # fmt: skip
+    if notes and (added := match.get("notes")):
+        row = await WorkflowRepo(session).require(wf_id)
+        project = await ProjectRepo(session).require(row.project_id, lock=True)
+        cs = copilot_settings.load(project.settings)
+        merged = "\n".join([cs.notes, *(f"- {n}" for n in added)]).strip()[-4000:]
+        project.settings = {
+            **(project.settings or {}),
+            "copilot": {**cs.model_dump(exclude_none=True), "notes": merged},
+        }
+
+
+async def _save_triggers(
+    request: Request, session: AsyncSession, wf_id: str, match: dict[str, Any], keep: list[int] | None
+) -> None:
+    """The accepted proposal's triggers, made as the Triggers page makes them (checked again: an app may have gone
+    since) but switched off, not committed. The person turns them on; that is audited on its own."""
+    triggers = TriggerService(session, request.app.state.keyring)
+    made = []
+    for i, t in enumerate(match.get("triggers") or []):
+        if keep is None or i in keep:
+            body = TriggerIn(kind=t["kind"], config=t["config"])
+            trig, _ = await triggers.create(wf_id, body, enabled=False, commit=False)
+            made.append(trig.id)
+    if made:
+        audit.note(request, triggers=made)
 
 
 @router.delete("/workflows/{wf_id}/copilot", status_code=204)
@@ -620,14 +881,16 @@ async def _thread(session: AsyncSession, wf_id: str, user_id: str, conv_id: str)
 
 @router.get("/workflows/{wf_id}/copilot/threads", response_model=list[CopilotThreadOut])
 async def list_threads(
-    wf_id: str, session: AsyncSession = Depends(get_session), user: CurrentUser = Depends(current_user)
+    wf_id: str,
+    session: AsyncSession = Depends(get_session),
+    user: CurrentUser = Depends(current_user),
+    pages: paging.Pager = paging.pager(),
 ) -> list[CopilotThreadOut]:
     """The person's Copilot conversations about this workflow, newest first."""
-    rows = await session.scalars(
-        select(CopilotConversation)
-        .where(CopilotConversation.workflow_id == wf_id, CopilotConversation.user_id == user.id)
-        .order_by(CopilotConversation.updated_at.desc(), CopilotConversation.id.desc())
+    q = select(CopilotConversation).where(
+        CopilotConversation.workflow_id == wf_id, CopilotConversation.user_id == user.id
     )
+    rows = await pages.read(session, q, CopilotConversation.id, CopilotConversation.updated_at, newest=True)
     return [
         CopilotThreadOut(
             id=r.id,
@@ -637,7 +900,7 @@ async def list_threads(
             created_at=r.created_at,
             updated_at=r.updated_at,
         )
-        for r in rows
+        for r, _ in rows
     ]
 
 
@@ -675,9 +938,10 @@ async def _ready_models(
     wf: Workflow,
     registry: Registry,
     policies: list[Policy],
+    lists: AllowLists | None = None,
 ) -> list[ModelOption]:
     """The models set up to answer here (`model_choices`), with the Copilot's own and the workflow's among them, that
-    pass the Copilot's checks (tool calling, local-only, policies)."""
+    pass the Copilot's checks (tool calling, local-only, policies, the organisation's approved models)."""
     default = (project_settings.get("default_model") or {}).get("model")
     configured = [m for m in (cs.model, cs.ask_model, default) if m] + [
         str(r.config["model"])
@@ -695,7 +959,9 @@ async def _ready_models(
     for option in ready:
         url = base_url(option.id)
         try:
-            copilot_settings.check_model(option.id, cs, policies, registry, url if isinstance(url, str) else None)
+            copilot_settings.check_model(
+                option.id, cs, policies, registry, url if isinstance(url, str) else None, lists
+            )
         except InvalidInput:
             continue
         options.append(option)
@@ -715,10 +981,10 @@ async def chat_models(
     view = await svc.get(wf_id)
     project_id = view.row.project_id
     project = await ProjectRepo(session).require(project_id)
-    registry = svc.registry(project_id) or default_registry()
+    registry = await svc.org_registry(project_id) or default_registry()
     return await _ready_models(
         request, project_id, project.settings or {}, copilot_settings.load(project.settings), view.workflow,
-        registry, await svc.policies(project_id),
+        registry, await svc.policies(project_id), await svc.allow_lists(project_id),
     )  # fmt: skip
 
 
@@ -809,10 +1075,11 @@ async def put_copilot_settings(
         raise InvalidInput("choose the Copilot's model, or use the workflow's model")
     chosen = [m for m in (body.model if body.source == "separate" else None, body.ask_model) if m]
     if chosen:  # the question model too: a bad one would only fail later, on every question
-        registry = request.app.state.projects.registry(project_id) or default_registry()
-        policies = await WorkflowService(session, settings).policies(project_id)
+        svc = WorkflowService(session, settings, request.app.state.projects.registry)
+        registry = await svc.org_registry(project_id) or default_registry()
+        policies, lists = await svc.policies(project_id), await svc.allow_lists(project_id)
         for m in chosen:
-            copilot_settings.check_model(m, body, policies, registry, body.base_url if m == body.model else None)
+            copilot_settings.check_model(m, body, policies, registry, body.base_url if m == body.model else None, lists)
     project.settings = {**(project.settings or {}), "copilot": body.model_dump(exclude_none=True)}
     await session.commit()
     return await get_copilot_settings(project_id, session)
@@ -828,7 +1095,8 @@ CODE_KINDS = {
     "nodes": "a custom block: a function `(state: dict, cfg: dict) -> dict` decorated with "
     "`@canvas_node(name='acme.my_block', label=..., writes=[...])` from `agentcanvas.sdk`",
     "events": "an event handler: `@on('type', filter=..., dedup_key=...)` from `agentcanvas.sdk` on "
-    "`def handler(event, act)`, which may call `act.start_workflow(name, input=...)`",
+    "`def handler(event, act)`, which may call `act.start_workflow(name, input=..., environment='prod')` "
+    "(without `environment` the draft runs, which release rules refuse)",
 }
 CODE_SYSTEM = """You help a beginner write Python code for AgentCanvas, a visual agent-workflow builder.
 The file is {path}. It is {kind}.
@@ -901,7 +1169,7 @@ async def code_help(
 ) -> CodeHelpOut:
     """Copilot help in the code editor (S17): write code from a description, explain it, or fix it. The answer is a
     proposal the editor shows as a diff; nothing is written to the workspace here."""
-    if body.action != "explain" and RANK.get(user.role, -1) < RANK["builder"]:
+    if body.action != "explain" and not user.can("code.edit"):
         raise Forbidden("only builders can have the Copilot write code; Explain works for every role")
     svc = _service(request, session, settings)
     view = await svc.get(wf_id)
@@ -912,6 +1180,10 @@ async def code_help(
     caps = request.app.state.spend_caps
     await caps.refuse(view.row.project_id)
     model = await _model(svc, view, project.settings or {}, cs, "ask" if body.action == "explain" else "build")
+    registry = svc.registry(view.row.project_id) or default_registry()
+    model = sized(model, registry)  # Ollama: the whole window
+    limit, local = copilot_service.call_limit(model, registry), copilot_service.is_local(model, registry)
+    overlay = await _pricing(request, svc, view.row.project_id, model.model)
     factory = getattr(request.app.state, "resources_factory", None)
     resources = (
         factory(f"copilot-code:{wf_id}", view.workflow)
@@ -920,14 +1192,20 @@ async def code_help(
     )
     usage: dict[str, int] = {}
     try:
-        reply = await request.app.state.models.chat(
-            resources, model.model, code_prompt(body), [], usage=usage, config=model.config
-        )
+        with use_models(overlay):
+            reply = await asyncio.wait_for(
+                request.app.state.models.chat(
+                    resources, model.model, code_prompt(body), [], usage=usage, config=model.config
+                ),
+                limit,
+            )
+    except TimeoutError as exc:  # a model that never answers no longer holds the request (and a worker) for ever
+        raise InvalidInput(copilot_service.late(limit, local)) from exc
     except Exception as exc:
-        raise InvalidInput(f"the model call failed: {type(exc).__name__}: {exc}"[:500]) from exc
+        raise InvalidInput(safe_failure(exc, where="code_help", model=model.model)) from exc
     finally:  # a failed call may have used tokens too
         if usage:
-            cost = usage_cost(model.model, usage)
+            cost = usage_cost(model.model, usage, overlay)
             await caps.record(view.row.project_id, "copilot", cost, usage.get("input_tokens", 0),
                               usage.get("output_tokens", 0))  # fmt: skip
     text, code = split_reply(str(reply.get("content") or ""), body.action)
@@ -978,18 +1256,21 @@ async def ask_about_runs(
     caps = request.app.state.spend_caps
     await caps.refuse(project_id)
     svc = _service(request, session, settings)
-    registry = svc.registry(project_id) or default_registry()
+    registry = await svc.org_registry(project_id) or default_registry()
     stand_in = Workflow(id=f"wf_runs_{project_id}", name="Runs")  # no workflow is open: the project's model decides
     try:
         model = copilot_settings.resolve(
-            cs, project.settings or {}, stand_in, registry, await svc.policies(project_id), "ask"
-        )
+            cs, project.settings or {}, stand_in, registry, await svc.policies(project_id), "ask",
+            lists=await svc.allow_lists(project_id),
+        )  # fmt: skip
     except InvalidInput as exc:
         if "needs a model" not in str(exc):
             raise
         raise InvalidInput(
             "the Copilot needs a model: finish first-run setup or choose one in the project's Copilot settings"
         ) from None
+    model = sized(model, registry)  # Ollama: the whole window
+    overlay = await _pricing(request, svc, project_id, model.model)
     await session.commit()  # no transaction held open while the model answers
     factory = getattr(request.app.state, "resources_factory", None)
     resources = (
@@ -998,12 +1279,14 @@ async def ask_about_runs(
     finder = RunFinder(request.app.state.run_search, project_id)
     usage: dict[str, int] = {}
     try:
-        out = await ask_runs(
-            request.app.state.models, resources, model, finder, body.question.strip(), usage=usage,
-            token_cap=cs.token_cap, workflow=workflow,
-        )  # fmt: skip
+        with use_models(overlay):
+            out = await ask_runs(
+                request.app.state.models, resources, model, finder, body.question.strip(), usage=usage,
+                token_cap=cs.token_cap, workflow=workflow, timeout=copilot_service.call_limit(model, registry),
+                local=copilot_service.is_local(model, registry),
+            )  # fmt: skip
     finally:  # a failed call may have used tokens too
-        cost = usage_cost(model.model, usage) if usage else None
+        cost = usage_cost(model.model, usage, overlay) if usage else None
         if usage:
             await caps.record(project_id, "copilot", cost, usage.get("input_tokens", 0),
                               usage.get("output_tokens", 0))  # fmt: skip

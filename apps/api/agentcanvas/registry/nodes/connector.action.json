@@ -1,0 +1,85 @@
+{
+  "type": "connector.action",
+  "kind": "runtime",
+  "label": "Do something in an app",
+  "category": "Apps",
+  "icon": "send",
+  "color": "#0F766E",
+  "description": "Does one thing in a business app as a step, for example posts a message to Slack or adds a row to Airtable. Pick the app and the action, then fill in each field; a field may insert data with {{ state.<field> }}. The app's answer is saved in a data field.",
+  "outputs": [
+    {
+      "name": "next",
+      "type": "Flow",
+      "description": "Where to go when the action is done: connect the next step, or Finish."
+    }
+  ],
+  "config_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "connector",
+      "action"
+    ],
+    "properties": {
+      "connector": {
+        "type": "string",
+        "title": "App",
+        "format": "connector",
+        "pattern": "^[a-z][a-z0-9_]{1,40}$",
+        "description": "The business app (Settings \u203a Connectors lists them)"
+      },
+      "action": {
+        "type": "string",
+        "title": "Action",
+        "format": "connector_action",
+        "pattern": "^[a-z][a-z0-9_]{0,63}$"
+      },
+      "arguments": {
+        "type": "object",
+        "title": "Fields",
+        "format": "connector_args",
+        "additionalProperties": {
+          "type": "string"
+        },
+        "default": {},
+        "description": "The action's fields; each value may insert data with {{ state.<field> }}. A number, a yes/no or a list may be written as JSON (42, true, [\"a\", \"b\"])"
+      },
+      "identity": {
+        "enum": [
+          "auto",
+          "starter",
+          "service"
+        ],
+        "title": "Acts as",
+        "default": "starter",
+        "description": "auto = the organisation's service connection on a schedule, a trigger or once published, and your own when you try the draft (new steps use it); starter = always the person who started the run; service = always the service connection. Left out: starter"
+      },
+      "connection": {
+        "type": "string",
+        "title": "Which connection",
+        "format": "connector_connection",
+        "maxLength": 100,
+        "description": "When it acts as the organisation (Acts as: service, or auto once nobody starts it): the name of the organisation's connection to use, when it has several (Settings \u203a Connectors). Empty = the default one"
+      },
+      "output": {
+        "type": "string",
+        "title": "Save the answer in",
+        "format": "channel",
+        "description": "Optional: the data field that receives the app's answer (an object; a list comes as its items)"
+      },
+      "approve": {
+        "type": "boolean",
+        "title": "Ask a person before it runs",
+        "default": false,
+        "description": "Pause with an approval card showing what will be sent; a rejection skips the step"
+      }
+    }
+  },
+  "channel_fields": [
+    "output"
+  ],
+  "interrupts": true,
+  "side_effects": [
+    "external_write"
+  ]
+}

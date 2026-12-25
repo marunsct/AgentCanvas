@@ -1,5 +1,6 @@
 /** Thin fetch wrapper for the AgentCanvas API: JSON in/out, If-Match versions, problem+json errors. */
-import { accessToken, renew, signInAgain, stepUp, tokenExpired } from "./auth";
+import { currentLocale } from "../i18n";
+import { accessToken, CSRF_HEADER, csrfToken, renew, signInAgain, stepUp, tokenExpired } from "./auth";
 
 export interface Problem {
   type?: string;
@@ -17,12 +18,20 @@ export class ApiError extends Error {
 }
 
 export const API_BASE = "/api/v1";
+/** `READER` in the API's agentcanvas/i18n. */
+export const LOCALE_HEADER = "X-AgentCanvas-Locale";
 
-/** Headers with the signed-in user's bearer token (none in dev mode). */
+/** Headers with the signed-in user's bearer token (none in dev mode), or with cookie sessions the CSRF value that
+ * every change must carry (the session cookie itself goes with the request). */
 export function withAuth(init?: HeadersInit): Headers {
   const headers = new Headers(init);
   const token = accessToken();
   if (token) headers.set("Authorization", `Bearer ${token}`);
+  const csrf = csrfToken();
+  if (csrf && !headers.has(CSRF_HEADER)) headers.set(CSRF_HEADER, csrf);
+  // the page's language, for what the server says on the way (why it refused something): English unless said
+  const locale = currentLocale();
+  if (locale !== "en" && locale !== "pseudo") headers.set(LOCALE_HEADER, locale);
   return headers;
 }
 
@@ -56,6 +65,9 @@ export async function authFetch(url: string, init: RequestInit = {}): Promise<Re
 /** How long a plain (non-streaming) call may take before the page stops waiting: a server that never answers must
  * end in an error the person can see, not a spinner for ever. Exports and uploads can be slow, hence generous. */
 export const REQUEST_TIMEOUT_MS = 120_000;
+/** For calls that read a lot before they answer (knowledge uploads, web pages and sitemaps: extracting, splitting and
+ * embedding every document): `timeoutMs` for them. */
+export const SLOW_REQUEST_TIMEOUT_MS = 10 * 60_000;
 
 export async function apiFetch<T>(
   path: string, init: RequestInit & { version?: number; json?: unknown; timeoutMs?: number } = {},

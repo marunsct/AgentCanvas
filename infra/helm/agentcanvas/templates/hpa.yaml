@@ -1,0 +1,36 @@
+{{- /* The API's replicas follow its CPU (and, with a metrics adapter, the runs in flight per pod). Off by default: the
+Deployment then keeps api.replicas. */}}
+{{- with .Values.api.autoscaling }}
+{{- if and .enabled (not $.Values.restore.enabled) }}
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ include "agentcanvas.fullname" $ }}-api
+  labels:
+    {{- include "agentcanvas.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: api
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ include "agentcanvas.fullname" $ }}-api
+  minReplicas: {{ .minReplicas }}
+  maxReplicas: {{ .maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: {{ .targetCPUUtilizationPercentage }} }
+    {{- if .activeRunsPerPod }}
+    # agentcanvas_runs_active per pod, served by a custom metrics adapter (e.g. prometheus-adapter)
+    - type: Pods
+      pods:
+        metric: { name: agentcanvas_runs_active }
+        target: { type: AverageValue, averageValue: {{ .activeRunsPerPod | quote }} }
+    {{- end }}
+  behavior:
+    scaleDown:   # slowly: a pod that leaves drains its runs and hands the rest over (api.terminationGracePeriodSeconds)
+      stabilizationWindowSeconds: 300
+      policies: [{ type: Pods, value: 1, periodSeconds: 120 }]
+{{- end }}
+{{- end }}

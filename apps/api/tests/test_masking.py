@@ -11,6 +11,7 @@ from agentcanvas.ir.models import Workflow
 from agentcanvas.runtime import masking
 
 SECRET = "s3cret-token-value"
+P = "/v1/projects/prj_default"
 
 
 def test_mask_hides_known_secret_values(monkeypatch):
@@ -148,3 +149,24 @@ async def test_a_traced_run_redacts_the_root_and_model_runs(app, api_client, mon
     assert sent and "[redacted]" in uploaded
     assert "123-45-6789" not in uploaded
     assert "About [redacted]" in uploaded  # the model run's prompt went through the anonymizer too
+
+
+async def test_masking_works_out_the_secret_list_once_per_change(app, api_client, monkeypatch):
+    """Each masking call (every traced payload, every exported span) gathered every project's secrets in all their
+    encoded forms and sorted them again."""
+    from agentcanvas.services import secrets as secrets_module
+
+    calls = []
+    real = secrets_module.Prepared.of
+    monkeypatch.setattr(secrets_module.Prepared, "of", lambda values: calls.append(1) or real(values))
+    assert (await api_client.put(f"{P}/secrets/TRACE_TOKEN", json={"value": SECRET})).status_code == 204
+    assert masking.mask(f"Bearer {SECRET}") == "Bearer ***"
+    for _ in range(5):
+        assert masking.mask({"a": f"x{SECRET}"}) == {"a": "x***"}
+    assert len(calls) == 1
+    other = "an0ther-secret-value"
+    assert (await api_client.put(f"{P}/secrets/OTHER_TOKEN", json={"value": other})).status_code == 204
+    assert masking.mask(f"{SECRET} {other}") == "*** ***" and len(calls) == 2  # a change is seen at once
+    assert masking.secret_values()[0] == max(masking.secret_values(), key=len)  # longest first
+    app.state.projects.secrets.setdefault("prj_x", {})["X_TOKEN"] = "written-some-other-way"
+    assert masking.mask("written-some-other-way") == "***"

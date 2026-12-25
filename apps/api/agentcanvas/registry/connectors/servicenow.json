@@ -1,0 +1,510 @@
+{
+  "id": "servicenow",
+  "title": "ServiceNow",
+  "description": "Find, read, open and update incidents, comment on them, search the knowledge base, and react to new incidents.",
+  "category": "IT service management",
+  "icon": "ticket",
+  "docs": "https://www.servicenow.com/docs/bundle/xanadu-api-reference/page/integrate/inbound-rest/concept/c_TableAPI.html",
+  "auth": {
+    "type": "oauth2",
+    "issuer": "https://{{ params.instance }}.service-now.com",
+    "authorize_url": "https://{{ params.instance }}.service-now.com/oauth_auth.do",
+    "token_url": "https://{{ params.instance }}.service-now.com/oauth_token.do",
+    "revoke_url": "https://{{ params.instance }}.service-now.com/oauth_revoke_token.do",
+    "scopes": [
+      "useraccount"
+    ],
+    "pkce": false,
+    "help": "In ServiceNow, System OAuth › Application Registry › New › Create an OAuth API endpoint for external clients; set its redirect URL to the address shown and copy its client id and secret here."
+  },
+  "params": [
+    {
+      "name": "instance",
+      "title": "Instance",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+      "example": "acme",
+      "description": "Your instance's name, as in acme.service-now.com."
+    }
+  ],
+  "base_url": "https://{{ params.instance }}.service-now.com/api/now",
+  "allowed_hosts": [
+    "{{ params.instance }}.service-now.com"
+  ],
+  "test": "check_connection",
+  "actions": [
+    {
+      "name": "check_connection",
+      "title": "Check the connection",
+      "effect": "read",
+      "description": "Whether the connection can read incidents.",
+      "request": {
+        "method": "GET",
+        "path": "/table/incident",
+        "query": {
+          "sysparm_limit": 1,
+          "sysparm_fields": "sys_id"
+        }
+      },
+      "output": {
+        "path": "result"
+      }
+    },
+    {
+      "name": "search_incidents",
+      "title": "Search incidents",
+      "effect": "read",
+      "scopes": [
+        "useraccount"
+      ],
+      "description": "Incidents an encoded query matches (as the list filter's Copy query gives it), e.g. active=true^priority=1, newest first.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "maxLength": 2000,
+            "pattern": "^[^\\r\\n]+$"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "GET",
+        "path": "/table/incident",
+        "query": {
+          "sysparm_query": "{% if args.query is defined %}{{ args.query }}^{% endif %}ORDERBYDESCsys_created_on",
+          "sysparm_limit": "{{ args.limit | default(25) }}",
+          "sysparm_fields": "sys_id,number,short_description,description,state,priority,urgency,impact,category,caller_id,assigned_to,assignment_group,opened_at,sys_created_on,sys_updated_on",
+          "sysparm_display_value": "true",
+          "sysparm_exclude_reference_link": "true"
+        }
+      },
+      "items_path": "result",
+      "paginate": {
+        "style": "link",
+        "max_pages": 5,
+        "limit_arg": "limit",
+        "limit_default": 25
+      }
+    },
+    {
+      "name": "get_incident",
+      "title": "Read an incident",
+      "effect": "read",
+      "scopes": [
+        "useraccount"
+      ],
+      "description": "One incident by its number, with its comments and work notes.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "number": {
+            "type": "string",
+            "pattern": "^[A-Z]{2,10}[0-9]{4,12}$",
+            "description": "e.g. INC0010042"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "number"
+        ]
+      },
+      "request": {
+        "method": "GET",
+        "path": "/table/incident",
+        "query": {
+          "sysparm_query": "number={{ args.number }}",
+          "sysparm_limit": 1,
+          "sysparm_fields": "sys_id,number,short_description,description,state,priority,urgency,impact,category,caller_id,assigned_to,assignment_group,opened_at,sys_created_on,sys_updated_on,comments_and_work_notes,close_code,close_notes",
+          "sysparm_display_value": "true",
+          "sysparm_exclude_reference_link": "true"
+        }
+      },
+      "output": {
+        "path": "result.0"
+      }
+    },
+    {
+      "name": "create_incident",
+      "title": "Open an incident",
+      "effect": "write",
+      "scopes": [
+        "useraccount"
+      ],
+      "description": "Open an incident; its number comes back.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "short_description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160,
+            "pattern": "^[^\\r\\n]+$"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 32000
+          },
+          "urgency": {
+            "type": "string",
+            "enum": [
+              "1",
+              "2",
+              "3"
+            ],
+            "description": "1 high, 2 medium, 3 low"
+          },
+          "impact": {
+            "type": "string",
+            "enum": [
+              "1",
+              "2",
+              "3"
+            ],
+            "description": "1 high, 2 medium, 3 low"
+          },
+          "category": {
+            "type": "string",
+            "maxLength": 100,
+            "pattern": "^[^\\r\\n^]+$",
+            "description": "a sys_id, or a name ServiceNow can match"
+          },
+          "caller_id": {
+            "type": "string",
+            "maxLength": 100,
+            "pattern": "^[^\\r\\n^]+$",
+            "description": "a sys_id, or a name ServiceNow can match"
+          },
+          "assignment_group": {
+            "type": "string",
+            "maxLength": 100,
+            "pattern": "^[^\\r\\n^]+$",
+            "description": "a sys_id, or a name ServiceNow can match"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "short_description"
+        ]
+      },
+      "request": {
+        "method": "POST",
+        "path": "/table/incident",
+        "query": {
+          "sysparm_fields": "sys_id,number,state,short_description"
+        },
+        "body": {
+          "short_description": "{{ args.short_description }}",
+          "description": "{{ args.description }}",
+          "urgency": "{{ args.urgency }}",
+          "impact": "{{ args.impact }}",
+          "category": "{{ args.category }}",
+          "caller_id": "{{ args.caller_id }}",
+          "assignment_group": "{{ args.assignment_group }}"
+        }
+      },
+      "output": {
+        "path": "result"
+      }
+    },
+    {
+      "name": "update_incident",
+      "title": "Update an incident",
+      "effect": "write",
+      "scopes": [
+        "useraccount"
+      ],
+      "description": "Change an incident's state, urgency, impact, assignment or resolution (what is left out stays).",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "sys_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$",
+            "description": "the incident's sys_id"
+          },
+          "short_description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160,
+            "pattern": "^[^\\r\\n]+$"
+          },
+          "state": {
+            "type": "string",
+            "pattern": "^[0-9]{1,3}$",
+            "description": "1 New, 2 In Progress, 3 On Hold, 6 Resolved, 7 Closed"
+          },
+          "urgency": {
+            "type": "string",
+            "enum": [
+              "1",
+              "2",
+              "3"
+            ],
+            "description": "1 high, 2 medium, 3 low"
+          },
+          "impact": {
+            "type": "string",
+            "enum": [
+              "1",
+              "2",
+              "3"
+            ],
+            "description": "1 high, 2 medium, 3 low"
+          },
+          "assigned_to": {
+            "type": "string",
+            "maxLength": 100,
+            "pattern": "^[^\\r\\n^]+$",
+            "description": "a sys_id, or a name ServiceNow can match"
+          },
+          "assignment_group": {
+            "type": "string",
+            "maxLength": 100,
+            "pattern": "^[^\\r\\n^]+$",
+            "description": "a sys_id, or a name ServiceNow can match"
+          },
+          "close_code": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "close_notes": {
+            "type": "string",
+            "maxLength": 32000
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "sys_id"
+        ]
+      },
+      "request": {
+        "method": "PATCH",
+        "path": "/table/incident/{{ args.sys_id }}",
+        "query": {
+          "sysparm_fields": "sys_id,number,state"
+        },
+        "body": {
+          "short_description": "{{ args.short_description }}",
+          "state": "{{ args.state }}",
+          "urgency": "{{ args.urgency }}",
+          "impact": "{{ args.impact }}",
+          "assigned_to": "{{ args.assigned_to }}",
+          "assignment_group": "{{ args.assignment_group }}",
+          "close_code": "{{ args.close_code }}",
+          "close_notes": "{{ args.close_notes }}"
+        }
+      },
+      "output": {
+        "path": "result"
+      }
+    },
+    {
+      "name": "add_comment",
+      "title": "Comment on an incident",
+      "effect": "write",
+      "scopes": [
+        "useraccount"
+      ],
+      "description": "Add a comment the caller sees.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "sys_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$",
+            "description": "the incident's sys_id"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32000
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "sys_id",
+          "text"
+        ]
+      },
+      "request": {
+        "method": "PATCH",
+        "path": "/table/incident/{{ args.sys_id }}",
+        "query": {
+          "sysparm_fields": "sys_id,number"
+        },
+        "body": {
+          "comments": "{{ args.text }}"
+        }
+      },
+      "output": {
+        "path": "result"
+      }
+    },
+    {
+      "name": "add_work_note",
+      "title": "Add a work note",
+      "effect": "write",
+      "scopes": [
+        "useraccount"
+      ],
+      "description": "Add a work note, which only the support team sees.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "sys_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$",
+            "description": "the incident's sys_id"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32000
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "sys_id",
+          "text"
+        ]
+      },
+      "request": {
+        "method": "PATCH",
+        "path": "/table/incident/{{ args.sys_id }}",
+        "query": {
+          "sysparm_fields": "sys_id,number"
+        },
+        "body": {
+          "work_notes": "{{ args.text }}"
+        }
+      },
+      "output": {
+        "path": "result"
+      }
+    },
+    {
+      "name": "search_knowledge",
+      "title": "Search knowledge articles",
+      "effect": "read",
+      "scopes": [
+        "useraccount"
+      ],
+      "description": "Published knowledge base articles that match words.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[^\\r\\n]+$"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "query"
+        ]
+      },
+      "request": {
+        "method": "GET",
+        "path": "/table/kb_knowledge",
+        "query": {
+          "sysparm_query": "workflow_state=published^123TEXTQUERY321={{ args.query | replace('^', ' ') }}",
+          "sysparm_limit": 10,
+          "sysparm_display_value": "true",
+          "sysparm_fields": "sys_id,number,short_description,text,kb_knowledge_base,sys_updated_on"
+        }
+      },
+      "items_path": "result",
+      "paginate": {
+        "style": "link",
+        "max_pages": 1,
+        "limit_default": 10
+      }
+    }
+  ],
+  "triggers": [
+    {
+      "name": "new_incident",
+      "title": "New incident",
+      "scopes": [
+        "useraccount"
+      ],
+      "description": "An incident is opened, optionally only one an encoded query matches (e.g. assignment_group.name=Service Desk).",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "maxLength": 2000,
+            "pattern": "^[^\\r\\n]+$"
+          }
+        },
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "GET",
+        "path": "/table/incident",
+        "query": {
+          "sysparm_query": "{% if args.query is defined %}{{ args.query }}^{% endif %}{% if cursor %}number>{{ cursor | replace('^', '') }}^ORDERBYnumber{% else %}ORDERBYDESCnumber{% endif %}",
+          "sysparm_limit": 100,
+          "sysparm_fields": "sys_id,number,short_description,description,state,priority,urgency,impact,category,caller_id,assigned_to,assignment_group,opened_at,sys_created_on,sys_updated_on",
+          "sysparm_display_value": "true",
+          "sysparm_exclude_reference_link": "true"
+        }
+      },
+      "items_path": "result",
+      "id_path": "sys_id",
+      "cursor": {
+        "field": "number",
+        "param": "number"
+      },
+      "paginate": {
+        "style": "link",
+        "max_pages": 10
+      },
+      "order": "oldest_first",
+      "sample": {
+        "sys_id": "9d385017c611228701d22104cc95c371",
+        "number": "INC0010042",
+        "short_description": "Cannot connect to the VPN",
+        "description": "Since this morning the VPN client times out.",
+        "state": "New",
+        "priority": "3 - Moderate",
+        "urgency": "2 - Medium",
+        "impact": "2 - Medium",
+        "category": "Network",
+        "caller_id": "Ana Silva",
+        "assigned_to": "",
+        "assignment_group": "Service Desk",
+        "opened_at": "2026-12-24 09:00:00",
+        "sys_created_on": "2026-12-24 09:00:00",
+        "sys_updated_on": "2026-12-24 09:00:00"
+      }
+    }
+  ],
+  "lists": [
+    {"name": "find_incidents", "title": "Incidents, the newest first", "description": "Incidents, the newest first, to pick one.", "effect": "read", "scopes": ["useraccount"], "input_schema": {"type": "object", "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^\\r\\n]+$"}}, "additionalProperties": false}, "request": {"method": "GET", "path": "/table/incident", "query": {"sysparm_query": "{% if args.text is defined %}short_descriptionLIKE{{ args.text | replace('^', ' ') }}^ORnumberLIKE{{ args.text | replace('^', ' ') }}^{% endif %}ORDERBYDESCsys_created_on", "sysparm_limit": 50, "sysparm_fields": "sys_id,number,short_description"}}, "items_path": "result", "paginate": {"style": "offset", "page_param": "sysparm_offset", "start": 0}},
+    {"name": "list_people", "title": "The active users", "description": "The active users, to pick one.", "effect": "read", "scopes": ["useraccount"], "input_schema": {"type": "object", "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^\\r\\n]+$"}}, "additionalProperties": false}, "request": {"method": "GET", "path": "/table/sys_user", "query": {"sysparm_query": "active=true{% if args.text is defined %}^nameLIKE{{ args.text | replace('^', ' ') }}{% endif %}^ORDERBYname", "sysparm_limit": 50, "sysparm_fields": "sys_id,name,email"}}, "items_path": "result", "paginate": {"style": "offset", "page_param": "sysparm_offset", "start": 0}},
+    {"name": "list_groups", "title": "The active groups", "description": "The active groups, to pick one.", "effect": "read", "scopes": ["useraccount"], "input_schema": {"type": "object", "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^\\r\\n]+$"}}, "additionalProperties": false}, "request": {"method": "GET", "path": "/table/sys_user_group", "query": {"sysparm_query": "active=true{% if args.text is defined %}^nameLIKE{{ args.text | replace('^', ' ') }}{% endif %}^ORDERBYname", "sysparm_limit": 50, "sysparm_fields": "sys_id,name"}}, "items_path": "result", "paginate": {"style": "offset", "page_param": "sysparm_offset", "start": 0}}
+  ],
+  "pickers": {
+    "incident": {"title": "an incident", "action": "find_incidents", "value": "sys_id", "label": "short_description", "detail": "number", "search": "text", "address": "sys_id(?:=|%3D)([0-9a-f]{32})"},
+    "incident_number": {"title": "an incident", "action": "find_incidents", "value": "number", "label": "short_description", "detail": "number", "search": "text"},
+    "person": {"title": "a person", "action": "list_people", "value": "sys_id", "label": "name", "detail": "email", "search": "text"},
+    "group": {"title": "a group", "action": "list_groups", "value": "sys_id", "label": "name", "search": "text"}
+  },
+  "options_from": {
+    "sys_id": "incident",
+    "number": "incident_number",
+    "caller_id": "person",
+    "assigned_to": "person",
+    "assignment_group": "group"
+  }
+}

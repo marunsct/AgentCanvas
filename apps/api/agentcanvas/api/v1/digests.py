@@ -5,11 +5,12 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas.api import paging
 from agentcanvas.api.deps import get_session
 from agentcanvas.db.models import RunDigest
 from agentcanvas.services import digest
@@ -41,6 +42,13 @@ class FlaggedRun(BaseModel):
     why: list[str]
 
 
+class RotationDue(BaseModel):
+    kind: str = Field(description="secret | deployment_key")
+    name: str
+    environment: str | None = None
+    due_at: datetime
+
+
 class DigestSummary(BaseModel):
     runs: int
     failed: int
@@ -52,6 +60,9 @@ class DigestSummary(BaseModel):
     failure_groups: list[FailureGroupOut]
     workflows: list[WorkflowLine] = Field(description="the busiest workflows (at most 5)")
     flagged: list[FlaggedRun] = Field(description="the runs flagged most (at most 5)")
+    rotation_due: list[RotationDue] = Field(
+        default_factory=list, description="the project's secrets and deployment keys due for rotation (SEC-7b)"
+    )
 
 
 class RunDigestOut(BaseModel):
@@ -71,12 +82,15 @@ def _out(start: datetime, summary: dict[str, Any], created: datetime | None, cur
 
 @router.get("/projects/{project_id}/run-digests", response_model=list[RunDigestOut])
 async def list_digests(
-    project_id: str, limit: int = Query(8, ge=1, le=52), session: AsyncSession = Depends(get_session)
+    project_id: str,
+    session: AsyncSession = Depends(get_session),
+    pages: paging.Pager = paging.pager(8, 52),
 ) -> list[RunDigestOut]:
     """The project's weekly run digests, newest first. One is made each Monday for the week before, when the
     project had runs in it."""
-    q = select(RunDigest).where(RunDigest.project_id == project_id).order_by(RunDigest.week_start.desc()).limit(limit)
-    return [_out(d.week_start, d.summary, d.created_at, False) for d in (await session.scalars(q)).all()]
+    q = select(RunDigest).where(RunDigest.project_id == project_id)
+    found = await pages.read(session, q, RunDigest.id, RunDigest.week_start, newest=True)
+    return [_out(d.week_start, d.summary, d.created_at, False) for d, _ in found]
 
 
 @router.get("/projects/{project_id}/run-digests/current", response_model=RunDigestOut)

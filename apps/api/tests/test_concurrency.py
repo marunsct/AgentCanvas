@@ -221,6 +221,29 @@ async def test_a_long_runs_oldest_text_is_trimmed_but_its_numbers_stay(app, monk
     assert h.events[0]["delta"] == "" and all(e["delta"] == "x" * 100 for e in h.events[-100:])  # newest whole
 
 
+async def test_a_long_runs_size_stays_true_for_text_that_is_not_ascii(app, monkeypatch):
+    """The masker measures events with their characters as they are; trimming took off sizes measured with \\u
+    escapes (six characters for one), so the size of a non-English run fell below what it held and trimming
+    stopped early."""
+    import json
+
+    from agentcanvas.runtime import runner as runner_module
+    from agentcanvas.runtime.runner import RunHandle
+    from agentcanvas.services.secrets import sizing_masker
+
+    monkeypatch.setattr(runner_module, "RUNNING_BYTES", 40_000)
+    measure = sizing_masker([])
+    h = RunHandle(run_id="run_cjk", thread_id="th_cjk", workflow_id="wf")
+    for i in range(400):
+        event, size = measure(
+            {"type": "STEP_FINISHED", "task_id": f"t{i}", "output": {"text": "日本語のテキスト" * 40}}
+        )
+        await app.state.runner._emit(h, event, size)
+    held = sum(len(json.dumps(e, default=str, ensure_ascii=False)) for e in h.events)
+    assert abs(h.size - held) < 0.05 * held, (h.size, held)
+    assert held <= 300_000  # about a million characters emitted
+
+
 async def test_a_long_runs_large_step_outputs_are_trimmed_too_and_each_event_is_looked_at_once(app, monkeypatch):
     """RT-14: only token deltas were emptied, so a run of big step outputs (or tool answers) grew without bound,
     and every new event past the limit rescanned the whole list from the start."""
@@ -245,3 +268,23 @@ async def test_a_long_runs_large_step_outputs_are_trimmed_too_and_each_event_is_
     assert first["trimmed"] and first["task_id"] == "t0" and len(first["output"]["text"]) < 300
     assert all(e["output"]["text"] == "y" * 2000 for e in h.events[-100:])  # the newest stay whole
     assert len(seen) == len(set(seen))  # no event shrunk (or looked at) twice
+
+
+async def test_an_event_is_written_out_once_to_be_masked_and_counted(app, monkeypatch):
+    """Each event of a run was turned into JSON text to look for secrets, then again to count its size."""
+    import json as json_module
+
+    from agentcanvas.runtime import runner as runner_module
+    from agentcanvas.services.secrets import sizing_masker
+
+    hide = sizing_masker(["sk-secret-value"])
+    event = {"type": "TEXT_MESSAGE_CONTENT", "delta": "the key is sk-secret-value"}
+    masked, size = hide(event)
+    assert masked["delta"] == "the key is ***" and size == len(json_module.dumps(event))
+    plain, size = sizing_masker([])({"type": "STEP_STARTED"})
+    assert plain == {"type": "STEP_STARTED"} and size == len('{"type": "STEP_STARTED"}')
+    h = runner_module.RunHandle(run_id="run_sized", thread_id="th_sized", workflow_id="wf")
+    dumps, real = [], json_module.dumps
+    monkeypatch.setattr(runner_module.json, "dumps", lambda *a, **kw: dumps.append(a) or real(*a, **kw))
+    await app.state.runner._emit(h, masked, size)
+    assert dumps == [] and h.size == size + runner_module.SEQ_BYTES

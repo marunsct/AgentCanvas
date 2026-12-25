@@ -1,0 +1,654 @@
+{
+  "id": "google_calendar",
+  "title": "Google Calendar",
+  "description": "List calendars and events, create, update and delete events, find free and busy times, and react to new events in a calendar.",
+  "category": "Productivity",
+  "icon": "calendar",
+  "docs": "https://developers.google.com/workspace/calendar/api/v3/reference",
+  "auth": {
+    "type": "oauth2",
+    "issuer": "https://accounts.google.com",
+    "authorize_url": "https://accounts.google.com/o/oauth2/v2/auth",
+    "token_url": "https://oauth2.googleapis.com/token",
+    "revoke_url": "https://oauth2.googleapis.com/revoke",
+    "scopes": [
+      "https://www.googleapis.com/auth/calendar.readonly"
+    ],
+    "authorize_params": {
+      "access_type": "offline",
+      "prompt": "consent"
+    },
+    "help": "Create an OAuth client (type: Web application) in the Google Cloud console under APIs & Services > Credentials, switch on the Google Calendar API, add the scopes listed here to the consent screen, and register the redirect address shown."
+  },
+  "base_url": "https://www.googleapis.com/calendar/v3",
+  "allowed_hosts": [
+    "www.googleapis.com"
+  ],
+  "test": "who_am_i",
+  "actions": [
+    {
+      "name": "who_am_i",
+      "title": "Check the connection",
+      "description": "The connected account's primary calendar (its id is the account's e-mail address).",
+      "effect": "read",
+      "request": {
+        "method": "GET",
+        "path": "/users/me/calendarList/primary"
+      },
+      "output": {
+        "fields": [
+          "id",
+          "summary",
+          "timeZone"
+        ]
+      }
+    },
+    {
+      "name": "list_calendars",
+      "title": "List calendars",
+      "description": "The calendars in the account's calendar list, with their ids.",
+      "effect": "read",
+      "scopes": [
+        "https://www.googleapis.com/auth/calendar.readonly"
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/users/me/calendarList",
+        "query": {
+          "maxResults": 250
+        }
+      },
+      "items_path": "items",
+      "paginate": {
+        "style": "cursor",
+        "cursor_path": "nextPageToken",
+        "cursor_param": "pageToken",
+        "max_pages": 4
+      },
+      "output": {
+        "fields": [
+          "id",
+          "summary",
+          "description",
+          "primary",
+          "accessRole",
+          "timeZone"
+        ]
+      }
+    },
+    {
+      "name": "list_events",
+      "title": "List events",
+      "description": "A calendar's events between two times (RFC 3339, e.g. 2026-12-24T09:00:00Z), in the order they start; repeating events come as each occurrence. calendar: primary, or a calendar's id.",
+      "effect": "read",
+      "scopes": [
+        "https://www.googleapis.com/auth/calendar.readonly"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "calendar": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._%+@#-]{1,254}$"
+          },
+          "time_min": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "time_max": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "only events with these words"
+          }
+        },
+        "required": [
+          "calendar",
+          "time_min"
+        ],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "GET",
+        "path": "/calendars/{{ args.calendar }}/events",
+        "query": {
+          "timeMin": "{{ args.time_min }}",
+          "timeMax": "{{ args.time_max }}",
+          "q": "{{ args.query }}",
+          "singleEvents": "true",
+          "orderBy": "startTime",
+          "maxResults": 250
+        }
+      },
+      "items_path": "items",
+      "paginate": {
+        "style": "cursor",
+        "cursor_path": "nextPageToken",
+        "cursor_param": "pageToken",
+        "max_pages": 4
+      },
+      "output": {
+        "fields": [
+          "id",
+          "status",
+          "summary",
+          "description",
+          "location",
+          "start",
+          "end",
+          "attendees",
+          "organizer",
+          "htmlLink",
+          "hangoutLink"
+        ]
+      }
+    },
+    {
+      "name": "get_event",
+      "title": "Read an event",
+      "description": "One event of a calendar.",
+      "effect": "read",
+      "scopes": [
+        "https://www.googleapis.com/auth/calendar.readonly"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "calendar": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._%+@#-]{1,254}$"
+          },
+          "event_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,1024}$"
+          }
+        },
+        "required": [
+          "calendar",
+          "event_id"
+        ],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "GET",
+        "path": "/calendars/{{ args.calendar }}/events/{{ args.event_id }}"
+      },
+      "output": {
+        "fields": [
+          "id",
+          "status",
+          "summary",
+          "description",
+          "location",
+          "start",
+          "end",
+          "attendees",
+          "organizer",
+          "htmlLink",
+          "hangoutLink",
+          "recurrence"
+        ]
+      }
+    },
+    {
+      "name": "create_event",
+      "title": "Create an event",
+      "description": "Add an event: start and end are times (RFC 3339 with an offset, e.g. 2026-12-24T09:00:00+01:00), or start_date and end_date are days (YYYY-MM-DD, the end day not included) for an all-day event. send_updates: all, externalOnly or none (the default) says who gets an invitation by e-mail.",
+      "effect": "write",
+      "scopes": [
+        "https://www.googleapis.com/auth/calendar.events"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "calendar": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._%+@#-]{1,254}$"
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 8192
+          },
+          "location": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "end": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "start_date": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+          },
+          "end_date": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+          },
+          "time_zone": {
+            "type": "string",
+            "pattern": "^[A-Za-z_]+(/[A-Za-z0-9_+-]+){0,2}$"
+          },
+          "attendees": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "properties": {
+                "email": {
+                  "type": "string",
+                  "pattern": "^[^@\\s]{1,64}@[^@\\s]{1,255}$"
+                },
+                "optional": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "email"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "send_updates": {
+            "enum": [
+              "all",
+              "externalOnly",
+              "none"
+            ]
+          }
+        },
+        "required": [
+          "calendar",
+          "summary"
+        ],
+        "anyOf": [
+          {
+            "required": [
+              "start",
+              "end"
+            ]
+          },
+          {
+            "required": [
+              "start_date",
+              "end_date"
+            ]
+          }
+        ],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "POST",
+        "path": "/calendars/{{ args.calendar }}/events",
+        "query": {
+          "sendUpdates": "{{ args.send_updates }}"
+        },
+        "body": {
+          "summary": "{{ args.summary }}",
+          "description": "{{ args.description }}",
+          "location": "{{ args.location }}",
+          "start": {
+            "dateTime": "{{ args.start }}",
+            "date": "{{ args.start_date }}",
+            "timeZone": "{{ args.time_zone }}"
+          },
+          "end": {
+            "dateTime": "{{ args.end }}",
+            "date": "{{ args.end_date }}",
+            "timeZone": "{{ args.time_zone }}"
+          },
+          "attendees": "{{ args.attendees }}"
+        }
+      },
+      "output": {
+        "fields": [
+          "id",
+          "status",
+          "summary",
+          "start",
+          "end",
+          "htmlLink"
+        ]
+      }
+    },
+    {
+      "name": "update_event",
+      "title": "Update an event",
+      "description": "Change an event's title, description or place; what is not given stays. (Move it to other times with Move an event.)",
+      "effect": "write",
+      "scopes": [
+        "https://www.googleapis.com/auth/calendar.events"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "calendar": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._%+@#-]{1,254}$"
+          },
+          "event_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,1024}$"
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 8192
+          },
+          "location": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "send_updates": {
+            "enum": [
+              "all",
+              "externalOnly",
+              "none"
+            ]
+          }
+        },
+        "required": [
+          "calendar",
+          "event_id"
+        ],
+        "minProperties": 3,
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "PATCH",
+        "path": "/calendars/{{ args.calendar }}/events/{{ args.event_id }}",
+        "query": {
+          "sendUpdates": "{{ args.send_updates }}"
+        },
+        "body": {
+          "summary": "{{ args.summary }}",
+          "description": "{{ args.description }}",
+          "location": "{{ args.location }}"
+        }
+      },
+      "output": {
+        "fields": [
+          "id",
+          "status",
+          "summary",
+          "start",
+          "end",
+          "htmlLink"
+        ]
+      }
+    },
+    {
+      "name": "move_event",
+      "title": "Move an event",
+      "description": "Give an event new start and end times (RFC 3339 with an offset, e.g. 2026-12-24T09:00:00+01:00).",
+      "effect": "write",
+      "scopes": [
+        "https://www.googleapis.com/auth/calendar.events"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "calendar": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._%+@#-]{1,254}$"
+          },
+          "event_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,1024}$"
+          },
+          "start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "end": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "time_zone": {
+            "type": "string",
+            "pattern": "^[A-Za-z_]+(/[A-Za-z0-9_+-]+){0,2}$"
+          },
+          "send_updates": {
+            "enum": [
+              "all",
+              "externalOnly",
+              "none"
+            ]
+          }
+        },
+        "required": [
+          "calendar",
+          "event_id",
+          "start",
+          "end"
+        ],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "PATCH",
+        "path": "/calendars/{{ args.calendar }}/events/{{ args.event_id }}",
+        "query": {
+          "sendUpdates": "{{ args.send_updates }}"
+        },
+        "body": {
+          "start": {
+            "dateTime": "{{ args.start }}",
+            "timeZone": "{{ args.time_zone }}"
+          },
+          "end": {
+            "dateTime": "{{ args.end }}",
+            "timeZone": "{{ args.time_zone }}"
+          }
+        }
+      },
+      "output": {
+        "fields": [
+          "id",
+          "status",
+          "summary",
+          "start",
+          "end",
+          "htmlLink"
+        ]
+      }
+    },
+    {
+      "name": "delete_event",
+      "title": "Delete an event",
+      "description": "Remove an event from a calendar (it is cancelled for its guests).",
+      "effect": "write",
+      "scopes": [
+        "https://www.googleapis.com/auth/calendar.events"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "calendar": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._%+@#-]{1,254}$"
+          },
+          "event_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,1024}$"
+          },
+          "send_updates": {
+            "enum": [
+              "all",
+              "externalOnly",
+              "none"
+            ]
+          }
+        },
+        "required": [
+          "calendar",
+          "event_id"
+        ],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "DELETE",
+        "path": "/calendars/{{ args.calendar }}/events/{{ args.event_id }}",
+        "query": {
+          "sendUpdates": "{{ args.send_updates }}"
+        }
+      }
+    },
+    {
+      "name": "free_busy",
+      "title": "Find busy times",
+      "description": "When each of the calendars given is busy between two times (to find a free slot).",
+      "effect": "read",
+      "scopes": [
+        "https://www.googleapis.com/auth/calendar.readonly"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "time_min": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "time_max": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "calendars": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9._%+@#-]{1,254}$"
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "time_min",
+          "time_max",
+          "calendars"
+        ],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "POST",
+        "path": "/freeBusy",
+        "body": {
+          "timeMin": "{{ args.time_min }}",
+          "timeMax": "{{ args.time_max }}",
+          "items": "{{ args.calendars }}"
+        }
+      },
+      "output": {
+        "path": "calendars"
+      }
+    }
+  ],
+  "triggers": [
+    {
+      "name": "new_event",
+      "title": "New event in a calendar",
+      "description": "An event added to a calendar (primary, or a calendar's id). An event that was there before the trigger started counts once, the first time it is changed.",
+      "scopes": [
+        "https://www.googleapis.com/auth/calendar.readonly"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "calendar": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._%+@#-]{1,254}$"
+          }
+        },
+        "required": [
+          "calendar"
+        ],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "GET",
+        "path": "/calendars/{{ args.calendar }}/events",
+        "query": {
+          "updatedMin": "{{ cursor or now }}",
+          "showDeleted": "false",
+          "maxResults": 250
+        }
+      },
+      "items_path": "items",
+      "id_path": "id",
+      "cursor": {
+        "field": "updated",
+        "param": "updatedMin",
+        "start_now": true
+      },
+      "next_cursor_path": "updated",
+      "exclude": {
+        "status": "cancelled"
+      },
+      "paginate": {
+        "style": "cursor",
+        "cursor_path": "nextPageToken",
+        "cursor_param": "pageToken",
+        "max_pages": 10
+      },
+      "sample": {
+        "id": "5o0j1q2abc",
+        "status": "confirmed",
+        "summary": "Quarterly review",
+        "description": "Agenda in the doc",
+        "location": "Room 4",
+        "start": {
+          "dateTime": "2026-12-30T10:00:00+01:00"
+        },
+        "end": {
+          "dateTime": "2026-12-30T11:00:00+01:00"
+        },
+        "organizer": {
+          "email": "ana@example.com"
+        },
+        "attendees": [
+          {
+            "email": "bo@example.com",
+            "responseStatus": "needsAction"
+          }
+        ],
+        "htmlLink": "https://www.google.com/calendar/event?eid=NW8wajFx",
+        "created": "2026-12-24T09:00:00.000Z",
+        "updated": "2026-12-24T09:00:00.000Z"
+      }
+    }
+  ],
+  "pickers": {
+    "calendar": {"title": "a calendar", "action": "list_calendars", "value": "id", "label": "summary", "detail": "id"},
+    "event": {"title": "an event", "action": "list_events", "value": "id", "label": "summary", "detail": "start.dateTime", "args": {"time_min": "{{ now }}"}, "search": "query", "needs": ["calendar"]}
+  },
+  "options_from": {
+    "calendar": "calendar",
+    "calendars": "calendar",
+    "event_id": "event"
+  }
+}

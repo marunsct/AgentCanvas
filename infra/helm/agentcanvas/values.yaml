@@ -1,10 +1,11 @@
 # AgentCanvas Helm values (M8-T2). Secrets never go here: create a Secret and name it in `secrets.existingSecret`.
 
-# No image is published: build both (infra/Dockerfile.api, infra/Dockerfile.web), push them to your registry and set
-# the repositories here, e.g. registry.example.com/agentcanvas-api. Required.
+# The released images (signed, with provenance and a bill of materials: docs/user-guide/releases.md), from the
+# first tagged release on. Your own builds or a mirror (air-gapped installs): set the repositories to your registry,
+# e.g. registry.example.com/agentcanvas-api. Pin by digest with tag: "1.2.3@sha256:..." if you like.
 image:
-  api: { repository: "", tag: "", pullPolicy: IfNotPresent }   # tag "" = the chart's appVersion
-  web: { repository: "", tag: "", pullPolicy: IfNotPresent }
+  api: { repository: ghcr.io/marunsct/agentcanvas-api, tag: "", pullPolicy: IfNotPresent }   # tag "" = appVersion
+  web: { repository: ghcr.io/marunsct/agentcanvas-web, tag: "", pullPolicy: IfNotPresent }
 imagePullSecrets: []
 
 secrets:
@@ -29,8 +30,39 @@ secrets:
   # get them too (they are not used there, but are readable by anyone who can exec into or read the pods' environment).
   migrateExistingSecret: ""
 
+# A streaming replica of the database for the reads that may lag a few seconds (the conversation list, the run search,
+# the spending reports): put its URL in secrets.existingSecret under `secretKey`, with the role DATABASE_URL has. While
+# it does not answer those reads go to the database; /readyz says `degraded: ["replica"]` and
+# agentcanvas_read_replica_down is 1. The chart creates no replica.
+readReplica:
+  enabled: false
+  secretKey: AGENTCANVAS_DATABASE_READ_URL
+
+# PgBouncer in front of the control database, for installations with more API and worker pods than Postgres has
+# connections for (docs/user-guide/sizing.md, "A connection pooler": most need none). Put DATABASE_URL a second time in
+# secrets.existingSecret under `secretKey`, with <release>-agentcanvas-pooler:6432 as its host and sslmode=disable (the
+# way to Postgres itself keeps DATABASE_URL's sslmode). The run store goes past the pooler, to the address under
+# `runStoreKey`; so do migrations and backups. poolSize: how many connections each replica opens to Postgres. The image
+# is not AgentCanvas's: any with a `pgbouncer` 1.21 or later will do.
+pooler:
+  enabled: false
+  image: edoburu/pgbouncer:v1.26.1-p0@sha256:488422e38cff912895d0d65d8963fcd306e6ac589a724398b6eb8e294e94d624
+  secretKey: POOLED_DATABASE_URL
+  runStoreKey: DATABASE_URL
+  replicas: 2
+  poolSize: 50
+  maxClients: 2000
+  resources:
+    requests: { cpu: 100m, memory: 64Mi }
+    limits: { memory: 256Mi }
+
 config:
   env: prod                       # AGENTCANVAS_ENV; staging and prod refuse AUTH_MODE=dev
+  # AGENTCANVAS_PROFILE: enterprise = the API and worker pods refuse to start unless their security settings are strict,
+  # and log every one that is not (docs/user-guide/security.md, "The enterprise profile"). Besides the settings here it
+  # needs AGENTCANVAS_KMS_KEY and AGENTCANVAS_OIDC_CLIENT_SECRET in the Secret, AGENTCANVAS_PUBLIC_URL (https), the
+  # second factor (AGENTCANVAS_OIDC_REQUIRED_AMR) and an audit destination in extraEnv, and DATABASE_URL naming the role the migrate Job makes (ci/enterprise-values.yaml). "" = no profile
+  profile: ""
   # AGENTCANVAS_EDITION: dev = one company's own server, whose builders may reach its private network (a step with
   # "allow private network"); hosted = shared by organisations that do not trust each other: every outbound
   # connection goes to public addresses only, no host code or local servers. Set hosted for any server shared that way.
@@ -68,11 +100,38 @@ observability:
     # namespaces allowed through the NetworkPolicy to scrape the API (matched by label)
     scraperNamespaceSelector:
       matchLabels: { kubernetes.io/metadata.name: monitoring }
+  # Prometheus Operator (kube-prometheus-stack): a ServiceMonitor for the API's /metrics, instead of the pod
+  # annotations above. Needs the operator's CRDs; `labels` are what your Prometheus selects ServiceMonitors by
+  # (kube-prometheus-stack: release: <its release name>)
+  serviceMonitor:
+    enabled: false
+    interval: 30s
+    scrapeTimeout: 10s
+    labels: {}
+  # the alerts of infra/observability/alerts.yaml as a PrometheusRule (the operator's CRDs again); each links to its
+  # runbook in docs/user-guide/operations.md. With `slo` (on by default), a second one, <release>-slo, holds the
+  # service level objectives of infra/observability/slo-rules.yaml: recording rules and burn-rate alerts
+  # (docs/user-guide/slo.md)
+  prometheusRule:
+    enabled: false
+    slo: true
+    labels: {}
   # OpenTelemetry traces: the OTLP/HTTP endpoint of your collector, e.g. http://otel-collector.monitoring:4318
   otlpEndpoint: ""
 
 api:
-  replicas: 2
+  replicas: 2                     # unless autoscaling is on
+  # more than one API pod running its own runs (no worker tier): each writes its runs' events to the database
+  # (AGENTCANVAS_RUN_EVENTS=shared), so any pod streams any run
+  # a HorizontalPodAutoscaler: replicas follow the pods' CPU (needs metrics-server) and, with activeRunsPerPod above 0,
+  # the runs in flight per pod (agentcanvas_runs_active, served by a custom metrics adapter such as
+  # prometheus-adapter). Scale-down is slow on purpose: a leaving pod drains its runs and hands the rest over
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+    activeRunsPerPod: 0
   resources:
     requests: { cpu: 500m, memory: 1Gi }
     limits: { memory: 2Gi }
@@ -92,6 +151,52 @@ api:
     create: false
     name: ""          # default with create: <release>-agentcanvas-api
     annotations: {}
+    # labels for every pod that runs as this account (API, workers, backups, restore, helm test): AKS Workload
+    # Identity needs azure.workload.identity/use: "true" on the pod, beside the account's
+    # azure.workload.identity/client-id annotation
+    podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  # what the API pods do with runs (AGENTCANVAS_ROLE): "" = api with the worker tier below (they answer requests and
+  # check and save the runs they start; the workers run them), else all (they run them too). "all" with the worker
+  # tier: both run runs
+  role: ""
+  # the most runs one API pod runs at once (AGENTCANVAS_MAX_RUNS_PER_SERVER) when it runs runs; past it a run waits
+  # and moves to a pod with room. 0 = no limit
+  maxRunsPerServer: 0
+
+# A tier of pods that run the runs (docs/user-guide/operations.md "A separate worker tier"): the API pods check and
+# save each run they start and leave it to a worker, which takes it at once (Postgres LISTEN/NOTIFY), and the schedules,
+# Wait steps, experiments and hand-overs run here too. Workers answer no requests. Needs Postgres (it always is here)
+worker:
+  enabled: false
+  replicas: 2                     # unless autoscaling is on
+  # the most runs one worker runs at once (AGENTCANVAS_MAX_RUNS_PER_SERVER): it takes no more, and a run that waits
+  # for room moves to another worker. 0 = no limit (then scale on CPU)
+  maxRunsPerServer: 8
+  # replicas follow the runs waiting for a worker and going (runsPerWorker each) and the workers' CPU: a
+  # HorizontalPodAutoscaler on the external metric agentcanvas_run_queue_depth and the pods metric
+  # agentcanvas_runs_active (served by an adapter such as prometheus-adapter: docs/user-guide/operations.md has its
+  # rules), or with keda.enabled a KEDA ScaledObject reading Prometheus itself (needs KEDA). Keep runsPerWorker below
+  # maxRunsPerServer (about half to two thirds): with the HorizontalPodAutoscaler, workers that are full ask for more
+  # only then
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 10
+    runsPerWorker: 4
+    targetCPUUtilizationPercentage: 70
+  keda:
+    enabled: false
+    serverAddress: ""             # your Prometheus, e.g. http://prometheus-operated.monitoring:9090
+  resources:
+    requests: { cpu: 500m, memory: 1Gi }
+    limits: { memory: 2Gi }
+  # a leaving worker drains its runs (AGENTCANVAS_DRAIN_GRACE_S) and hands the rest over; keep it above the drain
+  # grace plus about 30 s
+  terminationGracePeriodSeconds: 90
+  podAnnotations: {}
   nodeSelector: {}
   tolerations: []
   affinity: {}
@@ -100,7 +205,38 @@ api:
 # and, with networkPolicy.enabled, no route in except from the API and none out.
 sandbox:
   enabled: true
-  replicas: 4  # each pod runs one call at a time (calls of different projects never share a pod at once)
+  # each pod runs one call at a time (calls of different projects never share a pod at once) and is ready only while
+  # free, so calls go to free pods; unless autoscaling is on
+  replicas: 4
+  # replicas follow what the sandbox is asked for: the pods' slots in use (agentcanvas_sandbox_slots_busy) and the calls
+  # waiting for a free one (agentcanvas_sandbox_waiting, from the API and worker pods), aiming at targetBusy of each
+  # pod's slot. A HorizontalPodAutoscaler on those metrics (served by an adapter such as prometheus-adapter), or with
+  # keda.enabled a KEDA ScaledObject reading Prometheus itself (needs KEDA). Both need observability.metrics.enabled
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 20
+    targetBusy: 0.7
+  keda:
+    enabled: false
+    serverAddress: ""             # your Prometheus, e.g. http://prometheus-operated.monitoring:9090
+  # a pod that leaves (scaled down, replaced) finishes its call first: a call runs 600 s at most
+  terminationGracePeriodSeconds: 660
+  # hardening (docs/user-guide/security.md "The sandbox"): a RuntimeClass with a kernel of its own between workspace
+  # code and the node, e.g. gvisor (runsc) or kata, which the cluster must offer
+  runtimeClassName: ""
+  # RuntimeDefault (the container runtime's profile), or Localhost with the profile AgentCanvas ships
+  # (files/sandbox-seccomp.json: the runtime's default less ptrace, other processes' memory, io_uring and new
+  # namespaces) placed on each node under the kubelet's seccomp folder, e.g. localhostProfile:
+  # agentcanvas/sandbox-seccomp.json for /var/lib/kubelet/seccomp/agentcanvas/sandbox-seccomp.json
+  seccompProfile:
+    type: RuntimeDefault
+    localhostProfile: ""
+  # false: the pods get a user namespace of their own (Kubernetes 1.30+ with user namespaces on, and a runtime that
+  # supports them): a process that escaped the container would be no one on the node
+  hostUsers: true
+  # /dev/shm (POSIX shared memory; a browser needs more than the runtime's 64 MB), in the pod's memory
+  shmSize: 64Mi
   # the sandbox pods' image (empty: the API image). For local app connectors in the sandbox (config.extraEnv
   # AGENTCANVAS_SANDBOX_MCP: "true"), the API image built with --build-arg WITH_BROWSER=true, which adds Node.js,
   # Chromium and the gallery's sandbox connectors (docs/user-guide/deploy.md)
@@ -147,15 +283,88 @@ migrations:
   enabled: true                   # migrations (`python -m agentcanvas.db.migrate`) as a pre-install / pre-upgrade hook Job
   activeDeadlineSeconds: 600      # the Job fails after this long; raise it for a big database, with helm's --timeout above it
   backoffLimit: 2                 # retries of a failed migration pod
+  # a backup labelled pre-upgrade (as the nightly one below, to backup.target) before every upgrade's migrations; a
+  # failed backup stops the upgrade before anything changed. With target pvc the claim must exist already
+  preDump: false
+
+# A nightly backup (python -m agentcanvas.ops.backup, docs/user-guide/disaster-recovery.md): pg_dump of the database
+# (as the owner, MIGRATE_DATABASE_URL from secrets.migrateExistingSecret when set, else DATABASE_URL), the workspaces
+# (the volume, mounted read-only, or with workspaces.storage object each project's bundle) and a manifest with each
+# file's size and sha256 and the ids of the keys a restore needs (never the keys: keep AGENTCANVAS_SECRET_KEY, the
+# KMS master key and LANGGRAPH_AES_KEY in your secret manager). With managed Postgres rely on its point-in-time
+# recovery first: this is a portable second copy. target pvc: a volume of its own (copy it off the cluster too);
+# s3: a bucket at blobStore.s3.endpoint (its region and credentials), best one of its own replicated to another region
+backup:
+  enabled: false
+  target: pvc                     # pvc | s3
+  s3:
+    bucket: ""                    # "" = blobStore.s3.bucket
+    prefix: backups
+  schedule: "17 3 * * *"          # daily at 03:17 (the cluster's time zone, usually UTC)
+  keep: 7                         # the newest nightly backups kept; older ones are deleted
+  # the newest pre-upgrade backups kept (migrations.preDump), counted apart from the nightly ones; the newest from
+  # before the last migration is always kept too
+  keepPreUpgrade: 5
+  image: postgres:17-alpine       # pg_dump and pg_restore at least as new as the server
+  activeDeadlineSeconds: 3600
+  workSizeLimit: 20Gi             # the pod's scratch space: the dump and the workspaces archive on their way
+  persistence:
+    storageClass: ""
+    size: 20Gi
+    existingClaim: ""
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 1Gi }
+
+# Where attached files and organisation export archives keep their bytes (AGENTCANVAS_BLOB_STORE), and the
+# workspaces with workspaces.storage object: db = in the database (as before), s3 = an S3-compatible bucket (AWS S3,
+# MinIO, Ceph, Google Cloud Storage with HMAC keys, Cloudflare R2). Credentials: AGENTCANVAS_BLOB_S3_ACCESS_KEY_ID and
+# AGENTCANVAS_BLOB_S3_SECRET_ACCESS_KEY in the Secret, or none there and a role for the API's service account
+# (api.serviceAccount, EKS IRSA). Move bytes already in the database with python -m agentcanvas.storage.migrate
+blobStore:
+  kind: db                        # db | s3
+  s3:
+    endpoint: ""                  # e.g. https://s3.eu-west-1.amazonaws.com, http://minio.minio:9000
+    bucket: ""
+    region: us-east-1
+    prefix: ""                    # a folder inside the bucket ("" = its root)
+    virtualHosted: false          # <bucket>.<endpoint host> instead of <endpoint>/<bucket>
+
+# Put a backup back (restore-job.yaml): helm upgrade with restore.enabled=true and restore.from; the API and workers
+# run 0 replicas while the Job restores and then migrates, then upgrade again with restore.enabled=false. No
+# pre-upgrade dump is made and no migration runs before it. Use the chart and images of the release that made the
+# backup when a newer release's migration is what failed. Backups come from backup.target
+restore:
+  enabled: false
+  # a backup's name (python -m agentcanvas.ops.restore list), or latest: the newest made before this upgrade began.
+  # After damage, name the last good one: the newest may be a backup of the damaged data
+  from: latest
+  ignoreKeys: false               # restore although this release lacks a key the backup's data was encrypted with
+  waitIdleSeconds: 180            # how long the old pods' connections may take to end
+  activeDeadlineSeconds: 7200
 
 workspaces:
-  # project workspaces (git repositories) are shared by every API replica: a ReadWriteMany volume
+  # volume: project workspaces (git repositories) are shared by every API and worker pod: a ReadWriteMany volume.
+  # object: no shared volume; every change is kept in the blob store (blobStore.kind s3) and each pod keeps its own
+  # copy in an emptyDir of at most copySizeLimit (docs/user-guide/operations.md, "Workspaces without a shared
+  # volume"). Moving an install: python -m agentcanvas.storage.migrate --workspaces once, with the volume still mounted
+  storage: volume                 # volume | object
+  copySizeLimit: 10Gi
   persistence:
     enabled: true
     storageClass: ""
     accessModes: [ReadWriteMany]
     size: 10Gi
     existingClaim: ""
+
+# Each API and worker pod keeps copies of the workspace files that published versions were made with, for their runs, in
+# an emptyDir of its own on the node's disk. maxMb: the copies kept (AGENTCANVAS_VERSION_CODE_MAX_MB), those used longest
+# ago go first; versions whose runs are going are kept past it. volumeMb: the volume's limit, more than maxMb by a tenth
+# at least: a run that would pass it is refused, for Kubernetes evicts a pod whose volume is over its limit. Raise both
+# when pods run many published versions with large workspaces (docs/user-guide/sizing.md)
+versionCode:
+  maxMb: 512
+  volumeMb: 1024
 
 service:
   api: { port: 8000 }
@@ -173,7 +382,7 @@ ingress:
     nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
     nginx.ingress.kubernetes.io/proxy-body-size: 20m
 
-# a node drain or cluster upgrade keeps at least minAvailable pods of the API, web, sandbox and egress (each that runs
+# a node drain or cluster upgrade keeps at least minAvailable pods of the API, workers, web, sandbox and egress (each that runs
 # 2+ replicas; one replica gets no budget, which would block every drain)
 podDisruptionBudget:
   enabled: true
@@ -196,3 +405,10 @@ networkPolicy:
   # only the web pods (and the ingress controller through them) reach the API; this is what makes
   # config.forwardedAllowIps "*" safe
   enabled: true
+
+# `helm test <release>` runs the preflight (python -m agentcanvas.doctor) in a pod with the API's image, settings and
+# Secret: the database, the workspaces volume, the sandbox and egress proxy, the identity provider. Run it after every
+# install and upgrade; it changes nothing. Off: no test pod (and the sandbox's NetworkPolicy lets only the API in)
+tests:
+  doctor:
+    enabled: true

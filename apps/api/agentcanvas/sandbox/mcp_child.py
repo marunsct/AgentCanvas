@@ -129,10 +129,24 @@ def _start_relay(upstream: str) -> int:
     return ready[0]
 
 
+def not_dumpable() -> None:
+    """This process's environment holds the egress credential and the connector's secrets, and the server it starts
+    (and whatever that runs) is the same user: a non-dumpable process's /proc files (environ, mem) belong to root and
+    it cannot be ptraced, so they are closed to it. The server itself is dumpable again (execve resets it), as it
+    must be: it holds only what it was given. Linux only."""
+    if sys.platform != "linux":
+        return
+    import ctypes
+
+    if ctypes.CDLL(None, use_errno=True).prctl(4, 0, 0, 0, 0) != 0:  # PR_SET_DUMPABLE, 0
+        raise SystemExit("prctl(PR_SET_DUMPABLE, 0) failed: the connector's server could read its credentials")
+
+
 def main(argv: list[str]) -> int:
     if not argv:
         print("usage: mcp_child.py <command> [args...]", file=sys.stderr)
         return 2
+    not_dumpable()
     env = dict(os.environ)
     upstream = env.pop("AC_EGRESS_UPSTREAM", "")
     for name in ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy", "ALL_PROXY", "all_proxy"):

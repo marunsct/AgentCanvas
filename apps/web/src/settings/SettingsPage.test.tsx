@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppShell } from "../app/AppShell";
 import { useMe, type Role } from "../api/session";
-import { SettingsPage } from "./SettingsPage";
+import { t } from "../i18n";
+import { SECTIONS, SettingsPage } from "./SettingsPage";
 
 // what a section's first request answers: its own shape where a section reads one, otherwise an empty list (a
 // section that read [] as an object crashed only when its request finished inside the test's act: on CI, not here)
@@ -68,13 +69,31 @@ describe("Settings", () => {
     expect(screen.queryByTestId("settings-project-spending")).toBeNull();
   });
 
+  it("names no two pages alike that connect to something, and says on each what the others are for (N8)", async () => {
+    as("admin");
+    await act(async () => { at("/settings/action-connections"); });
+    const names = SECTIONS.map((s) => t(s.label));
+    expect(names.filter((n) => /connect|sign-in|webhook/i.test(n))).toEqual(["Mailboxes and webhooks", "Business connectors", "Event webhooks", "My app sign-ins"]);
+    for (const group of ["Project", "Organisation", "You"]) { // a name is found once under its heading
+      const own = SECTIONS.filter((s) => s.group === group).map((s) => t(s.label));
+      expect(new Set(own).size).toBe(own.length);
+    }
+    expect(await screen.findByRole("heading", { name: "Mailboxes and webhooks" })).toBeTruthy();
+    expect(within(screen.getByTestId("which-page")).getByRole("link", { name: "Business connectors" }).getAttribute("href")).toBe("/settings/connectors");
+    for (const [path, name] of [["connectors", "Business connectors"], ["connections", "My app sign-ins"]]) { // the addresses stay
+      cleanup();
+      await act(async () => { at(`/settings/${path}`); });
+      expect(await screen.findByRole("heading", { name })).toBeTruthy();
+    }
+  });
+
   it("offers a new project by the organisation role, whatever the role in this project (E-10)", async () => {
     useMe.setState({
       me: { id: "usr_x", email: "", org_id: "org_x", role: "viewer", memberships: { org_x: "viewer" }, project_role: "builder" },
       loaded: true,
     });
     await act(async () => { at("/"); });
-    expect(screen.getByTestId("playground-link")).toBeTruthy(); // a builder here
+    expect(screen.getByTestId("wizards-link")).toBeTruthy(); // a builder here
     await act(async () => { fireEvent.click(screen.getByTestId("project-switcher")); });
     expect(screen.queryByTestId("new-project")).toBeNull();
   });
@@ -83,11 +102,14 @@ describe("Settings", () => {
     as("viewer");
     await act(async () => { at("/settings/appearance"); });
     expect(screen.getByTestId("settings-link").className).toContain("active");
+    expect(screen.queryByTestId("wizards-link")).toBeNull();
+    fireEvent.click(screen.getByTestId("nav-more"));
     expect(screen.queryByTestId("playground-link")).toBeNull();
     expect(screen.getByRole("radiogroup", { name: "Colour theme" })).toBeTruthy();
     cleanup();
     as("builder");
     await act(async () => { at("/"); });
+    fireEvent.click(screen.getByTestId("nav-more"));
     expect(screen.getByTestId("playground-link")).toBeTruthy();
   });
 

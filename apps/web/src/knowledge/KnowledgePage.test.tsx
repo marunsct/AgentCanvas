@@ -12,7 +12,7 @@ const docs = [
 ];
 const apiFetch = vi.fn(async (path: string, _init?: unknown) =>
   path.endsWith("/documents") ? docs : path.endsWith("/knowledge") ? [kb] : []);
-vi.mock("../api/client", () => ({ ApiError: class extends Error {}, apiFetch }));
+vi.mock("../api/client", () => ({ ApiError: class extends Error {}, apiFetch, SLOW_REQUEST_TIMEOUT_MS: 600_000 }));
 vi.mock("../api/session", () => ({ can: () => true, canOrg: () => true, useCan: () => true, useCanOrg: () => true, ME: { role: "builder" } }));
 
 const { KnowledgePage } = await import("./KnowledgePage");
@@ -45,6 +45,14 @@ describe("KnowledgePage (W-12)", () => {
     await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/knowledge/kb1/recrawl", { method: "POST" }));
   });
 
+  it("offers the reranker, the unanswered questions, and a document's metadata once it is open", async () => {
+    renderPage();
+    expect((await screen.findByTestId("kb-rerank")).textContent).toContain("Off");
+    expect(screen.getByTestId("kb-unanswered")).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Guide" }));
+    expect(screen.getByRole("button", { name: "Edit metadata" })).toBeTruthy();
+  });
+
   it("renames a knowledge base and sets its description, warning that blocks name it", async () => {
     renderPage();
     fireEvent.click(await screen.findByRole("button", { name: "Rename…" }));
@@ -54,5 +62,20 @@ describe("KnowledgePage (W-12)", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save" })); });
     expect(apiFetch).toHaveBeenCalledWith("/knowledge/kb1", { method: "PATCH", json: { name: "hr-handbook", description: "Policies for staff" } });
     expect(screen.queryByLabelText("knowledge base name")).toBeNull(); // the form closes once saved
+  });
+
+  it("gives web pages time to be read, and clears a failed add once a later one succeeds", async () => {
+    renderPage();
+    fireEvent.click(await screen.findByText("Add documents")); // the form is folded once the base has documents
+    apiFetch.mockImplementationOnce(async () => { throw new Error("the page could not be fetched"); });
+    fireEvent.change(screen.getByLabelText("page address"), { target: { value: "https://example.org/a" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Add page" })); });
+    expect(apiFetch).toHaveBeenCalledWith("/knowledge/kb1/documents/url",
+      { method: "POST", json: { url: "https://example.org/a" }, timeoutMs: 600_000 });
+    expect((await screen.findByRole("alert")).textContent).toContain("could not be fetched");
+    fireEvent.change(screen.getByLabelText("text title"), { target: { value: "Note" } });
+    fireEvent.change(screen.getByLabelText("text"), { target: { value: "Some text" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Add text" })); });
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull()); // the old failure stayed on screen
   });
 });

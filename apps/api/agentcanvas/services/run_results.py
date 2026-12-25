@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.db.models import InterruptTask, Run, Thread
+from agentcanvas.runtime.streaming import caller_output
 from agentcanvas.services.disclosure import generated_by
 
 Status = Literal["success", "interrupted", "error", "cancelled", "running"]
@@ -42,7 +43,7 @@ def from_handle(h: Any) -> RunResult:
     )
     for ev in h.events:
         if ev["type"] == "RUN_FINISHED":
-            res.status, res.output = ev.get("status") or "success", ev.get("output")
+            res.status, res.output = ev.get("status") or "success", caller_output(h, ev)
             res.interrupts = ev.get("interrupts") or []
         elif ev["type"] == "RUN_ERROR":
             code = ev.get("code")

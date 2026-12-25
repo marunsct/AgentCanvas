@@ -47,7 +47,8 @@ async def test_publish_pins_the_version_and_keys_rotate(api_client):
         json={"name": "hello", "input": {"who": "Ada"}, "expect": {"channels": {"out": "Hello Ada"}}},
     )
     pub = (await api_client.post(f"/v1/workflows/{wf}/publish", json={})).json()
-    assert [c["name"] for c in pub["checklist"]] == ["validation", "policies", "secrets", "tests", "contract"]
+    names = ["validation", "policies", "secrets", "model keys", "tests", "contract"]
+    assert [c["name"] for c in pub["checklist"]] == names
     assert all(c["ok"] for c in pub["checklist"]) and pub["deployment"]["semver"] == "1.0.0"
     dep, key = pub["deployment"]["id"], pub["api_key"]
     assert key.startswith("ac_") and pub["deployment"]["key_prefix"] == key[:10]
@@ -101,7 +102,7 @@ async def test_publish_refused_by_the_checklist(api_client):
     body = r.json()
     assert body["detail"] == "publish refused: tests: 0/1 test case(s) pass"
     tests = next(c for c in body["checklist"] if c["name"] == "tests")
-    assert tests["items"][0].startswith("polite: channel 'out'")
+    assert tests["items"][0].startswith("polite: data field 'out'")
     assert (await api_client.get(f"/v1/workflows/{wf}/deployments")).json() == []
     assert (await api_client.get(f"/v1/workflows/{wf}/versions")).json() == []  # nothing was snapshotted
 

@@ -14,6 +14,9 @@ IR versions
   when unset, so their hashes keep the same shape.
 * ``1.3`` — drops ``settings.experimental``, a flag nothing ever read. Older documents are migrated on load
   (the key is removed), so one that still carries it opens instead of failing the strict schema.
+  Later, without a new version: an optional ``prompts`` on nodes (AIQ-10), the project's saved prompts a block's
+  prompt settings come from. It is left out of the JSON when empty, so other documents and their hashes are as
+  they were.
 """
 
 from __future__ import annotations
@@ -181,6 +184,36 @@ class Resource(_Base):
         return _check_ident("resource", v)
 
 
+PROMPT_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,62}$")  # a project's saved prompt (AIQ-10), e.g. support-triage
+PROMPT_LABEL = re.compile(r"^[a-z][a-z0-9-]{0,30}$")  # e.g. production; "latest" is every prompt's newest version
+LATEST = "latest"
+
+
+class PromptRef(_Base):
+    """A prompt setting that comes from the project's saved prompts (AIQ-10): `name` with the version `label` points
+    at. A test run of the draft uses the text the label points at when it starts; publishing (and saving a version)
+    copies that text into the block's own setting and notes its `version`, so a published version never changes
+    when the prompt does. The block's own text is also what runs when the prompt cannot be found."""
+
+    name: str
+    label: str = LATEST
+    version: int | None = Field(default=None, ge=1, exclude_if=lambda v: v is None)
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v: str) -> str:
+        if not PROMPT_NAME.match(v):
+            raise ValueError(f"prompt name '{v}' must be lower case letters, digits, '-' and '_' (max 63)")
+        return v
+
+    @field_validator("label")
+    @classmethod
+    def _label(cls, v: str) -> str:
+        if not PROMPT_LABEL.match(v):
+            raise ValueError(f"prompt label '{v}' must be lower case letters, digits and '-' (max 31)")
+        return v
+
+
 class Node(_Base):
     """A runtime step in the graph."""
 
@@ -194,6 +227,8 @@ class Node(_Base):
     metadata: dict[str, Any] = Field(default_factory=dict)
     # IR 1.2: the framework this block is designed for (an installed adapter id); None = the workflow's framework
     engine: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    # AIQ-10: config key -> the saved prompt its text comes from (only prompt settings: rule E133)
+    prompts: dict[str, PromptRef] = Field(default_factory=dict, exclude_if=lambda v: not v)
 
     @field_validator("type")
     @classmethod

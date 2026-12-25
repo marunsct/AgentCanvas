@@ -22,6 +22,11 @@ for. A server offers ten:
 - **Mastra**, a TypeScript framework, turns the workflow into a TypeScript flow with Mastra agents that runs on
   Node.js and exports as a TypeScript project. See [Run a workflow on Mastra](#run-a-workflow-on-mastra).
 
+LangGraph, CrewAI and Google ADK run the whole flow themselves. The other seven (the OpenAI Agents SDK, Pydantic
+AI, Agno, the Microsoft Agent Framework, Strands, LlamaIndex and Mastra) use the framework's own native agents for
+the AI blocks, and AgentCanvas's own flow engine runs the steps between them, here and in their exports (it ships
+inside the exported project). The Framework list groups them that way.
+
 The editor shows which of them a workflow could move to.
 
 ## Pick the workflow's framework
@@ -47,6 +52,9 @@ The Problems tab explains the rest:
 | P005 | The agent framework this AI agent is designed for cannot take something wired into it (add-ons, some tools, its answer shape) |
 | P006 | The agent framework this AI agent is designed for is not installed on this server, so runs here fail until it is (`make framework FW=<id>` fixes it) |
 | P008 | The workflow has file or image fields and its framework does not show them to a model (only LangGraph does) |
+| P009 | An export to this framework reaches models over the OpenAI API, and this model's provider (Bedrock, Azure, Vertex AI, or a server with no Base URL) has none: the export stops until it has one |
+| P010 | This framework's code cannot take the AI Agent's answer shape (`anyOf`, `$ref`, ...), so the agent answers in plain text there |
+| P011 | An export to this framework leaves out something a model block or the budget does here: backup models, the cheapest model, the answer cache, the time limit, the budget's limits |
 
 ## An AI block of its own framework
 
@@ -182,7 +190,7 @@ whether every block can run there; the ones that cannot are listed with P001.
   one after a restart) continues them.
 - **What it does not have.** No saved conversation history, state editing, replay or breakpoints. Planning agents,
   maps, subflows, memory blocks, HTTP and MCP tools, guard blocks and other add-ons stay on LangGraph for now.
-- **Export.** The Versions tab exports an OpenAI Agents SDK project: the flow, the small runtime it needs, a
+- **Export.** **Publish › Export** exports an OpenAI Agents SDK project: the flow, the small runtime it needs, a
   command-line runner (`python -m <name> '{"input": {...}}'`; a paused run is saved in `.runs/` and continued with
   `{"thread_id": ..., "resume": <answer>}`), each model block reached over its provider's OpenAI-compatible API, and
   tests that replay the saved test cases with the SDK's scripted model. No LangChain inside.
@@ -223,7 +231,7 @@ and export CrewAI workflows; a run says how to install it.
   breakpoints. Planning agents, maps, subflows, memory blocks, HTTP and MCP tools, guard blocks and other add-ons stay
   on LangGraph for now. The Crew and Agent task blocks run only on
   CrewAI.
-- **Export.** The Versions tab exports a CrewAI project: the flow, the small runtime it needs, a command-line runner
+- **Export.** **Publish › Export** exports a CrewAI project: the flow, the small runtime it needs, a command-line runner
   that saves a paused run in `.runs/` and continues it, each model block reached over its provider's
   OpenAI-compatible API, and tests that replay the saved test cases with a scripted model.
 
@@ -256,7 +264,7 @@ says how to install it.
 - **Paused runs** are kept in the database with their conversation: any server continues them, after a restart too.
 - **What it does not have yet.** Saved conversation history, state editing, replay and breakpoints. Planning agents,
   maps, subflows, memory blocks, HTTP and MCP tools, guard blocks and other add-ons stay on LangGraph for now.
-- **Export.** The Versions tab exports an ADK project: the workflow, the small runtime it needs, a command-line
+- **Export.** **Publish › Export** exports an ADK project: the workflow, the small runtime it needs, a command-line
   runner that saves a paused run in `.runs/` and continues it, each model block reached through LiteLLM over its
   provider's OpenAI-compatible API, and tests that replay the saved test cases with a scripted model.
 
@@ -292,7 +300,7 @@ the canvas draws it, and the AI blocks are the framework's own agents:
 - **Paused runs** are kept in the database with their conversation: any server continues them, after a restart too.
 - **What they do not have yet.** Saved conversation history, state editing, replay and breakpoints. Planning agents,
   maps, subflows, memory blocks, HTTP and MCP tools, guard blocks and other add-ons stay on LangGraph for now.
-- **Export.** The Versions tab exports a project for the framework: the flow, the small runtime it needs, a
+- **Export.** **Publish › Export** exports a project for the framework: the flow, the small runtime it needs, a
   command-line runner that saves a paused run in `.runs/` and continues it, each model block reached over its
   provider's OpenAI-compatible API, and tests that replay the saved test cases with a scripted model.
 
@@ -376,7 +384,8 @@ reducers). What is Mastra's own:
 AgentCanvas tested, then `node src/main.ts '{"input": {...}}'` runs it (a pause is
 saved in `.runs/` and continued with `{"thread_id": ..., "resume": ...}`) and `npm test` replays the saved test cases
 with a scripted model. Node.js runs the TypeScript as it is, with no build step. When the workflow has tools, Python
-steps or knowledge bases, a small Python helper in `python/` runs them with `python3`.
+steps, knowledge bases or steps that send something, a small Python helper in `python/` runs them with `python3` (3.12
+or later).
 
 `GET /v1/workflows/{id}/code?framework=mastra` previews the converted code.
 
@@ -388,6 +397,12 @@ framework cannot do one of them, AgentCanvas says so plainly instead of failing;
 to use it. The [Wait](widgets.md#wait) block is LangGraph only too: it needs checkpoints the server can wake days
 later, and the other frameworks keep a paused run as one piece of JSON with no due time (P001 on the block says so).
 
+**Steps that act** ([Send email, Post message, Add row and HTTP request](actions.md)) run on every framework above, on
+the server and in an export, with the same rules: tests preview and never send, a send happens once, a run has a cap,
+and internal addresses are refused. AgentCanvas runs them itself, with the same code each time, so the framework lists
+them as *emulated* (P002). **Business apps** (a connector's **Do something in an app** step, or its actions as an
+agent's tools) run on LangGraph only.
+
 Which frameworks a server offers is `AGENTCANVAS_ADAPTERS` (comma-separated, default
 `langchain,openai_agents,crewai,google_adk,pydantic_ai,agno,microsoft_agent_framework,strands,llamaindex,mastra`).
 Frameworks other than LangGraph and the OpenAI Agents SDK also need their runtime set up on the server (`make crewai`,
@@ -397,7 +412,9 @@ up*. The top bar shows the workflow's own framework; **+N** opens the others.
 
 **Export for any framework.** In **Versions → Export**, **Framework** lists the workflow's own framework first, then
 every other installed framework that can run it (the same workflow, written for that framework, as in the Code tab),
-then the Agent Spec previews. Only a LangGraph service gets the deploy kit and **Where it will run**.
+then the Agent Spec previews. Every framework's project gets the deploy kit and **Where it will run** (a service with
+the deployment API, deploy files, guides, `make doctor` and `make smoke`; see [Export](export.md#export)); the Agent
+Spec previews do not.
 
 ### Files and images
 
@@ -421,7 +438,7 @@ pass the conformance kit (`apps/api/agentcanvas/conformance`); see ADR 0018.
 
 ## A whole workflow on another framework (preview)
 
-The Export box (Versions tab) can also write a whole workflow for LangGraph through Agent Spec, WayFlow or the
+The Export tab (under **Publish**) can also write a whole workflow for LangGraph through Agent Spec, WayFlow or the
 OpenAI Agents SDK, and lists first what does not carry over. See
 [Export a whole workflow to another framework](export.md#export-a-whole-workflow-to-another-framework-preview).
 

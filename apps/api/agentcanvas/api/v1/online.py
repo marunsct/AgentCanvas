@@ -5,12 +5,13 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas.api import paging
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.db.models import Deployment, EvalAlert, Evaluator, OnlineEvaluator, Run, RunScore
 from agentcanvas.db.repositories import LIGHT_RUN
@@ -140,14 +141,16 @@ async def _online(session: AsyncSession, oev_id: str) -> tuple[OnlineEvaluator, 
 
 
 @router.get("/deployments/{dep_id}/online-evaluators", response_model=list[OnlineOut])
-async def list_online(dep_id: str, session: AsyncSession = Depends(get_session)) -> list[OnlineOut]:
+async def list_online(
+    dep_id: str, session: AsyncSession = Depends(get_session), pages: paging.Pager = paging.pager()
+) -> list[OnlineOut]:
     q = (
         select(OnlineEvaluator, Evaluator.name)
         .join(Evaluator, Evaluator.id == OnlineEvaluator.evaluator_id)
         .where(OnlineEvaluator.deployment_id == dep_id)
         .order_by(OnlineEvaluator.created_at, OnlineEvaluator.id)
     )
-    return [_out(o, name) for o, name in (await session.execute(q)).all()]
+    return [_out(o, name) for o, name in pages.window((await session.execute(q)).all(), lambda x: x[0].id)]
 
 
 @router.post("/deployments/{dep_id}/online-evaluators", response_model=OnlineOut, status_code=201)
@@ -217,6 +220,47 @@ async def score_summary(
     return [BucketOut(**b) for b in await buckets(session, dep_id, since, 1 if bucket == "hour" else 24)]
 
 
+class BackfillIn(BaseModel):
+    online_evaluator_ids: list[str] | None = Field(
+        default=None, max_length=50, description="only these online evaluators of the deployment (default: all)"
+    )
+    days: int = Field(default=7, ge=1, le=30, description="runs that started in the last this many days")
+    limit: int = Field(default=200, ge=1, le=online_svc.BACKFILL_MAX, description="runs looked at, newest first")
+    sampling: bool = Field(default=True, description="apply each evaluator's sampling rate; false: score every run")
+
+
+class BackfillOut(BaseModel):
+    queued: int = Field(description="runs queued to be scored")
+    already: int = Field(description="runs already scored by those evaluators, or waiting to be")
+    unmatched: int = Field(description="runs no evaluator's filter or sample takes")
+    dropped: int = Field(description="runs left out: the scoring backlog is full")
+    backlog: int = Field(description="runs waiting to be scored now, every deployment's")
+
+
+@router.post(
+    "/deployments/{dep_id}/scores/backfill",
+    response_model=BackfillOut,
+    status_code=202,
+)
+async def backfill_scores(
+    dep_id: str, body: BackfillIn, request: Request, session: AsyncSession = Depends(get_session)
+) -> BackfillOut:
+    """Score the deployment's past runs with its online evaluators (one added later, or runs a full backlog left
+    out): the runs are queued, and workers score them like new ones. Asking again queues only what is neither
+    scored nor waiting."""
+    await _deployment(session, dep_id)
+    only = set(body.online_evaluator_ids) if body.online_evaluator_ids is not None else None
+    if only is not None:
+        mine = set(
+            (await session.scalars(select(OnlineEvaluator.id).where(OnlineEvaluator.deployment_id == dep_id))).all()
+        )
+        if unknown := sorted(only - mine):
+            raise NotFound(f"online evaluator '{unknown[0]}' not found on this deployment")
+    since = datetime.now(UTC) - timedelta(days=body.days)
+    found = await request.app.state.online.backfill(session, dep_id, since, body.limit, only, body.sampling)
+    return BackfillOut(**found)
+
+
 @router.get("/deployments/{dep_id}/scored-runs", response_model=list[ScoredRunOut])
 async def scored_runs(
     dep_id: str, limit: int = Query(default=50, ge=1, le=200), session: AsyncSession = Depends(get_session)
@@ -249,20 +293,25 @@ async def scored_runs(
 
 
 @router.get("/threads/{thread_id}/scores", response_model=list[ScoreOut])
-async def thread_scores(thread_id: str, session: AsyncSession = Depends(get_session)) -> list[ScoreOut]:
+async def thread_scores(
+    thread_id: str, session: AsyncSession = Depends(get_session), pages: paging.Pager = paging.pager()
+) -> list[ScoreOut]:
     """Every score given to the thread's runs (online evaluators, feedback, reviewers), oldest first."""
-    q = select(RunScore).where(RunScore.thread_id == thread_id).order_by(RunScore.created_at, RunScore.id)
-    return [score_out(r) for r in (await session.scalars(q)).all()]
+    q = select(RunScore).where(RunScore.thread_id == thread_id)
+    return [score_out(r) for r, _ in await pages.read(session, q, RunScore.id, RunScore.created_at)]
 
 
 @router.get("/workflows/{wf_id}/alerts", response_model=list[AlertOut])
 async def list_alerts(
-    wf_id: str, state: Literal["open", "all"] = "open", session: AsyncSession = Depends(get_session)
+    wf_id: str,
+    state: Literal["open", "all"] = "open",
+    session: AsyncSession = Depends(get_session),
+    pages: paging.Pager = paging.pager(200),
 ) -> list[AlertOut]:
-    q = select(EvalAlert).where(EvalAlert.workflow_id == wf_id)
+    q = every = select(EvalAlert).where(EvalAlert.workflow_id == wf_id)
     if state == "open":
         q = q.where(EvalAlert.resolved_at.is_(None))
-    rows = (await session.scalars(q.order_by(EvalAlert.created_at.desc()).limit(200))).all()
+    rows = await pages.read(session, q, EvalAlert.id, EvalAlert.created_at, newest=True, known=every)
     return [
         AlertOut(
             id=a.id,
@@ -275,5 +324,5 @@ async def list_alerts(
             created_at=a.created_at,
             resolved_at=a.resolved_at,
         )
-        for a in rows
+        for a, _ in rows
     ]

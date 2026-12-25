@@ -41,8 +41,8 @@ test("a workflow's own code: starter file, Copilot help, and the way back to the
   const editorUrl = await newWorkflow(page, `Own code ${stamp}`);
   const wfId = editorUrl.split("/workflows/")[1];
   await page.getByTestId("palette-core.script").dragTo(page.locator(".react-flow__pane"), { targetPosition: { x: 330, y: 180 } });
-  await page.getByLabel("node name").fill(`count_${stamp}`);
-  await page.getByLabel("node name").blur();
+  await page.getByLabel("block name").fill(`count_${stamp}`);
+  await page.getByLabel("block name").blur();
   await page.getByRole("button", { name: `+ Create the code file count_${stamp}.py` }).click();
   await expect(page.locator("input[id$='_import_path']")).toHaveValue(`flows.${wfId.toLowerCase()}.scripts.count_${stamp}:run`);
 
@@ -69,14 +69,14 @@ test("a workflow's own code: starter file, Copilot help, and the way back to the
   // back to the canvas, with the same block selected
   await page.getByTestId("back-to-workflow").click();
   await expect(page).toHaveURL(editorUrl);
-  await expect(page.getByLabel("node name")).toHaveValue(`count_${stamp}`);
+  await expect(page.getByLabel("block name")).toHaveValue(`count_${stamp}`);
   // the browser's Back button works too
   await page.getByTestId("more-menu").click();
   await page.getByTestId("workspace-link").click();
   await expect(page.getByTestId("back-to-workflow")).toContainText(`Own code ${stamp}`);
   await page.goBack();
   await expect(page).toHaveURL(editorUrl);
-  await expect(page.getByLabel("node name")).toHaveValue(`count_${stamp}`);
+  await expect(page.getByLabel("block name")).toHaveValue(`count_${stamp}`);
 });
 
 test("list fields in the AI agent block have labelled buttons and start empty", async ({ page }) => {
@@ -92,7 +92,7 @@ test("list fields in the AI agent block have labelled buttons and start empty", 
 
 test("no page has an unlabelled button", async ({ page }) => {
   const editorUrl = await newWorkflow(page, `Labels ${Date.now()}`);
-  for (const tab of ["Inspector", "Copilot", "Run", "Tests", "Versions", "Code"]) {
+  for (const tab of ["Inspector", "Copilot", "Run", "Test cases", "Versions", "Code"]) {
     await page.getByRole("tab", { name: tab, exact: true }).click();
     await expectAllLabelled(page, `the editor's ${tab} tab`);
   }

@@ -1,0 +1,779 @@
+{
+ "connector": "hubspot",
+ "params": {},
+ "actions": [
+  {
+   "name": "check the connection",
+   "action": "check_connection",
+   "args": {},
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://api.hubapi.com/crm/v3/objects/contacts",
+      "query": {
+       "limit": 1,
+       "properties": "email"
+      }
+     },
+     "response": {
+      "json": {
+       "results": [
+        {
+         "id": "51",
+         "properties": {
+          "email": "ana@example.com"
+         }
+        }
+       ],
+       "paging": {
+        "next": {
+         "after": "52"
+        }
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "id": "51"
+     }
+    ]
+   }
+  },
+  {
+   "name": "find a contact by e-mail (the address stays one path segment)",
+   "action": "find_contact_by_email",
+   "args": {
+    "email": "ana@example.com"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://api.hubapi.com/crm/v3/objects/contacts/ana%40example.com",
+      "query": {
+       "idProperty": "email",
+       "properties": "email,firstname,lastname,phone,company,jobtitle,lifecyclestage,createdate"
+      }
+     },
+     "response": {
+      "json": {
+       "id": "51",
+       "properties": {
+        "email": "ana@example.com",
+        "firstname": "Ana"
+       },
+       "createdAt": "2026-12-01T00:00:00Z",
+       "updatedAt": "2026-12-02T00:00:00Z",
+       "archived": false
+      }
+     }
+    }
+   ],
+   "expect": {
+    "id": "51",
+    "properties": {
+     "email": "ana@example.com",
+     "firstname": "Ana"
+    }
+   }
+  },
+  {
+   "name": "no such contact says why",
+   "action": "find_contact_by_email",
+   "args": {
+    "email": "nobody@example.com"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://api.hubapi.com/crm/v3/objects/contacts/nobody%40example.com"
+     },
+     "response": {
+      "status": 404,
+      "json": {
+       "status": "error",
+       "message": "Object not found.  objectId are usually numeric.",
+       "category": "OBJECT_NOT_FOUND"
+      }
+     }
+    }
+   ],
+   "error": "404: Object not found."
+  },
+  {
+   "name": "search contacts (a read that POSTs its filters)",
+   "action": "search_contacts",
+   "args": {
+    "query": "acme",
+    "after": "100"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://api.hubapi.com/crm/v3/objects/contacts/search",
+      "json": {
+       "query": "acme",
+       "after": "100",
+       "properties": [
+        "email",
+        "firstname",
+        "lastname",
+        "phone",
+        "company",
+        "jobtitle",
+        "lifecyclestage",
+        "createdate"
+       ],
+       "limit": 100
+      }
+     },
+     "response": {
+      "json": {
+       "total": 101,
+       "results": [
+        {
+         "id": "77",
+         "properties": {
+          "company": "Acme"
+         }
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "total": 101,
+    "results": [
+     {
+      "id": "77",
+      "properties": {
+       "company": "Acme"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "create a contact with only what was given",
+   "action": "create_contact",
+   "args": {
+    "email": "bo@example.com",
+    "firstname": "Bo",
+    "lifecyclestage": "lead"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://api.hubapi.com/crm/v3/objects/contacts",
+      "json": {
+       "properties": {
+        "email": "bo@example.com",
+        "firstname": "Bo",
+        "lifecyclestage": "lead"
+       }
+      }
+     },
+     "response": {
+      "status": 201,
+      "json": {
+       "id": "78",
+       "properties": {
+        "email": "bo@example.com",
+        "firstname": "Bo",
+        "lifecyclestage": "lead"
+       },
+       "createdAt": "2026-12-24T09:00:00Z"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "id": "78"
+   }
+  },
+  {
+   "name": "a taken e-mail address says why",
+   "action": "create_contact",
+   "args": {
+    "email": "ana@example.com"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://api.hubapi.com/crm/v3/objects/contacts",
+      "json": {
+       "properties": {
+        "email": "ana@example.com"
+       }
+      }
+     },
+     "response": {
+      "status": 409,
+      "json": {
+       "status": "error",
+       "message": "Contact already exists. Existing ID: 51",
+       "category": "CONFLICT"
+      }
+     }
+    }
+   ],
+   "error": "409: Contact already exists"
+  },
+  {
+   "name": "update a contact",
+   "action": "update_contact",
+   "args": {
+    "contact_id": "51",
+    "properties": {
+     "phone": "+351 210 000 000",
+     "lifecyclestage": "customer"
+    }
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "PATCH",
+      "url": "https://api.hubapi.com/crm/v3/objects/contacts/51",
+      "json": {
+       "properties": {
+        "phone": "+351 210 000 000",
+        "lifecyclestage": "customer"
+       }
+      }
+     },
+     "response": {
+      "json": {
+       "id": "51",
+       "properties": {
+        "phone": "+351 210 000 000",
+        "lifecyclestage": "customer"
+       },
+       "updatedAt": "2026-12-24T09:00:00Z"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "id": "51",
+    "properties": {
+     "lifecyclestage": "customer"
+    }
+   }
+  },
+  {
+   "name": "search deals, over two pages",
+   "action": "search_deals",
+   "args": {
+    "query": "renewal"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://api.hubapi.com/crm/v3/objects/deals/search",
+      "json": {
+       "query": "renewal",
+       "properties": [
+        "dealname",
+        "amount",
+        "dealstage",
+        "pipeline",
+        "closedate",
+        "createdate"
+       ],
+       "limit": 100
+      }
+     },
+     "response": {
+      "json": {
+       "total": 2,
+       "results": [
+        {
+         "id": "9001",
+         "properties": {
+          "dealname": "Acme renewal"
+         }
+        }
+       ],
+       "paging": {
+        "next": {
+         "after": "1"
+        }
+       }
+      }
+     }
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://api.hubapi.com/crm/v3/objects/deals/search",
+      "json": {
+       "query": "renewal",
+       "properties": [
+        "dealname",
+        "amount",
+        "dealstage",
+        "pipeline",
+        "closedate",
+        "createdate"
+       ],
+       "limit": 100,
+       "after": "1"
+      }
+     },
+     "response": {
+      "json": {
+       "total": 2,
+       "results": [
+        {
+         "id": "9002",
+         "properties": {
+          "dealname": "Beta renewal"
+         }
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "id": "9001"
+     },
+     {
+      "id": "9002"
+     }
+    ]
+   }
+  },
+  {
+   "name": "read a deal",
+   "action": "get_deal",
+   "args": {
+    "deal_id": "9001"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://api.hubapi.com/crm/v3/objects/deals/9001",
+      "query": {
+       "properties": "dealname,amount,dealstage,pipeline,closedate,createdate"
+      }
+     },
+     "response": {
+      "json": {
+       "id": "9001",
+       "properties": {
+        "dealname": "Acme renewal",
+        "amount": "12000"
+       },
+       "createdAt": "2026-12-01T00:00:00Z",
+       "updatedAt": "2026-12-02T00:00:00Z"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "id": "9001",
+    "properties": {
+     "amount": "12000"
+    }
+   }
+  },
+  {
+   "name": "create a deal",
+   "action": "create_deal",
+   "args": {
+    "dealname": "Acme renewal",
+    "amount": 12000,
+    "dealstage": "appointmentscheduled",
+    "closedate": "2027-01-31"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://api.hubapi.com/crm/v3/objects/deals",
+      "json": {
+       "properties": {
+        "dealname": "Acme renewal",
+        "amount": 12000,
+        "dealstage": "appointmentscheduled",
+        "closedate": "2027-01-31"
+       }
+      }
+     },
+     "response": {
+      "status": 201,
+      "json": {
+       "id": "9002",
+       "properties": {
+        "dealname": "Acme renewal"
+       },
+       "createdAt": "2026-12-24T09:00:00Z"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "id": "9002"
+   }
+  },
+  {
+   "name": "move a deal to another stage",
+   "action": "update_deal",
+   "args": {
+    "deal_id": "9002",
+    "properties": {
+     "dealstage": "closedwon"
+    }
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "PATCH",
+      "url": "https://api.hubapi.com/crm/v3/objects/deals/9002",
+      "json": {
+       "properties": {
+        "dealstage": "closedwon"
+       }
+      }
+     },
+     "response": {
+      "json": {
+       "id": "9002",
+       "properties": {
+        "dealstage": "closedwon"
+       },
+       "updatedAt": "2026-12-24T10:00:00Z"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "properties": {
+     "dealstage": "closedwon"
+    }
+   }
+  },
+  {
+   "name": "link a deal to a contact",
+   "action": "associate_deal_with_contact",
+   "args": {
+    "deal_id": "9002",
+    "contact_id": "51"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "PUT",
+      "url": "https://api.hubapi.com/crm/v4/objects/deals/9002/associations/default/contacts/51"
+     },
+     "response": {
+      "json": {
+       "status": "COMPLETE",
+       "results": [
+        {
+         "from": {
+          "id": "9002"
+         },
+         "to": {
+          "id": "51"
+         },
+         "associationSpec": {
+          "associationCategory": "HUBSPOT_DEFINED",
+          "associationTypeId": 3
+         }
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "status": "COMPLETE"
+   }
+  },
+  {
+   "name": "add a note to a contact, dated now",
+   "action": "add_note_to_contact",
+   "args": {
+    "contact_id": "51",
+    "body": "Called about the renewal."
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://api.hubapi.com/crm/v3/objects/notes",
+      "json_subset": {
+       "properties": {
+        "hs_note_body": "Called about the renewal."
+       },
+       "associations": [
+        {
+         "to": {
+          "id": "51"
+         },
+         "types": [
+          {
+           "associationCategory": "HUBSPOT_DEFINED",
+           "associationTypeId": 202
+          }
+         ]
+        }
+       ]
+      }
+     },
+     "response": {
+      "status": 201,
+      "json": {
+       "id": "n1",
+       "createdAt": "2026-12-24T09:00:00Z"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "id": "n1"
+   }
+  },
+  {
+   "name": "add a note to a deal",
+   "action": "add_note_to_deal",
+   "args": {
+    "deal_id": "9002",
+    "body": "Signed."
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://api.hubapi.com/crm/v3/objects/notes",
+      "json_subset": {
+       "properties": {
+        "hs_note_body": "Signed."
+       },
+       "associations": [
+        {
+         "to": {
+          "id": "9002"
+         },
+         "types": [
+          {
+           "associationCategory": "HUBSPOT_DEFINED",
+           "associationTypeId": 214
+          }
+         ]
+        }
+       ]
+      }
+     },
+     "response": {
+      "status": 201,
+      "json": {
+       "id": "n2",
+       "createdAt": "2026-12-24T09:00:00Z"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "id": "n2"
+   }
+  }
+ ],
+ "triggers": [
+  {
+   "name": "new contacts: newest first on the first poll, then ids after the cursor",
+   "trigger": "new_contact",
+   "inputs": {},
+   "polls": [
+    {
+     "cursor": null,
+     "exchanges": [
+      {
+       "request": {
+        "method": "POST",
+        "url": "https://api.hubapi.com/crm/v3/objects/contacts/search",
+        "json": {
+         "filterGroups": [
+          {
+           "filters": [
+            {
+             "propertyName": "hs_object_id",
+             "operator": "GT",
+             "value": "0"
+            }
+           ]
+          }
+         ],
+         "sorts": [
+          {
+           "propertyName": "hs_object_id",
+           "direction": "DESCENDING"
+          }
+         ],
+         "properties": [
+          "email",
+          "firstname",
+          "lastname",
+          "phone",
+          "company",
+          "jobtitle",
+          "lifecyclestage",
+          "createdate"
+         ],
+         "limit": 100
+        }
+       },
+       "response": {
+        "json": {
+         "total": 2,
+         "results": [
+          {
+           "id": "78",
+           "properties": {}
+          },
+          {
+           "id": "51",
+           "properties": {}
+          }
+         ]
+        }
+       }
+      }
+     ],
+     "ids": [
+      "51",
+      "78"
+     ],
+     "next_cursor": "78"
+    },
+    {
+     "cursor": "78",
+     "exchanges": [
+      {
+       "request": {
+        "method": "POST",
+        "url": "https://api.hubapi.com/crm/v3/objects/contacts/search",
+        "json": {
+         "filterGroups": [
+          {
+           "filters": [
+            {
+             "propertyName": "hs_object_id",
+             "operator": "GT",
+             "value": "78"
+            }
+           ]
+          }
+         ],
+         "sorts": [
+          {
+           "propertyName": "hs_object_id",
+           "direction": "ASCENDING"
+          }
+         ],
+         "properties": [
+          "email",
+          "firstname",
+          "lastname",
+          "phone",
+          "company",
+          "jobtitle",
+          "lifecyclestage",
+          "createdate"
+         ],
+         "limit": 100
+        }
+       },
+       "response": {
+        "json": {
+         "total": 1,
+         "results": [
+          {
+           "id": "79",
+           "properties": {
+            "email": "cy@example.com"
+           }
+          }
+         ]
+        }
+       }
+      }
+     ],
+     "ids": [
+      "79"
+     ],
+     "next_cursor": "79"
+    }
+   ]
+  },
+  {
+   "name": "new deals",
+   "trigger": "new_deal",
+   "inputs": {},
+   "polls": [
+    {
+     "cursor": null,
+     "exchanges": [
+      {
+       "request": {
+        "method": "POST",
+        "url": "https://api.hubapi.com/crm/v3/objects/deals/search",
+        "json": {
+         "filterGroups": [
+          {
+           "filters": [
+            {
+             "propertyName": "hs_object_id",
+             "operator": "GT",
+             "value": "0"
+            }
+           ]
+          }
+         ],
+         "sorts": [
+          {
+           "propertyName": "hs_object_id",
+           "direction": "DESCENDING"
+          }
+         ],
+         "properties": [
+          "dealname",
+          "amount",
+          "dealstage",
+          "pipeline",
+          "closedate",
+          "createdate"
+         ],
+         "limit": 100
+        }
+       },
+       "response": {
+        "json": {
+         "total": 0,
+         "results": []
+        }
+       }
+      }
+     ],
+     "ids": [],
+     "next_cursor": null
+    }
+   ]
+  }
+ ]
+}

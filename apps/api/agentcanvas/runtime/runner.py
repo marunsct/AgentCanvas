@@ -9,11 +9,13 @@ the Inbox (`interrupt_task` rows).
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import time
 import traceback
 from collections import OrderedDict
 from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, cast
@@ -22,36 +24,43 @@ from sqlalchemy import case, func, select, update
 from sqlalchemy.exc import IntegrityError
 
 from agentcanvas.adapters.spi import FrameworkAdapter, ModelService, ThreadStateAbility, supports
+from agentcanvas.connectors import own
+from agentcanvas.db import held
 from agentcanvas.db.models import (
     AuditLog,
     CostAlert,
     Deployment,
     InterruptTask,
     Run,
+    RunEvent,
     RunScore,
     SpendArchive,
     Thread,
     WorkflowRow,
 )
 from agentcanvas.db.repositories import AuditRepo, ScopeRepo
+from agentcanvas.db.sealed import CONTENT_ORG
 from agentcanvas.db.session import Database
 from agentcanvas.errors import Conflict, InvalidInput, NotFound, Unavailable
 from agentcanvas.ids import new_id
 from agentcanvas.ir.canonical import ir_hash
 from agentcanvas.ir.models import Budget, Workflow
 from agentcanvas.log import get_logger
-from agentcanvas.registry import default_registry
-from agentcanvas.runtime import masking
-from agentcanvas.runtime.admission import Admission, Priority, QueueTimeout, priority_of
-from agentcanvas.runtime.identity import CURRENT, RunIdentity
+from agentcanvas.registry import MODEL_OVERLAY, ModelOverlay, model_info
+from agentcanvas.runtime import masking, previews, streaming
+from agentcanvas.runtime.admission import Admission, PodFull, Priority, QueueTimeout, priority_of
+from agentcanvas.runtime.event_stream import TERMINAL, EventStream, background, remote_events, status_of
+from agentcanvas.runtime.identity import CURRENT, GUARDS, RunIdentity
 from agentcanvas.runtime.tracing import trace_ref
 from agentcanvas.runtime.trajectory import compact
 from agentcanvas.runtime.types import CLIENT_TOOL, REPLAYABLE, ResumeSpec, RunMode, RunSpec
-from agentcanvas.services import offboarding
-from agentcanvas.services.approvers import answered, escalate_at, node_approvers, still_waits, withdraw
+from agentcanvas.security import run_content
+from agentcanvas.services import dispatch, offboarding, outbound, version_code
+from agentcanvas.services.approvers import answered, escalate_at, node_approvers, over, still_waits, withdraw
 from agentcanvas.services.files import DEFAULT_MAX_BYTES, FileService
-from agentcanvas.services.secrets import masker
+from agentcanvas.services.secrets import sizing_masker, to_hide
 from agentcanvas.services.spend_caps import SpendCaps, SpendCapStop, periods
+from agentcanvas.workspace.versions import Lease
 
 log = get_logger(__name__)
 ResourcesFactory = Callable[[str, Workflow | None], Any]
@@ -63,6 +72,7 @@ CANCELLED_BY_USER = "cancelled by user"  # Stop pressed on the run
 CONVERSATION_DELETED = "its conversation was deleted"
 # experiments run their examples again themselves, and a test case's or Copilot test's caller is gone with the server
 TEST_NOT_CONTINUED = "its server stopped; test runs are not continued on another server"
+REMOTE_KEEP_S = 60.0  # a dispatched run's handle is kept this long after it ended (its caller reads it)
 
 
 @dataclass
@@ -107,6 +117,8 @@ class RunHandle:
     approvers: dict[str, dict[str, Any]] = field(default_factory=dict)  # step -> who may decide its pause (E-6)
     deployment_id: str | None = None  # a run of a published deployment (online evaluators score these, S13)
     version_id: str | None = None
+    trigger_id: str | None = None  # the schedule or webhook that started it (its result messages, HELP-2)
+    environment: str | None = None  # whose secrets, variables and connections it uses (DEV-2)
     labels: dict[str, str] = field(default_factory=dict)  # what the deployment API caller tagged it with
     trace_redact: list[str] = field(default_factory=list)  # the workflow's fields that never reach a trace
     held: list[dict[str, Any]] = field(default_factory=list)  # last events, published once the run is saved (see _pump)
@@ -115,6 +127,13 @@ class RunHandle:
     event_times: list[int] = field(default_factory=list)  # wall clock (ns) of each event, for trace export (S15)
     alerted: set[tuple[str, float]] = field(default_factory=set)  # (period, share) cost alerts this run checked
     routing: list[dict[str, Any]] = field(default_factory=list)  # the model each routed block got (services/routing.py)
+    start_notes: list[dict[str, Any]] = field(default_factory=list)  # the start checks' events (`ac.policy`)
+    guards: Any = None  # the organisation guards that apply to the run (services/org_guards.py `RunGuards`), or None
+    own_connectors: own.Own | None = None  # the organisation's own connectors its blocks use (connectors/own.py)
+    models: ModelOverlay | None = None  # the organisation's model registry its calls are priced with (AIQ-06a)
+    # model -> [calls, timed calls, their milliseconds]: what services/model_stats.py counts (AIQ-06b)
+    model_calls: dict[str, list[int]] = field(default_factory=dict)
+    workflow: Any = None  # the workflow as the run executes it (its public streams ask runtime/streaming.py about it)
     fresh: bool = False  # it started a new conversation (created its thread)
     project_id: str | None = None
     priority: int = 0  # in the run queue: 1 high, 0 normal, -1 low (runtime/admission.py)
@@ -124,6 +143,15 @@ class RunHandle:
     admitted: asyncio.Event = field(default_factory=asyncio.Event)
     created_at: float = field(default_factory=time.perf_counter)
     admitted_at: float | None = None
+    # the longest it may run from its slot (s): its budget's time limit, else the server's or organisation's backstop
+    # (`Runner.max_run_seconds_of`, AGENTCANVAS_MAX_RUN_SECONDS); None: no limit
+    time_limit_s: float | None = None
+    # run by another server (a worker: AGENTCANVAS_ROLE=api dispatched it): this handle follows its row, and `follow`
+    # is the run it follows (a run handed over on the way continues as another run)
+    remote: bool = False
+    follow: str = ""
+    # its events are written to the shared stream as they happen (runtime/event_stream.py), so any server streams it
+    shared: bool = False
 
     @property
     def queued_s(self) -> float:
@@ -134,6 +162,7 @@ class RunHandle:
         """Wait for the run to end, `timeout_s` counted from when it took its slot: time in the run queue does not
         count (`queue_s` bounds it, else the queue's own maximum wait does). None once it ended, else which wait
         ran out ("queue" or "run"); the caller stops the run."""
+        await held.release("waiting for a run")  # which needs connections itself to end
         try:
             await asyncio.wait_for(self.admitted.wait(), queue_s)
         except TimeoutError:
@@ -172,7 +201,19 @@ def _recording(h: RunHandle, status: str) -> dict[str, Any] | None:
             route.append(ev["canvas_node_id"])
         elif ev["type"] == "RUN_FINISHED":
             output = ev.get("output") or {}
-    return {"input": h.input, "mocks": mocks, "status": status, "route": route, "output": output}
+    out = {"input": h.input, "mocks": mocks, "status": status, "route": route, "output": output}
+    size = len(json.dumps(out, default=str))
+    if size <= RECORDING_BYTES:
+        return out
+    # too big to keep whole (a run row is read back whole): the replies go first, then the output; the input stays,
+    # so a reviewer still sees what the run was asked. Such a recording cannot be replayed.
+    mb = f"{size / 1024 / 1024:.1f} MB"
+    out = {**out, "mocks": {}, "truncated": f"the recording was {mb}, over {RECORDING_BYTES // 1024 // 1024} MB: "
+           "its model replies and tool outputs were not kept, so it cannot be replayed"}  # fmt: skip
+    if len(json.dumps(out, default=str)) > RECORDING_BYTES:
+        out["output"] = {}
+        out["truncated"] += "; nor was its output"
+    return out
 
 
 def _result_columns(h: RunHandle, interrupts: list[dict[str, Any]]) -> dict[str, Any]:
@@ -181,7 +222,9 @@ def _result_columns(h: RunHandle, interrupts: list[dict[str, Any]]) -> dict[str,
     if h.deployment_id is None:
         return {}
     finished = next((e for e in reversed([*h.events, *h.held]) if e["type"] == "RUN_FINISHED"), None)
-    output = finished.get("output") if finished else None
+    output = streaming.caller_output(h, finished) if finished else None
+    if finished is not None:  # as the caller was told: what a pause asks, after the organisation's output guards
+        interrupts = finished.get("interrupts") or []
     return {"output": _plain(output) if isinstance(output, dict) else None, "interrupts": _plain(interrupts) or None}
 
 
@@ -220,9 +263,17 @@ def rubric_scores(h: Any) -> list[RunScore]:
     return out
 
 
-RUNNING_BYTES = 64 * 1024 * 1024  # a running run's events in memory before its oldest ones are shrunk
+RECORDING_BYTES = 8 * 1024 * 1024  # a run's recording on its row: past it, its replies and output are dropped
+RUNNING_BYTES = 16 * 1024 * 1024  # a running run's events in memory before its oldest ones are shrunk
+SEQ_BYTES = 16  # what `"seq": n` adds to an event measured before it had one
 KEEP_RECENT = 100  # events at the end that are never emptied
 TRIM_TEXT = 200  # what a trimmed event keeps of each long text in it
+
+
+def _json_len(value: Any) -> int:
+    """An event's length as the masker measures it (`secrets.sizing_masker`): JSON text with its characters as they
+    are, not \\u escapes. Added and taken off a run's size the same way, or the size drifts for non-English text."""
+    return len(json.dumps(value, default=str, ensure_ascii=False))
 
 
 def _shrunk(value: Any) -> Any:
@@ -238,20 +289,31 @@ def _shrunk(value: Any) -> Any:
 
 def _without_secrets(text: str) -> str:
     """`text` with every project secret masked (the values traces are masked with)."""
-    values = sorted({v for v in masking.provider() if len(v) >= 6}, key=len, reverse=True)
+    values = masking.secret_values()
     return masking.mask_strings(text, values) if values else text
 
 
 def price(
-    model_id: str | None, tokens_in: int, tokens_out: int, cache_read: int = 0, cache_write: int = 0
+    model_id: str | None,
+    tokens_in: int,
+    tokens_out: int,
+    cache_read: int = 0,
+    cache_write: int = 0,
+    overlay: ModelOverlay | None = None,
 ) -> float | None:
     """USD for a model call from catalog prices; None when the model or its prices are unknown. `tokens_in`
     includes the input read from (`cache_read`) and written to (`cache_write`) the prompt cache, each at its own
     price when the catalog has one. A prompt above the model's long-context threshold is charged its long-context
-    prices (the cache prices scaled like the input price)."""
-    info = default_registry().model(model_id or "")
+    prices (the cache prices scaled like the input price).
+
+    The organisation's registry (`overlay`, else the one in force for this task: registry.MODEL_OVERLAY) comes
+    first: its own prices, and for a model with none its fallback price when it charges one (AIQ-06a)."""
+    info = model_info(model_id, overlay)
     if info is None or info.price_in_per_mtok is None or info.price_out_per_mtok is None:
-        return None
+        org = overlay or MODEL_OVERLAY.get()
+        if org is None or org.unpriced != "price" or org.fallback is None:
+            return None
+        return (tokens_in * org.fallback[0] + tokens_out * org.fallback[1]) / 1_000_000
     p_in, p_out, scale = info.price_in_per_mtok, info.price_out_per_mtok, 1.0
     if (
         info.price_above_tokens is not None
@@ -267,11 +329,11 @@ def price(
     return (plain * p_in + cache_read * read + cache_write * write + tokens_out * p_out) / 1_000_000
 
 
-def usage_price(model_id: str | None, usage: dict[str, Any]) -> float | None:
+def usage_price(model_id: str | None, usage: dict[str, Any], overlay: ModelOverlay | None = None) -> float | None:
     """`price` of a usage record (`input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`)."""
     return price(
         model_id, int(usage.get("input_tokens", 0)), int(usage.get("output_tokens", 0)),
-        int(usage.get("cache_read_tokens", 0)), int(usage.get("cache_write_tokens", 0)),
+        int(usage.get("cache_read_tokens", 0)), int(usage.get("cache_write_tokens", 0)), overlay,
     )  # fmt: skip
 
 
@@ -288,12 +350,12 @@ def add_call(usage: dict[str, int], model_id: str | None, counts: dict[str, int]
         usage[COST_KEY] = usage.get(COST_KEY, 0) + round(cost * 1e9)
 
 
-def usage_cost(model_id: str | None, usage: dict[str, Any]) -> float | None:
+def usage_cost(model_id: str | None, usage: dict[str, Any], overlay: ModelOverlay | None = None) -> float | None:
     """What a usage record cost: the sum of its calls' own prices, else (a record kept before calls were priced one
     by one) the price of its totals; None when the model has no price."""
     if COST_KEY in usage:
         return int(usage[COST_KEY]) / 1e9
-    return usage_price(model_id, usage)
+    return usage_price(model_id, usage, overlay)
 
 
 def tokens_of(usage: dict[str, Any]) -> dict[str, Any]:
@@ -367,6 +429,58 @@ async def workflow_spend(s: Any, workflow_id: str, *, exclude_run: str | None = 
     return float(today) + float(gone_today), float(this_month) + float(gone_month)
 
 
+async def running_spend(s: Any, workflow_id: str) -> dict[str, tuple[float, float]]:
+    """What each of the workflow's running runs has saved so far: run id -> (USD counted today, this month)."""
+    p = periods()
+    day, month = p["day"][1], p["month"][1]
+    q = (
+        select(Run.id, Run.cost_usd, Run.started_at)
+        .join(Thread, Thread.id == Run.thread_id)
+        .where(Thread.workflow_id == workflow_id, Thread.updated_at >= month - timedelta(days=1))
+        .where(Run.started_at >= month, Run.status == "running")
+    )
+    out: dict[str, tuple[float, float]] = {}
+    for run_id, cost, started in (await s.execute(q)).all():
+        at = started.replace(tzinfo=UTC) if started.tzinfo is None else started
+        out[run_id] = (float(cost or 0) if at >= day else 0.0, float(cost or 0))
+    return out
+
+
+# how long one read of a workflow's day and month spending serves all its runs on this server, between their model
+# calls: a day or month budget may be passed by what the workflow's other runs spend in that time
+SPEND_READ_S = 2.0
+# past its time limit and the close timeout, how much longer a run may take to save before it counts as overdue (s)
+OVERDUE_GRACE_S = 60.0
+_LEFT_BEHIND: set[asyncio.Future[Any]] = set()  # event streams that did not close in time, still winding down
+
+
+@dataclass(frozen=True)
+class StartCheck:
+    """What a start check (`Runner.start_checks`) sees of a run about to start. A check may put in `changes` the run's
+    `input` as it should run (the organisation's input guards hide what they found), what of `sent` changed likewise,
+    and its `guards` (the organisation guards that apply to it, services/org_guards.py)."""
+
+    workflow: Workflow  # as the run executes it (models routed)
+    run_id: str
+    org_id: str | None
+    project_id: str | None
+    deployment_id: str | None
+    origin: str
+    handed_over: bool
+    resume: bool
+    input: dict[str, Any] | None = None
+    # what else its caller sends: `resume` (the answers to a paused run), `context` (the fields the caller fills, not
+    # who it is), `client_tools` and `client_context`; `known`: keys in them the server chose
+    sent: dict[str, Any] = field(default_factory=dict)
+    known: tuple[str, ...] = ()
+    changes: dict[str, Any] = field(default_factory=dict)
+    trigger_id: str | None = None  # the trigger that started it
+    # a trigger's run that waited in the run queue and is handed over: it never began, so whether its trigger would
+    # start it now (holds, policies) is checked again, though it is handed over
+    readmitted: bool = False
+    environment: str | None = None  # whose secrets and connections it uses: its deployment's, or the draft run's own
+
+
 class Runner:
     def __init__(
         self,
@@ -383,6 +497,8 @@ class Runner:
         self.adapters: dict[str, FrameworkAdapter] = {adapter.id: adapter, **(adapters or {})}  # S20: by framework
         self._models = models
         self.resources_factory: ResourcesFactory = resources_factory or (lambda _t, _w: adapter.default_resources())
+        # (thread id, workflow, environment) -> the resolver of a run in that environment (DEV-2); set by the server
+        self.environment_resources: Callable[[str, Workflow | None, str], Any] | None = None
         self.handles: OrderedDict[str, RunHandle] = OrderedDict()
         self.active_by_thread: dict[str, str] = {}
         self._keep = keep_finished
@@ -395,18 +511,59 @@ class Runner:
         self.alert_hooks: list[Callable[[CostAlert], Any]] = []  # S26: called on each new cost alert (metrics)
         # called when a run starts (metrics)
         self.start_hooks: list[Callable[[RunHandle], None]] = []
+        # called once per run with the seconds from its slot to its workflow's first event (metrics: the SLO's
+        # "time to first event", docs/user-guide/slo.md)
+        self.first_event_hooks: list[Callable[[RunHandle, float], None]] = []
         # awaited before a run starts (the project's secrets, reloaded when another instance changed them)
         self.prepare_hooks: list[Callable[[Workflow], Awaitable[None]]] = []
+        # awaited once the run's organisation is known, before anything is saved (held runs, the policy gate): one
+        # raises to refuse the run, or returns events the run publishes first (`ac.policy`)
+        self.start_checks: list[Callable[[StartCheck], Awaitable[list[dict[str, Any]]]]] = []
         self.draining = False  # shutting down: no new runs (FR-X-10)
-        # picks the models of blocks that list `cheapest_of` (db session, workflow, project id -> workflow, notes)
-        self.router: Callable[[Any, Workflow, str], Awaitable[tuple[Workflow, list[dict[str, Any]]]]] | None = None
+        # picks the models of blocks that list `cheapest_of` (db session, workflow, project id, and the
+        # run id when its scores will count for the models that answer it -> workflow, notes)
+        self.router: (
+            Callable[[Any, Workflow, str, str | None], Awaitable[tuple[Workflow, list[dict[str, Any]]]]] | None
+        ) = None
+        # a draft's run: blocks that take a saved prompt get the text its label points at now (AIQ-10; db session,
+        # workflow, project id -> workflow, notes). Published versions hold their text: never for a deployment's run
+        self.prompts: Callable[[Any, Workflow, str], Awaitable[tuple[Workflow, list[dict[str, Any]]]]] | None = None
         # (workflow, version, connector) -> the tool drift last audited for runs the deployment's record does not
         # cover: a draft schedule that runs every minute is audited once per change, not once per run (per server)
         self._drift_seen: OrderedDict[tuple[str, str, str], dict[str, Any]] = OrderedDict()
         # G-5: files sent inline in a run's input (AGENTCANVAS_MAX_UPLOAD_MB, AGENTCANVAS_MAX_PROJECT_FILES_MB)
         self.max_file_bytes, self.max_project_file_bytes = DEFAULT_MAX_BYTES, 0
+        # which workspace files a version's runs load (services/version_code.py); None: the resolver's own
+        self.code: version_code.VersionCode | None = None
         self.admission: Admission | None = None  # the run queue, with a concurrent-run limit (runtime/admission.py)
+        # project id -> the longest a run whose budget sets no time limit may take, in seconds (0: no limit): the
+        # server's AGENTCANVAS_MAX_RUN_SECONDS or its organisation's lower one. None: no backstop (a bare Runner)
+        self.max_run_seconds_of: Callable[[str | None], Awaitable[float]] | None = None
+        # how long a stopped run's framework gets to close before the run is saved anyway
+        # (AGENTCANVAS_RUN_CLOSE_TIMEOUT_S)
+        self.close_timeout_s = 30.0
         self.caps: SpendCaps | None = None  # the organisations' and projects' spending caps (services/spend_caps.py)
+        # the organisations' model registries (services/org_models.py `OrgModels`): AI judges' models and prices
+        self.org_models: Any = None
+        # workflow id -> (good until, USD spent today, this month, its running runs' share): `_concurrent_spend`
+        self._spend_reads: dict[str, tuple[float, float, float, dict[str, tuple[float, float]]]] = {}
+        # AGENTCANVAS_ROLE=api: the runs started here are checked and saved here and run by a worker
+        # (services/dispatch.py); their handles (`remote`) follow their rows, every `remote_poll_s`
+        self.dispatch = False
+        # awaited once such a run is saved, with its start check (the organisation guards' input decisions are kept)
+        self.dispatched_hooks: list[Callable[[StartCheck], Awaitable[None]]] = []
+        self.remote: OrderedDict[str, RunHandle] = OrderedDict()
+        self.remote_poll_s = 0.5
+        self._follower: asyncio.Task | None = None
+        # OPS-2b: the shared run event stream (runtime/event_stream.py); None: a run is streamed by its server only.
+        # `share_events`: this server's own runs are written there too (AGENTCANVAS_RUN_EVENTS=shared, or a role of
+        # api or worker); the runs it took from an API server always are
+        self.stream: EventStream | None = None
+        self.share_events = False
+        self._mirrors: dict[str, asyncio.Task] = {}  # run id -> the task that streams a dispatched run here
+        # the most runs this server runs at once (AGENTCANVAS_MAX_RUNS_PER_SERVER); 0: no limit. `admission` keeps
+        # the runs past it waiting, and the hand-over and the dispatch take no more than `room()`
+        self.max_runs = 0
 
     @property
     def models(self) -> ModelService:
@@ -433,6 +590,16 @@ class Runner:
             if supports(a, "thread_state"):
                 await cast(ThreadStateAbility, a).delete_thread(thread_id)
 
+    async def prune_threads(self, thread_ids: list[str]) -> set[str]:
+        """Keep only the latest saved state of each conversation in every framework that can (OPS-12): it continues
+        from there, and its earlier states (history, replay from a step) are gone. The conversations pruned."""
+        pruned: set[str] = set()
+        for a in self.adapters.values():
+            prune = getattr(a, "prune_threads", None) if supports(a, "thread_state") else None
+            if prune is not None:
+                pruned.update(await prune(thread_ids))
+        return pruned
+
     async def forget_threads(self, thread_ids: list[str], wait_s: float = 10.0) -> None:
         """Delete conversations' saved state, stopping first the runs this instance has on them: a run writes its
         last checkpoint as it stops, which must not land after the delete. A run that has just ended is let finish
@@ -447,6 +614,7 @@ class Runner:
         ending = [h for h in self.handles.values() if h.thread_id in wanted and h.finishing and not h.done.is_set()]
         stopping += [h.done.wait() for h in ending]
         if stopping:
+            await held.release("waiting for runs to stop")  # they need a connection to save their end
             try:
                 await asyncio.wait_for(asyncio.gather(*stopping), timeout=wait_s)
             except TimeoutError:
@@ -474,8 +642,19 @@ class Runner:
                 return done
             after = page[-1]
 
-    def resources(self, thread_id: str, wf: Workflow | None) -> Any:
+    def resources(self, thread_id: str, wf: Workflow | None, environment: str | None = None) -> Any:
+        """The run's resolver; with `environment` (DEV-2), the one with that environment's secrets, variables and
+        connections, when the server has `environment_resources` (a bare Runner, or a test's factory: the same)."""
+        if environment and self.environment_resources is not None:
+            return self.environment_resources(thread_id, wf, environment)
         return self.resources_factory(thread_id, wf)
+
+    def with_code(self, wf: Workflow, version_id: str | None) -> AbstractAsyncContextManager[None]:
+        """A block in which `resources` loads the workspace files of the version `version_id` (its commit gone:
+        `CodeMissing`), or the live ones: for reading a conversation's saved state, which builds its graph."""
+        if self.code is None:
+            return contextlib.nullcontext()
+        return self.code.using(wf, None, version_id)
 
     # --------------------------------------------------------------- start ----
     def _busy(self, thread_id: str, workflow_id: str) -> Exception:
@@ -495,6 +674,8 @@ class Runner:
             f"thread '{thread_id}' already has an active run", **({"run_id": run_id} if h is not None else {})
         )
 
+    @run_content.keeps_org
+    @version_code.scoped
     async def start(
         self,
         wf: Workflow,
@@ -529,6 +710,10 @@ class Runner:
         end_user: str | None = None,
         client_tools: list[dict[str, Any]] | None = None,
         client_context: list[dict[str, str]] | None = None,
+        trigger_id: str | None = None,
+        environment: str | None = None,
+        readmit: bool = False,
+        code_commit: str | None = None,
     ) -> RunHandle:
         """Start a run. `context=None` reuses the context of the last run on `context_from` (default: this thread).
         A deployment's run takes only files given to that deployment (`visitor_hash`: a share link's visitor, whose
@@ -540,9 +725,18 @@ class Runner:
         `caller_run_id`: the run of the organisation that called this deployment run (it takes no place in the
         queue while that run holds a slot: runtime/nesting.py). `end_user`: the deployment API's end user a new
         conversation belongs to (kept for erasure and export requests). `client_tools` and `client_context`: the
-        tools the caller's application runs itself and what it tells the agents (AG-UI, `RunSpec`)."""
+        tools the caller's application runs itself and what it tells the agents (AG-UI, `RunSpec`). `environment`:
+        whose secrets, variables and connections a draft run uses (DEV-2); a deployment's run always uses its
+        deployment's environment, whatever is given. `trigger_id`: the trigger that starts it (kept on its row, so a
+        hand-over knows it); `readmit`: a hand-over of a trigger's run that never began (it waited in the run
+        queue): holds and policies are checked again, as for the trigger's new runs. `code_commit`: the workspace
+        commit whose files it loads, for a run of what is about to become a version (a publish's tests and gate); a
+        run with a `version_id` loads its version's."""
         if self.draining:
             raise Unavailable("this server is restarting; retry the request", retry_after=5)
+        # the caller (a route, a trigger, a job) read what to run with a session of its own: its connection goes back
+        # now, not while the sessions below wait for theirs (db/held.py)
+        await held.release("starting a run")
         adapter = self.adapter_for(wf)
         if mode == "debug" and (breakpoints_before or breakpoints_after) and not supports(adapter, "breakpoints"):
             raise Conflict(f"{adapter.manifest.label} does not support breakpoints; run without them")
@@ -552,6 +746,8 @@ class Runner:
         run_id = new_id("run")
         self.active_by_thread[thread_id] = run_id  # reserved before any await: a concurrent start is refused
         routed, routing = wf, []  # the workflow as this run executes it, and why each routed block got its model
+        opening: list[dict[str, Any]] = []  # a dispatched run's first events (`_opening`)
+        code: Lease | None = None  # its version's workspace files, held until it ends
         try:
             # the run resolves secrets and workspace code from the workflow's own project: read it here, at every
             # start, instead of trusting a map filled only when some service happened to load the workflow (after
@@ -559,10 +755,16 @@ class Runner:
             # prepare hooks (the secrets refresh, the security gate) read it too, so it is known before they run.
             async with self.db.sessionmaker() as s:
                 project_id = await s.scalar(select(WorkflowRow.project_id).where(WorkflowRow.id == wf.id))
+                content_org = await run_content.org_of_project(s, project_id)
+            # SEC-8: what the run writes is its organisation's (its key ready: a key that cannot be had starts nothing)
+            CONTENT_ORG.set(content_org)
+            await run_content.ready(content_org)
             if project_id is not None:
                 from agentcanvas.services.projects import PROJECT_OF
 
                 PROJECT_OF[wf.id] = project_id
+            # before the hooks: the security gate checks the code the run will load
+            code = await self._take_code(wf, project_id, version_id, deployment_id, code_commit)
             if self.caps is not None and not handed_over:  # a run handed over stops at its first check instead
                 await self.caps.refuse(project_id)  # an organisation or project at a spending cap starts nothing
             for prepare in self.prepare_hooks:
@@ -570,7 +772,69 @@ class Runner:
             async with self.db.sessionmaker() as s:
                 thread = await s.get(Thread, thread_id)
                 fresh = thread is None
-                if thread is None:
+                if thread is not None and thread.workflow_id != wf.id:
+                    raise Conflict(f"thread '{thread_id}' belongs to workflow '{thread.workflow_id}'")
+                if thread is not None and thread.deployment_id != deployment_id:  # published and draft never mix
+                    raise Conflict(
+                        f"thread '{thread_id}' belongs to {'a deployment' if thread.deployment_id else 'the draft'}"
+                    )
+                if thread is not None and thread.status == "running":  # claimed after the checks; refused now
+                    raise Conflict(f"thread '{thread_id}' already has an active run")
+                if thread is not None and (resume is not None or input is None or handed_over):
+                    # a test or a dry run that paused goes on as one, whoever answers it: it never starts to act
+                    origin, dry_run = await previews.continued(s, thread, origin, dry_run)
+                own_fields = {f.name for f in wf.context.fields if f.source == "input"}
+                sent = {
+                    # a Wait step's time or event is no answer of a person
+                    "resume": resume.value if resume is not None and not resume.wake else None,
+                    "context": {k: v for k, v in (context or {}).items() if k in own_fields},
+                    "client_tools": client_tools, "client_context": client_context,
+                }  # fmt: skip
+                if context is None:
+                    context = await self._last_context(s, context_from or thread_id)
+                org_id = await ScopeRepo(s).org_of("workflow", wf.id)  # None for workflows outside the database
+                if deployment_id is not None:  # its environment's values, also for its triggers and hand-overs
+                    environment = await s.scalar(select(Deployment.environment).where(Deployment.id == deployment_id))
+                await offboarding.refuse_if_closed(s, org_id)  # E-7: whatever starts it (schedules, events, hand-over)
+                prompted: list[dict[str, Any]] = []  # which saved prompt versions a draft's blocks use (`ac.prompts`)
+                if self.prompts is not None and project_id is not None and deployment_id is None and version_id is None:
+                    try:
+                        routed, prompted = await self.prompts(s, routed, project_id)
+                    except Exception:  # the blocks keep their own text, as when a prompt is missing
+                        log.exception("run.prompts_failed", run_id=run_id)
+                if self.router is not None and project_id is not None:
+                    try:
+                        # a deployment's run is scored: a few of them try a model scored too little (routing.py)
+                        scored = run_id if deployment_id is not None and origin != "shadow" else None
+                        routed, routing = await self.router(s, routed, project_id, scored)
+                    except Exception:
+                        log.exception("run.routing_failed", run_id=run_id)
+                # Only reads so far: end the transaction, so the connection goes back to the pool while the start
+                # checks below open sessions of their own. Holding it meanwhile starved the pool when many runs
+                # started at once (each waited for a second connection), and on SQLite the Thread row, flushed by
+                # the first query, also held the one write lock: 25 starts together deadlocked until the busy timeout.
+                await s.commit()
+                check = StartCheck(
+                    workflow=routed, run_id=run_id, org_id=org_id, project_id=project_id, deployment_id=deployment_id,
+                    origin=origin, handed_over=handed_over, resume=resume is not None, input=input,
+                    sent={k: v for k, v in sent.items() if v},
+                    known=tuple(resume.value) if resume is not None and resume.by_id else (),
+                    trigger_id=trigger_id, readmitted=handed_over and readmit and trigger_id is not None,
+                    environment=environment,
+                )  # fmt: skip
+                notes = [ev for start_check in self.start_checks for ev in await start_check(check)]
+                notes = [*prompted, *notes]
+                # what the organisation's input guards hid stays hidden from here on (the conversation's title too)
+                input = check.changes.get("input", input)
+                if resume is not None and "resume" in check.changes:
+                    resume = replace(resume, value=check.changes["resume"])
+                if "context" in check.changes:
+                    context = {**(context or {}), **check.changes["context"]}
+                client_tools = check.changes.get("client_tools", client_tools)
+                client_context = check.changes.get("client_context", client_context)
+                own_connectors = await own.load(s, org_id, routed)
+                own.refuse(own_connectors, routed)  # one may be switched off or removed since it was published
+                if fresh:
                     s.add(
                         Thread(
                             id=thread_id,
@@ -580,30 +844,17 @@ class Runner:
                             created_by=user_id,
                             title=_title(input),
                             end_user=end_user,
+                            preview=previews.kept(origin, dry_run),
                         )
-                    )
-                elif thread.workflow_id != wf.id:
-                    raise Conflict(f"thread '{thread_id}' belongs to workflow '{thread.workflow_id}'")
-                elif thread.deployment_id != deployment_id:  # published and draft conversations never mix
-                    raise Conflict(
-                        f"thread '{thread_id}' belongs to {'a deployment' if thread.deployment_id else 'the draft'}"
                     )
                 else:
                     # claimed in the database, not only in this process: two replicas cannot run one conversation at
                     # once (an orphaned run's thread is released by the hand-over sweep)
                     free = (Thread.id == thread_id, Thread.status != "running")
-                    claimed = await s.execute(update(Thread).where(*free).values(status="running"))
+                    now = {"status": "running", "preview": previews.kept(origin, dry_run)}
+                    claimed = await s.execute(update(Thread).where(*free).values(**now))
                     if claimed.rowcount == 0:  # type: ignore[attr-defined]
                         raise Conflict(f"thread '{thread_id}' already has an active run")
-                if context is None:
-                    context = await self._last_context(s, context_from or thread_id)
-                org_id = await ScopeRepo(s).org_of("workflow", wf.id)  # None for workflows outside the database
-                await offboarding.refuse_if_closed(s, org_id)  # E-7: whatever starts it (schedules, events, hand-over)
-                if self.router is not None and project_id is not None:
-                    try:
-                        routed, routing = await self.router(s, wf, project_id)
-                    except Exception:
-                        log.exception("run.routing_failed", run_id=run_id)
                 if input and project_id is not None:  # G-5: files as the project keeps them, bytes stored first
                     schemas = {c.name: c.type for c in wf.state.channels}
                     input = await FileService(s, self.max_file_bytes, self.max_project_file_bytes).claim(
@@ -611,31 +862,37 @@ class Runner:
                         visitor_hash=visitor_hash,
                     )  # fmt: skip
                 await s.flush()
-                s.add(
-                    Run(
-                        id=run_id,
-                        thread_id=thread_id,
-                        workflow_version_id=version_id,
-                        ir_hash=ir_hash(wf),
-                        mode=mode,
-                        status="running",
-                        context=context,
-                        trace_url=trace_ref(run_id),
-                        labels=labels or None,
-                        origin=origin,
-                        priority=priority_of(priority, origin),
-                        queue_key=queue_key,
-                        event_depth=event_depth,
-                    )
+                row = Run(
+                    id=run_id,
+                    thread_id=thread_id,
+                    workflow_version_id=version_id,
+                    ir_hash=ir_hash(wf),
+                    mode=mode,
+                    status="running",
+                    context=context,
+                    trace_url=trace_ref(run_id),
+                    labels=labels or None,
+                    origin=origin,
+                    priority=priority_of(priority, origin),
+                    queue_key=queue_key,
+                    event_depth=event_depth,
+                    trigger_id=trigger_id,
                 )
+                s.add(row)
                 decided: list[str] = []
-                requested_by = user_id
+                requested_by, unattended = user_id, deployment_id is not None
                 if resume is not None:
                     who = decided_by or (None if resume.wake else user_id)  # a Wait step's time came: nobody
                     decided, resume = await self._decide_interrupts(s, thread_id, resume, who)
+                    await outbound.emit_decided(s, org_id, project_id, decided)  # with the decision (event webhooks)
                     # an answer continues the request of whoever asked, not of who answered
                     asked_by = select(InterruptTask.requested_by).where(InterruptTask.id.in_(decided))
-                    requested_by = next((u for u in (await s.scalars(asked_by)).all() if u), None)
+                    askers = (await s.scalars(asked_by)).all()
+                    requested_by = next((u for u in askers if u), None)
+                    # a trigger's run stays nobody's when a person answers its approval: what comes after it acts as
+                    # the organisation, like what came before (a pause a person's own message led to is theirs)
+                    started_by_nobody = thread is not None and thread.created_by is None and org_id is not None
+                    unattended = unattended or (started_by_nobody and bool(askers) and requested_by is None)
                 elif not fresh and (input is not None or checkpoint_id is not None):
                     # a new message (or a replay) leaves the step the conversation waited at: its Wait steps end
                     # rather than wake a run that has moved on
@@ -645,37 +902,151 @@ class Runner:
                         .where(InterruptTask.kind == "timer")
                         .values(status="cancelled", decided_at=datetime.now(UTC))
                     )
+                if self.dispatch:  # role api: a worker runs it, from what its row keeps (services/dispatch.py)
+                    row.queued, row.handover = True, True
+                    row.pending = _pending_of(
+                        input, resume, decided, mode=mode, breakpoints_before=breakpoints_before or [],
+                        breakpoints_after=breakpoints_after or [], durability=durability, checkpoint_id=checkpoint_id,
+                        pins=pins or {}, mocks=mocks or {}, dry_run=dry_run, user_id=user_id,
+                        service_connection=service_connection or unattended, unattended=unattended,
+                    ) | {"dispatch": _plain({
+                        "workflow": routed.model_dump(mode="json"), "routing": routing, "notes": notes,
+                        "requested_by": requested_by, "fresh": fresh, "caller_run_id": caller_run_id,
+                        "trigger_id": trigger_id, "client_tools": client_tools or [],
+                        "client_context": client_context or [], "environment": environment or None,
+                        "code_commit": code_commit,
+                    })}  # fmt: skip
+                    opening = self._opening(run_id, thread_id, routed, mode, routing, notes)
+                    if self.stream is not None:  # its stream begins here: its worker and any server go on from it
+                        s.add_all(EventStream.rows_of(run_id, opening))
+                    await dispatch.notify(s, run_id)  # workers listening hear of it once this commits
                 await s.commit()
         except IntegrityError as exc:
             self.active_by_thread.pop(thread_id, None)
+            _let_go(code)
             if _thread_taken(exc):  # another replica created this new thread a moment earlier (R-6)
                 raise Conflict(f"thread '{thread_id}' already has an active run") from exc
             raise  # anything else is not a busy thread: never report it as one (RT-20)
         except BaseException:
             self.active_by_thread.pop(thread_id, None)
+            _let_go(code)
             raise
 
+        if self.dispatch:
+            _let_go(code)  # its worker takes them itself (`adopt`)
+            for hook in self.dispatched_hooks:  # its finish hooks run on the worker: what its start found is kept here
+                try:
+                    await hook(check)
+                except Exception:
+                    log.exception("run.dispatched_hook_failed", run_id=run_id)
+            # its conversation is held in the database until its worker frees it: not by this server
+            self.active_by_thread.pop(thread_id, None)
+            return self._remote_handle(
+                run_id, thread_id, wf, origin=origin, deployment_id=deployment_id, version_id=version_id,
+                labels=labels, project_id=project_id, priority=priority_of(priority, origin), opening=opening,
+                guards=check.changes.get("guards"),
+            )  # fmt: skip
+        return self._launch(
+            routed, run_id=run_id, thread_id=thread_id, input=input, resume=resume, mode=mode,
+            breakpoints_before=breakpoints_before or [], breakpoints_after=breakpoints_after or [],
+            context=context or {}, durability=durability, checkpoint_id=checkpoint_id, pins=pins or {},
+            dry_run=dry_run, mocks=mocks or {}, org_id=org_id, user_id=user_id,
+            service_connection=service_connection or unattended, unattended=unattended, origin=origin,
+            deployment_id=deployment_id, version_id=version_id, labels=labels or {}, client_tools=client_tools or [],
+            client_context=client_context or [], event_depth=event_depth, handed_over=handed_over, routing=routing,
+            notes=notes, guards=check.changes.get("guards"), project_id=project_id,
+            priority=priority_of(priority, origin), fresh=fresh, caller_run_id=caller_run_id, trigger_id=trigger_id,
+            decided=decided, requested_by=requested_by, environment=environment,
+            models=check.changes.get("models"),
+            own_connectors=own_connectors, code=code,
+        )  # fmt: skip
+
+    async def _take_code(
+        self, wf: Workflow, project_id: str | None, version_id: str | None, deployment_id: str | None,
+        commit: str | None,
+    ) -> Lease | None:  # fmt: skip
+        """The workspace files a run of this version loads, for what follows here and for the run; None: the live
+        ones (a draft, a version from before code was pinned, a server without a workspace)."""
+        if self.code is None or project_id is None:
+            return None
+        held = await self.code.lease(
+            wf, project_id, version_id=version_id, commit=commit, deployment_id=deployment_id
+        )  # fmt: skip
+        version_code.CURRENT.set(held.code if held is not None else None)
+        return held
+
+    def _launch(
+        self,
+        wf: Workflow,
+        *,
+        run_id: str,
+        thread_id: str,
+        input: dict[str, Any] | None,
+        resume: ResumeSpec | None,
+        mode: RunMode,
+        breakpoints_before: list[str],
+        breakpoints_after: list[str],
+        context: dict[str, Any],
+        durability: Literal["exit", "async", "sync"] | None,
+        checkpoint_id: str | None,
+        pins: dict[str, dict[str, Any]],
+        dry_run: bool,
+        mocks: dict[str, list[Any]],
+        org_id: str | None,
+        user_id: str | None,
+        service_connection: bool,
+        unattended: bool,
+        origin: str,
+        deployment_id: str | None,
+        version_id: str | None,
+        labels: dict[str, str],
+        client_tools: list[dict[str, Any]],
+        client_context: list[dict[str, str]],
+        event_depth: int,
+        handed_over: bool,
+        routing: list[dict[str, Any]],
+        notes: list[dict[str, Any]],
+        guards: Any,
+        project_id: str | None,
+        priority: int,
+        fresh: bool,
+        caller_run_id: str | None,
+        trigger_id: str | None,
+        decided: list[str],
+        requested_by: str | None,
+        environment: str | None = None,
+        models: Any = None,
+        own_connectors: own.Own | None = None,
+        opened: list[dict[str, Any]] | None = None,
+        code: Lease | None = None,
+    ) -> RunHandle:
+        """Begin a run whose start was checked and saved (`start`, or `adopt` for a run an API server dispatched):
+        its handle, and the task that runs it here. `wf`: the workflow as the run executes it (models routed).
+        `opened`: the first events of a dispatched run, which its API server published (its stream goes on from
+        them, and they are not published again)."""
         spec = RunSpec(
-            workflow=routed,
+            workflow=wf,
             thread_id=thread_id,
             run_id=run_id,
             input=input,
             resume=resume,
             mode=mode,
-            breakpoints_before=breakpoints_before or [],
-            breakpoints_after=breakpoints_after or [],
-            context=context or {},
+            breakpoints_before=breakpoints_before,
+            breakpoints_after=breakpoints_after,
+            context=context,
             durability=durability,
             checkpoint_id=checkpoint_id,
-            pins=pins or {},
+            pins=pins,
             dry_run=dry_run,
-            mocks=mocks or {},
+            mocks=mocks,
             org_id=org_id,
             user_id=user_id,
-            service_connection=service_connection or deployment_id is not None,
+            service_connection=service_connection,
+            unattended=unattended,
             pin_tools=deployment_id is not None or origin == "trigger",
-            client_tools=list(client_tools or []),
-            client_context=list(client_context or []),
+            client_tools=list(client_tools),
+            client_context=list(client_context),
+            environment=environment or None,
             labels={
                 k: v
                 for k, v in {"origin": origin, "deployment_id": deployment_id, "version_id": version_id}.items()
@@ -684,18 +1055,30 @@ class Runner:
         )
         handle = RunHandle(
             run_id=run_id, thread_id=thread_id, workflow_id=wf.id, workflow_name=wf.name, origin=origin,
-            deployment_id=deployment_id, version_id=version_id, labels=dict(labels or {}),
+            deployment_id=deployment_id, version_id=version_id, labels=dict(labels),
             trace_redact=list(wf.settings.trace_redact),
         )  # fmt: skip
         handle.traced = trace_ref(run_id) is not None
         handle.event_depth, handle.handed_over = event_depth, handed_over
         handle.routing = routing
-        handle.project_id, handle.priority = project_id, priority_of(priority, origin)
+        handle.start_notes = notes
+        handle.guards = guards  # the organisation guards that apply to this run (AIQ-02b)
+        handle.models = models  # the organisation's prices (services/org_models.py, AIQ-06a)
+        handle.own_connectors = own_connectors
+        handle.workflow = wf
+        handle.project_id, handle.priority = project_id, priority
         handle.fresh = fresh
         handle.caller_run_id = caller_run_id
+        handle.trigger_id = trigger_id
+        handle.environment = environment or None
         handle.decided = decided  # an error before the answer is applied puts them back in the Inbox (R-4)
         handle.requested_by = requested_by
         handle.approvers = node_approvers(wf)
+        handle.shared = self.stream is not None and (self.share_events or opened is not None)
+        for event in opened or []:
+            handle.events.append(event)
+            handle.event_times.append(time.time_ns())
+            handle.size += _json_len(event)
         if input is not None and resume is None and checkpoint_id is None and origin != "test":
             handle.input = _plain(input)  # a copy: the engine may turn the caller's message dicts into objects in place
         self.handles[run_id] = handle
@@ -705,8 +1088,299 @@ class Runner:
             except Exception:
                 log.exception("run.start_hook_failed", run_id=run_id)
         handle.task = asyncio.create_task(self._pump(handle, spec), name=f"run:{run_id}")
+        if code is not None:  # however it ends, also when it is cancelled before it began
+            handle.task.add_done_callback(lambda _: code.release())
         self._evict()
         return handle
+
+    # ------------------------------------------------------- worker tier ----
+    def room(self) -> int | None:
+        """How many more runs this server may take on now (hand-overs, dispatched runs); None: no limit. Every run of
+        this server that has not ended counts, waiting ones too, except runs working within their caller's slot."""
+        if not self.max_runs:
+            return None
+        here = sum(1 for h in self.handles.values() if h.task and not h.done.is_set() and h.caller_run_id is None)
+        return max(self.max_runs - here, 0)
+
+    @run_content.keeps_org
+    @version_code.scoped
+    async def adopt(self, run_id: str) -> RunHandle:
+        """Run here a run an API server dispatched (AGENTCANVAS_ROLE=api) and this server claimed
+        (services/dispatch.py), under the id its caller holds. Its start was checked and saved there (the
+        organisation's policies, holds, input guards, spending caps, files, answers); here the prepare hooks (the
+        project's secrets, the security gate), whether the organisation is closed or suspended, and the guards that
+        apply to it are read again, since time passed and this is another server."""
+        if self.draining:
+            raise Unavailable("this server is restarting", retry_after=5)
+        async with self.db.sessionmaker() as s:
+            content_org = await ScopeRepo(s).org_of("run", run_id)
+        CONTENT_ORG.set(content_org)  # SEC-8: its start arguments and events are its organisation's
+        await run_content.ready(content_org)
+        async with self.db.sessionmaker() as s:
+            row = await s.get(Run, run_id)
+            thread = await s.get(Thread, row.thread_id) if row is not None else None
+            if row is None or thread is None:
+                raise NotFound(f"run '{run_id}' is gone")
+            kept = dict(row.pending or {})
+            opened = None
+            if self.stream is not None:  # what its API server published of it: its stream goes on from there
+                q = select(RunEvent.payload).where(RunEvent.run_id == run_id).order_by(RunEvent.seq)
+                opened = [e for e in (await s.scalars(q)).all() if isinstance(e, dict)]
+            await s.commit()
+        d = kept.get("dispatch")
+        if not isinstance(d, dict) or not isinstance(d.get("workflow"), dict):
+            raise InvalidInput("its start was not kept; start the run again")
+        wf = Workflow.model_validate(d["workflow"])
+        thread_id = row.thread_id
+        if thread_id in self.active_by_thread:
+            raise self._busy(thread_id, wf.id)
+        self.active_by_thread[thread_id] = run_id
+        resume = kept.get("resume")
+        answer = (
+            ResumeSpec(
+                value=resume.get("value"), interrupt_id=resume.get("interrupt_id"), wake=bool(resume.get("wake")),
+                by_id=bool(resume.get("by_id")),
+            )
+            if isinstance(resume, dict)
+            else None
+        )  # fmt: skip
+        code: Lease | None = None
+        try:
+            async with self.db.sessionmaker() as s:
+                project_id = await s.scalar(select(WorkflowRow.project_id).where(WorkflowRow.id == wf.id))
+            if project_id is not None:
+                from agentcanvas.services.projects import PROJECT_OF
+
+                PROJECT_OF[wf.id] = project_id
+            code = await self._take_code(
+                wf, project_id, row.workflow_version_id, thread.deployment_id, d.get("code_commit")
+            )
+            for prepare in self.prepare_hooks:
+                await prepare(wf)
+            async with self.db.sessionmaker() as s:
+                org_id = await ScopeRepo(s).org_of("workflow", wf.id)
+                await offboarding.refuse_if_closed(s, org_id)  # suspended (by its admin, Matura, the operator) since
+            # admitted at its start (held runs, policies, input guards): what is read again is which guards apply
+            check = StartCheck(
+                workflow=wf, run_id=run_id, org_id=org_id, project_id=project_id, deployment_id=thread.deployment_id,
+                origin=row.origin or "user", handed_over=True, resume=answer is not None, input=kept.get("input"),
+                trigger_id=d.get("trigger_id") or row.trigger_id, environment=d.get("environment"),
+            )  # fmt: skip
+            for start_check in self.start_checks:
+                await start_check(check)
+            async with self.db.sessionmaker() as s:
+                own_connectors = await own.load(s, org_id, wf)
+            own.refuse(own_connectors, wf)
+            async with self.db.sessionmaker() as s:  # read: from here on the run holds it (a hand-over keeps its own)
+                await s.execute(update(Run).where(Run.id == run_id).values(pending=None))
+                await s.commit()
+        except BaseException:
+            self.active_by_thread.pop(thread_id, None)
+            _let_go(code)
+            raise
+        origin = row.origin or "user"
+        deployment_id = thread.deployment_id
+        return self._launch(
+            wf, run_id=run_id, thread_id=thread_id, input=kept.get("input"), resume=answer,
+            mode=kept.get("mode") or "normal", breakpoints_before=list(kept.get("breakpoints_before") or []),
+            breakpoints_after=list(kept.get("breakpoints_after") or []), context=dict(row.context or {}),
+            durability=kept.get("durability"), checkpoint_id=kept.get("checkpoint_id"), pins=kept.get("pins") or {},
+            dry_run=bool(kept.get("dry_run")), mocks=kept.get("mocks") or {}, org_id=org_id,
+            user_id=kept.get("user_id"), service_connection=bool(kept.get("service_connection")),
+            unattended=bool(kept.get("unattended")), origin=origin,
+            deployment_id=deployment_id, version_id=row.workflow_version_id, labels=dict(row.labels or {}),
+            client_tools=list(d.get("client_tools") or []), client_context=list(d.get("client_context") or []),
+            event_depth=row.event_depth or 0, handed_over=False, routing=list(d.get("routing") or []),
+            notes=list(d.get("notes") or []), guards=check.changes.get("guards"), project_id=project_id,
+            priority=row.priority or 0, fresh=bool(d.get("fresh")), caller_run_id=d.get("caller_run_id"),
+            trigger_id=d.get("trigger_id") or row.trigger_id, decided=list(kept.get("decided") or []),
+            requested_by=d.get("requested_by"), environment=d.get("environment"),
+            models=check.changes.get("models"), own_connectors=own_connectors, opened=opened,
+            code=code,
+        )  # fmt: skip
+
+    @staticmethod
+    def _opening(
+        run_id: str, thread_id: str, wf: Workflow, mode: str, routing: list[dict[str, Any]], notes: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
+        """A run's first events, numbered: its start, the models routing gave its blocks, and its start checks' notes
+        (as `_pump` publishes them)."""
+        started = {"type": "RUN_STARTED", "runId": run_id, "threadId": thread_id, "workflowId": wf.id, "mode": mode,
+                   "adapter": wf.framework}  # fmt: skip
+        route = [{"type": "CUSTOM", "name": "ac.route", "value": n} for n in routing]
+        return [{**event, "seq": i + 1} for i, event in enumerate([started, *route, *notes])]
+
+    def _remote_handle(
+        self,
+        run_id: str,
+        thread_id: str,
+        wf: Workflow,
+        *,
+        origin: str,
+        deployment_id: str | None,
+        version_id: str | None,
+        labels: dict[str, str] | None,
+        project_id: str | None,
+        priority: int,
+        opening: list[dict[str, Any]],
+        guards: Any,
+    ) -> RunHandle:
+        """The handle of a run dispatched to a worker: what the caller waits on and streams from. Its start and notes
+        now; then, with the shared stream, its events as the worker publishes them, else its steps and outcome once
+        its row says it ended."""
+        h = RunHandle(
+            run_id=run_id, thread_id=thread_id, workflow_id=wf.id, workflow_name=wf.name, origin=origin,
+            deployment_id=deployment_id, version_id=version_id, labels=dict(labels or {}),
+            trace_redact=list(wf.settings.trace_redact), remote=True, follow=run_id,
+        )  # fmt: skip
+        h.workflow, h.project_id, h.priority = wf, project_id, priority
+        h.guards = guards  # the worker applies them; here they say what its caller's stream may carry
+        h.traced = trace_ref(run_id) is not None
+        for event in opening:
+            h.events.append(event)
+            h.event_times.append(time.time_ns())
+        self._prune_remote()
+        self.remote[run_id] = h
+        if self.stream is not None:
+            self._mirrors[run_id] = background(self._mirror(h), f"runner:mirror:{run_id}")
+        if self._follower is None or self._follower.done():  # every dispatched run's row: one query a round
+            self._follower = background(self._follow_remote(), "runner:remote")
+        return h
+
+    async def _mirror(self, h: RunHandle) -> None:
+        """Stream a dispatched run here as its worker publishes it (the shared stream), until it ends; then its
+        status and figures as its row keeps them."""
+        assert self.stream is not None
+        tail = self.stream.tail(h.run_id, after=len(h.events))
+        try:
+            for attempt in range(5):
+                try:
+                    async for got in tail:
+                        h.follow = tail.run_id
+                        event = got
+                        if got.get("type") in TERMINAL:
+                            event = {**got, "runId": h.run_id, "threadId": h.thread_id}
+                            h.status = status_of(event)
+                        await self._emit(h, event)
+                    break
+                except Exception:  # the database went away for a moment: follow on from where it stopped
+                    log.exception("runner.mirror_failed", run_id=h.run_id, attempt=attempt)
+                    await asyncio.sleep(1.0)
+                    tail = self.stream.tail(tail.run_id, after=0 if tail.run_id != h.run_id else len(h.events))
+            else:
+                lost = "its events could not be followed"
+                await self._emit(
+                    h,
+                    {
+                        "type": "RUN_ERROR",
+                        "code": "internal",
+                        "runId": h.run_id,
+                        "threadId": h.thread_id,
+                        "message": lost,
+                    },
+                )
+            try:
+                async with self.db.sessionmaker() as s:
+                    cols = (Run.status, Run.tokens_in, Run.tokens_out, Run.cost_usd)
+                    row = (await s.execute(select(*cols).where(Run.id == tail.run_id))).first()
+                    await s.commit()
+                if row is not None and row.status != "running":
+                    h.status = row.status
+                    h.usage.update(input_tokens=row.tokens_in or 0, output_tokens=row.tokens_out or 0,
+                                   cost_usd=row.cost_usd or 0.0)  # fmt: skip
+            except Exception:
+                log.exception("runner.mirror_row_failed", run_id=h.run_id)
+        finally:
+            self._mirrors.pop(h.run_id, None)
+            if h.status == "running":
+                h.status = "error"
+            h.admitted_at = h.admitted_at or time.perf_counter()
+            h.admitted.set()
+            h.finished_at = time.monotonic()
+            h.done.set()
+            async with h.changed:
+                h.changed.notify_all()
+
+    async def _follow_remote(self) -> None:
+        """Follow the rows of this server's dispatched runs until each ends (one query a round for all of them)."""
+        while True:
+            self._prune_remote()
+            live = {h.follow or h.run_id: h for h in self.remote.values() if not h.done.is_set()}
+            if not live:
+                self._follower = None
+                return
+            try:
+                await self._poll_remote(live)
+            except Exception:
+                log.exception("runner.remote_poll_failed")
+            await asyncio.sleep(self.remote_poll_s)
+
+    def _prune_remote(self) -> None:
+        """Forget dispatched runs that ended a while ago (their callers have read them), and the oldest ended ones
+        past `keep_finished`."""
+        now = time.monotonic()
+        ended = [run_id for run_id, h in self.remote.items() if h.finished_at is not None]
+        for run_id in ended:
+            h = self.remote[run_id]
+            if now - (h.finished_at or now) > REMOTE_KEEP_S or len(self.remote) > self._keep:
+                del self.remote[run_id]
+
+    async def _poll_remote(self, live: dict[str, RunHandle]) -> None:
+        cols = (Run.id, Run.thread_id, Run.status, Run.error, Run.queued, Run.handover, Run.queue_key)
+        async with self.db.sessionmaker() as s:
+            rows = {r.id: r for r in (await s.execute(select(*cols).where(Run.id.in_(list(live))))).all()}
+            ended: list[tuple[RunHandle, Any]] = []
+            for run_id, h in live.items():
+                r = rows.get(run_id)
+                if r is not None and r.status == "running":
+                    if not r.handover and not r.queued and not h.admitted.is_set():  # a worker took it on
+                        h.admitted_at = time.perf_counter()
+                        h.admitted.set()
+                    continue
+                if h.run_id in self._mirrors:  # the shared stream carries it to its end (`_mirror`)
+                    continue
+                if r is not None and r.status == "interrupted" and r.error is not None:
+                    # stopped by a restart (its worker drained or died): the hand-over continues it as another run
+                    nxt = await s.scalar(
+                        select(Run.id)
+                        .where(Run.thread_id == r.thread_id, Run.queue_key == (r.queue_key or r.id), Run.id != r.id)
+                        .order_by(Run.started_at.desc(), Run.id.desc())
+                        .limit(1)
+                    )
+                    if nxt is not None:
+                        h.follow = nxt
+                    continue
+                ended.append((h, r))
+            for h, r in ended:
+                await self._remote_ended(s, h, r)
+            await s.commit()
+
+    async def _remote_ended(self, s: Any, h: RunHandle, r: Any) -> None:
+        """A dispatched run ended: its steps and outcome as its row keeps them, then its handle is done."""
+        if r is None:  # its conversation was deleted meanwhile
+            status, events = "cancelled", [{"type": "RUN_ERROR", "code": "cancelled", "message": CONVERSATION_DELETED}]
+        else:
+            cols = (Run.id, Run.status, Run.error, Run.output, Run.interrupts, Run.events, Run.tokens_in,
+                    Run.tokens_out, Run.cost_usd)  # fmt: skip
+            row = (await s.execute(select(*cols).where(Run.id == r.id))).one()  # some are deferred: named here
+            interrupts = row.interrupts
+            if row.status == "interrupted" and interrupts is None:  # not kept on the row (not a deployment's run)
+                asked = select(InterruptTask).where(InterruptTask.run_id == row.id, InterruptTask.status == "pending")
+                interrupts = [{"id": t.id, "kind": t.kind, "payload": t.payload, "canvas_node_id": t.canvas_node_id}
+                              for t in (await s.scalars(asked)).all()]  # fmt: skip
+            status, events = row.status, remote_events(row, interrupts or [])
+            h.usage.update(
+                input_tokens=row.tokens_in or 0, output_tokens=row.tokens_out or 0, cost_usd=row.cost_usd or 0.0
+            )
+        h.status = status
+        for event in events:
+            await self._emit(h, {**event, "runId": h.run_id, "threadId": h.thread_id})
+        h.admitted_at = h.admitted_at or time.perf_counter()
+        h.admitted.set()
+        h.finished_at = time.monotonic()
+        h.done.set()
+        async with h.changed:
+            h.changed.notify_all()
 
     @staticmethod
     async def _last_context(s: Any, thread_id: str) -> dict[str, Any]:
@@ -769,7 +1443,7 @@ class Runner:
                 .values(status="decided", decision=decision(value), decided_by=decided_by, decided_at=now)
             )
             if res.rowcount == 0:  # type: ignore[attr-defined]
-                raise Conflict(f"inbox item '{task.id}' was already decided")  # a concurrent decision won
+                raise Conflict(over(task.id, "decided"))  # a concurrent decision won
             ids.append(task.id)
         if resume.by_id or not ids:
             return ids, resume
@@ -820,10 +1494,13 @@ class Runner:
             log.exception("run.tool_drift_not_recorded", run_id=h.run_id, resource=resource)
 
     # ---------------------------------------------------------------- pump ----
-    async def _emit(self, h: RunHandle, event: dict[str, Any]) -> None:
+    async def _emit(self, h: RunHandle, event: dict[str, Any], size: int | None = None) -> None:
+        """Publish an event. `size`: its length as JSON text when the caller measured it already (the masker did)."""
         event = {**event, "seq": len(h.events) + 1}
         h.events.append(event)
-        h.size += len(json.dumps(event, default=str))
+        if h.shared and self.stream is not None:  # any server streams it (OPS-2b): written as it is now, whole
+            self.stream.append(h.run_id, event)
+        h.size += _json_len(event) if size is None else size + SEQ_BYTES
         if h.size > RUNNING_BYTES:
             self._trim(h)
         h.event_times.append(time.time_ns())
@@ -834,25 +1511,33 @@ class Runner:
         h.started = True  # from here on a cancel reaches the code below, which always finishes the run
         started = time.perf_counter()
         # app connectors that sign in read it per call (G-7), and A2A and MCP calls name the run (runtime/nesting.py)
-        CURRENT.set(RunIdentity(spec.org_id, spec.user_id, spec.service_connection, run_id=h.run_id))
+        CURRENT.set(RunIdentity(
+            spec.org_id, spec.user_id, spec.service_connection, spec.unattended, project_id=h.project_id,
+            environment=spec.environment, run_id=h.run_id,
+        ))  # fmt: skip
+        CONTENT_ORG.set(spec.org_id)  # SEC-8: what the run stores is encrypted with its organisation's key
+        GUARDS.set(h.guards)  # tool results, knowledge and what steps send pass the organisation's guards there
+        own.CURRENT.set(h.own_connectors)  # its blocks find its own organisation's connectors, never another's
+        MODEL_OVERLAY.set(h.models)  # the run's model calls are priced with the organisation's registry (AIQ-06a)
         status, error, interrupts = "error", None, []
         # The run's last events are published only after the run is finalised (saved, thread released): a client
         # that sends its next message the moment it reads RUN_FINISHED must find the thread free, not 'already has
         # an active run'. Everything from the first terminal event on waits here, in order.
         held = h.held
 
-        async def emit(event: dict[str, Any]) -> None:
+        async def emit(event: dict[str, Any], size: int | None = None) -> None:
             if held or event["type"] in ("RUN_FINISHED", "RUN_ERROR"):
                 held.append(event)
             else:
-                await self._emit(h, event)
+                await self._emit(h, event, size)
 
         # every adapter's events are masked here, with the project's secret values: a framework that forgets to
-        # cannot put a key a model or a tool echoed into the stream, the stored run or its recording (RT-13)
-        hide: Callable[[Any], Any] = lambda payload: payload  # noqa: E731 - set once the resources are known
+        # cannot put a key a model or a tool echoed into the stream, the stored run or its recording (RT-13); the
+        # masker measures each event's size on the way (`_emit`)
+        hide: Callable[[Any], tuple[Any, int]] = lambda payload: (payload, 0)  # noqa: E731 - set with the resources
 
         def late_usage(record: dict[str, Any]) -> None:  # reported after the run stopped: before its last event
-            event = self._priced(h, {"type": "CUSTOM", "name": "ac.usage", "value": hide(record)})
+            event = self._priced(h, {"type": "CUSTOM", "name": "ac.usage", "value": hide(record)[0]})
             at = next((i for i, e in enumerate(held) if e["type"] in ("RUN_FINISHED", "RUN_ERROR")), len(held))
             held.insert(at, event)
 
@@ -869,19 +1554,22 @@ class Runner:
                 # (callers choose ids, across organisations); cleared once its thread row is ours, so never under a
                 # run another server has on it
                 await self.forget_thread(h.thread_id)
-            await self._emit(
-                h,
-                {
-                    "type": "RUN_STARTED",
-                    "runId": h.run_id,
-                    "threadId": h.thread_id,
-                    "workflowId": h.workflow_id,
-                    "mode": spec.mode,
-                    "adapter": spec.workflow.framework,
-                },
-            )
-            for note in h.routing:
-                await self._emit(h, {"type": "CUSTOM", "name": "ac.route", "value": note})
+            if not h.events:  # a dispatched run's API server published these already (`_launch`, `opened`)
+                await self._emit(
+                    h,
+                    {
+                        "type": "RUN_STARTED",
+                        "runId": h.run_id,
+                        "threadId": h.thread_id,
+                        "workflowId": h.workflow_id,
+                        "mode": spec.mode,
+                        "adapter": spec.workflow.framework,
+                    },
+                )
+                for note in h.routing:
+                    await self._emit(h, {"type": "CUSTOM", "name": "ac.route", "value": note})
+                for event in h.start_notes:
+                    await self._emit(h, event)
             if self.admission is not None:  # past the organisation's concurrent-run limit it waits for a slot
 
                 async def queued(place: dict[str, Any]) -> None:
@@ -889,7 +1577,13 @@ class Runner:
                     await self._emit(h, {"type": "CUSTOM", "name": "ac.queued", "value": place})
 
                 await self.admission.wait(
-                    h.run_id, spec.org_id, h.project_id, queued, lambda: _pending(h, spec), caller=h.caller_run_id
+                    h.run_id,
+                    spec.org_id,
+                    h.project_id,
+                    queued,
+                    lambda: _pending(h, spec),
+                    caller=h.caller_run_id,
+                    deployment_id=h.deployment_id,
                 )
                 h.waiting = False
                 started = time.perf_counter()  # its duration (and budget's time limit) count from here
@@ -898,14 +1592,20 @@ class Runner:
             before = await self._spent(h, budget) if budget else Spent()
             check_budget(budget, h.usage, before)  # a conversation that is already over budget does not start
             await self._spend_caps(h, saved=True)  # nor one whose organisation reached a cap while it waited
-            resources = self.resources(spec.thread_id, spec.workflow)
-            hide = masker(list((getattr(resources, "_secrets", None) or {}).values()))
+            resources = self.resources(spec.thread_id, spec.workflow, spec.environment)
+            hide = sizing_masker(list(to_hide(resources).values()))
             adapter = self.adapter_for(spec.workflow)
             h.holds_pauses = supports(adapter, "thread_state")
+            h.time_limit_s = await self._time_limit(h, budget)
             events = adapter.execute(spec, resources)
-            async with asyncio.timeout(budget.max_seconds if budget and budget.max_seconds else None):
+            first = True
+            async with asyncio.timeout(h.time_limit_s):
                 async for unmasked in events:
-                    raw = hide(unmasked)
+                    if first:  # the workflow answered: how long it took from the slot (graph build, state, step)
+                        first = False
+                        for hook in self.first_event_hooks:
+                            hook(h, time.perf_counter() - (h.admitted_at or started))
+                    raw, size = hide(unmasked)
                     if raw["type"] == "CUSTOM" and raw.get("name") == "ac.usage":
                         priced = self._priced(h, raw)
                         await emit(priced)
@@ -914,6 +1614,8 @@ class Runner:
                         check_budget(budget, h.usage, now)
                         await self._spend_caps(h, saved=by_period)
                         continue
+                    for note in h.guards.take_unsent() if h.guards is not None else ():
+                        await emit(note)  # what the organisation's guards decided outside a graph's own stream
                     ev = raw
                     if ev["type"] == "CUSTOM" and isinstance(ev.get("value"), dict) and "ac_event" in ev["value"]:
                         h.emitted.append(ev["value"])
@@ -931,21 +1633,34 @@ class Runner:
                             "usage": dict(h.usage),
                             "traced": h.traced,
                         }
+                        if h.guards is not None:  # the answer passes the organisation's output guards first
+                            ev, notes = await h.guards.check_finished(ev)
+                            for note in notes:
+                                await emit(note)
+                            if ev["type"] == "RUN_ERROR":
+                                status, error, interrupts = "error", ev.get("message"), []
                     elif ev["type"] == "RUN_ERROR":
                         status, error = "error", ev.get("message")
                         if ev.get("code") == "unknown_interrupt" and ev.get("reason") == "not_pending":
                             refused = set(ev.get("interrupt_ids") or [])  # moved past: no answer can apply
                             h.withdrawn = [i for i in h.decided if i in refused]
                         ev = {**raw, "runId": h.run_id, "threadId": h.thread_id}
-                    await emit(ev)
+                    await emit(ev, size if ev is raw else None)
         except (BudgetExceeded, TimeoutError) as exc:
-            status = "error"
+            status, code = "error", "budget_exceeded"
             seconds = budget.max_seconds if budget else None
             error = str(exc) if isinstance(exc, BudgetExceeded) else f"budget exceeded: ran longer than {seconds} s"
+            if isinstance(exc, TimeoutError) and not seconds:  # the backstop, not the workflow's own limit
+                code = "run_timeout"
+                error = (
+                    f"stopped: ran longer than {h.time_limit_s:g} s, the longest a run may take here "
+                    "(AGENTCANVAS_MAX_RUN_SECONDS, or the organisation's lower limit); give the workflow a time limit "
+                    "of its own in its budget if it needs longer"
+                )
             await emit(
                 {
                     "type": "RUN_ERROR",
-                    "code": "budget_exceeded",
+                    "code": code,
                     "message": error,
                     "usage": dict(h.usage),
                     "runId": h.run_id,
@@ -957,6 +1672,13 @@ class Runner:
             await emit(
                 {"type": "RUN_ERROR", "code": "spending_cap", "message": error, "usage": dict(h.usage),
                  "runId": h.run_id, "threadId": h.thread_id},
+            )  # fmt: skip
+        except PodFull as exc:  # it never began here: a server with room continues it (services/redeploy.py)
+            h.drained = True
+            status, error = "interrupted", str(exc)
+            await emit(
+                {"type": "RUN_ERROR", "code": "redeploy", "message": error, "runId": h.run_id,
+                 "threadId": h.thread_id},
             )  # fmt: skip
         except QueueTimeout as exc:  # it never began: nothing to stop or save but its outcome
             status, error = "error", str(exc)
@@ -993,12 +1715,14 @@ class Runner:
             try:
                 await self._close(h, events, status, error, interrupts, held)
             finally:  # however the save went, whoever waits for the run is told it is over
+                if h.shared and self.stream is not None:  # after its last events: its stream ends here
+                    self.stream.end(h.run_id, len(h.events) + 1)
                 h.admitted_at = h.admitted_at or time.perf_counter()
                 h.admitted.set()
                 h.finished_at = time.monotonic()
                 h.done.set()
                 if self.admission is not None:
-                    self.admission.freed()
+                    self.admission.freed(h.run_id)
                 self._evict()  # a quiet server must not hold finished runs' events beyond its limits
                 async with h.changed:
                     h.changed.notify_all()
@@ -1018,7 +1742,7 @@ class Runner:
         """Save a run's outcome, free its thread, publish its last events and run the finish hooks."""
         try:
             if events is not None:
-                await events.aclose()  # stops the graph if we left early (budget, cancel)
+                await self._close_events(h, events)
             h.status = status
             await self._finish(h, status, error, interrupts)
         finally:  # even if finalising was cut short: the thread is released and the last events are published
@@ -1027,6 +1751,23 @@ class Runner:
             for event in held:
                 await self._emit(h, event)
         await self._hooks(self.finish_hooks, h, status, error, interrupts)
+
+    async def _close_events(self, h: RunHandle, events: Any) -> None:
+        """Close the adapter's event stream (stops the graph if we left early: budget, time limit, cancel), giving it
+        `close_timeout_s`. A framework stuck in a call that ignores cancellation is left to finish in the background
+        (not awaited: `wait_for` would wait for the cancellation too) and the run is saved anyway, so its thread and
+        its slot are freed."""
+        closing = asyncio.ensure_future(events.aclose())
+        done, _ = await asyncio.wait({closing}, timeout=self.close_timeout_s)
+        if not done:
+            log.warning("run.close_timeout", run_id=h.run_id, seconds=self.close_timeout_s)
+            _LEFT_BEHIND.add(closing)  # kept referenced until it ends, whenever that is
+            closing.add_done_callback(_LEFT_BEHIND.discard)
+            closing.cancel()
+            return
+        if not closing.cancelled() and (exc := closing.exception()) is not None:
+            # an adapter that fails to stop must not leave the run "running" until a sweep
+            log.error("run.close_failed", run_id=h.run_id, error=_without_secrets(f"{type(exc).__name__}: {exc}"))
 
     @staticmethod
     async def _hooks(hooks: list[Callable[..., Any]], h: RunHandle, *args: Any) -> None:
@@ -1052,6 +1793,7 @@ class Runner:
                         cost_usd=h.usage["cost_usd"],
                         cache_hits=h.usage["cache_hits"],
                         fallbacks=h.usage["fallbacks"],
+                        models=sorted(h.model_calls)[:50] or None,
                         recording=_recording(h, status),
                         events=compact([*h.events, *h.held], h.event_times, time.time_ns()),
                         handover=h.drained,
@@ -1159,7 +1901,14 @@ class Runner:
         if v.get("failed"):  # ... or a backup model answered
             h.usage["fallbacks"] += 1
         has_tokens = v["input_tokens"] or v["output_tokens"]
-        v["cost_usd"] = usage_price(v.get("model"), v) if has_tokens else 0.0
+        v["cost_usd"] = usage_price(v.get("model"), v, h.models) if has_tokens else 0.0
+        if has_tokens and isinstance(model := v.get("model"), str) and model:  # a call the model answered
+            counted = h.model_calls.setdefault(model, [0, 0, 0])
+            counted[0] += 1
+            took = v.get("latency_ms")
+            if isinstance(took, int) and not isinstance(took, bool) and 0 <= took < 86_400_000:
+                counted[1] += 1
+                counted[2] += took
         h.usage["input_tokens"] += v["input_tokens"]
         h.usage["output_tokens"] += v["output_tokens"]
         if v["cost_usd"] is None:
@@ -1206,19 +1955,35 @@ class Runner:
     async def _concurrent_spend(self, h: RunHandle, before: Spent) -> Spent:
         """Save what the run has spent so far on its row, and read what the workflow's other runs have spent, on any
         API instance. Every run does the same after each model call, so runs going at once, here or on other replicas,
-        stop a day or month budget within a model call of each other's spending (G-8). If the database does not
-        answer, the run carries on with what it knew."""
+        stop a day or month budget within a model call of each other's spending (G-8), or within `SPEND_READ_S`: the
+        workflow's spending is read once for all its runs on this server in that time, not after every model call of
+        every run. If the database does not answer, the run carries on with what it knew."""
         try:
             async with self.db.sessionmaker() as s:
                 await s.execute(
                     update(Run).where(Run.id == h.run_id, Run.status == "running").values(cost_usd=h.usage["cost_usd"])
                 )
                 await s.commit()
-                day, month = await workflow_spend(s, h.workflow_id, exclude_run=h.run_id)
+                day, month, running = await self._workflow_spend(s, h.workflow_id)
         except Exception:
             log.warning("run.spend_sync_failed", run_id=h.run_id, exc_info=True)
             return before
-        return replace(before, day_cost=day, month_cost=month)
+        own_day, own_month = running.get(h.run_id, (0.0, 0.0))  # this run's own, as it was read
+        return replace(before, day_cost=day - own_day, month_cost=month - own_month)
+
+    async def _workflow_spend(self, s: Any, workflow_id: str) -> tuple[float, float, dict[str, tuple[float, float]]]:
+        """The workflow's spending today and this month, and its running runs' share of it, read at most every
+        `SPEND_READ_S` on this server."""
+        now = time.monotonic()
+        hit = self._spend_reads.get(workflow_id)
+        if hit is not None and hit[0] > now:
+            return hit[1], hit[2], hit[3]
+        day, month = await workflow_spend(s, workflow_id)
+        running = await running_spend(s, workflow_id)
+        if len(self._spend_reads) > 1000:  # a long-running server with many workflows
+            self._spend_reads = {k: v for k, v in self._spend_reads.items() if v[0] > now}
+        self._spend_reads[workflow_id] = (now + SPEND_READ_S, day, month, running)
+        return day, month, running
 
     async def _cost_alerts(self, h: RunHandle, budget: Budget | None, before: Spent) -> None:
         """Raise the cost alerts (S26) this run's spending crosses: once per workflow, period and share, however many
@@ -1276,7 +2041,7 @@ class Runner:
                 shrunk = _shrunk(ev)
                 small = {**shrunk, "trimmed": True} if shrunk != ev else ev
             if small is not ev:
-                h.size -= len(json.dumps(ev, default=str)) - len(json.dumps(small, default=str))
+                h.size -= _json_len(ev) - _json_len(small)
                 h.events[i - 1] = small
         h.trimmed_to = i
 
@@ -1293,7 +2058,17 @@ class Runner:
 
     # ------------------------------------------------------------ consumers ----
     async def subscribe(self, run_id: str, after: int = 0) -> AsyncIterator[dict[str, Any]]:
-        h = self.handles.get(run_id)
+        """A run's events from after `after`, until it ends: from its handle here, else from the shared stream (another
+        server runs it, OPS-2b). Callers outside a request check first that the caller may see the run."""
+        h = self.handles.get(run_id) or self.remote.get(run_id)
+        if h is None and self.stream is not None:
+            async with self.db.sessionmaker() as s:
+                there = await self.stream.has(s, run_id, running=self.share_events)
+                await s.commit()
+            if there:
+                async for event in self.stream.tail(run_id, after):
+                    yield event
+                return
         if h is None:
             raise NotFound(f"run '{run_id}' is not active on this server (finished runs are kept briefly)")
         i = after
@@ -1308,7 +2083,7 @@ class Runner:
                     await h.changed.wait()
 
     async def wait(self, run_id: str) -> RunHandle:
-        h = self.handles[run_id]
+        h = self.handles.get(run_id) or self.remote[run_id]
         await h.done.wait()
         return h
 
@@ -1319,6 +2094,13 @@ class Runner:
         return h.task is not None and not h.done.is_set() and not h.finishing
 
     async def cancel(self, run_id: str, reason: str | None = None) -> bool:
+        if (far := self.remote.get(run_id)) is not None and run_id not in self.handles:  # its worker stops it
+            if far.done.is_set():
+                return False
+            async with self.db.sessionmaker() as s:
+                stopped = await dispatch.stop(s, [far.follow or run_id], reason or CANCELLED_BY_USER)
+                await s.commit()
+            return bool(stopped)
         h = self.handles.get(run_id)
         if h is None or not self._stoppable(h):
             return False
@@ -1369,6 +2151,32 @@ class Runner:
     def active(self) -> list[str]:
         return [h.run_id for h in self.handles.values() if h.task and not h.done.is_set()]
 
+    async def _time_limit(self, h: RunHandle, budget: Budget | None) -> float | None:
+        """The longest the run may take from now: its budget's time limit, else the backstop (None: no limit)."""
+        if budget is not None and budget.max_seconds:
+            return float(budget.max_seconds)
+        if self.max_run_seconds_of is None:
+            return None
+        seconds = await self.max_run_seconds_of(h.project_id)
+        return float(seconds) if seconds and seconds > 0 else None
+
+    def _running(self) -> list[RunHandle]:
+        """Runs of this process that have their slot and have not ended (not those waiting in the queue)."""
+        return [h for h in self.handles.values() if h.task and h.admitted_at and not h.waiting and not h.done.is_set()]
+
+    def oldest_run_s(self) -> float:
+        """How long the oldest running run of this process has been running, from its slot (0: none runs)."""
+        now = time.perf_counter()
+        return max((now - (h.admitted_at or now) for h in self._running()), default=0.0)
+
+    def overdue_runs(self) -> int:
+        """Runs still going well past their time limit: stopping them should have taken at most the close timeout,
+        so these are stuck in the save or in a framework that ignores cancellation (alert AgentCanvasRunStuck)."""
+        now, grace = time.perf_counter(), self.close_timeout_s + OVERDUE_GRACE_S
+        return sum(
+            1 for h in self._running() if h.time_limit_s and now - (h.admitted_at or now) > h.time_limit_s + grace
+        )
+
     async def heartbeat(self) -> list[str]:
         """Mark this instance's running runs as alive (the orphan sweep skips them). A run that is no longer
         `running` was swept while this instance stalled and another instance continues it: it stops here.
@@ -1401,6 +2209,14 @@ class Runner:
         return gone + [run_id for run_id in deleted if run_id in self.handles]
 
     async def shutdown(self) -> None:
+        if self._follower is not None:
+            self._follower.cancel()
+            await asyncio.gather(self._follower, return_exceptions=True)
+            self._follower = None
+        mirrors = list(self._mirrors.values())
+        for task in mirrors:
+            task.cancel()
+        await asyncio.gather(*mirrors, return_exceptions=True)
         for h in list(self.handles.values()):
             if self._stoppable(h):
                 self._stop_task(h)
@@ -1420,7 +2236,10 @@ class Runner:
         if not supports(adapter, "thread_state"):
             return []
         read_at = datetime.now(UTC)
-        state = await cast(ThreadStateAbility, adapter).get_state(wf, thread_id, self.resources(thread_id, wf))
+        async with self.db.sessionmaker() as s:
+            mine = await own.of_workflow(s, wf)
+        with own.using(mine):
+            state = await cast(ThreadStateAbility, adapter).get_state(wf, thread_id, self.resources(thread_id, wf))
         async with self.db.sessionmaker() as s:
             held = [i.id for i in state.interrupts]
             gone = await withdraw(s, thread_id, held, datetime.now(UTC), asked_before=read_at)
@@ -1431,23 +2250,32 @@ class Runner:
         return gone
 
 
+def _let_go(code: Lease | None) -> None:
+    if code is not None:
+        code.release()
+
+
 def _pending(h: RunHandle, spec: RunSpec) -> dict[str, Any]:
     """What a waiting run was started with: no checkpoint holds it before the run takes a slot, so a hand-over
     starts the run again with it (services/redeploy.py)."""
-    resume = (
-        {"value": spec.resume.value, "interrupt_id": spec.resume.interrupt_id, "wake": spec.resume.wake}
-        if spec.resume
+    return _pending_of(
+        spec.input, spec.resume, h.decided, mode=spec.mode, breakpoints_before=spec.breakpoints_before,
+        breakpoints_after=spec.breakpoints_after, durability=spec.durability, checkpoint_id=spec.checkpoint_id,
+        pins=spec.pins, mocks=spec.mocks, dry_run=spec.dry_run, user_id=spec.user_id,
+        service_connection=spec.service_connection,
+    )  # fmt: skip
+
+
+def _pending_of(
+    input: dict[str, Any] | None, resume: ResumeSpec | None, decided: list[str], **start: Any
+) -> dict[str, Any]:
+    """A run's start arguments as its row keeps them (`Run.pending`), plain JSON: `_pending`, and a dispatched run's."""
+    answer = (
+        {"value": resume.value, "interrupt_id": resume.interrupt_id, "wake": resume.wake, "by_id": resume.by_id}
+        if resume
         else None
     )
-    return _plain(
-        {
-            "input": spec.input, "resume": resume, "decided": h.decided, "mode": spec.mode,
-            "breakpoints_before": spec.breakpoints_before, "breakpoints_after": spec.breakpoints_after,
-            "durability": spec.durability, "checkpoint_id": spec.checkpoint_id, "pins": spec.pins,
-            "mocks": spec.mocks, "dry_run": spec.dry_run, "user_id": spec.user_id,
-            "service_connection": spec.service_connection,
-        }
-    )  # fmt: skip
+    return _plain({"input": input, "resume": answer, "decided": decided, **start})
 
 
 def _thread_taken(exc: IntegrityError) -> bool:

@@ -1,0 +1,43 @@
+{
+  "key": "form_submissions",
+  "title": "Handle form and lead submissions",
+  "outcome": "Each submission from a form or your website is checked, scored hot, warm or cold, and gets a drafted first e-mail. Every lead lands in a table, and the people you name get each result by e-mail.",
+  "icon": "inbox",
+  "order": 5,
+  "name": "New leads",
+  "template": "lead_qualification",
+  "guard_first": "lead",
+  "questions": [
+    {"id": "source", "kind": "choice", "label": "Where do the submissions come from?", "default": "form",
+     "options": [
+       {"value": "form", "label": "A form page this server hosts", "help": "You get a link to share or put on your site."},
+       {"value": "webhook", "label": "Our website or form tool sends them", "help": "Typeform, Webflow, Zapier and the like post to a secret address."}
+     ]},
+    {"id": "form_title", "kind": "text", "label": "What is the form called?", "default": "Tell us about your project", "max_length": 120,
+     "when": {"source": "form"}},
+    {"id": "results_to", "kind": "emails", "label": "Who gets each scored lead by e-mail?", "required": false},
+    {"id": "alert_to", "kind": "emails", "label": "Who should hear when it stops working?", "required": false}
+  ],
+  "triggers": [
+    {"kind": "form", "when": {"source": "form"}, "config": {
+      "title": "{{ answers.form_title }}",
+      "description": "Tell us who you are and what you need. We will get back to you soon.",
+      "fields": ["lead"],
+      "labels": {"lead": "Your name, company and what you need"},
+      "help": {}, "required": ["lead"], "submit_label": "Send",
+      "success_message": "Thank you. We will be in touch soon."
+    }},
+    {"kind": "webhook", "when": {"source": "webhook"}, "config": {
+      "auth": "token",
+      "input_mapping": {"lead": "{{ body }}"}
+    }}
+  ],
+  "results": {"to": "results_to", "events": ["success"], "fields": ["structured_response", "next_step"]},
+  "alerts": {"to": "alert_to", "events": ["failure"]},
+  "tests": [
+    {"name": "a sample lead is scored", "expect": {"status": "success"},
+     "input": {"lead": "Hi, I'm the ops lead at Northwind (120 people). We need to automate invoice approvals before our audit in 6 weeks; budget is approved. Can we talk?"}}
+  ],
+  "team_reads": ["n_score"],
+  "notes": ["The first e-mail is only drafted and saved in the Leads table: nothing goes to the lead on its own."]
+}

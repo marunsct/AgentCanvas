@@ -7,8 +7,11 @@ import base64
 import functools
 import hashlib
 import json
+import math
 import re
+import time
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import quote, quote_plus
 
@@ -21,8 +24,9 @@ from agentcanvas.db.models import Project, Secret
 from agentcanvas.errors import InvalidInput, NotFound
 from agentcanvas.ids import new_id
 from agentcanvas.log import get_logger
-from agentcanvas.runtime.masking import mask_strings
+from agentcanvas.runtime.masking import Prepared, mask_strings
 from agentcanvas.security.kms import Keyring
+from agentcanvas.services.secret_refs import RefError, Resolver
 
 log = get_logger(__name__)
 
@@ -41,88 +45,223 @@ async def _org_of(session: AsyncSession, project_id: str) -> str:
     return org_id
 
 
-class SecretService:
-    """Values are encrypted with the project's organisation data key (`Keyring`, envelope encryption)."""
+ENVIRONMENT = re.compile(r"^[a-z][a-z0-9-]{0,30}$")  # as the organisation's environments are named
+ALL = ""  # the key of every environment's values in the per-environment maps (`Secret.environment` NULL)
+Scoped = dict[str, dict[str, str]]  # environment ("" every one) -> {name: value}
 
-    def __init__(self, session: AsyncSession, keyring: Keyring):
+
+def check_environment(environment: str | None) -> str | None:
+    """None (every environment) or an environment's name; raises InvalidInput for anything else."""
+    if environment is None or environment == ALL:
+        return None
+    if not ENVIRONMENT.match(environment):
+        raise InvalidInput("an environment is named in lower case, e.g. prod or staging")
+    return environment
+
+
+def _env_is(column: Any, environment: str | None) -> Any:
+    return column.is_(None) if environment is None else column == environment
+
+
+UNSET: Any = object()  # `put`: leave the secret's rotation reminder as it is
+
+
+class SecretService:
+    """Values are encrypted with the project's organisation data key (`Keyring`, envelope encryption). A secret
+    has a value for every environment (`environment` None), and may have its own value in any environment (DEV-2).
+    A secret may instead name where its value lives in a secret manager (`reference`, SEC-7b): `refs` reads it."""
+
+    def __init__(self, session: AsyncSession, keyring: Keyring, refs: Resolver | None = None):
         self.s = session
         self.keys = keyring
+        self.refs = refs
         # after `values`: organisations whose data key could not be unwrapped (org id -> why), and their projects
         self.key_errors: dict[str, str] = {}
         self.unreadable: set[str] = set()
+        # after `scoped`: references still to read (project, environment or "", name, org, reference), and after
+        # `read_references`, when each project's references are to be read again (monotonic)
+        self.pending: list[tuple[str, str, str, str, str]] = []
+        self.ref_due: dict[str, float] = {}
 
     async def names(self, project_id: str) -> list[Secret]:
-        q = select(Secret).where(Secret.project_id == project_id).order_by(Secret.name)
-        return list((await self.s.scalars(q)).all())
+        """Every value's row (names, environments; never values), by name, every environment's first."""
+        q = select(Secret).where(Secret.project_id == project_id)
+        rows = list((await self.s.scalars(q)).all())
+        return sorted(rows, key=lambda r: (r.name, r.environment or ""))
 
-    async def put(self, project_id: str, name: str, value: str, user_id: str | None) -> None:
+    async def put(
+        self, project_id: str, name: str, value: str | None, user_id: str | None, environment: str | None = None,
+        *, reference: str | None = None, rotate_after_days: int | None = UNSET,
+    ) -> None:  # fmt: skip
+        """Set the value, or the `reference` to read it from (checked: allowed here, and read once now), or only the
+        rotation reminder (neither given, the secret set already)."""
         if not NAME.match(name):
             raise InvalidInput("secret names are UPPER_SNAKE_CASE, e.g. OPENAI_API_KEY")
-        if len(value) < MIN_SECRET:  # it could not be masked where a run's output shows it
+        if value is not None and reference is not None:
+            raise InvalidInput("a secret has a value or a reference, not both")
+        if value is not None and len(value) < MIN_SECRET:  # it could not be masked where a run's output shows it
             raise InvalidInput(f"a secret needs at least {MIN_SECRET} characters, so outputs can hide it")
-        f = await self.keys.fernet(self.s, await _org_of(self.s, project_id))
-        token = f.encrypt(value.encode())
-        row = await self.s.scalar(select(Secret).where(Secret.project_id == project_id, Secret.name == name))
+        environment = check_environment(environment)
+        org_id = await _org_of(self.s, project_id)
+        row = await self.s.scalar(
+            select(Secret).where(
+                Secret.project_id == project_id, Secret.name == name, _env_is(Secret.environment, environment)
+            )
+        )
+        token: bytes | None = None
+        if value is not None:
+            token = (await self.keys.cipher(self.s, org_id)).encrypt(value.encode())
+        elif reference is not None:
+            reference = await self.check_reference(org_id, reference)
+        elif row is None or rotate_after_days is UNSET:
+            raise InvalidInput("give the secret's value, or a reference to read it from")
+        now = datetime.now(UTC)
         if row is None:
-            self.s.add(
-                Secret(
-                    id=new_id("sec"), project_id=project_id, name=name, ciphertext=token, org_key=True,
-                    created_by=user_id,
-                )
+            row = Secret(
+                id=new_id("sec"), project_id=project_id, name=name, org_key=True, created_by=user_id,
+                environment=environment,
             )  # fmt: skip
-        else:
-            row.ciphertext, row.org_key = token, True
+            self.s.add(row)
+        if value is not None or reference is not None:
+            row.ciphertext, row.reference, row.org_key, row.last_rotated_at = token, reference, True, now
+        if rotate_after_days is not UNSET:
+            row.rotate_after_days = rotate_after_days
         await self._changed(project_id)
         await self.s.commit()
 
-    async def delete(self, project_id: str, name: str) -> None:
-        res: Any = await self.s.execute(delete(Secret).where(Secret.project_id == project_id, Secret.name == name))
+    async def check_reference(self, org_id: str, reference: str) -> str:
+        """The reference as stored, once this server allows it for the organisation and has read it: a mistake shows
+        when it is saved, not at the first run. The value read is kept only in memory."""
+        if self.refs is None:
+            raise InvalidInput("this server does not read secrets from a secret manager (AGENTCANVAS_SECRET_REFS)")
+        try:
+            ref = self.refs.check(org_id, reference)
+        except ValueError as e:
+            raise InvalidInput(str(e)) from e
+        try:
+            await self.refs.resolve(org_id, ref.text, fresh=True)
+        except RefError as e:
+            raise InvalidInput(f"could not read {ref.location}: {e}") from e
+        return ref.text
+
+    async def delete(self, project_id: str, name: str, environment: str | None = None) -> None:
+        environment = check_environment(environment)
+        res: Any = await self.s.execute(
+            delete(Secret).where(
+                Secret.project_id == project_id, Secret.name == name, _env_is(Secret.environment, environment)
+            )
+        )
         if not res.rowcount:
-            raise NotFound(f"secret '{name}' not found")
+            where = f" in {environment}" if environment else ""
+            raise NotFound(f"secret '{name}'{where} not found")
         await self._changed(project_id)
         await self.s.commit()
 
     async def _changed(self, project_id: str) -> None:
-        """Every instance's copy of this project's secrets is now stale (`SecretCache`)."""
-        await self.s.execute(
-            update(Project).where(Project.id == project_id).values(secrets_version=Project.secrets_version + 1)
-        )
+        """Every instance's copy of this project's secrets (and variables) is now stale (`SecretCache`)."""
+        await changed(self.s, project_id)
 
     async def values(self, project_id: str | None = None) -> dict[str, dict[str, str]]:
-        """Decrypted values per project (for the runtime resolver only)."""
+        """Decrypted values for every environment per project (for the runtime resolver only); the environments'
+        own values are left out (`scoped`)."""
+        return {p: by_env.get(ALL, {}) for p, by_env in (await self.scoped(project_id)).items()}
+
+    async def scoped(self, project_id: str | None = None, read: bool = True) -> dict[str, Scoped]:
+        """Decrypted values per project and environment ("" for every environment's): for the runtime resolver.
+        References are read too, or with `read` False left in `pending` for `read_references` (so a caller can
+        let go of its database connection before reaching the secret managers)."""
         q = select(Secret, Project.org_id).join(Project, Project.id == Secret.project_id)
         if project_id is not None:
             q = q.where(Secret.project_id == project_id)
-        out: dict[str, dict[str, str]] = {}
+        out: dict[str, Scoped] = {}
         for row, org_id in (await self.s.execute(q)).all():
+            if row.reference is not None:  # read from its secret manager (SEC-7b), never stored
+                if self.refs is not None:
+                    self.pending.append((row.project_id, row.environment or ALL, row.name, org_id, row.reference))
+                continue
             if org_id in self.key_errors:
                 self.unreadable.add(row.project_id)
                 continue
             try:  # one organisation's unreadable data key (a rotated secret key, a KMS outage) is its alone
-                f = await self.keys.fernet(self.s, org_id) if row.org_key else self.keys.legacy
+                f = await self.keys.cipher(self.s, org_id) if row.org_key else self.keys.legacy
             except Exception as exc:  # noqa: BLE001 - RuntimeError, InvalidToken or the KMS client's own errors
                 self.key_errors[org_id] = f"{type(exc).__name__}: {exc}"
                 self.unreadable.add(row.project_id)
                 continue
             try:
-                out.setdefault(row.project_id, {})[row.name] = f.decrypt(row.ciphertext).decode()
+                value = f.decrypt(row.ciphertext or b"").decode()
             except InvalidToken:  # encrypted with another key: unusable, never crash startup
                 log.warning("secret.undecryptable", project_id=row.project_id, name=row.name)
+                continue
+            out.setdefault(row.project_id, {}).setdefault(row.environment or ALL, {})[row.name] = value
+        if read:
+            await self.read_references(out)
         return out
+
+    async def read_references(self, out: dict[str, Scoped]) -> None:
+        """Read the `pending` references into `out` (concurrently, each from memory while it is fresh). One that
+        cannot be read is left out, as a secret that is not set; `Resolver.error` says why."""
+        pending, self.pending = self.pending, []
+        if not pending or self.refs is None:
+            return
+        refs = self.refs
+        read = await asyncio.gather(*(refs.resolve(org, ref) for _, _, _, org, ref in pending), return_exceptions=True)
+        for (project_id, env, name, org_id, ref), value in zip(pending, read, strict=True):
+            if isinstance(value, str):
+                out.setdefault(project_id, {}).setdefault(env, {})[name] = value
+            elif not isinstance(value, RefError):  # a bug, not a provider's answer: say so, keep the others
+                log.error("secret.reference_failed", project_id=project_id, name=name, error=type(value).__name__)
+            due = refs.due(org_id, ref)
+            if due is not None:
+                self.ref_due[project_id] = min(self.ref_due.get(project_id, math.inf), due)
+
+
+async def changed(session: AsyncSession, project_id: str) -> None:
+    """The project's secrets or variables changed: every instance's copy is stale (`SecretCache`)."""
+    await session.execute(
+        update(Project).where(Project.id == project_id).values(secrets_version=Project.secrets_version + 1)
+    )
+
+
+async def variable_values(session: AsyncSession, project_id: str | None = None) -> dict[str, Scoped]:
+    """Project variables per project and environment ("" for every environment's)."""
+    from agentcanvas.db.models import Variable
+
+    q = select(Variable.project_id, Variable.environment, Variable.name, Variable.value)
+    if project_id is not None:
+        q = q.where(Variable.project_id == project_id)
+    out: dict[str, Scoped] = {}
+    for pid, env, name, value in (await session.execute(q)).all():
+        out.setdefault(pid, {}).setdefault(env or ALL, {})[name] = value
+    return out
 
 
 class SecretCache:
     """This instance's decrypted copy of the project secrets: `cache` (project id -> {name: value}) holds the
     dicts the project resolvers read, so they are updated in place; `keyring` returns the instance's current one.
+    `environments` (project id -> environment -> {name: value}) holds the environments' own values and `variables`
+    (project id -> environment or "" -> {name: value}) the project variables (DEV-2); `on_change(project_id)` is
+    called after a project's copy changed (the registry rebuilds its per-environment views in place).
     Another instance may change a secret: a project's `secrets_version` says when the copy is behind. It is
     checked for the run's project when a run starts, and for every project every `interval_s` (what the API lists
-    and masks)."""
+    and masks). A project whose secrets name references (`refs`, SEC-7b) is also reloaded once a value read from a
+    secret manager is due to be read again (`AGENTCANVAS_SECRET_REF_TTL_S`); the values read are held, and masked,
+    like decrypted ones."""
 
     def __init__(
-        self, db: Any, keyring: Callable[[], Keyring], cache: dict[str, dict[str, str]], interval_s: float = 10.0
-    ):
+        self, db: Any, keyring: Callable[[], Keyring], cache: dict[str, dict[str, str]], interval_s: float = 10.0,
+        *, environments: dict[str, Scoped] | None = None, variables: dict[str, Scoped] | None = None,
+        on_change: Callable[[str], None] | None = None, refs: Resolver | None = None,
+    ):  # fmt: skip
         self.db, self.keyring, self.cache, self.interval_s = db, keyring, cache, interval_s
+        self.refs = refs
+        self.ref_due: dict[str, float] = {}  # project id -> when (monotonic) its references are to be read again
+        self.environments: dict[str, Scoped] = environments if environments is not None else {}
+        self.variables: dict[str, Scoped] = variables if variables is not None else {}
+        self.on_change = on_change
         self.versions: dict[str, int] = {}
+        self._masked: Prepared | None = None  # every value's encoded forms, ready to mask with; None: to work out
+        self._masked_count = 0  # how many values `_masked` was worked out from
         self._task: asyncio.Task | None = None
         self._reported: set[str] = set()  # organisations whose unreadable data key was logged
 
@@ -132,15 +271,30 @@ class SecretCache:
         async with self.db.sessionmaker() as s:
             rows = (await s.execute(select(Project.id, Project.secrets_version))).all()
             versions: dict[str, int] = {project_id: version for project_id, version in rows}
-            stale = [p for p, v in versions.items() if self.versions.get(p) != v]
+            for gone in [p for p in self.ref_due if p not in versions]:  # a deleted project's references
+                del self.ref_due[gone]
+            stale = [p for p, v in versions.items() if self.versions.get(p) != v or self._due(p)]
             if not stale:
                 return
-            svc = SecretService(s, self.keyring())
-            values = await svc.values(stale[0] if len(stale) == 1 else None)
+            one = stale[0] if len(stale) == 1 else None
+            svc = SecretService(s, self.keyring(), self.refs)
+            values = await svc.scoped(one, read=False)
+            variables = await variable_values(s, one)
+        await svc.read_references(values)  # the database connection is back in the pool meanwhile
         self._report(svc)
         for project_id in stale:
             if project_id not in svc.unreadable:
-                self._set(project_id, versions[project_id], values.get(project_id, {}))
+                self._set(project_id, versions[project_id], values.get(project_id, {}), variables.get(project_id, {}))
+                self._due_at(project_id, svc)
+
+    def _due(self, project_id: str) -> bool:
+        return self.ref_due.get(project_id, math.inf) <= time.monotonic()
+
+    def _due_at(self, project_id: str, svc: SecretService) -> None:
+        if project_id in svc.ref_due:
+            self.ref_due[project_id] = svc.ref_due[project_id]
+        else:
+            self.ref_due.pop(project_id, None)
 
     def _report(self, svc: SecretService) -> None:
         for org_id, why in svc.key_errors.items():
@@ -176,29 +330,69 @@ class SecretCache:
         nothing changed)."""
         async with self.db.sessionmaker() as s:
             version = await s.scalar(select(Project.secrets_version).where(Project.id == project_id))
-            if version is None or self.versions.get(project_id) == version:
+            if version is None or (self.versions.get(project_id) == version and not self._due(project_id)):
                 return
-            svc = SecretService(s, self.keyring())
-            values = (await svc.values(project_id)).get(project_id, {})
+            svc = SecretService(s, self.keyring(), self.refs)
+            scoped = await svc.scoped(project_id, read=False)
+            variables = (await variable_values(s, project_id)).get(project_id, {})
+        await svc.read_references(scoped)
         self._report(svc)
         if project_id not in svc.unreadable:
-            self._set(project_id, version, values)
+            self._set(project_id, version, scoped.get(project_id, {}), variables)
+            self._due_at(project_id, svc)
 
-    def _set(self, project_id: str, version: int, values: dict[str, str]) -> None:
+    def _set(self, project_id: str, version: int, values: Scoped, variables: Scoped | None = None) -> None:
         current = self.cache.setdefault(project_id, {})
-        if current != values:
+        default = values.get(ALL, {})
+        own = {env: v for env, v in values.items() if env != ALL and v}
+        moved = current != default or self.environments.get(project_id, {}) != own
+        if current != default:
             current.clear()
-            current.update(values)
+            current.update(default)
+        if own:
+            self.environments[project_id] = own
+        else:
+            self.environments.pop(project_id, None)
+        if moved:
+            self._masked = None
+        variables = {env: v for env, v in (variables or {}).items() if v}
+        moved = moved or self.variables.get(project_id, {}) != variables
+        if variables:
+            self.variables[project_id] = variables
+        else:
+            self.variables.pop(project_id, None)
         self.versions[project_id] = version
+        if moved and self.on_change is not None:
+            self.on_change(project_id)
+
+    def all_values(self) -> list[str]:
+        """Every secret value of every project, every environment's and each environment's own."""
+        out = [v for values in self.cache.values() for v in values.values()]
+        out += [v for by_env in self.environments.values() for values in by_env.values() for v in values.values()]
+        return out
+
+    def masked(self) -> Prepared:
+        """Every project's secret values (each environment's too) in all their encoded forms, longest first, for
+        masking traces (S-9): worked out again only after a change (`_set`, or values added or removed some other
+        way), not on every masking call."""
+        values = self.all_values()
+        if self._masked is None or self._masked_count != len(values):
+            forms = (f for v in values for f in encoded_forms(v))
+            self._masked, self._masked_count = Prepared.of(forms), len(values)
+        return self._masked
 
 
 async def migrate_legacy(session: AsyncSession, keyring: Keyring) -> int:
     """Re-encrypt secrets written before envelope encryption with their organisation's data key."""
     moved = 0
-    q = select(Secret, Project.org_id).join(Project, Project.id == Secret.project_id).where(Secret.org_key.is_(False))
+    q = (
+        select(Secret, Project.org_id)
+        .join(Project, Project.id == Secret.project_id)
+        .where(Secret.org_key.is_(False), Secret.ciphertext.is_not(None))
+    )
     for row, org_id in (await session.execute(q)).all():
         try:
-            value = keyring.legacy.decrypt(row.ciphertext)
+            value = keyring.legacy.decrypt(row.ciphertext or b"")
         except InvalidToken:
             log.warning("secret.undecryptable", project_id=row.project_id, name=row.name)
             continue
@@ -207,6 +401,15 @@ async def migrate_legacy(session: AsyncSession, keyring: Keyring) -> int:
         moved += 1
     await session.commit()
     return moved
+
+
+def to_hide(resources: Any) -> dict[str, str]:
+    """The secret values to mask in what a run of `resources` (a project's resolver) wrote or shows: its own and
+    every other value of the project, each environment's included (DEV-2), so a conversation a prod deployment had
+    is masked as well when the draft's resolver shows it."""
+    own: dict[str, str] = getattr(resources, "_secrets", None) or {}
+    more: Callable[[], dict[str, str]] | None = getattr(resources, "mask_values", None)
+    return {**own, **{f"{k}#": v for k, v in more().items()}} if callable(more) else own
 
 
 def hide_secrets(payload: Any, secrets: dict[str, str]) -> Any:
@@ -247,8 +450,20 @@ def masker(values: list[str]) -> Callable[[Any], Any]:
     return (lambda payload: _hide(payload, forms)) if forms else (lambda payload: payload)
 
 
-def _hide(payload: Any, values: list[str]) -> Any:
-    text = json.dumps(payload, default=str, ensure_ascii=False)
+def sizing_masker(values: list[str]) -> Callable[[Any], tuple[Any, int]]:
+    """`masker` that also says how long the payload is as JSON text (characters): the length it measures anyway,
+    so a run's events are written out once to be masked and counted, not twice. A masked payload is no longer."""
+    forms = _all_forms([v for v in values if len(v) >= MIN_SECRET])
+
+    def hide(payload: Any) -> tuple[Any, int]:
+        text = json.dumps(payload, default=str, ensure_ascii=False)
+        return _hide(payload, forms, text) if forms else payload, len(text)
+
+    return hide
+
+
+def _hide(payload: Any, values: list[str], text: str | None = None) -> Any:
+    text = json.dumps(payload, default=str, ensure_ascii=False) if text is None else text
     if not any(v in text for v in values):  # the usual case (a token, a step event): one pass, no copy (F-1)
         return payload
     plain = json.loads(text)

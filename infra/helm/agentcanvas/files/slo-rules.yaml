@@ -1,0 +1,326 @@
+# Service level objectives for AgentCanvas (OPS-10): recording rules and multi-window, multi-burn-rate alerts.
+# What each objective means, how its target was chosen and what to do when one fires: docs/user-guide/slo.md.
+# Load it next to alerts.yaml (`rule_files:`), or with Helm observability.prometheusRule.enabled (files/slo-rules.yaml
+# is a copy a test keeps equal). promtool checks and unit tests: scripts/slo-check.sh (slo-rules.test.yaml).
+#
+# Each SLI is recorded as the share of bad events over a window, `agentcanvas:slo_<slo>:error_ratio_rate<window>`;
+# the error budget is 1 - objective over 30 days. To change a target, change its `agentcanvas:slo_objective:*`
+# rule only: the alerts read it. The burn rates (14.4, 6, 3, 1) are the Google SRE workbook's for a 30-day window:
+# a page when 2 % of the month's budget burns in an hour or 5 % in six hours, a ticket for 10 % in a day or in
+# three days. Every alert needs a long and a short window both over the line, so it stops soon after the cause does.
+groups:
+  - name: agentcanvas-slo-objectives
+    rules:
+      # API requests answered without a server error (5xx); probes and /metrics left out
+      - record: agentcanvas:slo_objective:availability
+        expr: vector(0.995)
+      # runs that end without an error (paused, stopped and finished runs count as good)
+      - record: agentcanvas:slo_objective:run_success
+        expr: vector(0.99)
+      # runs whose workflow sends its first event within 2.5 s of the run's slot in the run queue
+      - record: agentcanvas:slo_objective:first_event
+        expr: vector(0.99)
+      # runs that begin within 30 s of starting: no wait in the run queue, or a wait of 30 s at most (and not given up)
+      - record: agentcanvas:slo_objective:queue_wait
+        expr: vector(0.99)
+
+  - name: agentcanvas-slo-short
+    rules:
+      # ---- availability
+      - record: agentcanvas:slo_availability:error_ratio_rate5m
+        expr: |
+          sum(rate(agentcanvas_http_requests_total{status=~"5..", route!~"/(livez|healthz|readyz|metrics)"}[5m]))
+            / sum(rate(agentcanvas_http_requests_total{route!~"/(livez|healthz|readyz|metrics)"}[5m]))
+      - record: agentcanvas:slo_availability:error_ratio_rate30m
+        expr: |
+          sum(rate(agentcanvas_http_requests_total{status=~"5..", route!~"/(livez|healthz|readyz|metrics)"}[30m]))
+            / sum(rate(agentcanvas_http_requests_total{route!~"/(livez|healthz|readyz|metrics)"}[30m]))
+      - record: agentcanvas:slo_availability:error_ratio_rate1h
+        expr: |
+          sum(rate(agentcanvas_http_requests_total{status=~"5..", route!~"/(livez|healthz|readyz|metrics)"}[1h]))
+            / sum(rate(agentcanvas_http_requests_total{route!~"/(livez|healthz|readyz|metrics)"}[1h]))
+      - record: agentcanvas:slo_availability:error_ratio_rate2h
+        expr: |
+          sum(rate(agentcanvas_http_requests_total{status=~"5..", route!~"/(livez|healthz|readyz|metrics)"}[2h]))
+            / sum(rate(agentcanvas_http_requests_total{route!~"/(livez|healthz|readyz|metrics)"}[2h]))
+      - record: agentcanvas:slo_availability:error_ratio_rate6h
+        expr: |
+          sum(rate(agentcanvas_http_requests_total{status=~"5..", route!~"/(livez|healthz|readyz|metrics)"}[6h]))
+            / sum(rate(agentcanvas_http_requests_total{route!~"/(livez|healthz|readyz|metrics)"}[6h]))
+      # ---- run success
+      - record: agentcanvas:slo_run_success:error_ratio_rate5m
+        expr: |
+          sum(rate(agentcanvas_runs_finished_total{status="error"}[5m])) / sum(rate(agentcanvas_runs_finished_total[5m]))
+      - record: agentcanvas:slo_run_success:error_ratio_rate30m
+        expr: |
+          sum(rate(agentcanvas_runs_finished_total{status="error"}[30m])) / sum(rate(agentcanvas_runs_finished_total[30m]))
+      - record: agentcanvas:slo_run_success:error_ratio_rate1h
+        expr: |
+          sum(rate(agentcanvas_runs_finished_total{status="error"}[1h])) / sum(rate(agentcanvas_runs_finished_total[1h]))
+      - record: agentcanvas:slo_run_success:error_ratio_rate2h
+        expr: |
+          sum(rate(agentcanvas_runs_finished_total{status="error"}[2h])) / sum(rate(agentcanvas_runs_finished_total[2h]))
+      - record: agentcanvas:slo_run_success:error_ratio_rate6h
+        expr: |
+          sum(rate(agentcanvas_runs_finished_total{status="error"}[6h])) / sum(rate(agentcanvas_runs_finished_total[6h]))
+      # ---- time to first event (2.5 s is a bucket edge of the histogram: the share is exact)
+      - record: agentcanvas:slo_first_event:error_ratio_rate5m
+        expr: |
+          1 - sum(rate(agentcanvas_run_first_event_seconds_bucket{le="2.5"}[5m]))
+            / sum(rate(agentcanvas_run_first_event_seconds_count[5m]))
+      - record: agentcanvas:slo_first_event:error_ratio_rate30m
+        expr: |
+          1 - sum(rate(agentcanvas_run_first_event_seconds_bucket{le="2.5"}[30m]))
+            / sum(rate(agentcanvas_run_first_event_seconds_count[30m]))
+      - record: agentcanvas:slo_first_event:error_ratio_rate1h
+        expr: |
+          1 - sum(rate(agentcanvas_run_first_event_seconds_bucket{le="2.5"}[1h]))
+            / sum(rate(agentcanvas_run_first_event_seconds_count[1h]))
+      - record: agentcanvas:slo_first_event:error_ratio_rate2h
+        expr: |
+          1 - sum(rate(agentcanvas_run_first_event_seconds_bucket{le="2.5"}[2h]))
+            / sum(rate(agentcanvas_run_first_event_seconds_count[2h]))
+      - record: agentcanvas:slo_first_event:error_ratio_rate6h
+        expr: |
+          1 - sum(rate(agentcanvas_run_first_event_seconds_bucket{le="2.5"}[6h]))
+            / sum(rate(agentcanvas_run_first_event_seconds_count[6h]))
+      # ---- queue wait: only runs that had to wait are in the histogram, so the share is of every run started; a
+      # run that gave up waiting is bad too. (A run's start and its slot can fall in different windows: the share
+      # is close, not exact, over the shortest ones.)
+      - record: agentcanvas:slo_queue_wait:error_ratio_rate5m
+        expr: |
+          (
+            sum(rate(agentcanvas_run_queue_wait_seconds_count[5m])) - sum(rate(agentcanvas_run_queue_wait_seconds_bucket{le="30.0"}[5m]))
+            + sum(rate(agentcanvas_run_queue_timeouts_total[5m]))
+          ) / sum(rate(agentcanvas_runs_started_total[5m]))
+      - record: agentcanvas:slo_queue_wait:error_ratio_rate30m
+        expr: |
+          (
+            sum(rate(agentcanvas_run_queue_wait_seconds_count[30m])) - sum(rate(agentcanvas_run_queue_wait_seconds_bucket{le="30.0"}[30m]))
+            + sum(rate(agentcanvas_run_queue_timeouts_total[30m]))
+          ) / sum(rate(agentcanvas_runs_started_total[30m]))
+      - record: agentcanvas:slo_queue_wait:error_ratio_rate1h
+        expr: |
+          (
+            sum(rate(agentcanvas_run_queue_wait_seconds_count[1h])) - sum(rate(agentcanvas_run_queue_wait_seconds_bucket{le="30.0"}[1h]))
+            + sum(rate(agentcanvas_run_queue_timeouts_total[1h]))
+          ) / sum(rate(agentcanvas_runs_started_total[1h]))
+      - record: agentcanvas:slo_queue_wait:error_ratio_rate2h
+        expr: |
+          (
+            sum(rate(agentcanvas_run_queue_wait_seconds_count[2h])) - sum(rate(agentcanvas_run_queue_wait_seconds_bucket{le="30.0"}[2h]))
+            + sum(rate(agentcanvas_run_queue_timeouts_total[2h]))
+          ) / sum(rate(agentcanvas_runs_started_total[2h]))
+      - record: agentcanvas:slo_queue_wait:error_ratio_rate6h
+        expr: |
+          (
+            sum(rate(agentcanvas_run_queue_wait_seconds_count[6h])) - sum(rate(agentcanvas_run_queue_wait_seconds_bucket{le="30.0"}[6h]))
+            + sum(rate(agentcanvas_run_queue_timeouts_total[6h]))
+          ) / sum(rate(agentcanvas_runs_started_total[6h]))
+
+  # the long windows change slowly: every 5 minutes is enough, and cheaper (a 30-day rate reads a month of samples)
+  - name: agentcanvas-slo-long
+    interval: 5m
+    rules:
+      - record: agentcanvas:slo_availability:error_ratio_rate1d
+        expr: |
+          sum(rate(agentcanvas_http_requests_total{status=~"5..", route!~"/(livez|healthz|readyz|metrics)"}[1d]))
+            / sum(rate(agentcanvas_http_requests_total{route!~"/(livez|healthz|readyz|metrics)"}[1d]))
+      - record: agentcanvas:slo_availability:error_ratio_rate3d
+        expr: |
+          sum(rate(agentcanvas_http_requests_total{status=~"5..", route!~"/(livez|healthz|readyz|metrics)"}[3d]))
+            / sum(rate(agentcanvas_http_requests_total{route!~"/(livez|healthz|readyz|metrics)"}[3d]))
+      - record: agentcanvas:slo_availability:error_ratio_rate30d
+        expr: |
+          sum(rate(agentcanvas_http_requests_total{status=~"5..", route!~"/(livez|healthz|readyz|metrics)"}[30d]))
+            / sum(rate(agentcanvas_http_requests_total{route!~"/(livez|healthz|readyz|metrics)"}[30d]))
+      - record: agentcanvas:slo_run_success:error_ratio_rate1d
+        expr: |
+          sum(rate(agentcanvas_runs_finished_total{status="error"}[1d])) / sum(rate(agentcanvas_runs_finished_total[1d]))
+      - record: agentcanvas:slo_run_success:error_ratio_rate3d
+        expr: |
+          sum(rate(agentcanvas_runs_finished_total{status="error"}[3d])) / sum(rate(agentcanvas_runs_finished_total[3d]))
+      - record: agentcanvas:slo_run_success:error_ratio_rate30d
+        expr: |
+          sum(rate(agentcanvas_runs_finished_total{status="error"}[30d])) / sum(rate(agentcanvas_runs_finished_total[30d]))
+      - record: agentcanvas:slo_first_event:error_ratio_rate1d
+        expr: |
+          1 - sum(rate(agentcanvas_run_first_event_seconds_bucket{le="2.5"}[1d]))
+            / sum(rate(agentcanvas_run_first_event_seconds_count[1d]))
+      - record: agentcanvas:slo_first_event:error_ratio_rate3d
+        expr: |
+          1 - sum(rate(agentcanvas_run_first_event_seconds_bucket{le="2.5"}[3d]))
+            / sum(rate(agentcanvas_run_first_event_seconds_count[3d]))
+      - record: agentcanvas:slo_first_event:error_ratio_rate30d
+        expr: |
+          1 - sum(rate(agentcanvas_run_first_event_seconds_bucket{le="2.5"}[30d]))
+            / sum(rate(agentcanvas_run_first_event_seconds_count[30d]))
+      - record: agentcanvas:slo_queue_wait:error_ratio_rate1d
+        expr: |
+          (
+            sum(rate(agentcanvas_run_queue_wait_seconds_count[1d])) - sum(rate(agentcanvas_run_queue_wait_seconds_bucket{le="30.0"}[1d]))
+            + sum(rate(agentcanvas_run_queue_timeouts_total[1d]))
+          ) / sum(rate(agentcanvas_runs_started_total[1d]))
+      - record: agentcanvas:slo_queue_wait:error_ratio_rate3d
+        expr: |
+          (
+            sum(rate(agentcanvas_run_queue_wait_seconds_count[3d])) - sum(rate(agentcanvas_run_queue_wait_seconds_bucket{le="30.0"}[3d]))
+            + sum(rate(agentcanvas_run_queue_timeouts_total[3d]))
+          ) / sum(rate(agentcanvas_runs_started_total[3d]))
+      - record: agentcanvas:slo_queue_wait:error_ratio_rate30d
+        expr: |
+          (
+            sum(rate(agentcanvas_run_queue_wait_seconds_count[30d])) - sum(rate(agentcanvas_run_queue_wait_seconds_bucket{le="30.0"}[30d]))
+            + sum(rate(agentcanvas_run_queue_timeouts_total[30d]))
+          ) / sum(rate(agentcanvas_runs_started_total[30d]))
+
+  - name: agentcanvas-slo-alerts
+    rules:
+      # ---- availability
+      - alert: AgentCanvasAvailabilityBudgetBurnFast
+        expr: |
+          agentcanvas:slo_availability:error_ratio_rate1h > 14.4 * (1 - agentcanvas:slo_objective:availability)
+            and agentcanvas:slo_availability:error_ratio_rate5m > 14.4 * (1 - agentcanvas:slo_objective:availability)
+        for: 2m
+        labels: { severity: page, slo: availability }
+        annotations:
+          summary: API server errors are using up the month's availability budget 14 times too fast (2 % in an hour)
+          runbook: docs/user-guide/slo.md#when-an-slo-alert-fires
+      - alert: AgentCanvasAvailabilityBudgetBurn
+        expr: |
+          agentcanvas:slo_availability:error_ratio_rate6h > 6 * (1 - agentcanvas:slo_objective:availability)
+            and agentcanvas:slo_availability:error_ratio_rate30m > 6 * (1 - agentcanvas:slo_objective:availability)
+        for: 5m
+        labels: { severity: page, slo: availability }
+        annotations:
+          summary: API server errors are using up the month's availability budget 6 times too fast (5 % in six hours)
+          runbook: docs/user-guide/slo.md#when-an-slo-alert-fires
+      - alert: AgentCanvasAvailabilityBudgetBurnSlow
+        expr: |
+          agentcanvas:slo_availability:error_ratio_rate1d > 3 * (1 - agentcanvas:slo_objective:availability)
+            and agentcanvas:slo_availability:error_ratio_rate2h > 3 * (1 - agentcanvas:slo_objective:availability)
+        for: 15m
+        labels: { severity: ticket, slo: availability }
+        annotations:
+          summary: API server errors used 10 % of the month's availability budget in a day
+          runbook: docs/user-guide/slo.md#when-an-slo-alert-fires
+      - alert: AgentCanvasAvailabilityBudgetBurnSteady
+        expr: |
+          agentcanvas:slo_availability:error_ratio_rate3d > 1 * (1 - agentcanvas:slo_objective:availability)
+            and agentcanvas:slo_availability:error_ratio_rate6h > 1 * (1 - agentcanvas:slo_objective:availability)
+        for: 1h
+        labels: { severity: ticket, slo: availability }
+        annotations:
+          summary: API server errors are using the availability budget faster than it lasts a month (10 % in three days)
+          runbook: docs/user-guide/slo.md#when-an-slo-alert-fires
+      # ---- run success
+      - alert: AgentCanvasRunSuccessBudgetBurnFast
+        expr: |
+          agentcanvas:slo_run_success:error_ratio_rate1h > 14.4 * (1 - agentcanvas:slo_objective:run_success)
+            and agentcanvas:slo_run_success:error_ratio_rate5m > 14.4 * (1 - agentcanvas:slo_objective:run_success)
+        for: 2m
+        labels: { severity: page, slo: run_success }
+        annotations:
+          summary: Failing runs are using up the month's run success budget 14 times too fast (2 % in an hour)
+          runbook: docs/user-guide/slo.md#when-an-slo-alert-fires
+      - alert: AgentCanvasRunSuccessBudgetBurn
+        expr: |
+          agentcanvas:slo_run_success:error_ratio_rate6h > 6 * (1 - agentcanvas:slo_objective:run_success)
+            and agentcanvas:slo_run_success:error_ratio_rate30m > 6 * (1 - agentcanvas:slo_objective:run_success)
+        for: 5m
+        labels: { severity: page, slo: run_success }
+        annotations:
+          summary: Failing runs are using up the month's run success budget 6 times too fast (5 % in six hours)
+          runbook: docs/user-guide/slo.md#when-an-slo-alert-fires
+      - alert: AgentCanvasRunSuccessBudgetBurnSlow
+        expr: |
+          agentcanvas:slo_run_success:error_ratio_rate1d > 3 * (1 - agentcanvas:slo_objective:run_success)
+            and agentcanvas:slo_run_success:error_ratio_rate2h > 3 * (1 - agentcanvas:slo_objective:run_success)
+        for: 15m
+        labels: { severity: ticket, slo: run_success }
+        annotations:
+          summary: Failing runs used 10 % of the month's run success budget in a day
+          runbook: docs/user-guide/slo.md#when-an-slo-alert-fires
+      - alert: AgentCanvasRunSuccessBudgetBurnSteady
+        expr: |
+          agentcanvas:slo_run_success:error_ratio_rate3d > 1 * (1 - agentcanvas:slo_objective:run_success)
+            and agentcanvas:slo_run_success:error_ratio_rate6h > 1 * (1 - agentcanvas:slo_objective:run_success)
+        for: 1h
+        labels: { severity: ticket, slo: run_success }
+        annotations:
+          summary: Failing runs are using the run success budget faster than it lasts a month (10 % in three days)
+          runbook: docs/user-guide/slo.md#when-an-slo-alert-fires
+      # ---- time to first event
+      - alert: AgentCanvasFirstEventBudgetBurnFast
+        expr: |
+          agentcanvas:slo_first_event:error_ratio_rate1h > 14.4 * (1 - agentcanvas:slo_objective:first_event)
+            and agentcanvas:slo_first_event:error_ratio_rate5m > 14.4 * (1 - agentcanvas:slo_objective:first_event)
+        for: 2m
+        labels: { severity: page, slo: first_event }
+        annotations:
+          summary: Runs take over 2.5 s to send their first event often enough to use 2 % of the month's budget in an hour
+          runbook: docs/user-guide/slo.md#when-an-slo-alert-fires
+      - alert: AgentCanvasFirstEventBudgetBurn
+        expr: |
+          agentcanvas:slo_first_event:error_ratio_rate6h > 6 * (1 - agentcanvas:slo_objective:first_event)
+            and agentcanvas:slo_first_event:error_ratio_rate30m > 6 * (1 - agentcanvas:slo_objective:first_event)
+        for: 5m
+        labels: { severity: page, slo: first_event }
+        annotations:
+          summary: Runs take over 2.5 s to send their first event often enough to use 5 % of the month's budget in six hours
+          runbook: docs/user-guide/slo.md#when-an-slo-alert-fires
+      - alert: AgentCanvasFirstEventBudgetBurnSlow
+        expr: |
+          agentcanvas:slo_first_event:error_ratio_rate1d > 3 * (1 - agentcanvas:slo_objective:first_event)
+            and agentcanvas:slo_first_event:error_ratio_rate2h > 3 * (1 - agentcanvas:slo_objective:first_event)
+        for: 15m
+        labels: { severity: ticket, slo: first_event }
+        annotations:
+          summary: Slow first events used 10 % of the month's time-to-first-event budget in a day
+          runbook: docs/user-guide/slo.md#when-an-slo-alert-fires
+      - alert: AgentCanvasFirstEventBudgetBurnSteady
+        expr: |
+          agentcanvas:slo_first_event:error_ratio_rate3d > 1 * (1 - agentcanvas:slo_objective:first_event)
+            and agentcanvas:slo_first_event:error_ratio_rate6h > 1 * (1 - agentcanvas:slo_objective:first_event)
+        for: 1h
+        labels: { severity: ticket, slo: first_event }
+        annotations:
+          summary: Slow first events are using the budget faster than it lasts a month (10 % in three days)
+          runbook: docs/user-guide/slo.md#when-an-slo-alert-fires
+      # ---- queue wait
+      - alert: AgentCanvasQueueWaitBudgetBurnFast
+        expr: |
+          agentcanvas:slo_queue_wait:error_ratio_rate1h > 14.4 * (1 - agentcanvas:slo_objective:queue_wait)
+            and agentcanvas:slo_queue_wait:error_ratio_rate5m > 14.4 * (1 - agentcanvas:slo_objective:queue_wait)
+        for: 2m
+        labels: { severity: page, slo: queue_wait }
+        annotations:
+          summary: Runs wait over 30 s for a slot (or give up) often enough to use 2 % of the month's budget in an hour
+          runbook: docs/user-guide/slo.md#when-an-slo-alert-fires
+      - alert: AgentCanvasQueueWaitBudgetBurn
+        expr: |
+          agentcanvas:slo_queue_wait:error_ratio_rate6h > 6 * (1 - agentcanvas:slo_objective:queue_wait)
+            and agentcanvas:slo_queue_wait:error_ratio_rate30m > 6 * (1 - agentcanvas:slo_objective:queue_wait)
+        for: 5m
+        labels: { severity: page, slo: queue_wait }
+        annotations:
+          summary: Runs wait over 30 s for a slot (or give up) often enough to use 5 % of the month's budget in six hours
+          runbook: docs/user-guide/slo.md#when-an-slo-alert-fires
+      - alert: AgentCanvasQueueWaitBudgetBurnSlow
+        expr: |
+          agentcanvas:slo_queue_wait:error_ratio_rate1d > 3 * (1 - agentcanvas:slo_objective:queue_wait)
+            and agentcanvas:slo_queue_wait:error_ratio_rate2h > 3 * (1 - agentcanvas:slo_objective:queue_wait)
+        for: 15m
+        labels: { severity: ticket, slo: queue_wait }
+        annotations:
+          summary: Long waits in the run queue used 10 % of the month's queue-wait budget in a day
+          runbook: docs/user-guide/slo.md#when-an-slo-alert-fires
+      - alert: AgentCanvasQueueWaitBudgetBurnSteady
+        expr: |
+          agentcanvas:slo_queue_wait:error_ratio_rate3d > 1 * (1 - agentcanvas:slo_objective:queue_wait)
+            and agentcanvas:slo_queue_wait:error_ratio_rate6h > 1 * (1 - agentcanvas:slo_objective:queue_wait)
+        for: 1h
+        labels: { severity: ticket, slo: queue_wait }
+        annotations:
+          summary: Long waits in the run queue are using the budget faster than it lasts a month (10 % in three days)
+          runbook: docs/user-guide/slo.md#when-an-slo-alert-fires

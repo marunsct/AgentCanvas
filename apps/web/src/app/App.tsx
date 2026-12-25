@@ -1,35 +1,64 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { lazy, Suspense, useState } from "react";
-import { createBrowserRouter, createRoutesFromElements, Link, Navigate, Outlet, Route, RouterProvider } from "react-router";
+import { createBrowserRouter, createRoutesFromElements, Link, Navigate, Outlet, Route, RouterProvider, useLocation } from "react-router";
 import { DialogHost } from "../ui/dialog";
 import { GlobalErrors } from "../ui/GlobalErrors";
 import { shouldRetry } from "../api/retry";
 import { AppShell, RouteBoundary } from "./AppShell";
 import { AuthGate } from "./AuthGate";
 import { HomePage } from "./HomePage";
+import { runOnly } from "../api/session";
 import { ShortcutKey } from "./ShortcutKey";
 
 // each page is its own chunk: the home page does not download the editor, CodeMirror or ELK
 const EditorPage = lazy(() => import("../editor/EditorPage").then((m) => ({ default: m.EditorPage })));
 const EventsPage = lazy(() => import("../events/EventsPage").then((m) => ({ default: m.EventsPage })));
 const InboxPage = lazy(() => import("../inbox/InboxPage").then((m) => ({ default: m.InboxPage })));
+const WaitingPage = lazy(() => import("../inbox/WaitingPage").then((m) => ({ default: m.WaitingPage })));
 const MemoryPage = lazy(() => import("../memory/MemoryPage").then((m) => ({ default: m.MemoryPage })));
+const TablesPage = lazy(() => import("../tables/TablesPage").then((m) => ({ default: m.TablesPage })));
 const KnowledgePage = lazy(() => import("../knowledge/KnowledgePage").then((m) => ({ default: m.KnowledgePage })));
+const WizardsPage = lazy(() => import("./wizards/WizardsPage").then((m) => ({ default: m.WizardsPage })));
+const EvaluationIndex = lazy(() => import("../evaluation/EvaluationIndex").then((m) => ({ default: m.EvaluationIndex })));
 const EvaluationPage = lazy(() => import("../evaluation/EvaluationPage").then((m) => ({ default: m.EvaluationPage })));
 const RunsPage = lazy(() => import("../runs/RunsPage").then((m) => ({ default: m.RunsPage })));
 const GuidePage = lazy(() => import("../guide/GuidePage").then((m) => ({ default: m.GuidePage })));
 const SettingsPage = lazy(() => import("../settings/SettingsPage").then((m) => ({ default: m.SettingsPage })));
 const OAuthCallback = lazy(() => import("../settings/OAuthCallback").then((m) => ({ default: m.OAuthCallback })));
 const SharePage = lazy(() => import("../share/SharePage").then((m) => ({ default: m.SharePage })));
+const FormPage = lazy(() => import("../forms/FormPage").then((m) => ({ default: m.FormPage })));
+const FormStatusPage = lazy(() => import("../forms/FormStatusPage").then((m) => ({ default: m.FormStatusPage })));
+const RunSummaryPage = lazy(() => import("../summary/RunSummaryPage").then((m) => ({ default: m.RunSummaryPage })));
 const ApprovalLinkPage = lazy(() => import("../inbox/ApprovalLinkPage").then((m) => ({ default: m.ApprovalLinkPage })));
 const PlaygroundPage = lazy(() => import("../playground/PlaygroundPage").then((m) => ({ default: m.PlaygroundPage })));
+const LivePage = lazy(() => import("../live/LivePage").then((m) => ({ default: m.LivePage })));
+const AppsPage = lazy(() => import("../apps/AppsPage").then((m) => ({ default: m.AppsPage })));
+const AppPage = lazy(() => import("../apps/AppPage").then((m) => ({ default: m.AppPage })));
+const GoLivePage = lazy(() => import("../release/GoLivePage").then((m) => ({ default: m.GoLivePage })));
 const WorkspacePage = lazy(() => import("../workspace/WorkspacePage").then((m) => ({ default: m.WorkspacePage })));
+// the operator console (OPS-7b): only operators see its link; the API refuses everyone else
+const OperatorPage = lazy(() => import("../operator/OperatorPage").then((m) => ({ default: m.OperatorPage })));
+const TenantList = lazy(() => import("../operator/OperatorPage").then((m) => ({ default: m.TenantList })));
+const TenantDetail = lazy(() => import("../operator/TenantDetail").then((m) => ({ default: m.TenantDetail })));
+const UsageExport = lazy(() => import("../operator/UsageExport").then((m) => ({ default: m.UsageExport })));
 
 // one retry: an unreachable API shows its error (with a Retry button) in seconds, not after three back-offs
 const queryClient = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false, retry: shouldRetry } } });
 
 function NotFound() {
   return <div className="page"><h2>Page not found</h2><Link to="/">Go home</Link></div>;
+}
+
+/** Home: the workflows, or for someone who only runs apps (the `user` role, HELP-6) the Apps gallery. */
+function Home() {
+  return runOnly() ? <Navigate to="/apps" replace /> : <HomePage />;
+}
+
+/** The Inbox. A notice's link leads here for everyone it was sent to: someone who only runs apps gets the page with
+ * what waits for them instead. */
+function InboxOrWaiting() {
+  const { search } = useLocation();
+  return runOnly() ? <Navigate to={`/waiting${search}`} replace /> : <InboxPage />;
 }
 
 /** What every signed-in page sits in: the "?" key, the page's error boundary and the loading fallback. */
@@ -51,19 +80,32 @@ const routes = createRoutesFromElements(
   <Route element={<Root />}>
     <Route path="/workflows/:id" element={<EditorPage />} />
     <Route element={<AppShell />}>
-      <Route path="/" element={<HomePage />} />
+      <Route path="/" element={<Home />} />
+      <Route path="/apps" element={<AppsPage />} />
+      <Route path="/apps/:id" element={<AppPage />} />
       <Route path="/workflows/:id/evaluation" element={<EvaluationPage />} />
+      <Route path="/workflows/:id/go-live" element={<GoLivePage />} />
+      <Route path="/evaluation" element={<EvaluationIndex />} />
       <Route path="/workflows/:id/workspace" element={<WorkspacePage />} />
       <Route path="/settings/:section?" element={<SettingsPage />} />
       <Route path="/oauth/callback" element={<OAuthCallback />} />
       <Route path="/playground" element={<PlaygroundPage />} />
       <Route path="/runs" element={<RunsPage />} />
-      <Route path="/inbox" element={<InboxPage />} />
+      <Route path="/live" element={<LivePage />} />
+      <Route path="/inbox" element={<InboxOrWaiting />} />
+      <Route path="/waiting" element={<WaitingPage />} />
       <Route path="/memory" element={<MemoryPage />} />
       <Route path="/knowledge" element={<KnowledgePage />} />
+      <Route path="/wizards/:key?" element={<WizardsPage />} />
+      <Route path="/tables" element={<TablesPage />} />
       <Route path="/workspace" element={<WorkspacePage />} />
       <Route path="/events" element={<EventsPage />} />
       <Route path="/guide/:page?" element={<GuidePage />} />
+      <Route path="/operator" element={<OperatorPage />}>
+        <Route index element={<TenantList />} />
+        <Route path="orgs/:id" element={<TenantDetail />} />
+        <Route path="usage" element={<UsageExport />} />
+      </Route>
       {/* the addresses these had before Settings existed */}
       <Route path="/setup" element={<Navigate to="/settings/models" replace />} />
       <Route path="/members" element={<Navigate to="/settings/members" replace />} />
@@ -87,6 +129,33 @@ export function App() {
       <>
         <GlobalErrors />
         <Suspense fallback={<p className="share-loading" role="status">Loading…</p>}><SharePage /></Suspense>
+      </>
+    );
+  }
+  // what became of a sent form (/f/status#<token>): the visitor's own page, public like the form
+  if (/^\/f\/status\/?$/.test(location.pathname)) {
+    return (
+      <>
+        <GlobalErrors />
+        <Suspense fallback={<p className="share-loading" role="status">Loading…</p>}><FormStatusPage /></Suspense>
+      </>
+    );
+  }
+  // HELP-4: a form trigger's page (/f/<token>) is public too
+  if (location.pathname.startsWith("/f/")) {
+    return (
+      <>
+        <GlobalErrors />
+        <Suspense fallback={<p className="share-loading" role="status">Loading…</p>}><FormPage /></Suspense>
+      </>
+    );
+  }
+  // HELP-7: a run's summary page (/r/<token>): public for a link for anyone, signed in for the organisation's
+  if (location.pathname.startsWith("/r/")) {
+    return (
+      <>
+        <GlobalErrors />
+        <Suspense fallback={<p className="share-loading" role="status">Loading…</p>}><RunSummaryPage /></Suspense>
       </>
     );
   }

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import httpx
 import pytest
 
 from agentcanvas.importers import ImportError_, detect, import_document
@@ -15,7 +16,15 @@ P = "/v1/projects/prj_default"
 FILES = Path(__file__).parent / "importers"
 NAMES = sorted(p.stem for p in FILES.glob("*.json"))
 CHAT = {"messages": [{"role": "user", "content": "I want a refund for my order"}]}
-INPUTS = {"n8n_branching": {"ticket": "The site is down, urgent!"}}
+LEAD = {"email": "ana@example.com", "name": "Ana"}
+INPUTS = {
+    "n8n_branching": {"ticket": "The site is down, urgent!"},
+    "n8n_lead_webhook": {**LEAD, "x_form": "contact"},
+    "n8n_schedule_http": {},
+    "flowise_webhook_http": {"id": "o1", "email": "ana@example.com"},
+    "langflow_api_request": {},
+    "n8n_gmail_trigger": {"id": "18d2c4f5a6b7c8d9"},
+}
 
 
 def _load(name: str) -> dict:
@@ -238,7 +247,7 @@ def test_n8n_nodes_removed_in_3_0_say_what_to_use_instead():
     text = "\n".join(report)
     assert "'Every hour' (cron) started the n8n workflow" in text
     assert "SQL Agent (removed in n8n 3.0)" in text and "database tool" in text
-    assert "LangChain Code, removed in n8n 3.0" in text and "placeholder to replace with a Run Python code" in text
+    assert "LangChain Code, removed in n8n 3.0" in text and "placeholder to replace with a Run code" in text
     assert "OpenAI Assistant (removed in n8n 3.0)" in text
     assert "PineconeLoad vector store, removed in n8n 3.0" in text and "Search knowledge step" in text
     assert "Conversational Agent mode (removed in n8n 3.0)" in text
@@ -368,12 +377,19 @@ def test_bad_files(doc, message):
 
 
 @pytest.mark.parametrize("name", NAMES)
-async def test_imported_workflows_run(app, api_client, name):
+async def test_imported_workflows_run(app, api_client, name, monkeypatch):
     """The exit criterion: a Langflow export opens and runs on the canvas (and so do the others)."""
     from agentcanvas.testing import DemoResources
 
-    demo = DemoResources()
+    # an imported tool is real, and the n8n sample's calls a weather service: a test asks no one on the internet
+    demo = DemoResources(http_transport=httpx.MockTransport(lambda _: httpx.Response(200, json={"temperature": 21})))
     app.state.resources_factory = lambda thread_id, wf: demo
+
+    async def mail(connector: str, action: str, args: dict, identity: str) -> dict:  # what an app step reads
+        assert (connector, action, args) == ("gmail", "read_email", {"id": INPUTS["n8n_gmail_trigger"]["id"]})
+        return {"id": args["id"], "from": "ana@example.com", "subject": "Help", "snippet": "It broke"}
+
+    monkeypatch.setattr("agentcanvas.connectors.execute", mail)
     res = await api_client.post(f"{P}/workflows/import", json={"file": _load(name), "name": "Imported"})
     assert res.status_code == 201, res.text
     body = res.json()

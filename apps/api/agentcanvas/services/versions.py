@@ -8,6 +8,7 @@ from typing import Any, Literal
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
 
 from agentcanvas.db.models import AppUser, CopilotConversation, WorkflowRow, WorkflowVersion
 from agentcanvas.db.repositories import WorkflowRepo
@@ -15,9 +16,14 @@ from agentcanvas.errors import Conflict, NotFound
 from agentcanvas.ids import new_id
 from agentcanvas.ir.diff import WorkflowDiff, diff_workflows
 from agentcanvas.ir.models import Workflow
+from agentcanvas.services import outbound, version_model
+from agentcanvas.services.workflows import project_default_model
 
 Bump = Literal["major", "minor", "patch"]
 FIRST = "1.0.0"
+AS_NOW: Any = object()  # `create`: the project's model as it is now
+# a version as lists show it: without the workflow document and layout it snapshots
+LIGHT_VERSION = (defer(WorkflowVersion.ir), defer(WorkflowVersion.layout))
 
 
 def next_semver(latest: str | None, bump: Bump) -> str:
@@ -36,10 +42,14 @@ class VersionService:
         self.s = session
         self.workflows = WorkflowRepo(session)
 
-    async def list(self, wf_id: str) -> list[WorkflowVersion]:
+    async def list(self, wf_id: str, limit: int | None = None, before: str | None = None) -> list[WorkflowVersion]:
+        """Newest first, without each version's IR and layout (the list shows neither); a page of `limit` older
+        than the version `before` when asked."""
         await self.workflows.require(wf_id)
-        q = select(WorkflowVersion).where(WorkflowVersion.workflow_id == wf_id).order_by(WorkflowVersion.id.desc())
-        return list((await self.s.scalars(q)).all())
+        q = select(WorkflowVersion).options(*LIGHT_VERSION).where(WorkflowVersion.workflow_id == wf_id)
+        if before is not None:
+            q = q.where(WorkflowVersion.id < before)
+        return list((await self.s.scalars(q.order_by(WorkflowVersion.id.desc()).limit(limit))).all())
 
     async def latest(self, wf_id: str) -> WorkflowVersion | None:
         q = (
@@ -71,13 +81,22 @@ class VersionService:
         workspace_commit: str | None = None,
         created_by: str | None = None,
         reuse_unchanged: bool = False,
+        project_model: Any = AS_NOW,
     ) -> tuple[WorkflowVersion, bool]:
         """Snapshot the draft. Returns (version, created); an unchanged draft is refused (or reused when asked).
-        Two snapshots at once both compute the next semver: the loser reads the winner's and tries once more."""
+        Two snapshots at once both compute the next semver: the loser reads the winner's and tries once more.
+        Blocks that follow the project's model keep it (services/version_model.py): `project_model` is the one a
+        publish tested and gated the draft with, else the project's as it is now."""
         for attempt in range(2):
             row = await self.workflows.require(wf_id)
             latest = await self.latest(wf_id)
-            if latest is not None and latest.ir_hash == row.ir_hash and latest.workspace_commit == workspace_commit:
+            default = await project_default_model(self.s, row.project_id) if project_model is AS_NOW else project_model
+            ir, kept = version_model.pin(row.draft_ir, default)
+            same = latest is not None and latest.ir_hash == row.ir_hash and latest.workspace_commit == workspace_commit
+            if latest is not None and (latest.project_model or None) != kept:
+                same = False  # another project model, or a version from before versions kept it
+            # a version from before code was pinned is not the same: saved again, the new one keeps its code
+            if latest is not None and same and (latest.code_pinned or workspace_commit is None):
                 if reuse_unchanged:
                     return latest, False
                 raise Conflict(f"nothing changed since v{latest.semver}", version_id=latest.id, semver=latest.semver)
@@ -87,17 +106,25 @@ class VersionService:
                 id=new_id("ver"),
                 workflow_id=wf_id,
                 semver=next_semver(latest.semver if latest else None, bump),
-                ir=row.draft_ir,
+                ir=ir,
                 layout=row.layout or {},
-                ir_hash=row.ir_hash,
+                ir_hash=row.ir_hash,  # the draft's, so what is live is compared with the draft without reading either
+                model_pinned=True,
+                project_model=kept,
                 workspace_commit=workspace_commit,
+                code_pinned=workspace_commit is not None,
                 message=message,
                 copilot_changes=await self._copilot_changes(wf_id, since, now),
                 created_by=created_by,
                 created_at=now,
             )
             self.s.add(version)
+            data = {"version_id": version.id, "semver": version.semver, "created_by": created_by}
             try:
+                # the semver is taken at this flush, not at the commit: the event's own queries would otherwise
+                # flush it first and the race below would escape as a 409
+                await self.s.flush()
+                await outbound.emit_for_workflow(self.s, wf_id, "version.created", data)
                 await self.s.commit()
             except IntegrityError:  # another snapshot took this semver first
                 await self.s.rollback()
@@ -145,8 +172,16 @@ class VersionService:
             return Workflow.model_validate(row.draft_ir)
         return Workflow.model_validate((await self.get(wf_id, ref)).ir)
 
+    async def as_saved(self, wf_id: str, ref: str) -> Workflow:
+        """`workflow_at`, the draft as a version saved now would keep it (with the project's model)."""
+        wf = await self.workflow_at(wf_id, ref)
+        if ref != "draft":
+            return wf
+        row = await self.workflows.require(wf_id)
+        return version_model.resolved(wf, await project_default_model(self.s, row.project_id))
+
     async def diff(self, wf_id: str, a: str, b: str) -> WorkflowDiff:
-        return diff_workflows(await self.workflow_at(wf_id, a), await self.workflow_at(wf_id, b))
+        return diff_workflows(await self.as_saved(wf_id, a), await self.as_saved(wf_id, b))
 
 
 def _utc(d: datetime) -> datetime:

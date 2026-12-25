@@ -270,6 +270,15 @@ def test_model_not_in_catalog(triage):
     assert "W010" in codes(triage)
 
 
+def test_a_local_servers_model_is_not_reported_as_missing_from_the_catalog(triage):
+    """A local server (llama.cpp, Ollama…) or an OpenAI-compatible API serves whatever model it loaded: W010 told
+    every such workflow to "double-check the spelling"."""
+    r = triage.resource("r_fast")
+    for model in ("llamacpp:Qwen4 35B A3B GSQ-RCO", "ollama:my-finetune", "openai_compatible:some-model"):
+        r.config.update(model=model, base_url="http://localhost:2001/v1")  # type: ignore[union-attr]
+        assert "W010" not in codes(triage), model
+
+
 def test_error_route_must_be_node(triage):
     triage.require_node("n_cls").policies = NodePolicies(error_route="n_nowhere")
     assert "E003" in codes(triage)

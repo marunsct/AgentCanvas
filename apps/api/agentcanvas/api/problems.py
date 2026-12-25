@@ -8,15 +8,19 @@ import psycopg
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from sqlalchemy.exc import DataError, IntegrityError
+from psycopg_pool import PoolTimeout
+from sqlalchemy.exc import DataError, IntegrityError, StatementError
+from sqlalchemy.exc import TimeoutError as NoConnection
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from structlog.contextvars import get_contextvars
 
+from agentcanvas import i18n
 from agentcanvas.errors import DomainError
 from agentcanvas.log import get_logger
 
 MEDIA = "application/problem+json"
 log = get_logger(__name__)
+RETRY_BUSY_S = 5  # Retry-After when every database connection is in use
 
 
 def problem(status: int, title: str, detail: str, type_: str = "about:blank", **extra: Any) -> JSONResponse:
@@ -36,11 +40,33 @@ def unexpected_error(request_id: str | None) -> JSONResponse:
     )
 
 
+def no_connection(exc: Exception) -> JSONResponse | None:
+    """The answer when no database connection came free in time (the control database's pool, or the run store's):
+    a 503 to retry, not a 500, for nothing is wrong with the request. None for any other error."""
+    if not isinstance(exc, NoConnection | PoolTimeout):
+        return None
+    log.warning("db.no_connection", error=str(exc)[:300])
+    resp = problem(
+        503,
+        "Unavailable",
+        f"the server is busy: no database connection came free in time; retry in {RETRY_BUSY_S} s",
+        "https://agentcanvas.dev/errors/unavailable",
+        retry_after=RETRY_BUSY_S,
+    )
+    resp.headers["Retry-After"] = str(RETRY_BUSY_S)
+    return resp
+
+
 def install_problem_handlers(app: FastAPI) -> None:
     @app.exception_handler(DomainError)
-    async def _domain(_: Request, exc: DomainError) -> JSONResponse:
-        extra = {k: v for k, v in exc.extra.items() if k != "challenge"}
-        resp = problem(exc.status, exc.title, exc.detail, exc.type_, **extra)
+    async def _domain(request: Request, exc: DomainError) -> JSONResponse:
+        locale = i18n.reader(request)
+        extra = {
+            k: [i18n.tell(x, locale) if isinstance(x, str) else x for x in v] if isinstance(v, list) else v
+            for k, v in exc.extra.items() if k != "challenge"
+        }  # fmt: skip
+        # a refusal that knows its message is told in the language of the page that asked (P6); others are English
+        resp = problem(exc.status, exc.title, i18n.tell(exc.detail, locale), exc.type_, **extra)
         if (challenge := exc.extra.get("challenge")) is not None:  # what a 401 asks for (WWW-Authenticate)
             resp.headers["WWW-Authenticate"] = challenge
         if (retry := exc.extra.get("retry_after")) is not None:
@@ -86,6 +112,21 @@ def install_problem_handlers(app: FastAPI) -> None:
             "reload and try again",
             "https://agentcanvas.dev/errors/conflict",
         )
+
+    @app.exception_handler(NoConnection)
+    @app.exception_handler(PoolTimeout)
+    async def _no_connection(_: Request, exc: Exception) -> JSONResponse:
+        answer = no_connection(exc)
+        assert answer is not None
+        return answer
+
+    @app.exception_handler(StatementError)
+    async def _statement(request: Request, exc: StatementError) -> JSONResponse:
+        # a column type refused a value (run content whose organisation's key cannot be had: db/sealed.py), which
+        # SQLAlchemy wraps: the domain error's own answer (503). Anything else wrapped is a bug: the 500 below.
+        if isinstance(exc.orig, DomainError):
+            return await _domain(request, exc.orig)
+        raise exc
 
     @app.exception_handler(OverflowError)
     async def _overflow(_: Request, exc: OverflowError) -> JSONResponse:

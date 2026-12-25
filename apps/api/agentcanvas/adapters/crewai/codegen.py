@@ -14,8 +14,9 @@ import keyword
 import re
 
 from agentcanvas import designs
+from agentcanvas.adapters.checked import python_only, require_valid
 from agentcanvas.adapters.langchain.codegen import doc_line, one_line
-from agentcanvas.adapters.openai_agents.codegen import _camel, _lit, _py, model_settings
+from agentcanvas.adapters.openai_agents.codegen import ACTION_STEPS, _camel, _lit, _py, action_call, model_settings
 from agentcanvas.ir.contract import output_names
 from agentcanvas.ir.models import Node, Workflow
 from agentcanvas.registry import default_registry
@@ -24,7 +25,7 @@ CREWAI_VERSION = "1.15.39"
 RUNTIME_IMPORT = "from agentcanvas.adapters.crewai import runtime as rt"
 STEP_TYPES = {
     "core.set", "core.router", "core.join", "core.approval", "core.human_input", "core.script", "core.llm",
-    "core.agent", "knowledge.search", "crewai.crew", "crewai.task", "core.decide",
+    "core.agent", "knowledge.search", "crewai.crew", "crewai.task", "core.decide", *ACTION_STEPS,
 }  # fmt: skip
 RESOURCE_TYPES = {"model.chat", "tool.python", "mw.model_call_limit"}
 PATH_STEPS = ("core.router", "core.decide")  # CrewAI `@router` methods: they return the path to follow
@@ -70,7 +71,9 @@ def class_name(wf: Workflow) -> str:
     return ("Flow" + base if base[0].isdigit() else base) + ("" if base.endswith("Flow") else "Flow")
 
 
-def generate(wf: Workflow) -> str:
+def generate(wf: Workflow, *, validated: bool = False) -> str:
+    if not validated:  # a workflow with errors is refused, not half-generated
+        require_valid(wf)
     names = _Names()
     fns = {n.id: names.take(n.name, method=True) for n in wf.nodes}
     helpers: list[str] = []
@@ -226,6 +229,7 @@ def _step(wf: Workflow, n: Node, fn: str, names: _Names) -> tuple[str, str, str]
         schema = f", schema={_py(c['response_schema'])}" if c.get("response_schema") else ""
         return "", f"return run.ask(prompt={_py(c['prompt'])}, output={_py(c['output'])}{schema})", ""
     if n.type == "core.script":
+        python_only(n, "CrewAI")
         return "", f"return await run.script({_py(c['import_path'])})", ""
     if n.type == "knowledge.search":
         kw = [f"output={_py(c.get('output', 'passages'))}"]
@@ -240,6 +244,8 @@ def _step(wf: Workflow, n: Node, fn: str, names: _Names) -> tuple[str, str, str]
         ), ""  # fmt: skip
     if n.type in ("crewai.crew", "crewai.task"):
         return _crew(wf, n, names)
+    if n.type in ACTION_STEPS:
+        return "", action_call(n, state=""), ""
     raise NotImplementedError(f"a CrewAI flow cannot run '{n.type}' blocks")
 
 
@@ -364,6 +370,7 @@ def _canvas(wf: Workflow, cls: str) -> str:
             "    },",
             f"    outputs={_py(wanted)},",
             f"    recursion_limit={wf.settings.recursion_limit},",
+            *(["    acts=True,"] if any(n.type in ACTION_STEPS for n in wf.nodes) else []),
             ")",
         ]
     )

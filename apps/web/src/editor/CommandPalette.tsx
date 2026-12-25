@@ -42,6 +42,17 @@ export function CommandPalette({ onRun, onCopilot }: { onRun: () => void; onCopi
       { id: "undo", label: "Undo", hint: "Ctrl/⌘+Z", run: st.undo },
       { id: "redo", label: "Redo", hint: "Ctrl/⌘+Shift+Z", run: st.redo },
       { id: "inbox", label: "Open inbox", hint: "navigate", run: () => navigate("/inbox") },
+      // Publish and what follows it, then checking answers, then what the steps that act need
+      { id: "publish", label: "Publish…", hint: "publish", run: () => useUi.getState().setPublish("api") },
+      { id: "triggers", label: "Start it from a webhook or a schedule", hint: "publish", run: () => useUi.getState().setPublish("triggers") },
+      { id: "notify", label: "Send results and failure alerts", hint: "publish", run: () => useUi.getState().setPublish("notify") },
+      ...(wf ? [
+        { id: "evaluate", label: "Evaluate this workflow (datasets, experiments)", hint: "navigate", run: () => navigate(`/workflows/${wf.id}/evaluation`) },
+        { id: "red-team", label: "Red team this workflow", hint: "navigate", run: () => navigate(`/workflows/${wf.id}/evaluation?tab=experiments&red_team=1`) },
+      ] : []),
+      { id: "connections", label: "Mailboxes and webhooks: mail server, web APIs, Slack, Teams", hint: "settings", run: () => navigate("/settings/action-connections") },
+      { id: "connectors", label: "Business apps: Gmail, Sheets, Drive, Jira, HubSpot, Slack, GitHub", hint: "settings", run: () => navigate("/settings/connectors") },
+      { id: "tables", label: "Open Tables (the rows steps write)", hint: "navigate", run: () => navigate("/tables") },
       { id: "reset-run", label: "Clear run overlay", hint: "action", run: () => useRun.getState().setThread(null) },
     ];
     if (selected && wf?.nodes.some((n) => n.id === selected)) {
@@ -83,7 +94,7 @@ export function CommandPalette({ onRun, onCopilot }: { onRun: () => void; onCopi
   return (
     <div className="palette-overlay" onMouseDown={close}>
       <div className="command-palette" role="dialog" aria-label="Command palette" onMouseDown={(e) => e.stopPropagation()}>
-        <input ref={input} value={q} placeholder={at ? "Add a widget here…" : "Type a command or widget…"}
+        <input ref={input} value={q} placeholder={at ? "Add a block here…" : "Type a command or block…"}
           aria-label="Search commands" role="combobox" aria-expanded aria-controls="palette-options"
           aria-activedescendant={shown[cursor] ? `palette-${shown[cursor].id}` : undefined}
           onChange={(e) => { setQ(e.target.value); setCursor(0); }}

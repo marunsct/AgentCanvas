@@ -45,5 +45,5 @@ body:
     id: logs
     attributes:
       label: Logs
-      description: The API's log around the error (`make docker-logs`). Remove keys and personal data first.
+      description: The API's log around the error (`make docker-logs`). Remove keys and personal data first. Or attach a support bundle (`make docker-support-bundle`), which holds neither.
       render: text

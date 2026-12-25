@@ -1,0 +1,190 @@
+{
+  "id": "stripe",
+  "title": "Stripe",
+  "description": "Find, read, create and update customers, list payments and invoices, and react to new customers and successful payments.",
+  "category": "Finance",
+  "icon": "credit-card",
+  "docs": "https://docs.stripe.com/api",
+  "auth": {
+    "type": "api_key",
+    "header": "Authorization",
+    "prefix": "Bearer ",
+    "help": "Create a restricted key in the Stripe Dashboard (Developers › API keys › Create restricted key) with only what the actions you use need: Customers write, PaymentIntents read, Invoices read, Events read and Balance read. Use a test-mode key (rk_test_...) while you build."
+  },
+  "base_url": "https://api.stripe.com/v1",
+  "allowed_hosts": ["api.stripe.com"],
+  "test": "get_balance",
+  "actions": [
+    {
+      "name": "get_balance",
+      "title": "Check the connection",
+      "description": "The account's balance (available and pending, per currency) and whether the key is a live or a test key.",
+      "effect": "read",
+      "request": {"method": "GET", "path": "/balance"},
+      "output": {"fields": ["available", "pending", "livemode"]}
+    },
+    {
+      "name": "list_customers",
+      "title": "List customers",
+      "description": "Customers, newest first; with email, only those with that address.",
+      "effect": "read",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "email": {"type": "string", "maxLength": 512},
+          "limit": {"type": "integer", "minimum": 1, "maximum": 100}
+        },
+        "additionalProperties": false
+      },
+      "request": {"method": "GET", "path": "/customers", "query": {"email": "{{ args.email }}", "limit": "{{ args.limit }}"}},
+      "items_path": "data",
+      "paginate": {"style": "cursor", "last_item_path": "id", "cursor_param": "starting_after", "more_path": "has_more", "max_pages": 5, "limit_arg": "limit"},
+      "output": {"fields": ["id", "email", "name", "phone", "description", "created", "metadata"]}
+    },
+    {
+      "name": "search_customers",
+      "title": "Search customers",
+      "description": "Customers matching a Stripe search query, e.g. name~\"Acme\" or email:\"ana@example.com\".",
+      "effect": "read",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {"type": "string", "minLength": 1, "maxLength": 1000},
+          "limit": {"type": "integer", "minimum": 1, "maximum": 100}
+        },
+        "required": ["query"],
+        "additionalProperties": false
+      },
+      "request": {"method": "GET", "path": "/customers/search", "query": {"query": "{{ args.query }}", "limit": "{{ args.limit }}"}},
+      "items_path": "data",
+      "paginate": {"style": "cursor", "cursor_path": "next_page", "cursor_param": "page", "more_path": "has_more", "max_pages": 5, "limit_arg": "limit"},
+      "output": {"fields": ["id", "email", "name", "phone", "description", "created", "metadata"]}
+    },
+    {
+      "name": "get_customer",
+      "title": "Read a customer",
+      "description": "One customer by id (cus_...).",
+      "effect": "read",
+      "input_schema": {
+        "type": "object",
+        "properties": {"customer": {"type": "string", "pattern": "^cus_[A-Za-z0-9]{1,100}$"}},
+        "required": ["customer"],
+        "additionalProperties": false
+      },
+      "request": {"method": "GET", "path": "/customers/{{ args.customer }}"},
+      "output": {"fields": ["id", "email", "name", "phone", "description", "created", "balance", "currency", "delinquent", "metadata"]}
+    },
+    {
+      "name": "create_customer",
+      "title": "Create a customer",
+      "description": "Create a customer with an e-mail address, a name, a phone number and a description.",
+      "effect": "write",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "email": {"type": "string", "maxLength": 512},
+          "name": {"type": "string", "maxLength": 256},
+          "phone": {"type": "string", "maxLength": 20},
+          "description": {"type": "string", "maxLength": 350}
+        },
+        "minProperties": 1,
+        "additionalProperties": false
+      },
+      "request": {"method": "POST", "path": "/customers", "body_type": "form", "body": {"email": "{{ args.email }}", "name": "{{ args.name }}", "phone": "{{ args.phone }}", "description": "{{ args.description }}"}},
+      "output": {"fields": ["id", "email", "name", "created"]}
+    },
+    {
+      "name": "update_customer",
+      "title": "Update a customer",
+      "description": "Change a customer's e-mail address, name, phone number or description.",
+      "effect": "write",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "customer": {"type": "string", "pattern": "^cus_[A-Za-z0-9]{1,100}$"},
+          "email": {"type": "string", "maxLength": 512},
+          "name": {"type": "string", "maxLength": 256},
+          "phone": {"type": "string", "maxLength": 20},
+          "description": {"type": "string", "maxLength": 350}
+        },
+        "required": ["customer"],
+        "minProperties": 2,
+        "additionalProperties": false
+      },
+      "request": {"method": "POST", "path": "/customers/{{ args.customer }}", "body_type": "form", "body": {"email": "{{ args.email }}", "name": "{{ args.name }}", "phone": "{{ args.phone }}", "description": "{{ args.description }}"}},
+      "output": {"fields": ["id", "email", "name", "phone", "description"]}
+    },
+    {
+      "name": "list_payments",
+      "title": "List payments",
+      "description": "Payments (PaymentIntents), newest first; with customer, only that customer's. Amounts are in the currency's smallest unit (cents).",
+      "effect": "read",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "customer": {"type": "string", "pattern": "^cus_[A-Za-z0-9]{1,100}$"},
+          "limit": {"type": "integer", "minimum": 1, "maximum": 100}
+        },
+        "additionalProperties": false
+      },
+      "request": {"method": "GET", "path": "/payment_intents", "query": {"customer": "{{ args.customer }}", "limit": "{{ args.limit }}"}},
+      "items_path": "data",
+      "paginate": {"style": "cursor", "last_item_path": "id", "cursor_param": "starting_after", "more_path": "has_more", "max_pages": 5, "limit_arg": "limit"},
+      "output": {"fields": ["id", "amount", "amount_received", "currency", "status", "customer", "description", "created"]}
+    },
+    {
+      "name": "list_invoices",
+      "title": "List invoices",
+      "description": "Invoices, newest first; with customer or status (draft, open, paid, uncollectible, void), only those.",
+      "effect": "read",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "customer": {"type": "string", "pattern": "^cus_[A-Za-z0-9]{1,100}$"},
+          "status": {"enum": ["draft", "open", "paid", "uncollectible", "void"]},
+          "limit": {"type": "integer", "minimum": 1, "maximum": 100}
+        },
+        "additionalProperties": false
+      },
+      "request": {"method": "GET", "path": "/invoices", "query": {"customer": "{{ args.customer }}", "status": "{{ args.status }}", "limit": "{{ args.limit }}"}},
+      "items_path": "data",
+      "paginate": {"style": "cursor", "last_item_path": "id", "cursor_param": "starting_after", "more_path": "has_more", "max_pages": 5, "limit_arg": "limit"},
+      "output": {"fields": ["id", "number", "customer", "customer_email", "status", "amount_due", "amount_paid", "currency", "due_date", "hosted_invoice_url", "created"]}
+    }
+  ],
+  "triggers": [
+    {
+      "name": "new_customer",
+      "title": "New customer",
+      "description": "A customer created in Stripe.",
+      "request": {"method": "GET", "path": "/customers", "query": {"created[gte]": "{{ cursor }}", "limit": 100}},
+      "items_path": "data",
+      "id_path": "id",
+      "cursor": {"field": "created", "param": "created[gte]"},
+      "paginate": {"style": "cursor", "last_item_path": "id", "cursor_param": "starting_after", "more_path": "has_more", "max_pages": 10},
+      "order": "newest_first",
+      "sample": {"id": "cus_Q1a2b3c4d5", "object": "customer", "email": "ana@example.com", "name": "Ana Lima", "phone": null, "description": null, "created": 1766566800, "metadata": {}}
+    },
+    {
+      "name": "new_payment",
+      "title": "Successful payment",
+      "description": "A payment that succeeded (the event payment_intent.succeeded; the payment is in data.object).",
+      "request": {"method": "GET", "path": "/events", "query": {"type": "payment_intent.succeeded", "created[gte]": "{{ cursor }}", "limit": 100}},
+      "items_path": "data",
+      "id_path": "id",
+      "cursor": {"field": "created", "param": "created[gte]"},
+      "paginate": {"style": "cursor", "last_item_path": "id", "cursor_param": "starting_after", "more_path": "has_more", "max_pages": 10},
+      "order": "newest_first",
+      "sample": {"id": "evt_1Q2w3e4r5t", "object": "event", "type": "payment_intent.succeeded", "created": 1766566800, "data": {"object": {"id": "pi_3Q1a2b3c", "object": "payment_intent", "amount": 4900, "amount_received": 4900, "currency": "eur", "customer": "cus_Q1a2b3c4d5", "description": "Annual plan", "status": "succeeded", "created": 1766566790}}}
+    }
+  ],
+  "lists": [
+    {"name": "find_customers", "title": "Customers", "description": "Customers, to pick one.", "effect": "read", "input_schema": {"type": "object", "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^\\r\\n]+$"}}, "additionalProperties": false}, "request": {"method": "GET", "path": "/customers/search", "query": {"query": "{% if args.text is defined and args.text | length > 2 %}name~\"{{ args.text | replace('\\\\', ' ') | replace('\"', ' ') | trim }}\" OR email~\"{{ args.text | replace('\\\\', ' ') | replace('\"', ' ') | trim }}\"{% else %}created>0{% endif %}", "limit": 50}}, "items_path": "data", "paginate": {"style": "cursor", "cursor_path": "next_page", "cursor_param": "page"}}
+  ],
+  "pickers": {
+    "customer": {"title": "a customer", "action": "find_customers", "value": "id", "label": "name", "detail": "email", "search": "text", "address": "/customers/(cus_[A-Za-z0-9]+)"}
+  },
+  "options_from": {
+    "customer": "customer"
+  }
+}

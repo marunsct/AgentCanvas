@@ -1,0 +1,72 @@
+// The service answers the AgentCanvas deployment API (offline: DEMO_MODE's scripted replies, paused runs as files).
+import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+
+process.env.API_KEYS = "test-key";
+process.env.DEMO_MODE = "true";
+process.env.RUNS_DIR = mkdtempSync(join(tmpdir(), "service-"));
+
+const { KIT, start } = await import("../src/server.ts");
+const BASE = `/v1/deployments/${KIT.slug}`;
+const AUTH = { authorization: "Bearer test-key", "content-type": "application/json" };
+const BODY = { input: KIT.example_input };
+const outside = KIT.hosts.some((h: any) => h.kind === "tool"); // the workflow calls outside tools: see make smoke
+for (const v of KIT.env) if (v.kind === "secret" || v.kind === "variable") process.env[v.name] ??= "test";
+
+let server: any;
+let url = "";
+before(async () => {
+  server = await start(0, "127.0.0.1");
+  url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+after(() => server.close());
+
+const post = (path: string, body: unknown, headers: Record<string, string> = AUTH) =>
+  fetch(url + path, { method: "POST", headers, body: JSON.stringify(body) });
+
+/** Answer approvals and questions with a yes, in the shape each pause expects. */
+function approve(interrupt: any): unknown {
+  if (interrupt.kind === "approval") return { approved: true };
+  if (interrupt.kind === "tool_approval") {
+    return { decisions: (interrupt.payload?.action_requests ?? []).map(() => ({ type: "approve" })) };
+  }
+  return "yes";
+}
+
+test("health and auth", async () => {
+  assert.equal((await (await fetch(`${url}/healthz`)).json()).ok, true);
+  assert.equal((await post(`${BASE}/runs/wait`, BODY, { "content-type": "application/json" })).status, 401);
+  assert.equal((await post(`${BASE}/runs/wait`, {}, { authorization: "Bearer nope" })).status, 401);
+});
+
+test("run, resume and feedback", { skip: outside }, async () => {
+  let r = await post(`${BASE}/runs/wait`, BODY);
+  assert.equal(r.status, 200);
+  let out = await r.json();
+  for (let i = 0; i < 5 && out.status === "interrupted" && out.interrupts.length; i++) {
+    const again = await post(`${BASE}/runs/wait`, { ...BODY, thread_id: out.thread_id });
+    assert.equal(again.status, 409); // a thread that waits for an answer takes no new run
+    const first = out.interrupts[0];
+    r = await post(`${BASE}/threads/${out.thread_id}/resume`, { value: approve(first), interrupt_id: first.id });
+    assert.equal(r.status, 200);
+    out = await r.json();
+  }
+  assert.ok(["success", "interrupted"].includes(out.status), JSON.stringify(out));
+  assert.equal((await post(`${BASE}/runs/${out.run_id}/feedback`, { rating: "up" })).status, 204);
+  assert.equal((await post(`${BASE}/runs/run_unknown/feedback`, { rating: "up" })).status, 404);
+  assert.equal((await post(`${BASE}/runs/wait`, { input: {}, thread_id: "th_nope" })).status, 404);
+  assert.equal((await post(`${BASE}/runs/wait`, { input: {}, thread_id: "../../etc" })).status, 422);
+  assert.equal((await post(`${BASE}/threads/th_nope/resume`, { value: "yes" })).status, 404);
+});
+
+test("run stream", { skip: outside }, async () => {
+  const r = await post(`${BASE}/runs/stream`, BODY);
+  assert.equal(r.status, 200);
+  const events = (await r.text()).split("\n").filter((l) => l.startsWith("data: ")).map((l) => JSON.parse(l.slice(6)));
+  assert.equal(events[0].type, "RUN_STARTED");
+  assert.equal(events.at(-1).type, "RUN_FINISHED", JSON.stringify(events.at(-1)));
+});

@@ -1,0 +1,166 @@
+{
+ "nodes": [
+  {
+   "id": "startAgentflow_0",
+   "type": "agentFlow",
+   "position": {
+    "x": 0,
+    "y": 0
+   },
+   "data": {
+    "id": "startAgentflow_0",
+    "name": "startAgentflow",
+    "label": "Start",
+    "inputs": {
+     "startInputType": "webhookTrigger",
+     "webhookMethod": "POST",
+     "webhookContentType": "application/json",
+     "webhookEnableAuth": true,
+     "webhookSecret": "PLAIN-WEBHOOK-KEY-1",
+     "startState": []
+    }
+   }
+  },
+  {
+   "id": "httpAgentflow_0",
+   "type": "agentFlow",
+   "position": {
+    "x": 200,
+    "y": 0
+   },
+   "data": {
+    "id": "httpAgentflow_0",
+    "name": "httpAgentflow",
+    "label": "Look up order",
+    "inputs": {
+     "method": "GET",
+     "url": "https://api.example.com/orders/{{ $webhook.body.order.id }}",
+     "headers": [
+      {
+       "key": "X-Api-Key",
+       "value": "PLAIN-HEADER-KEY-2"
+      },
+      {
+       "key": "Accept",
+       "value": "application/json"
+      }
+     ],
+     "queryParams": [
+      {
+       "key": "full",
+       "value": "1"
+      }
+     ],
+     "responseType": "json"
+    }
+   }
+  },
+  {
+   "id": "conditionAgentflow_0",
+   "type": "agentFlow",
+   "position": {
+    "x": 400,
+    "y": 0
+   },
+   "data": {
+    "id": "conditionAgentflow_0",
+    "name": "conditionAgentflow",
+    "label": "Paid?",
+    "inputs": {
+     "conditions": [
+      {
+       "type": "string",
+       "value1": "<p>{{ httpAgentflow_0.output.http.data.state }}</p>",
+       "operation": "equal",
+       "value2": "<p>paid</p>"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "httpAgentflow_1",
+   "type": "agentFlow",
+   "position": {
+    "x": 600,
+    "y": 0
+   },
+   "data": {
+    "id": "httpAgentflow_1",
+    "name": "httpAgentflow",
+    "label": "Ship it",
+    "inputs": {
+     "method": "POST",
+     "url": "https://api.example.com/shipments",
+     "bodyType": "json",
+     "body": "{\"order\": \"{{ $webhook.body.order.id }}\", \"to\": {{ httpAgentflow_0.output.http.data.address }}}"
+    }
+   }
+  },
+  {
+   "id": "toolAgentflow_0",
+   "type": "agentFlow",
+   "position": {
+    "x": 800,
+    "y": 0
+   },
+   "data": {
+    "id": "toolAgentflow_0",
+    "name": "toolAgentflow",
+    "label": "Tell the customer",
+    "inputs": {
+     "toolAgentflowSelectedTool": "gmail",
+     "toolAgentflowSelectedToolConfig": {
+      "FLOWISE_CREDENTIAL_ID": "0a1b2c3d",
+      "gmailType": "messages",
+      "messageActions": "[\"sendMessage\"]"
+     },
+     "toolInputArgs": [
+      {
+       "inputArgName": "to",
+       "inputArgValue": "{{ $webhook.body.email }}"
+      },
+      {
+       "inputArgName": "subject",
+       "inputArgValue": "Your order"
+      },
+      {
+       "inputArgName": "body",
+       "inputArgValue": "It is on its way: {{ httpAgentflow_1.output.http.data.id }}"
+      }
+     ]
+    }
+   }
+  }
+ ],
+ "edges": [
+  {
+   "source": "startAgentflow_0",
+   "sourceHandle": "startAgentflow_0-output-0",
+   "target": "httpAgentflow_0",
+   "targetHandle": "httpAgentflow_0",
+   "id": "startAgentflow_0-httpAgentflow_0"
+  },
+  {
+   "source": "httpAgentflow_0",
+   "sourceHandle": "httpAgentflow_0-output-0",
+   "target": "conditionAgentflow_0",
+   "targetHandle": "conditionAgentflow_0",
+   "id": "httpAgentflow_0-conditionAgentflow_0"
+  },
+  {
+   "source": "conditionAgentflow_0",
+   "sourceHandle": "conditionAgentflow_0-output-0",
+   "target": "httpAgentflow_1",
+   "targetHandle": "httpAgentflow_1",
+   "id": "conditionAgentflow_0-httpAgentflow_1"
+  },
+  {
+   "source": "httpAgentflow_1",
+   "sourceHandle": "httpAgentflow_1-output-0",
+   "target": "toolAgentflow_0",
+   "targetHandle": "toolAgentflow_0",
+   "id": "httpAgentflow_1-toolAgentflow_0"
+  }
+ ]
+}

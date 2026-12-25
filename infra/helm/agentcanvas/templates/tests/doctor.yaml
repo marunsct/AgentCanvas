@@ -1,0 +1,70 @@
+{{- /* `helm test <release>`: the preflight (python -m agentcanvas.doctor) in a pod with the API's image, settings and
+Secret. It checks the settings (refused combinations, misspelt AGENTCANVAS_* names), the database (reachable,
+migrated), the workspaces volume (writable), the sandbox service and its token, the egress proxy, the identity
+provider and the mail server, and fails the test when any check fails. It changes nothing. */}}
+{{- if .Values.tests.doctor.enabled }}
+{{- $name := include "agentcanvas.fullname" . }}
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ $name }}-doctor
+  labels:
+    {{- include "agentcanvas.labels" . | nindent 4 }}
+    app.kubernetes.io/component: doctor   # the sandbox's and egress proxy's NetworkPolicies let it in, as the API
+    {{- with include "agentcanvas.identityLabels" . }}{{ . | nindent 4 }}{{- end }}
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  enableServiceLinks: false   # no <SERVICE>_PORT variables (see api.yaml): the doctor would report them as misspelt
+  {{- with .Values.imagePullSecrets }}
+  imagePullSecrets: {{ toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with include "agentcanvas.apiServiceAccount" . }}
+  serviceAccountName: {{ . }}   # the API's cloud identity, for the same KMS and model access
+  {{- end }}
+  securityContext:
+    {{- include "agentcanvas.podSecurity" . | nindent 4 }}
+    fsGroup: 10001
+    fsGroupChangePolicy: OnRootMismatch
+  containers:
+    - name: doctor
+      image: {{ include "agentcanvas.image" (dict "root" . "component" "api") }}
+      imagePullPolicy: {{ .Values.image.api.pullPolicy }}
+      command: ["python", "-m", "agentcanvas.doctor"]
+      env:
+        {{- include "agentcanvas.apiEnv" . | nindent 8 }}
+        {{- include "agentcanvas.roleEnv" (dict "root" . "role" "api") | nindent 8 }}
+        {{- include "agentcanvas.versionCodeEnv" . | nindent 8 }}
+      envFrom:
+        - secretRef:
+            name: {{ include "agentcanvas.secret" . }}
+      resources:
+        requests: { cpu: 100m, memory: 256Mi }
+        limits: { memory: 1Gi }
+      securityContext:
+        {{- include "agentcanvas.containerSecurity" . | nindent 8 }}
+        readOnlyRootFilesystem: true
+      volumeMounts:
+        - { name: workspaces, mountPath: /data/workspaces }
+        - { name: versions, mountPath: /data/versions }
+        - { name: tmp, mountPath: /tmp }
+        - { name: home, mountPath: /home/app }
+  volumes:
+    - name: tmp
+      emptyDir: { sizeLimit: 64Mi }
+    - name: home
+      emptyDir: { sizeLimit: 64Mi }
+    - name: workspaces
+      {{- include "agentcanvas.workspacesVolume" . | nindent 6 }}
+    - name: versions
+      {{- include "agentcanvas.versionCodeVolume" . | nindent 6 }}
+  {{- with .Values.api.nodeSelector }}
+  nodeSelector: {{ toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with .Values.api.tolerations }}
+  tolerations: {{ toYaml . | nindent 4 }}
+  {{- end }}
+{{- end }}

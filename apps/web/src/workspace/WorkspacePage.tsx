@@ -10,6 +10,7 @@ import { PROJECT_ID } from "../api/queries";
 import { CodeEditor, type EditorApi, type LintItem } from "./CodeEditor";
 import { CodeHelp } from "./CodeHelp";
 import { FileTree } from "./FileTree";
+import { LIBRARY_DIR, LibraryPanel, PublishToLibrary, publishable } from "./LibraryPanel";
 import { KIND_LABEL, starter } from "./starters";
 import { QueryStatus } from "../ui/QueryStatus";
 import type { FileOut, FileContent, FilesOut, SavedFile } from "../api/generated";
@@ -179,6 +180,8 @@ export function WorkspacePage() {
   };
   const newFile = async (path: string) => { if (await leave()) create.mutate({ path, content: starter(path) }); };
   const prefix = folder ? `${folder}/` : "";
+  // the organisation library's pinned copy (DEV-9b): read here, changed only by pinning another version
+  const readOnly = Boolean(selected?.startsWith(LIBRARY_DIR));
 
   return (
     <div className="page workspace-page">
@@ -207,6 +210,7 @@ export function WorkspacePage() {
             </>
           )}
           <FileTree label={folder ? "shared files" : "workspace files"} files={shared} selected={selected} onOpen={(path) => void open(path)} />
+          <LibraryPanel />
           <p className="muted small secrets-moved">API keys and passwords for this code are under <Link to="/settings/secrets" data-testid="secrets-link">Settings › Secrets</Link>.
             What it may reach is the sandbox policy: <Link to="/settings/sandbox">Settings › Sandbox</Link>, or
             {" "}<button type="button" className="link" onClick={() => void openPolicy()} aria-label="sandbox.json: open the sandbox policy as a file">sandbox.json</button> as a file.</p>
@@ -217,13 +221,24 @@ export function WorkspacePage() {
             <>
               <div className="row gap">
                 <code>{selected}</code>{dirty && <span className="badge warn">unsaved</span>}
+                {readOnly && <span className="badge" data-testid="library-read-only">organisation library · read-only</span>}
                 <span className="spacer" />
-                <button type="button" className="primary" onClick={doSave} disabled={!dirty || save.isPending}>Save</button>
-                <button type="button" onClick={() => void askMove()} disabled={move.isPending}>Rename / move…</button>
-                <button type="button" className="danger" onClick={async () => { if (await confirmDialog({ title: `Delete ${selected}?`, confirm: "Delete", danger: true })) remove.mutate(selected); }}>
-                  Delete
-                </button>
+                {!readOnly && publishable(selected) && <PublishToLibrary path={selected} />}
+                {!readOnly && (
+                  <>
+                    <button type="button" className="primary" onClick={doSave} disabled={!dirty || save.isPending}>Save</button>
+                    <button type="button" onClick={() => void askMove()} disabled={move.isPending}>Rename / move…</button>
+                    <button type="button" className="danger" onClick={async () => { if (await confirmDialog({ title: `Delete ${selected}?`, confirm: "Delete", danger: true })) remove.mutate(selected); }}>
+                      Delete
+                    </button>
+                  </>
+                )}
               </div>
+              {readOnly && (
+                <p className="muted small" data-testid="library-note">This file is the organisation library&apos;s, in the version this
+                  project pins. It changes when another version is pinned (Organisation library, on the left). To change the code,
+                  copy it into your own folders and publish a new version from there.</p>
+              )}
               {stale && (
                 <div className="callout warn row gap wrap" role="alert" data-testid="file-changed">
                   <span>{selected} was changed elsewhere since you opened it.</span>
@@ -248,7 +263,8 @@ export function WorkspacePage() {
             <p className="muted">Pick a file, or start one with the buttons on the left.{" "}
               {folder ? <>This workflow's own code goes in <code>{folder}/</code>; code in the shared folders is used by every workflow.{" "}</> : null}
               Scripts go in <code>scripts/</code>, tools in <code>tools/</code>, custom blocks in{" "}
-              <code>nodes/</code> and event handlers in <code>events/</code>.</p>
+              <code>nodes/</code> and event handlers in <code>events/</code>. Your organisation&apos;s shared library, in the
+              version this project pins, is in <code>{LIBRARY_DIR}</code>.</p>
           )}
         </section>
       </div>

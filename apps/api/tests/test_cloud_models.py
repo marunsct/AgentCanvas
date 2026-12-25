@@ -10,7 +10,13 @@ import httpx
 import pytest
 
 from agentcanvas import cloudmodels
-from agentcanvas.adapters.langchain.nodes import Resources, chat_model_args, public_only_args
+from agentcanvas.adapters.langchain.nodes import (
+    PROVIDER_KEYS,
+    Resources,
+    chat_model_args,
+    knowledge_embedder,
+    public_only_args,
+)
 from agentcanvas.ir.models import Workflow
 from agentcanvas.registry import default_registry
 from agentcanvas.runtime.runner import price
@@ -234,6 +240,51 @@ def test_the_hosted_edition_never_lends_the_servers_cloud_identity(monkeypatch):
     assert public_only_args(init_id, args, "model") is args
 
 
+@pytest.mark.parametrize("model", ["bedrock:anthropic.claude-x", "anthropic_bedrock:claude-x"])
+def test_the_hosted_edition_lends_langchains_own_bedrock_ids_no_identity_either(model):
+    """H1: `bedrock:` and `anthropic_bedrock:` passed unchanged, and boto3 signed their calls with the operator's
+    AWS identity. They need the block's own keys, and no profile or address of its own."""
+    keys = {"aws_access_key_id": "A", "aws_secret_access_key": "s"}
+    for args in ({}, {"region_name": "eu-west-1"}, {"aws_access_key_id": "AKIAEXAMPLE"},
+                 {**keys, "credentials_profile_name": "prod"}, {**keys, "endpoint_url": "http://10.0.0.1"},
+                 {**keys, "region_name": "x.evil.example/"}):  # fmt: skip
+        with pytest.raises(ValueError, match="use the project's own credentials"):
+            public_only_args(model, dict(args), "model")
+    own = {"aws_access_key_id": "A", "aws_secret_access_key": "s", "region_name": "eu-west-1"}
+    assert public_only_args(model, dict(own), "embedding model") == own
+
+
+@pytest.mark.parametrize("model", ["huggingface:meta-llama/Llama-3", "cohere:command-r", "fireworks:x", "nope:x"])
+def test_the_hosted_edition_takes_only_the_listed_providers(model):
+    """H1: any provider LangChain knows passed (Hugging Face downloads and runs the model on the server)."""
+    with pytest.raises(ValueError, match=f"the provider '{model.partition(':')[0]}' is not available in the hosted"):
+        public_only_args(model, {}, "model")
+    res = Resources(secrets={})
+    res.public_only = True  # a block's model and its embedder go through the same check
+    with pytest.raises(ValueError, match="not available in the hosted edition"):
+        res.model("m", {"model": model})
+    with pytest.raises(ValueError, match="not available in the hosted edition"):
+        knowledge_embedder({"model": model}, {}, public_only=True)
+
+
+def test_the_hosted_edition_still_takes_every_listed_provider():
+    for provider in default_registry().providers():
+        if provider.id in ("ollama", *cloudmodels.CLOUD):  # refused or checked above, for their own reasons
+            continue
+        args = {"api_key": "k", "base_url": "https://models.example/v1"} if provider.id == "openai_compatible" else {}
+        keys = {key: "k" for key in PROVIDER_KEYS.values()}  # a run without its provider's key stops before this
+        init_id, args = chat_model_args(f"{provider.id}:m", args, keys)
+        public_only_args(init_id, args, "model")
+
+
+def test_a_block_cannot_hand_vertex_ai_a_credentials_value_of_its_own():
+    """Only a credentials object made from the project's key counts as the project's own; a path or a dict that a
+    block's config wrote would not stop the SDK from falling back to the server's identity."""
+    for creds in ("/var/run/secrets/key.json", {"type": "service_account"}):
+        with pytest.raises(ValueError, match="use the project's own credentials"):
+            public_only_args("google_genai:g", {"vertexai": True, "credentials": creds}, "model")
+
+
 # ------------------------------------------------------------------ the server's identity ----
 def test_the_servers_identity_is_seen_without_a_network_call(tmp_path):
     root = tmp_path / "root"
@@ -287,7 +338,7 @@ def test_the_api_image_installs_the_cloud_model_providers_from_the_lock():
 
 # ------------------------------------------------------------------ exports ----
 def test_an_export_builds_cloud_models_the_same_way_and_allows_their_regions_address(triage, monkeypatch):
-    from agentcanvas.adapters.langchain import deploykit
+    from agentcanvas.adapters import deploykit
     from agentcanvas.adapters.langchain.packager import RUNTIME_FILES, dependencies
 
     monkeypatch.setenv("AWS_REGION", "us-west-2")  # the exporting server's default is not the export's
@@ -384,7 +435,7 @@ async def test_the_editor_says_when_a_cloud_model_has_no_credentials(api_client,
 
     async def w028() -> list[str]:
         found = (await api_client.post(f"/v1/workflows/{wf['id']}/validate")).json()
-        return [d["message"] for d in found if d["code"] == "W028"]
+        return [d["message"] for d in found if d["code"] == "W030"]
 
     (message,) = await w028()
     assert "found no AWS Bedrock credentials: add the project secret(s) AWS_ACCESS_KEY_ID" in message

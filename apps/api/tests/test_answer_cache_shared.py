@@ -21,6 +21,8 @@ def counting(monkeypatch) -> Counting:
     """Every provider model is one counting stand-in, so calls add up across API instances."""
     model = Counting()
     monkeypatch.setattr(nodes, "init_chat_model", lambda *a, **kw: model)
+    for key in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY"):  # their keys are set: the model is faked
+        monkeypatch.setenv(key, "sk-test")
     return model
 
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Local CI: the same gates as .github/workflows/ci.yml, on this machine. `make ci` (default stages) or
-# `scripts/ci-local.sh <stage>...`. Stages: fast api-envs api mastra-types docs audit helm frameworks export images e2e.
+# `scripts/ci-local.sh <stage>...`. Stages: fast api-envs api mastra-types docs audit helm slo terraform release frameworks export images e2e.
 # Group names: default, full. The `api` stage runs the suite on Postgres (a throwaway container) when Docker is there,
 # as the GitHub workflow did; without Docker it falls back to SQLite and says so.
 set -uo pipefail
@@ -70,8 +70,11 @@ s_api() {
     partial "SQLite only, no Postgres"
   fi
   ( cd apps/api && uv sync --frozen && uv run python scripts/export_ir_schema.py \
-      && git diff --exit-code ../../packages/ir-schema agentcanvas/copilot/knowledge/user-guide \
-      && uv run python scripts/smoke_mcp_gallery.py && uv run python scripts/check_part_envs.py && uv run pytest -q )
+      && git diff --exit-code ../../packages/ir-schema agentcanvas/copilot/knowledge/user-guide ../../docs/user-guide/api-reference \
+      && uv run python scripts/smoke_mcp_gallery.py && uv run python scripts/check_part_envs.py \
+      && uv run pytest -q -n "${API_TEST_WORKERS:-4}" --durations=25 )   # a Postgres database per worker (tests/worker_db.py)
+  # as ci.yml api-app-role: the database tests again, as the role a deployment connects with
+  if [ -n "$url" ]; then scripts/test-app-role.sh -n "${API_TEST_WORKERS:-4}"; fi
 }
 s_frameworks() {   # real agents from each framework, wrapped and drawn on the canvas, against fake models (ci.yml `frameworks`)
   local spec check with
@@ -157,10 +160,10 @@ JSON
 }
 s_docs() { uvx --from mkdocs==1.6.1 --with mkdocs-material==9.8.1 mkdocs build --strict -d "$(mktemp -d)"; }  # pins as ci.yml
 s_audit() { scripts/audit-deps.sh; }   # the API, every framework environment, Mastra and the web app
-s_helm() {
-  helm_run lint infra/helm/agentcanvas -f infra/helm/agentcanvas/ci/test-values.yaml --strict || return 1
-  helm_run template agentcanvas infra/helm/agentcanvas -f infra/helm/agentcanvas/ci/test-values.yaml | kubeconform_run
-}
+s_helm() { scripts/helm-check.sh; }
+s_slo() { scripts/slo-check.sh; }   # as ci.yml images: promtool check rules, and the SLO rules' unit tests
+s_terraform() { scripts/terraform-check.sh; }   # as ci.yml terraform: fmt, validate, tflint, tests with mocked providers
+s_release() { scripts/ci-release.sh; }   # as ci.yml release-dry-run   # as ci.yml: the default install and every ci/<feature>-values.yaml
 s_images() {   # build and scan both images, probe the production and local compose stacks (own projects and ports)
   scripts/ci-images.sh
 }
@@ -175,12 +178,15 @@ run() {
     docs) if need uvx; then stage docs s_docs; else skip docs "uvx missing"; fi ;;
     audit) if need uvx && need npm; then stage audit s_audit; else skip audit "uvx or npm missing"; fi ;;
     helm) if have_helm; then stage helm s_helm; else skip helm "helm and docker missing"; fi ;;
+    slo) if need promtool || need docker; then stage slo s_slo; else skip slo "promtool and docker missing"; fi ;;
+    terraform) if need terraform || need docker; then stage terraform s_terraform; else skip terraform "terraform and docker missing"; fi ;;
+    release) if have_helm; then stage release s_release; else skip release "helm and docker missing"; fi ;;
     frameworks) stage frameworks s_frameworks ;;
     export) stage export s_export ;;
     images) if need docker; then stage images s_images; else skip images "docker missing"; fi ;;
     e2e) stage e2e s_e2e ;;
-    default) for s in fast docs audit helm; do run "$s"; done ;;
-    full) for s in api-envs api mastra-types fast docs audit helm frameworks export images e2e; do run "$s"; done ;;
+    default) for s in fast docs audit helm slo terraform release; do run "$s"; done ;;
+    full) for s in api-envs api mastra-types fast docs audit helm slo terraform release frameworks export images e2e; do run "$s"; done ;;
     *) echo "unknown stage: $1" >&2; exit 2 ;;
   esac
 }

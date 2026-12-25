@@ -104,3 +104,23 @@ async def test_the_operator_can_switch_every_list_off(app, api_client):
     async with outsider(app) as far:
         assert (await far.get("/v1/projects")).status_code == 200
     assert (await api_client.get("/v1/projects")).status_code == 403
+
+
+async def test_the_export_link_and_the_agent_cards_follow_the_list(app, api_client):
+    """L5: the organisation's export download and its deployments' A2A and MCP cards skipped the list. A refused
+    download leaves the link unused, for a download from an allowed network."""
+    from test_org_export import built
+
+    wf = await make_greeter(api_client)
+    dep = (await api_client.post(f"/v1/workflows/{wf}/publish", json={})).json()["deployment"]["id"]
+    done = await built(app, api_client)
+    link = (await api_client.post(f"/v1/org/export/{done['id']}/link")).json()["path"]
+    assert (await allow(api_client, INSIDE)).status_code == 200
+    cards = [f"/v1/deployments/{dep}/a2a/.well-known/agent-card.json", f"/v1/deployments/{dep}/mcp/server-card"]
+    async with outsider(app) as far:
+        assert (await far.get(link)).status_code == 403
+        for card in cards:
+            assert (await far.get(card)).status_code == 403, card
+    assert (await api_client.get(link)).status_code == 200
+    for card in cards:
+        assert (await api_client.get(card)).status_code == 200, card

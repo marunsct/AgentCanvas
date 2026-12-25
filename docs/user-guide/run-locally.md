@@ -20,9 +20,13 @@ make docker-up        # or: docker compose -f infra/compose.local.yml up -d --bu
 ```
 
 This one command starts everything the app needs, each in its own container: **Postgres 16 with pgvector** (your
-workflows, runs and keys, kept in a Docker volume), the **API** (it applies the database migrations itself on start)
-and the **web app**. Nothing else needs installing or running: no Python, Node or separate database. Redis is not
-used.
+workflows, runs and keys, kept in a Docker volume), the **API** (it applies the database migrations itself on start,
+after `predump`, a one-off container, has saved a copy of the database), two **sandbox** containers that run
+workspace code away from the API (no keys, no database access, a read-only disk, at most 2 GB of memory each), the
+**egress** proxy, their only way out to the hosts a project allows (256 MB), and the **web app**. Nothing else needs
+installing or running: no Python, Node or separate database. Redis is not used. `docker compose -f
+infra/compose.local.yml ps` lists them; `SANDBOX_REPLICAS` in `infra/.env.local` changes the number of sandboxes (each
+runs one call at a time).
 
 The first build takes a few minutes. Then open <http://localhost:7777>: Home shows **Set up your model**.
 
@@ -37,6 +41,8 @@ make docker-up                                 # every framework (the default)
 make docker-up FRAMEWORKS="crewai mastra"      # only these, next to LangGraph and the OpenAI Agents SDK
 make docker-up FRAMEWORKS=none                 # LangGraph and the OpenAI Agents SDK only
 ```
+
+To keep a choice, put it in `infra/.env.local` (`FRAMEWORKS=crewai,mastra`); one given on the command line wins.
 
 An image built before this default (v0.26.2 and earlier) has none of them: run `make docker-up` again to rebuild it.
 
@@ -57,9 +63,13 @@ Models on your own computer are reached from inside Docker through `host.docker.
 
 | Command | Does |
 |---|---|
-| `make docker-up` | build and start (again) |
+| `make docker-up` | build and start (again); it prints the address the web app answers on |
 | `make docker-logs` | follow the logs |
+| `make docker-doctor` | check what the app's settings name: database, sandbox, egress proxy, your models |
+| `make docker-support-bundle` | one archive to send with a request for help ([what is in it](operations.md#support-bundle)) |
 | `make docker-down` | stop; your workflows and keys stay in Docker volumes |
+| `make backup` / `make restore DUMP=backups/<file>.dump` | back up into `backups/` / put a backup back (it replaces the data) |
+| `make docker-dumps` | copy the dumps taken before each start's migrations into `backups/` |
 | `docker compose -f infra/compose.local.yml down -v` | stop and delete all data |
 
 Optional settings (another port with `WEB_PORT`, server-wide provider keys) go in `infra/.env.local`: copy
@@ -70,10 +80,11 @@ the local admin): don't expose it to other people. For a shared server follow [D
 ## From source
 
 !!! tip "Verified"
-    The from-source steps were run on a clean checkout on 2026-10-06 (`make setup`, `make dev-fake`, `make dev-web`,
-    the smoke test in step 6, a publish + API call, the first-run model screen); the screens have changed since (the
-    app shell, Settings, the workflow list), so the pictures here are older than the app. The Docker stack is started and
-    checked (first-run setup included) by the full local CI, `make ci-full`; the default `make ci` leaves it out.
+    The from-source steps were last run by hand on a clean checkout on 2026-10-06 (`make setup`, `make dev-fake`,
+    `make dev-web`, the smoke test in step 6, a publish + API call, the first-run model screen). The pictures were
+    retaken from the app on 2026-10-30 (`make screenshots`); screens changed after that may look different. The Docker
+    stack is started and checked (first-run setup included) on every pull request by the GitHub workflow's `images`
+    job, and locally by `make ci-full`; the default `make ci` leaves it out.
 
 ### At a glance
 
@@ -182,8 +193,9 @@ make dev-web
 Same as `cd apps/web && pnpm dev`. Open <http://localhost:5173>. The web dev server forwards `/api/*` to the API on
 port 8000, so no extra configuration is needed.
 
-You land on **Home**: your workflows (five to a page, with search and a *Changed* filter), a *Start the guided
-build* button, a *New workflow* box and the template gallery (search, category and level). Your initial at the right of the top bar opens a menu that says you are an admin.
+You land on **Home**: a *What do you want to build?* box for the Copilot, a *Start the guided build* button, the
+template gallery (search, category and level) and your workflows (25 to a page, with search, a *Changed* filter and
+whether each is live). Your initial at the right of the top bar opens a menu that says you are an admin.
 
 ![Home page](img/home.png)
 

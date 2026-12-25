@@ -6,12 +6,13 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Response
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas.api import idempotency, paging
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.api.v1.online import ScoreOut, score_out
 from agentcanvas.db.models import (
@@ -24,12 +25,14 @@ from agentcanvas.db.models import (
     Thread,
     WorkflowRow,
 )
+from agentcanvas.db.repositories import RECORDED_RUN
 from agentcanvas.errors import Conflict, InvalidInput, NotFound
 from agentcanvas.ids import new_id
-from agentcanvas.services import annotation, gates
+from agentcanvas.services import annotation, gates, run_archive
 from agentcanvas.services.datasets import DatasetService, Example
 
 router = APIRouter(tags=["annotation queues"])
+KEYED = [Depends(idempotency.for_user)]  # they add something, and answer 200
 
 
 class Criterion(BaseModel):
@@ -183,12 +186,15 @@ async def _out(s: AsyncSession, q: AnnotationQueue, progress: Progress, with_agr
 
 
 @router.get("/workflows/{wf_id}/annotation-queues", response_model=list[QueueOut])
-async def list_queues(wf_id: str, s: AsyncSession = Depends(get_session)) -> list[QueueOut]:
+async def list_queues(
+    wf_id: str, s: AsyncSession = Depends(get_session), pages: paging.Pager = paging.pager()
+) -> list[QueueOut]:
     queues = (
         await s.scalars(
             select(AnnotationQueue).where(AnnotationQueue.workflow_id == wf_id).order_by(AnnotationQueue.name)
         )
     ).all()
+    queues = pages.window(queues, lambda q: q.id)
     progress = await _progress(s, [q.id for q in queues])
     return [await _out(s, q, progress[q.id]) for q in queues]
 
@@ -256,17 +262,18 @@ def _item_out(i: AnnotationItem, reviewers: list[str], me: str) -> ItemOut:
 async def list_items(
     aq_id: str,
     status: Literal["pending", "done", "all"] = "pending",
-    limit: int = Query(default=100, ge=1, le=500),
     s: AsyncSession = Depends(get_session),
     user: CurrentUser = Depends(current_user),
+    pages: paging.Pager = paging.pager(100),
 ) -> list[ItemOut]:
     """Oldest first, so reviewers work through the queue in order."""
     await _queue(s, aq_id)
-    q = select(AnnotationItem).where(AnnotationItem.queue_id == aq_id)
+    q = every = select(AnnotationItem).where(AnnotationItem.queue_id == aq_id)
     if status != "all":
         q = q.where(AnnotationItem.status == status)
-    items = (await s.scalars(q.order_by(AnnotationItem.created_at, AnnotationItem.id).limit(limit))).all()
-    return await _items_out(s, items, user.id)
+    # an item judged since the last page is still a place in the queue: `known` is the queue whatever the status
+    rows = await pages.read(s, q, AnnotationItem.id, AnnotationItem.created_at, known=every)
+    return await _items_out(s, [r[0] for r in rows], user.id)
 
 
 async def _items_out(s: AsyncSession, items: Sequence[AnnotationItem], me: str) -> list[ItemOut]:
@@ -280,7 +287,9 @@ async def _items_out(s: AsyncSession, items: Sequence[AnnotationItem], me: str) 
     return [_item_out(i, reviewers.get(i.id, []), me) for i in items]
 
 
-@router.post("/annotation-queues/{aq_id}/items", response_model=list[ItemOut])
+@router.post(
+    "/annotation-queues/{aq_id}/items", response_model=list[ItemOut], dependencies=[Depends(idempotency.for_user)]
+)
 async def add_items(
     aq_id: str, body: ItemsIn, s: AsyncSession = Depends(get_session), user: CurrentUser = Depends(current_user)
 ) -> list[ItemOut]:
@@ -301,7 +310,7 @@ async def add_items(
 
 
 async def _detail(s: AsyncSession, item: AnnotationItem, me: str) -> ItemDetail:
-    run = await s.get(Run, item.run_id)
+    run = await run_archive.get_run(s, item.run_id, RECORDED_RUN)
     notes = (
         await s.scalars(select(Annotation).where(Annotation.item_id == item.id).order_by(Annotation.created_at))
     ).all()
@@ -344,7 +353,7 @@ async def annotate(
         if ds is None or ds.workflow_id != queue.workflow_id:
             raise NotFound(f"dataset '{body.add_to_dataset.dataset_id}' not found")
         await gates.guard(s, user.role, dataset_id=ds.id)
-        run = await s.get(Run, item.run_id)
+        run = await run_archive.get_run(s, item.run_id, RECORDED_RUN)
         if run is None or not run.recording or "input" not in run.recording:
             raise InvalidInput("this run has no recorded input to turn into an example")
         meta = {"run_id": item.run_id, "annotation_queue": queue.name, "reviewer": user.id}

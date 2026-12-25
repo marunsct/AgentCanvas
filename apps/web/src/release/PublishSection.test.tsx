@@ -4,12 +4,21 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, expect, it, vi } from "vitest";
 
 const posts: string[] = [];
+let triggers: { id: string; kind: string; deployment_id: string | null }[] = [];
+const patches: [string, unknown][] = [];
+let held = true; // the environment's rule holds a publish for approval
 vi.mock("../api/client", () => ({
   API_BASE: "/api/v1",
   ApiError: class extends Error {},
-  apiFetch: vi.fn(async (path: string, init?: { method?: string }) => {
+  apiFetch: vi.fn(async (path: string, init?: { method?: string; json?: unknown }) => {
+    if (init?.method === "PATCH") { patches.push([path, init.json]); return {}; }
+    if (path.endsWith("/triggers")) return triggers;
     if (init?.method === "POST") {
       posts.push(path);
+      if (path.endsWith("/publish") && !held) {
+        return { deployment: { id: "d1", environment: "prod", semver: "1.1.0", active: true }, api_key: "ac_live_key", checklist: [] };
+      }
+      if (path.endsWith("/publish")) return { request: { semver: "1.1.0", required_approvals: 1, environment: "prod" }, checklist: [{ name: "tests", ok: true, detail: "1/1 test case(s) pass" }] };
       return { callback_secret: "whsec_shown_once" };
     }
     if (path.endsWith("/deployments")) return [{ id: "d1", environment: "prod", semver: "1.0.0", active: true, key_prefix: "ac_x" }];
@@ -19,14 +28,24 @@ vi.mock("../api/client", () => ({
 }));
 vi.mock("../api/session", () => ({ can: () => true, canOrg: () => true, useCan: () => true, useCanOrg: () => true, ME: { role: "builder" } }));
 vi.mock("./ConnectSection", () => ({ ConnectSection: () => null }));
-vi.mock("./ShareSection", () => ({ ShareSection: () => null }));
 vi.mock("./DeploymentOAuth", () => ({ DeploymentOAuth: () => null }));
 vi.mock("./SystemRecordSection", () => ({ SystemRecordSection: () => null }));
+vi.mock("./EnvironmentLadder", () => ({ EnvironmentLadder: () => null }));
+vi.mock("./RolloutSection", () => ({ RolloutSection: () => null }));
+vi.mock("./ApprovalSection", async (orig) => ({ ...(await orig<object>()), ApprovalSection: () => null }));
+const wf = {
+  id: "wf_1", name: "w", nodes: [], edges: [], resources: [],
+  state: { channels: [{ name: "question", io: "in", type: { type: "string" } }] },
+  metadata: { sample_input: { question: "What's a graph?" } },
+};
+vi.mock("../editor/store", () => ({ useEditor: { getState: () => ({ flush: async () => undefined, wf }) } }));
 const answer = vi.fn(async () => true);
 vi.mock("../ui/dialog", () => ({ confirmDialog: (...a: unknown[]) => answer(...(a as [])), promptDialog: vi.fn() }));
 
-const { PublishSection } = await import("./PublishSection");
-afterEach(cleanup);
+const { PublishSection, curlExample } = await import("./PublishSection");
+const { useUi } = await import("../editor/ui");
+const { MemoryRouter } = await import("react-router");
+afterEach(() => { cleanup(); held = true; posts.length = 0; patches.length = 0; triggers = []; });
 
 it("creates a deployment's callback secret after asking, and shows it once", async () => {
   render(
@@ -41,4 +60,56 @@ it("creates a deployment's callback secret after asking, and shows it once", asy
   await act(async () => { fireEvent.click(button); });
   expect(posts).toEqual(["/deployments/d1/callback-secret"]);
   expect((await screen.findByTestId("callback-secret")).textContent).toContain("whsec_shown_once");
+});
+
+it("a publish the environment's rule holds for approval says it waits, with its checklist", async () => {
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <PublishSection wfId="wf_1" />
+    </QueryClientProvider>,
+  );
+  await act(async () => { fireEvent.click(await screen.findByRole("button", { name: "Publish to prod" })); });
+  expect((await screen.findByTestId("publish-waiting")).textContent).toContain("v1.1.0 waits for 1 approval(s) before it goes live in prod");
+  expect(screen.getByTestId("publish-checklist").textContent).toContain("1/1 test case(s) pass");
+  expect(screen.queryByTestId("api-key")).toBeNull();
+});
+
+it("after a publish says it is live, leads to what comes next, and refreshes Live", async () => {
+  held = false;
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const invalidated = vi.spyOn(qc, "invalidateQueries");
+  render(<QueryClientProvider client={qc}><MemoryRouter><PublishSection wfId="wf_1" /></MemoryRouter></QueryClientProvider>);
+  await act(async () => { fireEvent.click(await screen.findByRole("button", { name: "Publish to prod" })); });
+  const done = await screen.findByTestId("publish-done");
+  expect(done.textContent).toContain("v1.1.0 is live in prod");
+  expect(invalidated.mock.calls.map(([f]) => (f as { queryKey: unknown[] }).queryKey[0])).toEqual(expect.arrayContaining(["live", "go-live"]));
+  fireEvent.click(screen.getByRole("button", { name: "Send its results and failures" }));
+  expect(useUi.getState().publish).toBe("notify");
+  fireEvent.click(screen.getByRole("button", { name: "Start it from outside" }));
+  expect(useUi.getState().publish).toBe("triggers");
+  // the first call sends the sample input, not {}
+  expect(screen.getByTestId("api-curl").textContent).toContain(`-d '{"input":{"question":"What'\\''s a graph?"}}'`);
+});
+
+it("after a publish, offers to let what still runs the draft run the published version (P3)", async () => {
+  held = false;
+  triggers = [{ id: "t_form", kind: "form", deployment_id: null }, { id: "t_cron", kind: "cron", deployment_id: "d1" }];
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter><PublishSection wfId="wf_1" /></MemoryRouter>
+    </QueryClientProvider>,
+  );
+  await act(async () => { fireEvent.click(await screen.findByRole("button", { name: "Publish to prod" })); });
+  expect((await screen.findByTestId("publish-drafts")).textContent).toContain("One thing that starts this workflow still runs the draft");
+  expect(patches).toEqual([]); // offered, not done behind their back
+  await act(async () => { fireEvent.click(screen.getByTestId("publish-bind")); });
+  expect(patches).toEqual([["/triggers/t_form", { environment: "prod" }]]); // the schedule keeps its own
+  expect((await screen.findByTestId("publish-bound")).textContent).toContain("prod v1.1.0");
+});
+
+it("the curl example sends the workflow's sample input", () => {
+  expect(curlExample("https://ac.example", "d1", "k", null)).toContain(`-d '{"input":{}}'`);
+  const text = curlExample("https://ac.example", "d1", "k", wf as never);
+  expect(text).toContain("https://ac.example/api/v1/deployments/d1/runs/wait");
+  expect(text).toContain('"question":"What');
 });

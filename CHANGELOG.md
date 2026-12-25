@@ -7,6 +7,741 @@ All notable changes to AgentCanvas. Versions follow [semver](https://semver.org)
 The product pass ([PLAN.md](docs/developer/history/product-plan-2026-10.md): one app shell, Settings, the Copilot), the hardening passes and the deep
 review of 2026-10-29 ([HARDENING.md](docs/developer/hardening.md)); no version has been tagged for them yet.
 
+### Product review of 2026-12-23
+
+Fixes from the seven-angle review ([product-review-2026-12-23.md](docs/developer/product-review-2026-12-23.md)).
+
+#### Running and debugging
+- The Run tab asks for the input with a form (a field per input, with the field's description), filled with the
+  template's sample input; JSON is one click away.
+- Workflows made from a template keep its sample input, so ▶ Run works at once.
+- A run whose connection drops is followed again from where it stopped instead of showing "Connection lost".
+- Opening a failed run from Runs or History shows why it failed, how to fix it and Ask the Copilot why; a waiting run
+  shows its decisions, and a running one is followed live.
+- "Failed to fetch" now reads "the API cannot be reached — is the server running?" in the Run tab and Playground;
+  known errors show how to fix them in Runs, History and Playground.
+- Runs refreshes while a run is going on and has a Refresh button.
+- Stop shows "Stopping…"; New conversation during a run stops it first.
+- History rows can be opened from the keyboard.
+- The Run tab's form shows and sends a field a block reads that no block writes (the guided build's tone), so the
+  guided build's later runs no longer fail on a field the form had hidden under More fields.
+
+#### Editor and publishing
+- An edit that cannot reach the server (offline, server error, no answer) stays in the editor and is sent again; the
+  top bar shows "Not saved — retrying".
+- Publish in the editor's top bar: publish behind an API, share as a chat page or widget, add triggers and schedules,
+  and export, all in one place.
+- Schedules: choose every few minutes, hourly, daily, weekdays or weekly, or write cron. Each shows what it means, its
+  next three runs, and its last run with how it ended; triggers that run the unpublished draft are marked.
+- Viewers see the editor read-only; Undo and Redo are greyed out when there is nothing to undo or redo.
+- Renamed: Tests → Test cases, History → Run history, and "block" everywhere.
+- Save version, Restore, Compare and Save edit show progress and confirm when done; the remaining browser confirm
+  prompts use the app's dialog.
+- Editor tabs work with the arrow keys.
+- Large workflows drag and stream smoothly, and Tidy no longer freezes the page.
+
+#### Home, templates and the guided build
+- Home: describe what you want to build and the Copilot builds it in a new workflow; new projects see this, the guided
+  build and templates first.
+- Template cards open a preview of their steps and what they need before creating anything.
+- Without a model set up, templates, the guided build and the Copilot box ask you to set one up first.
+- The guided build starts on a ready-to-run workflow: your first run is step 1, in four steps instead of six.
+- The workflow list shows 25 per page, with status (Draft / Live / edited), last run and triggers.
+- New Live page: deployments with API/MCP/A2A addresses and share links, schedules with next and last run, webhooks.
+- Memory search waits for typing to pause; Knowledge uploads get 10 minutes and old errors clear.
+- RAG Q&A template renamed "Q&A from memory"; the guide sends document Q&A to Knowledge.
+
+#### Models
+- A model whose provider's key is missing now fails at once with the key's name and where to add it, and the editor
+  warns beforehand (W033), as do the publish checklist and triggers.
+- Home, Settings › Models and the model block show whether a model answers; the model block has "Test connection".
+- Model choices on the canvas and in the Playground list the models set up here first.
+- Model blocks can follow the project's model; one action switches a workflow, or the whole project, to it.
+- Local model servers connect within 10 s and are never cut off while they work through queued requests.
+- Run error help points to Settings and no longer blames local servers for hosted providers.
+- Saving a secret refreshes the model lists.
+- Workflows on a local model server (llama.cpp, Ollama, LM Studio, vLLM) or an OpenAI-compatible API no longer get
+  W010 "not in the model catalog": those servers serve whatever model they loaded.
+
+#### Copilot and exports
+- Copilot works on small local models: its context fits the model's window, broken tool calls are retried, text
+  streams, and a busy local server is waited on for up to 20 minutes.
+- Copilot Accept saves changes, tests, notes and files in one step or not at all; the review shows before/after, file
+  diffs and remaining problems.
+- make copilot-evals uses the project's model and adds a scenarios suite.
+- Framework badges are now accurate for agents designed for other frameworks.
+- New warnings P009–P011 say what an export would stop on or leave out; model timeouts now reach five frameworks'
+  exports.
+- Generators refuse workflows with errors.
+- The Framework picker groups frameworks by who runs the flow.
+- CrewAI, Google ADK and Mastra exports warn in Problems (P009) about a model they cannot reach over the OpenAI API,
+  and are no longer stopped by a backup model they leave out anyway.
+
+#### Performance
+- Faster pages and sign-in: the version and workflow lists, and reading a run, no longer load workflow documents,
+  event streams or recordings; a person's memberships are indexed; who a request comes from is remembered for 15
+  seconds.
+- Versions list: optional limit and before to fetch a page at a time.
+- Runs at once now default to 50 per organisation (AGENTCANVAS_MAX_CONCURRENT_RUNS; 0 = no limit).
+- Recordings over 8 MB drop their model replies and tool outputs (and say so); such runs cannot become test cases.
+- Presence, budgets and trace masking use far fewer database reads and less CPU.
+- A long run of non-English text keeps its in-memory events within the limit again: sizes were added as characters
+  and taken off as \u escapes, so the run's size fell below what it held and trimming stopped early.
+
+#### Reliability
+- A run whose framework worker fails to stop is now saved with its outcome instead of staying "running".
+- SQLite: write-ahead log and a 15 s wait for other writers, so long writes no longer stall reads.
+- A scheduled run that could not start because the server was restarting or the database did not answer now starts on
+  the next tick instead of being skipped; schedules due in the same minute start together.
+- Webhook and Matura signatures with unexpected characters get a 401 instead of a server error.
+- New GET /livez probe, plus agentcanvas_event_loop_lag_seconds / agentcanvas_event_loop_blocked_total metrics and a
+  loop.blocked log line naming what held the server.
+- Workspace edits from several API replicas no longer collide.
+
+#### Security
+- Hosted edition: models and embedders use only the listed providers; LangChain's own bedrock:/anthropic_bedrock: need
+  the block's own AWS keys.
+- Sandbox: leftover processes are frozen and killed until none remain (a replica that can't end them restarts), /tmp
+  is emptied after every call, and a local connector's server can't read its starter's credentials.
+- Self-hosted editions: model addresses, model lists, remote app connectors, run callbacks, sign-in discovery and
+  trace export never reach cloud metadata addresses. Private addresses such as a local model server still work.
+- Share links: 50 MB of files per network per link, a quarter of the project's file space per link, IPv6 counted per
+  /64, and a link's visitors use at most half of the deployment's and project's request limits.
+- Conditions: at most 4,000 characters, macros nested at most two deep, one second to run.
+- Servers with OpenID Connect or Matura sign-in refuse the development secret key.
+- Allowed networks also cover the organisation export download and agent and MCP cards.
+- Staging and hosted servers no longer serve /docs or /openapi.json without sign-in.
+- Exported agents' web API tools connect to the address they checked.
+
+#### Operations
+- make backup / make restore for the Docker app; each backup has a manifest that restore checks; the Docker app dumps
+  its database before each start's migrations (PREMIGRATE_DUMP=false to turn it off).
+- python -m agentcanvas.doctor (and make docker-doctor) checks database, sandbox, egress, sign-in, mail and models.
+- The API warns about misspelt AGENTCANVAS_* settings and SMTP without a sender; new AGENTCANVAS_LOG_LEVEL.
+- /readyz checks the workspaces volume and reports the sandbox; ?verbose=1.
+- The web container finds a recreated API container without a restart.
+- make docker-up respects FRAMEWORKS in infra/.env.local; new make docker-matura-logs.
+- Helm: optional HPA, ServiceMonitor, PrometheusRule and backup CronJob.
+- CI: API tests on four workers with a database each; browser suite and exports no longer wait for API tests;
+  framework layers cached in the image.
+- make docker-matura-backup now holds the workspaces: the Matura stack's migrate service did not mount them, so its
+  backups had an empty workspaces archive and its restores left the workspaces as they were.
+
+### Enterprise readiness (2026-12-24)
+
+The work that answers the [enterprise and product review of 2026-12-23](docs/developer/enterprise-review-2026-12-23.md),
+one work package per finding (SEC, OPS, AIQ, COMP, DEV and HELP), merged into `claude/enterprise-readiness`. The
+judgment calls are in [decisions.md](docs/developer/decisions.md) (2026-12-24); what only the owner can do, and the
+known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026-12-24.md).
+
+#### Behaviour changes (read before upgrading)
+- **A paused run's `output` is empty when only a safety block guards the workflow**, in every answer (`runs/wait`, the
+  run's GET, callbacks, MCP, A2A, apps) and not only on the stream: nothing had checked it yet. Read it when the run ends.
+- The "Run Python code" block is now **"Run code"**: it also runs JavaScript (`.mjs`) steps. Its block type is
+  unchanged, so saved workflows and exports keep working.
+- A project's `org/` folder is now **reserved for the organisation library**: pinning a library version copies it there
+  read-only, and it changes only when another version is pinned. A project that already has its own `org/` folder must
+  move it before it pins a version.
+- **Cached step results are kept per person** (and per organisation): one person's cached search results no longer
+  answer another person's run. Runs no person started (schedules, webhooks) share one cache, as before. Expect fewer
+  cache hits where many people run the same workflow.
+- Organisation policies, approved models and approved connectors are now **checked at every run start**, not only at
+  publishing. Policies that existed before the upgrade start in **warn**; new policies **block**. A `PUT` of a policy
+  without its `runtime` field sets it back to block.
+- The organisation's approved models now also limit routing ("Use the cheapest of"), the Copilot, AI judges, model
+  menus, Test connection and the project's model; blocked models are refused even when a prefix approves them.
+- A step that names a connection the project does not have is a warning while editing (W132) and **blocks publishing**
+  (E131).
+- Runs whose workflow sets no time limit now stop after `AGENTCANVAS_MAX_RUN_SECONDS` (6 hours by default; organisations
+  may set less). Publishing a local model without a time limit warns (W097).
+- Unpublishing a deployment revokes its share link and ends the link's conversations; after publishing again, switch
+  sharing on and hand out the new link. Share-link tokens are stored only as a hash and an encrypted copy (older links
+  move over on first use, or with the CLI).
+- Test buttons (connections, model servers) no longer show what the other server answered, are rate-limited, and are
+  refused when a spending cap is reached. The Copilot, its code help, Ask about runs and the Playground no longer show
+  the model provider's error text: they name the kind of failure and give a reference to the full error in the server
+  log.
+- An admin's hold on new runs also refuses resuming and approving held runs until it is released; schedules and webhooks
+  skip while it lasts.
+- When an organisation guard checks output, a deployment's public stream carries the steps and the final answer only,
+  not the text as it is written.
+- In `saml` sign-in mode the API takes no identity provider bearer tokens: automation uses API tokens or service
+  accounts. Sign out everywhere (and an admin signing a member out) also refuses bearer tokens the provider issued
+  before it, in every sign-in mode.
+- Existing Slack connections need **Reconnect** before they can add reactions (`reactions:write`).
+- `before`/`offset` paging is deprecated (it still works, with `Deprecation` and `Sunset` headers): use `limit` and
+  `cursor`.
+- Erasing a member now deletes their bulk runs and each row's input, except where a legal hold covers them.
+- Helm: liveness checks `/livez`; pods get no service-link variables; the chart sets `AGENTCANVAS_RUN_EVENTS=shared`
+  when more than one API pod runs its own runs (so the default two replicas write run events to the database; a value in
+  `config.extraEnv` still wins).
+- The editor and its help say "data field", not "state channel"; the beginner's guide no longer walks through the guided
+  build or the Copilot build.
+- Organisation input and output guards now check **every text a caller sends** (any field or key, answers to a pause,
+  context, an application's own tools), long texts to their end, and tool results in every framework. Expect more
+  guard hits and more calls to a guard's provider. A value over 2 million characters or 100 levels deep is refused.
+- An organisation's allowed networks now also cover draft forms, agent cards, OAuth metadata and token exchange: outside
+  clients that read those must be on the list.
+- Helm: the worker's autoscaler also follows runs in progress. Add the `agentcanvas_runs_active` rule to
+  prometheus-adapter (operations guide), or it will not scale down.
+- Lists that used to stop silently at a cap (Inbox, knowledge chunks, memory namespaces, app runs, exports) now say
+  there is more, with `Link` and `X-Next-Cursor`; without `limit` they answer as before.
+- The client libraries take path arguments in the order of the address: `api_run_get`, `api_run_cancel`, `api_feedback`
+  and `delete_file` changed. Use a CLI and a server of the same version for projects as code.
+- Where an environment has release rules, a new trigger must **name its environment**, and switching a trigger on that
+  runs the draft is refused. Ones already on keep running and are listed on the Triggers, Go-live and Policies pages,
+  with one click to bind them. Organisations can forbid new draft triggers, or all of them.
+- A failed red-team run stands until one that is at least as large holds; builders cannot delete runs a gate reads.
+- Lowering a workflow's risk class needs an admin (`policies.manage`) and is audited.
+- A canary is judged on its own scores and may wait for them instead of advancing. Rollback in an environment with rules
+  or gates reaches the last 5 versions or 30 days. With direct publishing off, only a version some environment has
+  served can be promoted.
+- **Use the best quality** compares models within one workflow and tries a listed model it knows little about on up to
+  10% of scored runs, so it may choose another model, or a dearer one, than before.
+- `gate.yaml` carries every gate field (one larger diff at the next pull) and refuses keys it does not know.
+- New organisations start with approval notices by e-mail switched on (they need a mail server); existing ones keep
+  their settings. The Go-live list has new checks (who is told of an approval, apps, triggers), so a live workflow may
+  show one more to do.
+- The top bar is regrouped, with the rest under **More**. Settings › Connections is now **Mailboxes and webhooks**,
+  Connectors is **Business connectors** and My connections is **My app sign-ins**; their addresses are unchanged.
+- Choosing a Google Sheet from a list needs a new permission: connect Google Sheets again to get it. Connections made
+  before keep working with typed ids.
+- **The enterprise profile asks for more**: a second factor at sign-in, an audit destination outside the database, and
+  sessions that end (`SESSION_MAX_HOURS`, 1 to 168). A server already in the profile does not start until they are set: run
+  `python -m agentcanvas.doctor` first. Links in approval messages open the Inbox there instead of deciding.
+- A workload's identity token is traded for an access token once. GitLab and Bitbucket jobs with several commands need
+  this version of the command line, or `AGENTCANVAS_WORKLOAD_TOKENS_ONCE=false`.
+- Someone who only runs apps (the `user` role) and is named on a step, or is in a group named on it, can now decide it, on
+  the new page **Waiting for me** and through links and buttons in messages. Viewers still cannot.
+- The morning report wizard asks for your data instead of `days` and `audience`; a call that still sends those is refused.
+- A version saved from now on keeps the project's model it was saved with, so changing that model reaches published
+  workflows only once they are published again. Versions published before keep following the project's model and are
+  marked. Publishing an unchanged draft that follows it makes a new version, its earlier gate and red-team results no
+  longer count, and a changed address of a local model server needs publishing again.
+- New or changed event handlers name the environment they start where new triggers must.
+- In the enterprise profile a model without a price is refused under a USD limit unless a price rule is set.
+- An API token or service account limited to environments can change only what those environments run: secrets, variables,
+  connections, triggers and keys of another environment, and settings of the whole project or organisation, answer 403.
+  A pipeline that relied on more needs a wider token.
+- A cursor the server never gave (or whose row was deleted) answers 422 on every paged list. A reused `Idempotency-Key`
+  with another body answers 422 on creating calls too, where the key was ignored before; both clients now resend creating
+  calls after a 502, 503, 504 or a lost connection.
+- Compose gets a new volume, `versions`. Give the backup's bucket credentials `s3:AbortMultipartUpload` and
+  `s3:ListBucketMultipartUploads` too, or parts of a failed upload stay in the bucket. The doctor now reports an error
+  when a live version's code is missing.
+
+#### Security
+- Helm: the connection pooler's file with the database password can be read by its owner only.
+- API servers with separate workers (`AGENTCANVAS_ROLE=api`) streamed an answer's text before the organisation's output
+  guard had checked it. They now send only the checked answer.
+- A token limited to some environments can no longer change the organisation's policies by importing a project whose
+  files hold `org/policies.yaml`: the import is refused, as `/v1/org/policies` already did.
+- The status links of a form stop working at once when the form is switched off, not only when its status page is.
+- Row-level security narrows every request to its organisation in every sign-in mode (development, OIDC, Matura) and for
+  personal API tokens, the SCIM token, deployment keys, share links, signed webhooks, approval links and export links: a
+  query that forgets its organisation filter returns nothing of another organisation on Postgres. The API logs
+  `rls.bypassed`, and the doctor warns, when the database role is a superuser or has `BYPASSRLS`; `TEST_DATABASE_ROLE`
+  runs the test suite as an ordinary role.
+- SAML 2.0 sign-in (`AGENTCANVAS_AUTH_MODE=saml`) beside OpenID Connect: signed assertions bound to this service and
+  this browser's request, each used once; group-to-role mapping, SCIM, multi-factor step-up and single logout on both
+  bindings; set-up notes for Okta, Entra ID, ADFS and Keycloak. A SAML NameID and an OIDC subject never name the same
+  person. New dependency: `signxml` 5.4.0.
+- Optional server-side web sessions (`AGENTCANVAS_SESSION_MODE=cookie`): the API signs people in as a confidential OIDC
+  client (PKCE) and keeps the session in an HttpOnly cookie with a CSRF value; idle and absolute timeouts
+  (`AGENTCANVAS_SESSION_IDLE_MINUTES`, `AGENTCANVAS_SESSION_MAX_HOURS`), which an organisation may shorten; back-channel
+  logout. Settings › You › Sessions, Sign out everywhere, and an admin's Sign out of a member; web sign-ins and
+  sign-outs are audited.
+- Permissions: every request needs one. Custom roles (a built-in base plus or minus permissions) for members and project
+  members, with ready-made auditor and publisher roles; a run-only **user** role that reaches only the apps shared with
+  it; separation of duties ("Those who build may not publish"); nobody can give a role, or act on a member, that can do
+  more than they can.
+- Service accounts (Settings › Organisation › Service accounts) for CI and workloads, with a role, optional permission,
+  project and environment limits, and `acs_…` tokens that stop when the account is disabled. API tokens can be limited
+  to some permissions, projects and environments; a narrowed admin token is not an admin in checks that read the role.
+- Workload identity: GitHub Actions and Kubernetes jobs trade their own signed identity token at
+  `POST /v1/auth/token-exchange` for a one-hour service-account token, so CI needs no stored secret.
+- Legal holds (Settings › Organisation › General) keep an organisation, project, workflow, deployment, member or end
+  user from retention, erasure and deletion until released; the memory inspector's erase and delete refuse held memories
+  (409 `legal-hold`). New permission `legal.hold`.
+- The audit log can record sensitive reads or every read (`AGENTCANVAS_AUDIT_READS`, off by default), every bearer
+  sign-in and refused sign-ins. Promotions, rollbacks, release approvals and rules, event webhooks, result routes,
+  connector set-up, custom roles and organisation keys are security events.
+- Audit destinations: syslog (RFC 5424 over TLS, CEF or JSON), Microsoft Sentinel (Logs Ingestion API), Datadog Logs and
+  an S3 bucket (optionally under Object Lock), beside the webhook and Splunk; every destination refuses link-local and
+  cloud-metadata addresses. Signed hourly checkpoints of each organisation's audit hash chain go to an S3 Object Lock
+  bucket (`AGENTCANVAS_AUDIT_CHECKPOINT_S3_BUCKET`, HMAC plus optional Ed25519), and
+  `python -m agentcanvas.audit verify --checkpoints` finds a rewritten or truncated chain.
+- Encryption: new secrets use AES-256-GCM; master keys can live in Azure Key Vault or Managed HSM, or HashiCorp Vault
+  Transit. An organisation can bring its own KMS key (Settings › Organisation › Security); revoking it makes its secrets
+  unreadable (503) within `AGENTCANVAS_KMS_CACHE_S`.
+- Run content (inputs, answers, events, approvals, transcripts, checkpoints, bulk-run rows, cached answers) can be
+  encrypted at rest with each organisation's own key (`AGENTCANVAS_ENCRYPT_RUN_CONTENT`, or per organisation in its
+  limits); `python -m agentcanvas.security.run_content seal` encrypts existing rows.
+- External secret references: a project secret can name where its value lives (Vault KV v2, Azure Key Vault, AWS Secrets
+  Manager, Google Secret Manager). It is read with the server's credentials, only for references
+  `AGENTCANVAS_SECRET_REFS` allows (`{org}` per organisation), re-read every `AGENTCANVAS_SECRET_REF_TTL_S`, never
+  stored, and masked like any secret.
+- Rotation reminders (`AGENTCANVAS_ROTATION_REMINDER_DAYS`; an organisation and a single secret may set their own):
+  Settings › Secrets marks a secret due, Settings › Organisation › Security lists everything due
+  (`GET /v1/org/rotation`), and the weekly digest names them.
+- Sandbox: workspace code can no longer stop the sandbox with a signal; shared memory and message queues are swept after
+  each call; chart options `runtimeClassName`, a Localhost seccomp profile, `hostUsers` and `shmSize`; Docker mode runs
+  with `--ipc private` and takes `AGENTCANVAS_SANDBOX_DOCKER_RUNTIME` and `AGENTCANVAS_SANDBOX_DOCKER_SECCOMP`.
+- Self-managed Git servers must use https, are never a link-local or metadata address, and must be public in the hosted
+  edition; the check repeats at every connection.
+- Slack and Teams requests are checked (Slack signatures within five minutes; Bot Framework tokens against Microsoft's
+  published keys); retries start nothing; bot tokens, signing secrets and client secrets are encrypted and never shown
+  again.
+- A webhook's secret address and a share link's token never appear in access logs, request logs, audit or traces.
+- A trust pack (`docs/trust`): control mappings for SOC 2, ISO/IEC 27001:2022, ISO/IEC 42001:2023 and the HIPAA Security
+  Rule (each control with its code, test and evidence command), a CAIQ-lite questionnaire, shared responsibility, a
+  cryptography and FIPS 140 statement, a hardening checklist, penetration-test readiness, and BAA and sub-processor
+  templates. It says plainly that the project holds no certification and has had no penetration test.
+- `python -m agentcanvas.doctor --security` checks a server against the hardening checklist and names the setting that
+  closes each gap.
+- CI runs CodeQL, Semgrep, gitleaks and ruff's bandit rules on every pull request.
+- Organisation guards can no longer be got round by putting text in another field, deep in a value, late in a long text,
+  or in an earlier turn of a conversation.
+- Every page and address that opens without a sign-in has a rate limit, follows the organisation's allowed networks and
+  sees one organisation's rows; a test lists them all and fails on a new one without them.
+- An organisation can switch run summary links for anyone off; existing links stop opening
+  (`AGENTCANVAS_PUBLIC_RUN_SUMMARIES` for the whole server).
+- `AGENTCANVAS_CONNECTOR_ALLOW_PRIVATE=false` keeps business connectors to public addresses; `doctor --security` checks
+  it.
+- Changing a mail connection's server, or adding a host to a web API key, needs the password or key entered again: a
+  stored one never follows its connection to another server.
+- `AGENTCANVAS_APPROVAL_LINKS` (`decide`, `open` or `off`): links in approval messages can open the Inbox, where the person
+  signs in, or be left out. An organisation can be stricter than the server; links already sent follow.
+- The limit on trading workload tokens counts the caller's network, and an account only after its token is verified.
+- A SAML session ends when the provider says so, and signed provider metadata can be required
+  (`AGENTCANVAS_SAML_IDP_METADATA_CERT`).
+- A policy that only warns shows since when and what blocking would refuse now, with one click to block.
+- CI runs the database tests under the restricted database role the enterprise profile requires.
+
+#### Operations
+- Enterprise profile: switching it on no longer deletes the conversations of organisations that keep them longer than
+  the profile allows. The doctor names them; `AGENTCANVAS_RETENTION_SHORTEN_CONFIRMED=true` confirms the shorter time.
+- A new migration that would break the servers of the previous release during an upgrade fails a test.
+- A separate worker tier: with `AGENTCANVAS_ROLE=api` servers check and save the runs they start and workers
+  (`AGENTCANVAS_ROLE=worker`) run them, woken by Postgres LISTEN/NOTIFY. Helm: `worker.enabled`, autoscaled on
+  `agentcanvas_run_queue_depth` (HPA or KEDA).
+- `AGENTCANVAS_MAX_RUNS_PER_SERVER`: a full server holds runs back and moves them to a server with room; metrics
+  `agentcanvas_run_queue_depth` and `agentcanvas_run_room`.
+- Any server streams any run live: with `AGENTCANVAS_RUN_EVENTS=shared`, or a worker tier, run events are written to the
+  database in small batches, and `GET /v1/runs/{id}/events` re-attaches on any replica, text included.
+- A fair run queue: free slots go round the projects, and projects and deployments can cap their own runs at once
+  (Settings › Project › General; the deployment's limits panel). Settings › Organisation › General › Run queue and
+  `GET /v1/org/queue` show runs going and waiting per project; workers claim dispatched runs in the same fair order.
+- Attached files and export archives can keep their bytes in a folder or an S3-compatible bucket
+  (`AGENTCANVAS_BLOB_STORE`); `python -m agentcanvas.storage.migrate` moves existing bytes.
+- Workspaces no longer need a shared volume: `AGENTCANVAS_WORKSPACE_STORAGE=object` (Helm `workspaces.storage: object`)
+  keeps every change as a git bundle in the blob store; `python -m agentcanvas.storage.migrate --workspaces` moves an
+  install.
+- Backups to a folder or an S3-compatible bucket with `python -m agentcanvas.ops.backup` and
+  `python -m agentcanvas.ops.restore`. The manifest names the keys a restore needs (never the keys); a restore refuses
+  damaged files, a later release or missing keys before it changes anything. Helm: `backup.target` (pvc or s3),
+  `migrations.preDump`, a restore Job (`restore.enabled`, `restore.from`), alerts AgentCanvasBackupFailed and
+  AgentCanvasBackupStale; new guide: Disaster recovery.
+- An operator API and console for running the service for many organisations: organisations, quotas, suspension, usage
+  for chargeback (CSV), time-limited support access, and a public `/v1/status`. Operators are listed in
+  `AGENTCANVAS_OPERATOR_EMAILS`, see Operator console in their menu (`GET /v1/me` says whether a person is one), and may
+  use an API token with the single scope `operator`.
+- The sandbox scales with its work: a busy sandbox is not ready and answers new calls at once, so the API tries another;
+  `sandbox.autoscaling` (HPA) or `sandbox.keda` scale on slots in use plus calls waiting; alert
+  AgentCanvasSandboxSaturated.
+- Releases: a `v*` tag publishes signed multi-arch images, SBOMs, provenance, an OCI Helm chart and an air-gap bundle
+  (`scripts/release.py`); a support policy and upgrade notes.
+- Helm: a values schema, `helm test` runs the doctor, and CI renders every optional feature.
+- Alerts AgentCanvasRunStuck and AgentCanvasOnlineScoringBehind; gauges `agentcanvas_online_scoring_backlog` and
+  `agentcanvas_online_scoring_oldest_seconds`; counters `agentcanvas_guard_checks_total` and
+  `agentcanvas_outbound_deliveries_total`.
+- Terraform reference architectures for AWS (EKS, RDS, S3, KMS), Google Cloud (GKE, Cloud SQL, GCS, Cloud KMS) and
+  Azure (AKS, PostgreSQL Flexible Server, Key Vault, Azure Files) in `infra/terraform`, sharing one Helm release
+  module; CI checks them offline with mocked providers. A Reference architectures guide covers Compose on one server,
+  high availability in one region, a warm standby in a second region and air-gapped installs. Helm adds
+  `api.serviceAccount.podLabels` (AKS Workload Identity).
+- Data growth, each off by default: old runs' events and recordings move to the blob store
+  (`AGENTCANVAS_RUN_ARCHIVE_DAYS`) and are read back wherever a run is opened; quiet conversations keep only their
+  latest checkpoint (`AGENTCANVAS_CHECKPOINT_PRUNE_DAYS`, Postgres); lists and reports can read a replica
+  (`AGENTCANVAS_DATABASE_READ_URL`). Counters `agentcanvas_runs_archived_total` and
+  `agentcanvas_checkpoints_pruned_total`.
+- Service level objectives (availability, run success, time to first event, queue wait) with burn-rate alerts
+  (`infra/observability/slo-rules.yaml`; Helm `observability.prometheusRule.slo`, on by default when the chart makes
+  alert rules), a Grafana row and a guide; new metric `agentcanvas_run_first_event_seconds`. A sizing guide with figures
+  measured on one machine, and load, queue, soak and chaos tooling in `infra/load`.
+- A Helm restore works after a failed migration, over a newer schema and with a workspaces volume, and nothing writes
+  while it runs. CI restores a Helm backup on a real cluster (`scripts/restore-drill.sh`).
+- Backups are kept per kind: dumps made before upgrades no longer push out the nightly ones (`backup.keepPreUpgrade`).
+- `app_role` can run again on managed Postgres.
+- Lists read the main database while the read replica is down (Helm: `readReplica`; metrics and two alerts).
+- `python -m agentcanvas.support_bundle` (or `make docker-support-bundle`) collects what support needs, by an allow-list
+  that leaves out secrets and content; metric `agentcanvas_log_events_total`.
+- The sizing guide's arithmetic is corrected and checked by a test.
+- The code kept for published versions has a disk of its own (Compose volume `versions`, chart `versionCode.*`), not the
+  small temporary folder; the server checks at start that its limit fits, and a full disk refuses one run, not all.
+- After a restore, `python -m agentcanvas.ops.verify` lists what did not come back: live versions without their code,
+  attached files, archived runs, packs. The doctor, a metric, an alert and a runbook cover missing code too.
+- Backups to a bucket go in parts, so a dump over 5 GiB works, with checksums per part.
+- `infra/scripts/upgrade.sh` upgrades a Compose installation one container at a time; replacing the web container still
+  closes its port for a moment, which a front proxy can hide.
+- An air-gap bundle for arm64, and an optional PgBouncer in the chart (`pooler.enabled`, off).
+- `infra/load/tiers.sh` measures several API and worker processes and writes a report.
+
+#### Evaluation and AI quality
+- Rollouts compare the cost and time of the new and the live version over the same hours, and wait while live has too
+  few runs. A model without a price counts as unknown, not free: the rollout says which one and does not advance alone.
+- Organisation guards (Settings › Safety): safety checks on input, output, tool results and knowledge that every run
+  gets; block, redact or flag; scoped by environment and project; Presidio, Bedrock Guardrails, Azure Content Safety or
+  your own service. New block: External safety check; more kinds of personal data (opt-in).
+- Deployments can limit each end user's calls a minute, runs a day and spending a day. Admins can hold new runs of the
+  organisation, a workflow or a deployment until released. New events `run.refused`, `runs.held`, `runs.released`,
+  `trigger.skipped`.
+- Release management: promote a tested version between environments unchanged, roll back in one call, and see each
+  deployment's release history. Environment release rules: required approvers (not the requester), approver roles,
+  promotion-only environments, request expiry. Approval with evidence (diff, checklist, release gate, red team,
+  override) in the Inbox, announced on the organisation's channels.
+- Staged rollouts: a canary sends a share of a deployment's new conversations to a candidate version step by step; a
+  shadow rollout reruns live runs on it as hidden dry runs. Either rolls back on its own when the candidate's error
+  rate, guard blocks, online score or eval alerts break its rules. Start, compare, advance, complete and stop from
+  Publish › Publish & API (`POST /v1/deployments/{id}/rollout`, `…/advance`, `…/abort`); in environments with approvers
+  a rollout waits for its release request.
+- Red team: agentic attacks (poisoned tool results, knowledge passages and files; tool misuse; data exfiltration;
+  system-prompt leaks) labelled with the OWASP LLM Top 10, always as dry runs; scheduled runs against a deployment's
+  live version that raise an alert; a release-gate condition on a recent red-team run.
+- Judge calibration: Calibrate on the Evaluators tab (`POST /v1/evaluators/{id}/calibrate`) scores the runs people
+  labelled and reports agreement, Cohen's κ and the runs they disagreed on most; changing the judge marks it stale. A
+  release gate can require calibrated judges (`judge_min_kappa`, 20 runs or more).
+- Generated datasets: a model writes examples from the workflow's description, a knowledge base, the dataset's own
+  examples or recent production runs (personal data redacted), at most 50 a request, counted in the spending caps
+  (`POST /v1/datasets/{id}/generate`). Generated examples are pending review; experiments and release gates leave them
+  out until approved (`POST /v1/datasets/{id}/examples/review`).
+- Online evaluation is durable: sampled runs wait in the database and workers score them under a lease, so a restart
+  loses no score and none is counted twice. Production › Score past runs (`POST /v1/deployments/{id}/scores/backfill`).
+- EU AI Act, high-risk systems: an AI incident register (Settings › Organisation › AI incidents) with drafts from
+  rollbacks, eval alerts and guard spikes; a 183-day retention floor for conversations and guard decisions; FRIA and
+  DPIA drafted from the system record.
+- The organisation's model registry (Settings › Models): its own models and prices (0 for its own hardware), retirement
+  dates with a replacement (W023 names it), region and zero retention, which policies read as `resource.model.region`
+  and `resource.model.zero_retention`. Approve or block models one at a time. Models without a price can be charged a
+  fallback price, or runs under a USD budget or cap that may call one are refused (E100); the default still counts
+  nothing. Runs, budgets, caps, the Copilot and judges use the organisation's prices.
+- Model blocks can pick the fastest or the best-rated of their "Use the cheapest of" models ("Pick by"), from what the
+  organisation's runs measured; Settings › Models shows the measurements (`GET /v1/org/models/stats`) and, for admins,
+  Retiring models lists what uses a retiring model and replaces it in every draft at once
+  (`GET /v1/org/models/retiring`, `POST /v1/org/models/retiring/replace`).
+- Saved prompts: versioned project prompts with labels, diffs and usage (Settings › Prompts,
+  `/v1/projects/{id}/prompts`). A block's prompt can follow a label: test runs use the version it points at, and
+  publishing copies the text in. Diagnostics W133, E133 and E134 (refuses a publish).
+- Knowledge: document metadata and search filters, rerankers (a project model or a `/rerank` service), and an
+  unanswered-questions report. A model reranker's calls outside runs count against spending caps ("Knowledge
+  rerankers").
+- The Copilot: accepting a proposal puts its workspace files back if the draft cannot be saved; it asks Ollama for the
+  model's full context and says up front when a window of 16k or less is too small; you can type while it answers; long
+  file diffs are fast. Code help and Ask about runs give up on a model that does not answer, and the Deep Agents engine
+  gets the loop's time limits. The Agent Spec export, designed agents' code and the Copilot's export plan use the
+  project's model for blocks that follow it.
+- Connected apps: each app's button is announced to screen readers with the words it shows ("Set up: Slack"), not as
+  "open Slack".
+- Release gates can ask for red-team categories, a least number of attacks, a judge and an age, and show the interval of
+  every score (pass on its lower bound if you choose). A judge's calibration needs at least 40 labels, ages after 180
+  days, and goes stale when its model or instructions change.
+- A rule can hold back high-risk releases whose record is incomplete. Drift is measured by when a run happened, so
+  scoring old runs neither opens nor closes alerts.
+- Settings › AI models shows which live workflows a change of the project's model reaches, and the change is audited.
+- Guarded streams no longer send what a pause asks in their notes; organisation guards check pauses, and what connector,
+  MCP, A2A, workspace-code agent and web request steps bring into a flow.
+- Rollout rules for cost and time (`max_cost_increase`, `max_latency_increase`), off by default.
+- The Knowledge page sets the reranker and document metadata and lists questions that found no answer.
+
+#### Connectors and knowledge
+- n8n import: apps plugged into an AI Agent (Slack, Gmail, Google Sheets, Notion and 17 more) become the agent's
+  Business app blocks, with only the actions they had. Actions that change something ask a person first. The notes list
+  what n8n had fixed, such as one channel, and name every tool that did not come along.
+- Business connectors: declarative manifests run by one pinned, host-restricted executor, with a conformance kit every
+  connector must pass. 22 ship: Slack, GitHub, Airtable, Gmail, Google Sheets, Google Drive, Google Calendar, Jira
+  Cloud, Confluence, HubSpot, Outlook mail, Excel, Microsoft Teams, SharePoint and OneDrive, Salesforce, ServiceNow,
+  Zendesk, Notion, Linear, Asana, Stripe and Twilio. Admins switch them on and enter the OAuth client in Settings ›
+  Connectors; people connect, test and reconnect their own account; the service connection serves schedules. API
+  `/v1/connectors`; settings `AGENTCANVAS_CONNECTORS_ENABLED`, `AGENTCANVAS_CONNECTOR_HTTP_TIMEOUT_S`. Set-up pages in
+  the user guide's Connectors section.
+- Business app blocks: give an agent an app's actions as tools (writes ask a person first by default), or do one thing
+  in an app as a step; both filled in from lists. App writes preview in test runs, send once, count against the per-run
+  cap and are audited. Exports turn them into web API tools signed with `CONNECTOR_<APP>_AUTHORIZATION` and list what
+  they lose in `GAPS.md`. New template: GitHub issues digest to Slack.
+- App triggers: a new e-mail, row, file, issue, record, contact, deal, ticket, incident or Slack message starts a run,
+  with no code. The first read starts nothing, each item runs once across servers, a run that cannot start is tried
+  again, and a trigger whose connection needs Reconnect switches itself off and says so (`trigger.disabled`). "Read now"
+  (`POST /v1/triggers/{id}/poll-now`) and field mapping from a real item
+  (`GET /v1/connectors/{id}/triggers/{name}/sample`); settings `AGENTCANVAS_APP_TRIGGER_INTERVAL_S` and
+  `AGENTCANVAS_APP_TRIGGER_MAX_ITEMS`.
+- Admins can make the organisation's own connector from an OpenAPI 3.x document (Settings › Connectors,
+  `POST /v1/org/connectors/from-openapi`); it starts switched off for review. `make connector-check` and a connector
+  authoring guide.
+- Knowledge sync: a knowledge base can follow a Google Drive folder, an S3-compatible bucket prefix, a SharePoint or
+  OneDrive library or folder, or a Confluence space. Syncs add, replace and remove files on a schedule or with Sync now
+  (Knowledge › Sources); `AGENTCANVAS_KNOWLEDGE_SYNC_INTERVAL_S`, `AGENTCANVAS_KNOWLEDGE_SYNC_MAX_MB`.
+- Permission mirroring: a Google Drive or SharePoint/OneDrive source can mirror the app's permissions, so a run finds
+  only the files the person who started it may open there (by verified address, its domain and SCIM groups), re-read at
+  every sync. Runs no person started find files everyone may read, or all of them if the source allows.
+- Browse the MCP registry from the editor, with the publisher, the address and whether the approved connectors allow
+  each server; organisations can narrow it to approved connectors or switch it off (`AGENTCANVAS_MCP_REGISTRY`,
+  `AGENTCANVAS_MCP_REGISTRY_URL`). The gallery gains the remote servers of HubSpot, Asana, Intercom, Box, PayPal,
+  monday.com, Canva, Webflow, Wix and Vercel.
+- Packs and the gallery: share a workflow as one `.acpack` file with its code, dataset, evaluators, saved tests, prompts
+  and schedules. Importing shows the code first, runs nothing, keeps your own files and leaves schedules off; secret
+  values never go in a pack. A Gallery tab beside Templates lists the organisation's packs and, with
+  `AGENTCANVAS_GALLERY_INDEX_URL`, a public gallery whose packs must match their SHA-256.
+- An organisation's own connectors (made from an OpenAPI document) are canvas blocks: Business app and "Do something in
+  an app", in runs, triggers, policies, exports and packs. The approved-connectors list offers them too. A run whose
+  workflow uses one that is switched off or removed is refused at the start, with the reason (E060).
+- Channels, folders, sheets and projects are chosen from a list in steps, app triggers and wizards; typing an id still
+  works. A step can use the organisation's account or the person's by itself (`auto`).
+- An app can have **several named accounts** for the organisation (support@ and sales@, a sandbox and production), each
+  for all or some projects and for one or every environment. Steps, agents and app triggers choose one by name, else use
+  the default; a project never uses one it may not, at publish (E063), at a run's start or in a call. Settings lists what
+  uses each before it is removed. The account there was becomes "Default".
+- **Instant app triggers** for GitHub, Slack, Stripe and Zendesk: the app calls a signed address instead of being read
+  every minute.
+- App triggers no longer miss items that share a timestamp, and list actions read up to 5 pages and say when there is
+  more.
+- **A published version runs the workspace code it was saved with**: scripts, tools, custom blocks, requirements, file
+  knowledge and pinned library parts, in every framework, test, experiment and export. An edit in the workspace reaches
+  production only by publishing or promoting. Release requests, the promote dialog and version comparisons name the files
+  that change. Drafts, event handlers and code evaluators still read the live files.
+- **One setting for a strict server**: with `AGENTCANVAS_PROFILE=enterprise` (Helm `config.profile`) API servers and
+  workers refuse to start unless sign-in, sessions, encryption, retention, sandbox, addresses and the database role are
+  strict, and list every problem at once. `python -m agentcanvas.doctor` says the same before a deploy.
+- Gmail (reply, drafts, conversations, labels), GitHub (change and search issues, pull requests) and Airtable (find,
+  change, add or change, delete records) have 18 more actions. Those that change something are offered to an agent only
+  when its app block lists them.
+- Imports from n8n and Flowise keep app steps, web requests and triggers as working steps where we have the connector
+  (triggers switched off, credentials left out and named in the report); Langflow keeps web requests.
+- The comparison page covers Langflow and names the certifications others hold.
+
+#### Developer platform
+- The command line says when a CI job's one-hour access is over and what to do.
+- Environments: secrets and project connections can have their own value per environment; Settings › Variables holds
+  plain per-environment settings (`{"$var": "CRM_URL"}`), listed in exports' `.env.example`; publishing checks secrets,
+  variables, model keys and connections for the target environment; every environment's secret values are masked in
+  runs, traces and logs.
+- API conventions: `Idempotency-Key` on run starts, webhook deliveries, events, publish, promote, rollback, manifests
+  and backfill (a retry gets the first answer, `Idempotency-Replayed: true`); one pagination convention, `limit` +
+  `cursor` (array lists add `Link rel=next` and `X-Next-Cursor`); `RateLimit-Limit`/`-Remaining`/`-Reset` on
+  rate-counted answers and an optional per-token limit (`AGENTCANVAS_API_TOKEN_RATE_PER_MINUTE`); `Deprecation` and
+  `Sunset` headers and a versioning and deprecation policy.
+- Organisation event webhooks (Settings › Organisation › Event webhooks, `/v1/org/webhooks`): signed, retried events
+  (`run.failed`, `deployment.published`, `deployment.promoted`, `approval.requested`, …) with a delivery log, test and
+  redeliver. Run callbacks, event webhooks and run messages share one outbox.
+- Projects as code: download a project as files, plan what applying files would change and apply exactly that plan (a
+  stale plan is refused, nothing is deleted without prune); new projects from a manifest (`POST /v1/projects/import`).
+  Secret values, trigger secrets and tokens are never in a manifest.
+- Client libraries generated from the OpenAPI document by `make clients`: Python (`packages/client-python`, sync and
+  async) and TypeScript (`packages/client-ts`). They retry safely with one idempotency key, honour `Retry-After` and the
+  RateLimit headers, page through lists and read server-sent events.
+- `agentcanvas`, a command line for CI and terminals (`packages/cli`): pull/push a project as files (plan, apply, prune,
+  drift check), validate, test, eval with minimum scores, publish, promote, rollback, runs tail and export; text or JSON
+  output, exit codes 0–4; signs in on CI with the job's own identity token.
+- A GitHub Action (`.github/actions/agentcanvas`) that runs an `agentcanvas` command and writes a job summary, step
+  outputs and an optional pull request comment; CI recipes for GitHub Actions, GitLab CI, Azure Pipelines and Bitbucket
+  Pipelines.
+- Git round trip and Push to GitHub work with GitLab (cloud and self-managed), Bitbucket Cloud, Azure DevOps (Services
+  and Server) and GitHub Enterprise Server, and can sign in with the server's GitHub App (`AGENTCANVAS_GITHUB_APP_*`:
+  repository-scoped installation tokens, never stored). The round trip writes a CI file for GitLab, Bitbucket and Azure
+  DevOps too, never replacing a team's own.
+- Every framework's export gets the deploy kit (a service with the deployment API, Docker, Compose, Helm, Cloud Run,
+  ECS, Container Apps, guides, `make doctor`/`make smoke`); Mastra exports run as a Node.js service.
+- Pinned Python packages in the sandbox: a project's `requirements.txt` is installed (wheels only, from the server's
+  index, optionally hash-checked) when `AGENTCANVAS_SANDBOX_DEPENDENCIES` allows it, with an organisation approved list
+  in `allowlist` mode. JavaScript code steps (`.mjs`) run on Node.js in the sandbox container with no network, and carry
+  over to LangGraph and Mastra exports.
+- The organisation library: publish a project's tools, scripts and custom blocks as a tagged version (`library.publish`,
+  builders); each project pins a version (used as `org.…`) and keeps it until someone pins another; exports carry the
+  code; E150 for library code a project does not pin. Packs leave library code out.
+- Documentation: an API reference of every endpoint (what signs in to it, its client methods, what is deprecated),
+  generated from the OpenAPI document; Client libraries; a cookbook of 13 tasks; CI recipes; Editions and support,
+  Evaluate AgentCanvas and How AgentCanvas compares. Settings › About shows the edition, the licence and Get a licence
+  (`AGENTCANVAS_LICENCE_CONTACT_URL`).
+- CLI: `run`, `import`, `secrets set|list`, `deployments list|approve|reject|rollback`, and `--timeout`.
+- Projects as code covers connections (without their secrets), knowledge bases with their sources, and workspace code.
+- Every list that can grow is read a page at a time (`limit`, `cursor`).
+- Clients wait for the calls a server holds, take `timeout=` on every call, and a retry of a slow publish or run returns
+  the first one's result. A token can be a function; workload identity tokens renew themselves.
+- The TypeScript client builds to JavaScript with type declarations. The install guides work from a commit today.
+- Send email, Post message, Add row and HTTP request run on all ten frameworks, on the server and in exported projects,
+  with the same previews, limits, checks and send-once rule. Exported copies of a service share one record of what they
+  sent (LangGraph's keeps it in memory). Business app steps still run on LangGraph only.
+- Every signed-in POST that creates or starts something takes an `Idempotency-Key`, and the clients send one: a repeated
+  call gives the first answer, kept encrypted for 24 hours.
+- `verify_webhook` (Python) and `verifyWebhook` (TypeScript) check the signature of event webhooks and callbacks.
+- A release carries the Python client, the command line and the TypeScript client as files with checksums and provenance.
+- Settings › Project: download a project as files, and import one after seeing what it changes
+  (`POST /v1/projects/import/plan`).
+
+#### Helpfulness and the web app
+- Wizards: the form, step names, e-mails and samples they make are in the language of whoever runs them (English or
+  German).
+- App pages and bulk runs explain a refusal in the reader's language.
+- Go live: a fix button takes you to the tab it opens, and the checklist fits a phone.
+- Waiting for me shows everything that waits, not only the first 100 items.
+- Action steps: Send email, HTTP request, Post message (Slack, Microsoft Teams or any webhook) and Add row (a project
+  table with CSV download, or a webhook). Test runs only preview them, a retried run never sends twice, a run makes at
+  most 50 actions, and each live action is audited. Project connections for mail servers, web API sign-ins, Slack,
+  Teams, webhooks and mailboxes (IMAP), with write-only secrets and Test. W130 warns when AI-written text is sent with
+  no approval step before it.
+- Ten templates end in real work (send the approved reply, post the summary, add rows, save leads in a CRM); their cards
+  say which connection they need.
+- Webhooks anyone can call: a secret address for forms and no-code tools, and built-in signature checks for GitHub,
+  Stripe, Slack, Shopify, Zendesk, Typeform, Twilio, Mailgun, SendGrid, Postmark or any HMAC header; URL-encoded and
+  multipart bodies; redeliveries recognised by the app's delivery id; "Listen for a test delivery" and click-to-map
+  fields.
+- E-mail triggers (an IMAP mailbox, a Mailgun route, SendGrid Inbound Parse or Postmark inbound: quoted replies
+  stripped, attachments become files, automatic mail and repeats never run) and form triggers (a public page behind a
+  hashed, rotatable, rate-limited link).
+- Results and alerts: send a workflow's results, failures (after N in a row), could-not-start and back-to-normal
+  messages to e-mail, Slack, Teams or a webhook, per workflow, schedule, webhook or environment.
+- Talk to a deployment from Slack or Microsoft Teams (set up in Publish › Share & embed), and approve or deny there as
+  the member with the same e-mail address, with the Inbox's checks.
+- Apps: a published workflow can be a form or chat app in colleagues' Apps gallery (the whole organisation, a project's
+  members, or anyone with its link); results show the fields the builder chose; people see only their own runs. Run a
+  form app for every row of a CSV file (bulk runs, with progress, stop and a results CSV), and share a run's printable
+  summary page with the organisation or, with Manage deployments, anyone.
+- Outcome wizards: a support inbox, answers from your documents, a morning report, approvals, or form and lead handling
+  from 3–5 plain questions, with a trigger that stays off until you go live, failure alerts and a sample test. A Go-live
+  checklist tops the Publish drawer, and the Copilot answers "can this go live?".
+- Share links can have voice: visitors speak into the message box and hear answers read aloud (off for every existing
+  link).
+- Prompts show inserted data as named pills with an Insert data menu; Set values is rows of field and value; one input
+  form serves the Run tab, schedules and new test cases.
+- The model gates on Home, templates and the guided build check that the model answers, with the fix; the Run tab lists
+  the models a run uses and whether each answers. The guided build resumes where you left it and never makes a second
+  "My first workflow".
+- The Publish drawer is a modal, keeps Publish in sight on narrow windows, and ends with a success state (triggers,
+  alerts, share, Live); the curl example sends the sample input. Runs' From column names the channel (trigger, share
+  link, AG-UI, MCP, A2A, event, test, API, editor). Evaluation is in the top bar and the command palette; "Make it do
+  real work" next steps on Home, in Help and after the guided build.
+- Languages: the top bar, Home and Apps, and the public pages (share links, forms, run summaries, approval links) come
+  in English or German. People choose in their menu; organisations choose under Limits and policies, including "the
+  reader's browser"; the server default is `AGENTCANVAS_DEFAULT_LOCALE`. Approval notices and result messages go out in
+  the organisation's language. For developers, `pnpm lint` fails on text written into the code of the screens that use
+  the message catalogue (docs/developer/i18n.md).
+- Wizards work with Gmail, Outlook, Zendesk, Slack and Teams, without a password; two new jobs sum up a shared folder and
+  draft replies on support tickets. Their sample shows the e-mail, message or row it would send. All in English and
+  German.
+- Form fields can be needed, a single line or an e-mail address, with a line written for the visitor.
+- The Inbox approves or rejects up to 50 items of one step together, each checked and audited on its own, and shows text
+  and labelled fields instead of JSON. The Go-live list says when nobody would be told of an approval. Notices also go
+  to Microsoft Teams, and anyone who may decide can switch on their own e-mail.
+- Bulk runs read Excel files and return Excel or CSV; rows that wait link to the Inbox.
+- The Copilot proposes app steps and triggers (switched off until you turn them on) and lists which apps and connections
+  are ready.
+- The gallery comes with ready packs for real work (`make gallery` builds them; the folder can be hosted as it is). A
+  public index, when one is set, replaces them.
+- The comparison, editions, support and trust pages say what is offered today and what is not proven yet, and there is a
+  step-by-step route from Flowise and OpenAI's Agent Builder.
+- **Waiting for me**: people who only run apps see and decide exactly what names them, and nothing around it.
+- A public form can give its visitor a status page (off for existing forms): waiting, done, not accepted or not finished, and
+  the output fields the builder ticks. The link is sealed and works for 30 days.
+- Go live has a page of its own, outside the editor, and keeps its warnings visible; publishing offers to move triggers and
+  forms that run the draft to the published version.
+- The new step **Read rows** reads a table of the project, a Google Sheet or an Excel file; the morning report uses it, and
+  so does the Social media posts template, which now reads its last posts first so that it does not repeat them.
+- Go live, the Publish drawer and common refusals are in English and German.
+
+#### Fixed
+- A project import that failed half way answered with an internal error and left the half-made project behind. It now
+  says what is wrong and removes the project.
+- The support-inbox wizard no longer insists on an order number, and a workflow's internal flags are no longer inputs in
+  wizard workflows.
+- A version that no environment had released could be promoted by its id where direct publishing is off.
+- An exported CrewAI crew with a guardrail runs in `DEMO_MODE`, and an export's example input is the workflow's own sample
+  input, with a valid address for e-mail steps. Export again to get both.
+- A backup restores when the Postgres client is newer than the server. The framework badge counts a block once.
+- Security updates: pypdf 7.4.2, wcmatch 13.0.2, bracex 3.4.
+- When the sign-in server is down, the page says so and names it, instead of "Failed to fetch".
+- Text made to be slow no longer stalls the server: the checks for personal data and prompt injection (one held it for
+  14 seconds on 20,000 characters), red-team scoring, and a `requirements.txt` line in an export.
+- The personal-data check finds e-mail addresses that directly follow non-Latin letters.
+- A deployment's `runs/stream` no longer streams text written before a safety block checked it.
+- A hand-over restart keeps an answer that covered several pauses at once; a stream's follower waits for a run a
+  hand-over is still saving instead of ending in between.
+- A run that was still waiting in the run queue when its server restarted is checked against holds and policies when it
+  is handed over, and keeps its trigger (result messages, alerts).
+- A dispatched run's follower started inside a request no longer keeps that request's organisation (it could miss other
+  organisations' runs under row-level security).
+- The Live page no longer fails for projects with e-mail, form or app triggers.
+- A trigger's first poll no longer lets older items fire later; GitHub's new-issue trigger asks for the newest issues
+  first.
+- Connector errors from Salesforce and Zendesk show the provider's own message; exports keep a connector's plain actions
+  when another of its actions is built by AgentCanvas code.
+- An exported app counted actions across the whole process instead of per run.
+- A malformed structured-output schema no longer crashes the portability check.
+- Saving a release gate from the Release gates tab no longer clears its red-team condition.
+- Projects as code carries app triggers (download, plan, apply, prune).
+- CI's "sandbox has no route out" check could never fail (`! cmd` under `set -e`).
+- A Mastra export searches the knowledge bases it ships: its Python helper looked in `knowledge/` instead of
+  `src/knowledge/`.
+- A member's data export (`/v1/me/export`, `/v1/org/members/{id}/export`) lists the bulk runs they started, with each
+  row's input.
+- The browser-agent warning (W028) showed the help of the cloud-credentials warning, which had the same code; that
+  warning is now W030.
+- Many runs started at the same moment no longer use up the database connections and fail with a 500: they wait briefly
+  and start. When no connection comes free in time the API answers 503 with `Retry-After`, and a bulk run's row waits.
+- Readable (development) logs no longer print local variables in tracebacks: they could contain secrets, and formatting
+  them could block the server for minutes.
+- Two publishes of one draft at the same moment both succeed with the same version instead of one answering 409.
+- An S3 answer that contains a document type is refused.
+- Removing Slack or Microsoft Teams, or switching a deployment's app off, no longer closes the section over its own
+  message and the button to set it up again.
+- The Live page fits a phone: a workflow's buttons go to a second line.
+- The menus of the top bar (More, the project list, your own menu) can be seen and clicked again: current Chrome cut them
+  off at the bar's lower edge, so Knowledge, Tables, the Playground and other pages under More could not be reached. The
+  bar is solid now instead of translucent.
+- The top bar stays up when the Inbox request is answered with something that is not a list.
+- API servers that start at the same moment on a new database all start: one could fail over the default organisation, and
+  a first `docker compose up --wait` with it.
+- Two deployments on one Postgres server that upgrade at the same moment no longer fail over the API's database role: the
+  second one tries again.
+
+#### Upgrading
+- The new migrations run at start-up, in one chain ending at `a6e2c4f8b1d5`; take a backup
+  first (`python -m agentcanvas.ops.backup`, or `migrations.preDump` in Helm).
+- New Python dependencies: `signxml` 5.4.0 (SAML) and `openpyxl` (Excel files); the API image gains the `uv` binary (sandbox packages).
+- Add further accounts to a business app only after every replica is upgraded: older ones know one account per app.
+  Downgrading past `b6d1f4a9c2e7` deletes the added ones.
+- **Publish workflows that use workspace code again.** Versions saved before this release keep running the live files, and
+  Live, History and Go live say so, until then. A version saved from now on cannot write into its workspace files, and is
+  refused when its commit is missing: restore the database and the workspaces from the same backup. Files in
+  `.gitignore`, symlinks and nested repositories are not part of a version (512 MB and 20,000 files at most).
+- **Switching the enterprise profile on can delete data**: the server's retention (180 days at most) becomes the longest
+  any organisation may keep conversations, so older ones go soon after the start. The doctor names the organisations
+  first; export, or place a legal hold, before you switch it on. Nothing changes without the profile.
+- `pyyaml` is now a declared API dependency (it was installed already). A project's manifest names its organisation
+  library pin (`library:` in `agentcanvas.yaml`), which push applies and `agentcanvas pull`/`push` carry.
+- The cloud-credentials warning moved from W028 to W030: update anything that matches on the code.
+- New settings are off by default, or change nothing until the feature is used, except `AGENTCANVAS_MAX_RUN_SECONDS` (6
+  hours) and the behaviour changes listed above. The MCP registry browser is open by default
+  (`AGENTCANVAS_MCP_REGISTRY=open`).
+- After pulling, `make schema` regenerates the OpenAPI document, the API reference and the client libraries; CI fails
+  when they are stale.
+
+#### Found while using the finished app in a browser
+- A test or a dry run that stops for an approval stays a test: approving it in the Inbox shows what would be sent and
+  sends nothing. Before, the answer went on as an ordinary run, which really sent (only with the action steps new in
+  this release). The Inbox marks such an item "Test: nothing is sent" (`preview` on `GET /inbox`).
+- The saved tests a publish runs, and an experiment's examples, no longer leave an "approve this" in the approvers' Inbox.
+- A server named by both an IPv6 and an IPv4 address is reached at the one that answers (models, connectors, webhooks,
+  mail and notification targets): only the first was tried, so `host.docker.internal` failed on some Docker versions.
+- The web server passes its port on: without `AGENTCANVAS_PUBLIC_URL`, the addresses on the Live page, of webhooks and in
+  agent cards led nowhere on a port other than 80 or 443.
+- A form field, an app's field or a bulk row's cell left empty no longer fails the run when a block reads it: it is sent
+  as empty. Before, the visitor was thanked for a form whose optional field was blank, and the run failed.
+- A data field's default is used: a new conversation on LangGraph starts from the defaults of the fields its input
+  leaves out, as the other frameworks' already did. Before, a block that read such a field failed. An exported LangGraph
+  graph still needs them in its input.
+- Apps and run forms keep fields the workflow writes itself under "More fields" (the approvals app asked people about its
+  own "suspicious" flag).
+- The Go-live list says "published" as soon as it is, and its titles no longer run into their explanations.
+
 ### Licence
 - Production use is now free only for individuals working for themselves and for non-profit or educational
   non-commercial work. Every company, whatever its size, needs a commercial licence for production use; the free

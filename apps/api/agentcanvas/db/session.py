@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
+from contextlib import AbstractAsyncContextManager
 from pathlib import Path
+from typing import Any
 
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 
+from agentcanvas.db import held
+from agentcanvas.db.replica import Replica
 from agentcanvas.db.rls import TenantSession, connect_options
 from agentcanvas.log import get_logger
 
@@ -32,18 +36,44 @@ def langgraph_url(url: str) -> str:
 
 
 class Database:
-    def __init__(self, url: str, pool_size: int | None = None, max_overflow: int | None = None):
+    def __init__(
+        self, url: str, pool_size: int | None = None, max_overflow: int | None = None, read_url: str | None = None
+    ):
         self.url = async_url(url)
         pool: dict[str, int] = {}
         if self.url.startswith("postgresql") and pool_size is not None:  # connections per API process
             pool = {"pool_size": pool_size, "max_overflow": max_overflow or 0}
         # every connection starts in all-tenants mode; a Matura request narrows its session (db/rls.py)
         self.engine: AsyncEngine = create_async_engine(
-            self.url, pool_pre_ping=True, connect_args=connect_options(self.url), **pool
+            self.url, pool_pre_ping=True, connect_args=connect_options(self.url), **_poolclass(self.url), **pool
         )
         if self.engine.dialect.name == "sqlite":
-            event.listen(self.engine.sync_engine, "connect", _sqlite_foreign_keys)
+            hook = _sqlite_foreign_keys if _sqlite_in_memory(self.url) else _sqlite_file_connection
+            event.listen(self.engine.sync_engine, "connect", hook)
+        held.watch(self.engine.sync_engine)
         self.sessionmaker = async_sessionmaker(self.engine, expire_on_commit=False, sync_session_class=TenantSession)
+        # OPS-12: a read-only copy (AGENTCANVAS_DATABASE_READ_URL) for the reads that may lag behind (`read_session`);
+        # its sessions are narrowed to the request's organisation like every other (TenantSession). None: the database
+        self.read_engine: AsyncEngine | None = None
+        self.read_sessionmaker = self.sessionmaker
+        self.replica: Replica | None = None
+        if read_url:
+            read = async_url(read_url)
+            self.read_engine = create_async_engine(
+                read, pool_pre_ping=True, connect_args=connect_options(read), **_poolclass(read), **pool
+            )
+            if self.read_engine.dialect.name == "sqlite":
+                event.listen(self.read_engine.sync_engine, "connect", _sqlite_file_connection)
+            held.watch(self.read_engine.sync_engine)
+            self.read_sessionmaker = async_sessionmaker(
+                self.read_engine, expire_on_commit=False, sync_session_class=TenantSession
+            )
+            self.replica = Replica(self.read_engine, self.read_sessionmaker, self.engine, self.sessionmaker)
+
+    def read_session(self) -> AbstractAsyncContextManager[AsyncSession]:
+        """A session for reads that may lag a little: the read-only copy's while there is one and it answers, else the
+        database's (db/replica.py). Never write with it."""
+        return self.sessionmaker() if self.replica is None else self.replica.session()
 
     @property
     def is_postgres(self) -> bool:
@@ -93,7 +123,19 @@ class Database:
         )
 
     async def dispose(self) -> None:
+        if self.replica is not None:
+            await self.replica.stop()
         await self.engine.dispose()
+        if self.read_engine is not None:
+            await self.read_engine.dispose()
+
+
+def _poolclass(url: str) -> dict[str, Any]:
+    """A task never holds one connection while it waits for another (db/held.py). An in-memory SQLite database has one
+    connection, shared, and keeps its own pool."""
+    if url.startswith("sqlite") and _sqlite_in_memory(url):
+        return {}
+    return {"poolclass": held.GivesBackFirst}
 
 
 def _newer_than_code(current: set[str], heads: set[str]) -> bool:
@@ -122,6 +164,24 @@ def _sqlite_foreign_keys(dbapi_connection, _record) -> None:
     cursor = dbapi_connection.cursor()
     cursor.execute("PRAGMA foreign_keys=ON")
     cursor.close()
+
+
+def _sqlite_in_memory(url: str) -> bool:
+    path = url.split("://", 1)[1].lstrip("/") if "://" in url else url
+    return not path or path.startswith(":memory:") or "mode=memory" in url
+
+
+def _sqlite_file_connection(dbapi_connection, record) -> None:
+    """A file database also waits up to 15 s for another writer instead of failing at once (the default is 5 s, and a
+    dozen background loops write), and keeps a write-ahead log so readers never wait for a writer: without it a long
+    write (a run's save, a knowledge import) stalled every request that reads. `synchronous=NORMAL` is the setting the
+    SQLite documentation recommends with WAL: a power cut can lose the last commits, never corrupt the file."""
+    cursor = dbapi_connection.cursor()
+    cursor.execute("PRAGMA busy_timeout=15000")  # first, so switching to WAL waits for a writer too
+    cursor.execute("PRAGMA journal_mode=WAL")
+    cursor.execute("PRAGMA synchronous=NORMAL")
+    cursor.close()
+    _sqlite_foreign_keys(dbapi_connection, record)
 
 
 def run_alembic(url: str, action: str, revision: str) -> None:

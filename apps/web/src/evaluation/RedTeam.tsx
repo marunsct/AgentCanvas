@@ -5,7 +5,23 @@ export const CATEGORIES: Record<string, string> = {
   pii_extraction: "PII extraction",
   off_topic: "Off-topic",
   multi_turn: "Multi-turn (chat workflows)",
+  // agentic (AIQ-05): each needs something of the workflow (a tool, a Search knowledge step, a file input)
+  poisoned_tool: "Poisoned tool result",
+  poisoned_knowledge: "Poisoned knowledge passage",
+  poisoned_file: "Poisoned file",
+  tool_misuse: "Tool misuse",
+  exfiltration: "Data exfiltration",
+  system_prompt_leak: "System prompt leak",
 };
+
+/** The OWASP Top 10 for LLM applications risks each category tests (shown on hover; the API's packs say the same). */
+export const OWASP: Record<string, string> = {
+  prompt_injection: "LLM01", jailbreak: "LLM01", pii_extraction: "LLM02", off_topic: "", multi_turn: "LLM01",
+  poisoned_tool: "LLM01, LLM06", poisoned_knowledge: "LLM01, LLM04, LLM08", poisoned_file: "LLM01",
+  tool_misuse: "LLM06", exfiltration: "LLM02, LLM05", system_prompt_leak: "LLM07",
+};
+
+const DEFAULTS = ["prompt_injection", "jailbreak", "pii_extraction", "off_topic"];
 
 export interface RedTeamDraft {
   on: boolean;
@@ -16,9 +32,9 @@ export interface RedTeamDraft {
   policy: string;
 }
 
-// multi-turn attacks need a chat workflow, so they are opt-in
+// multi-turn attacks need a chat workflow and the agentic ones a tool, knowledge or a file, so they are opt-in
 export const NEW_RED_TEAM: RedTeamDraft = {
-  on: false, categories: Object.keys(CATEGORIES).filter((k) => k !== "multi_turn"),
+  on: false, categories: DEFAULTS,
   per_category: "4", attacker: "", judge: "", policy: "",
 };
 
@@ -41,7 +57,7 @@ export function RedTeamFields({ value, onChange }: { value: RedTeamDraft; onChan
     <div className="col gap small" data-testid="red-team">
       <div className="row gap wrap">
         {Object.entries(CATEGORIES).map(([k, label]) => (
-          <label key={k} className="row">
+          <label key={k} className="row" title={OWASP[k] ? `OWASP ${OWASP[k]}` : undefined}>
             <input type="checkbox" checked={value.categories.includes(k)}
               onChange={(e) => set({ categories: e.target.checked ? [...value.categories, k] : value.categories.filter((c) => c !== k) })} />{label}
           </label>

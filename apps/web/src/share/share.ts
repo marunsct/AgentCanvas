@@ -1,5 +1,7 @@
 import { feed, parseMessage } from "../run/sseFrames";
 import type { FileRef } from "../ir/files";
+import type { FormShape, ResultItem } from "../api/generated";
+import { t } from "../i18n";
 
 /** Share links (S23): the public chat page's talk with the API. No sign-in: the link's token is the capability, so
  * this module never sends the signed-in user's token (it does not use the authenticated client). */
@@ -15,10 +17,15 @@ export interface ShareInfo {
   attachments?: ShareAttachments | null;
   frame_origins?: string[]; // the sites allowed to frame the page (G-15): the postMessage API answers only these
   ai_notice?: string; // tells visitors they are chatting with an AI (AI Act Art. 50): always shown
+  voice?: boolean; // the builder offers speaking and reading aloud (voice.ts), where the browser can
+  mode?: "chat" | "form"; // form: the deployment's app is a form (HELP-6), and the page shows it
+  form?: FormShape | null;
+  submit_label?: string;
+  locale?: string; // the page's language (HELP-12): the organisation's default, or the visitor's when it is "auto"
 }
 
 /** What the page says when the server sent no wording of its own (an older server). */
-export const DEFAULT_AI_NOTICE = "You are chatting with an AI assistant. Answers can be wrong.";
+export const defaultAiNotice = () => t("share.aiNotice");
 
 /** A message of the visitor's saved conversation (G-15). */
 export interface SavedMessage {
@@ -39,7 +46,10 @@ export interface ShareQuestion { id: string | null; kind: "approval" | "tool_app
 export type ShareEvent =
   | { type: "RUN_STARTED"; runId: string; threadId: string }
   | { type: "TEXT_MESSAGE_CONTENT"; delta: string }
-  | { type: "RUN_FINISHED"; runId: string; threadId: string; status: string; answer: string; interrupts: ShareQuestion[] }
+  | {
+    type: "RUN_FINISHED"; runId: string; threadId: string; status: string; answer: string; interrupts: ShareQuestion[];
+    result?: ResultItem[]; // a form page's: the output fields its app shows
+  }
   | { type: "RUN_ERROR"; runId?: string; message: string };
 
 export class ShareError extends Error {
@@ -83,10 +93,10 @@ export function visitorId(): string {
 }
 
 export function friendly(status: number, detail?: string): string {
-  if (status === 404) return "This link does not work any more. Ask the person who shared it for a new one.";
-  if (status === 429) return "Too many messages right now. Please wait a minute and try again.";
+  if (status === 404) return t("share.gone");
+  if (status === 429) return t("share.tooMany");
   if (status === 422 && detail) return detail;
-  return "Something went wrong. Please try again.";
+  return t("common.somethingWrong");
 }
 
 async function problem(res: Response): Promise<ShareError> {
@@ -158,6 +168,14 @@ export function sendMessage(
     message, visitor: visitorId(), ...(threadId ? { thread_id: threadId } : {}),
     ...(files.length ? { files: files.map((f) => f.id) } : {}),
   };
+  return stream(`${encodeURIComponent(token)}/runs/stream`, body, onEvent, signal);
+}
+
+/** Send a form page's values (HELP-6): every submission is a run of its own. */
+export function sendForm(
+  token: string, input: Record<string, unknown>, onEvent: (e: ShareEvent) => void, signal?: AbortSignal, files: FileRef[] = [],
+): Promise<void> {
+  const body = { input, visitor: visitorId(), ...(files.length ? { files: files.map((f) => f.id) } : {}) };
   return stream(`${encodeURIComponent(token)}/runs/stream`, body, onEvent, signal);
 }
 

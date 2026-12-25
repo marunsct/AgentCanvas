@@ -2,23 +2,26 @@
  * token is the capability; it travels in the address's fragment (`/approve#<token>`), which never reaches a server, and
  * in the body of POSTs, never in an address. */
 import { API_BASE } from "../api/client";
+import { t } from "../i18n";
 
 // typed here until the generated API types are regenerated
 export interface LinkInfo {
   interrupt_id: string;
   action: "approve" | "deny";
-  kind: string;
-  status: "pending" | "decided" | "expired" | "cancelled" | string;
-  workflow_name: string;
-  project_name: string;
-  step: string;
-  deciders: string;
-  recipient: string | null;
   expires_at: string;
+  // what the item is about: only for a link that decides (`sign_in` false); after signing in, the Inbox says it
+  kind: string | null;
+  status: "pending" | "decided" | "expired" | "cancelled" | string | null;
+  workflow_name: string | null;
+  project_name: string | null;
+  step: string | null;
+  deciders: string | null;
+  recipient: string | null;
   decided_at: string | null;
   sign_in: boolean;
   why_sign_in: string | null;
   inbox_path: string;
+  locale?: string; // the page's language (HELP-12): the organisation's default, or the reader's when it is "auto"
 }
 
 export class LinkError extends Error {
@@ -50,7 +53,7 @@ async function post<T>(path: string, json: unknown): Promise<T> {
   });
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { detail?: unknown };
-    throw new LinkError(res.status, typeof body.detail === "string" ? body.detail : `the server answered HTTP ${res.status}`);
+    throw new LinkError(res.status, typeof body.detail === "string" ? body.detail : t("approve.http", { status: res.status }));
   }
   return (await res.json()) as T;
 }

@@ -1,0 +1,366 @@
+{
+  "id": "salesforce",
+  "title": "Salesforce",
+  "description": "Query, read, create and update Salesforce records (accounts, contacts, leads, opportunities, cases, your own objects), and react to new records.",
+  "category": "CRM",
+  "icon": "users",
+  "docs": "https://developer.salesforce.com/docs/atlas.en-us.api_rest.meta/api_rest/",
+  "auth": {
+    "type": "oauth2",
+    "issuer": "https://{{ params.get('login') or 'login' }}.salesforce.com",
+    "authorize_url": "https://{{ params.get('login') or 'login' }}.salesforce.com/services/oauth2/authorize",
+    "token_url": "https://{{ params.get('login') or 'login' }}.salesforce.com/services/oauth2/token",
+    "revoke_url": "https://{{ params.get('login') or 'login' }}.salesforce.com/services/oauth2/revoke",
+    "scopes": [
+      "refresh_token",
+      "openid"
+    ],
+    "pkce": true,
+    "help": "Create an External Client App (or a Connected App) in Salesforce Setup with OAuth on, the callback URL shown as its redirect address, the scopes api, refresh_token and openid, and PKCE required; copy its consumer key and secret here."
+  },
+  "params": [
+    {
+      "name": "login",
+      "title": "Sign-in domain",
+      "required": false,
+      "description": "Where people sign in: login (the default, production), test (sandboxes), or your My Domain without .salesforce.com, e.g. acme.my or acme--uat.sandbox.my.",
+      "pattern": "^(login|test|[a-z0-9]([a-z0-9-]{0,78}[a-z0-9])?(\\.sandbox)?\\.my)$",
+      "example": "acme.my"
+    }
+  ],
+  "base_url": "https://{{ params.get('login') or 'login' }}.salesforce.com",
+  "allowed_hosts": [
+    "*.salesforce.com"
+  ],
+  "hooks": [
+    "after_connect",
+    "shape"
+  ],
+  "test": "who_am_i",
+  "actions": [
+    {
+      "name": "who_am_i",
+      "title": "Check the connection",
+      "effect": "read",
+      "description": "The Salesforce user and organisation the connection signs in as.",
+      "request": {
+        "method": "GET",
+        "url": "https://{{ connection.instance_host }}/services/oauth2/userinfo"
+      },
+      "output": {
+        "fields": [
+          "user_id",
+          "organization_id",
+          "preferred_username",
+          "name",
+          "email"
+        ]
+      }
+    },
+    {
+      "name": "query",
+      "title": "Query records (SOQL)",
+      "effect": "read",
+      "scopes": [
+        "api"
+      ],
+      "description": "Records a SOQL query finds, e.g. SELECT Id, Name, StageName FROM Opportunity WHERE IsClosed = false LIMIT 20 (at most 2,000 come back).",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "soql": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 10000
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "soql"
+        ]
+      },
+      "request": {
+        "method": "GET",
+        "url": "https://{{ connection.instance_host }}/services/data/v62.0/query",
+        "query": {
+          "q": "{{ args.soql }}"
+        }
+      },
+      "items_path": "records",
+      "paginate": {
+        "style": "next_url",
+        "cursor_path": "nextRecordsUrl",
+        "max_pages": 5,
+        "keep_body": true
+      },
+      "output": {
+        "fields": [
+          "totalSize",
+          "done",
+          "records"
+        ]
+      }
+    },
+    {
+      "name": "get_record",
+      "title": "Read a record",
+      "effect": "read",
+      "scopes": [
+        "api"
+      ],
+      "description": "One record by its id, with all its fields or only the ones named.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "object": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,79}$",
+            "description": "the object's API name, e.g. Account, Contact, Opportunity or Invoice__c"
+          },
+          "record_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9]{15}([A-Za-z0-9]{3})?$",
+            "description": "the record's id"
+          },
+          "fields": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_.]{0,120}$"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "object",
+          "record_id"
+        ]
+      },
+      "request": {
+        "method": "GET",
+        "url": "https://{{ connection.instance_host }}/services/data/v62.0/sobjects/{{ args.object }}/{{ args.record_id }}",
+        "query": {
+          "fields": "{{ args.fields | join(',') if args.fields is defined else '' }}"
+        }
+      }
+    },
+    {
+      "name": "describe_object",
+      "title": "List an object's fields",
+      "effect": "read",
+      "scopes": [
+        "api"
+      ],
+      "description": "An object's fields: their API names, labels, types, whether they can be set, and a picklist's values.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "object": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,79}$",
+            "description": "the object's API name, e.g. Account, Contact, Opportunity or Invoice__c"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "object"
+        ]
+      },
+      "request": {
+        "method": "GET",
+        "url": "https://{{ connection.instance_host }}/services/data/v62.0/sobjects/{{ args.object }}/describe"
+      },
+      "output": {
+        "fields": [
+          "name",
+          "label",
+          "createable",
+          "updateable",
+          "fields"
+        ]
+      }
+    },
+    {
+      "name": "create_record",
+      "title": "Create a record",
+      "effect": "write",
+      "scopes": [
+        "api"
+      ],
+      "description": "Create a record of an object with these field values; its id comes back.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "object": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,79}$",
+            "description": "the object's API name, e.g. Account, Contact, Opportunity or Invoice__c"
+          },
+          "fields": {
+            "type": "object",
+            "minProperties": 1,
+            "maxProperties": 200,
+            "propertyNames": {
+              "pattern": "^[A-Za-z][A-Za-z0-9_]{0,79}$"
+            },
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean",
+                "null"
+              ]
+            },
+            "description": "field API names and their values, e.g. {\"LastName\": \"Silva\", \"Email\": \"ana@example.com\"}"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "object",
+          "fields"
+        ]
+      },
+      "request": {
+        "method": "POST",
+        "url": "https://{{ connection.instance_host }}/services/data/v62.0/sobjects/{{ args.object }}",
+        "body": "{{ args.fields }}"
+      },
+      "output": {
+        "fields": [
+          "id",
+          "success"
+        ]
+      }
+    },
+    {
+      "name": "update_record",
+      "title": "Update a record",
+      "effect": "write",
+      "scopes": [
+        "api"
+      ],
+      "description": "Change some fields of a record (the others stay).",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "object": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,79}$",
+            "description": "the object's API name, e.g. Account, Contact, Opportunity or Invoice__c"
+          },
+          "record_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9]{15}([A-Za-z0-9]{3})?$",
+            "description": "the record's id"
+          },
+          "fields": {
+            "type": "object",
+            "minProperties": 1,
+            "maxProperties": 200,
+            "propertyNames": {
+              "pattern": "^[A-Za-z][A-Za-z0-9_]{0,79}$"
+            },
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean",
+                "null"
+              ]
+            },
+            "description": "field API names and their values, e.g. {\"LastName\": \"Silva\", \"Email\": \"ana@example.com\"}"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "object",
+          "record_id",
+          "fields"
+        ]
+      },
+      "request": {
+        "method": "PATCH",
+        "url": "https://{{ connection.instance_host }}/services/data/v62.0/sobjects/{{ args.object }}/{{ args.record_id }}",
+        "body": "{{ args.fields }}"
+      }
+    }
+  ],
+  "triggers": [
+    {
+      "name": "new_record",
+      "title": "New record",
+      "scopes": [
+        "api"
+      ],
+      "description": "A record of an object is created (a lead, a case, an opportunity…), optionally only one a SOQL condition matches.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "object": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,79}$",
+            "description": "the object's API name, e.g. Account, Contact, Opportunity or Invoice__c"
+          },
+          "where": {
+            "type": "string",
+            "maxLength": 1000,
+            "pattern": "^[^;\\r\\n]+$",
+            "description": "a SOQL condition, e.g. LeadSource = 'Web'"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "object"
+        ]
+      },
+      "request": {
+        "method": "GET",
+        "url": "https://{{ connection.instance_host }}/services/data/v62.0/query",
+        "query": {
+          "q": "SELECT FIELDS(ALL) FROM {{ args.object }} WHERE CreatedDate != null{% if args.where is defined %} AND ({{ args.where }}){% endif %}{% if cursor %} AND CreatedDate >= {{ cursor[:19] | replace(' ', '') | replace(\"'\", '') }}Z ORDER BY CreatedDate ASC, Id ASC{% else %} ORDER BY CreatedDate DESC{% endif %} LIMIT 100{% if page %} OFFSET {{ page }}{% endif %}"
+        }
+      },
+      "items_path": "records",
+      "id_path": "Id",
+      "cursor": {
+        "field": "CreatedDate",
+        "param": "CreatedDate"
+      },
+      "paginate": {
+        "style": "offset",
+        "page_size": 100,
+        "start": 0,
+        "max_pages": 10
+      },
+      "order": "oldest_first",
+      "sample": {
+        "attributes": {
+          "type": "Lead",
+          "url": "/services/data/v62.0/sobjects/Lead/00Q5g00000AbCdEFGH"
+        },
+        "Id": "00Q5g00000AbCdEFGH",
+        "FirstName": "Ana",
+        "LastName": "Silva",
+        "Company": "Acme",
+        "Email": "ana@example.com",
+        "LeadSource": "Web",
+        "Status": "Open - Not Contacted",
+        "OwnerId": "0055g00000XyZaBCDE",
+        "CreatedDate": "2026-12-24T09:00:00.000+0000"
+      }
+    }
+  ],
+  "lists": [
+    {"name": "list_objects", "title": "The objects of the organisation", "description": "The objects of the organisation, to pick one.", "effect": "read", "scopes": ["api"], "input_schema": {"type": "object", "properties": {}, "additionalProperties": false}, "request": {"method": "GET", "url": "https://{{ connection.instance_host }}/services/data/v62.0/sobjects"}, "items_path": "sobjects"}
+  ],
+  "pickers": {
+    "object": {"title": "an object", "action": "list_objects", "value": "name", "label": "label", "detail": "name", "only": {"queryable": true}}
+  },
+  "options_from": {
+    "object": "object"
+  },
+  "typed": {
+    "record_id": "It comes from an earlier step or the trigger: a query's Id, or the new record's"
+  }
+}

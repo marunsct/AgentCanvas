@@ -1,0 +1,419 @@
+{
+  "id": "outlook",
+  "title": "Outlook mail",
+  "description": "Send, search and read e-mail in a Microsoft 365 mailbox, reply, mark messages read, and react to new e-mail in a folder.",
+  "category": "Communication",
+  "icon": "mail",
+  "docs": "https://learn.microsoft.com/en-us/graph/api/resources/mail-api-overview",
+  "auth": {
+    "type": "oauth2",
+    "issuer": "https://login.microsoftonline.com/{{ params.tenant }}/v2.0",
+    "authorize_url": "https://login.microsoftonline.com/{{ params.tenant }}/oauth2/v2.0/authorize",
+    "token_url": "https://login.microsoftonline.com/{{ params.tenant }}/oauth2/v2.0/token",
+    "scopes": [
+      "offline_access",
+      "User.Read"
+    ],
+    "help": "Register an app in the Microsoft Entra admin centre (App registrations), add a Web redirect URI with the redirect address shown, add the delegated Microsoft Graph permissions listed here (Mail.Read, Mail.ReadWrite and Mail.Send), grant admin consent and create a client secret. One registration can serve Outlook, Excel, Teams and SharePoint: enter the same client id and secret for each."
+  },
+  "params": [
+    {
+      "name": "tenant",
+      "title": "Tenant",
+      "description": "Your Microsoft Entra tenant: its id or a domain of it, e.g. contoso.onmicrosoft.com (organizations lets a work account of any tenant sign in).",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+|organizations)$",
+      "example": "contoso.onmicrosoft.com"
+    }
+  ],
+  "base_url": "https://graph.microsoft.com/v1.0",
+  "allowed_hosts": [
+    "graph.microsoft.com"
+  ],
+  "hooks": [
+    "build_body"
+  ],
+  "actions": [
+    {
+      "name": "who_am_i",
+      "title": "Check the connection",
+      "description": "The Microsoft 365 account the connection signs in as.",
+      "effect": "read",
+      "request": {
+        "method": "GET",
+        "path": "/me",
+        "query": {
+          "$select": "id,displayName,mail,userPrincipalName"
+        }
+      },
+      "output": {
+        "fields": [
+          "id",
+          "displayName",
+          "mail",
+          "userPrincipalName"
+        ]
+      }
+    },
+    {
+      "name": "list_emails",
+      "title": "List e-mails",
+      "effect": "read",
+      "scopes": [
+        "Mail.Read"
+      ],
+      "description": "The newest e-mails in a folder (the inbox by default), optionally only unread ones.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "folder": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_=+-]{1,512}$",
+            "description": "a folder's id or well-known name (inbox, sentitems, drafts, archive); inbox by default"
+          },
+          "unread_only": {
+            "type": "boolean"
+          },
+          "top": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "description": "how many, newest first (25 by default)"
+          }
+        },
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "GET",
+        "path": "/me/mailFolders/{{ args.folder | default('inbox') }}/messages",
+        "query": {
+          "$top": "{{ args.top | default(25) }}",
+          "$select": "id,subject,from,toRecipients,receivedDateTime,isRead,hasAttachments,bodyPreview,conversationId,webLink",
+          "$filter": "{{ 'isRead eq false' if args.unread_only is defined and args.unread_only else '' }}"
+        }
+      },
+      "items_path": "value",
+      "paginate": {
+        "style": "next_url",
+        "cursor_path": "@odata.nextLink",
+        "max_pages": 5,
+        "limit_arg": "top",
+        "limit_default": 25
+      }
+    },
+    {
+      "name": "search_emails",
+      "title": "Search e-mail",
+      "effect": "read",
+      "scopes": [
+        "Mail.Read"
+      ],
+      "description": "E-mails matching words, as Outlook's search box takes them (e.g. invoice from:ana@example.com).",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[^\\r\\n]+$"
+          },
+          "top": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "description": "how many, newest first (25 by default)"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "query"
+        ]
+      },
+      "request": {
+        "method": "GET",
+        "path": "/me/messages",
+        "query": {
+          "$search": "\"{{ args.query | replace('\"', '') }}\"",
+          "$top": "{{ args.top | default(25) }}",
+          "$select": "id,subject,from,toRecipients,receivedDateTime,isRead,hasAttachments,bodyPreview,conversationId,webLink"
+        }
+      },
+      "items_path": "value",
+      "paginate": {
+        "style": "next_url",
+        "cursor_path": "@odata.nextLink",
+        "max_pages": 5,
+        "limit_arg": "top",
+        "limit_default": 25
+      }
+    },
+    {
+      "name": "read_email",
+      "title": "Read an e-mail",
+      "effect": "read",
+      "scopes": [
+        "Mail.Read"
+      ],
+      "description": "One e-mail with its text and recipients.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "message_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_=+/-]{1,512}$",
+            "description": "a message's id (from a search or list)"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "message_id"
+        ]
+      },
+      "request": {
+        "method": "GET",
+        "path": "/me/messages/{{ args.message_id }}",
+        "headers": {
+          "Prefer": "outlook.body-content-type=\"text\""
+        },
+        "query": {
+          "$select": "id,subject,from,toRecipients,receivedDateTime,isRead,hasAttachments,bodyPreview,conversationId,webLink,ccRecipients,body"
+        }
+      },
+      "output": {
+        "fields": [
+          "id",
+          "subject",
+          "from",
+          "toRecipients",
+          "ccRecipients",
+          "receivedDateTime",
+          "isRead",
+          "hasAttachments",
+          "body",
+          "conversationId",
+          "webLink"
+        ]
+      }
+    },
+    {
+      "name": "send_email",
+      "title": "Send an e-mail",
+      "effect": "write",
+      "scopes": [
+        "Mail.Send"
+      ],
+      "description": "Send an e-mail from the mailbox (it is kept in Sent Items). The body is plain text unless html is true.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "to": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "string",
+              "pattern": "^[^@\\s<>,;\"]{1,64}@[^@\\s<>,;\"]{1,255}$"
+            },
+            "minItems": 1
+          },
+          "cc": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "string",
+              "pattern": "^[^@\\s<>,;\"]{1,64}@[^@\\s<>,;\"]{1,255}$"
+            }
+          },
+          "bcc": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "string",
+              "pattern": "^[^@\\s<>,;\"]{1,64}@[^@\\s<>,;\"]{1,255}$"
+            }
+          },
+          "subject": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "^[^\\r\\n]+$"
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 200000
+          },
+          "html": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "to",
+          "subject",
+          "body"
+        ]
+      },
+      "request": {
+        "method": "POST",
+        "path": "/me/sendMail",
+        "body": {
+          "message": {
+            "subject": "{{ args.subject }}"
+          },
+          "saveToSentItems": true
+        }
+      }
+    },
+    {
+      "name": "reply",
+      "title": "Reply to an e-mail",
+      "effect": "write",
+      "scopes": [
+        "Mail.Send"
+      ],
+      "description": "Reply to the sender of an e-mail, in its conversation (the text comes above the quoted e-mail).",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "message_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_=+/-]{1,512}$",
+            "description": "a message's id (from a search or list)"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200000
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "message_id",
+          "text"
+        ]
+      },
+      "request": {
+        "method": "POST",
+        "path": "/me/messages/{{ args.message_id }}/reply",
+        "body": {
+          "comment": "{{ args.text }}"
+        }
+      }
+    },
+    {
+      "name": "mark_as_read",
+      "title": "Mark an e-mail read",
+      "effect": "write",
+      "scopes": [
+        "Mail.ReadWrite"
+      ],
+      "description": "Mark an e-mail as read, e.g. once a workflow has handled it.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "message_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_=+/-]{1,512}$",
+            "description": "a message's id (from a search or list)"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "message_id"
+        ]
+      },
+      "request": {
+        "method": "PATCH",
+        "path": "/me/messages/{{ args.message_id }}",
+        "body": {
+          "isRead": true
+        }
+      },
+      "output": {
+        "fields": [
+          "id",
+          "isRead"
+        ]
+      }
+    }
+  ],
+  "triggers": [
+    {
+      "name": "new_email",
+      "title": "New e-mail in a folder",
+      "scopes": [
+        "Mail.Read"
+      ],
+      "description": "An e-mail arrives in a folder of the mailbox (the inbox by default).",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "folder": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_=+-]{1,512}$",
+            "description": "a folder's id or well-known name (inbox, sentitems, drafts, archive); inbox by default"
+          }
+        },
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "GET",
+        "path": "/me/mailFolders/{{ args.folder | default('inbox') }}/messages",
+        "query": {
+          "$filter": "{% if cursor %}receivedDateTime ge {{ cursor | replace(\"'\", '') | replace(' ', '') }}{% endif %}",
+          "$orderby": "receivedDateTime {{ 'asc' if cursor else 'desc' }}",
+          "$top": 50,
+          "$select": "id,subject,from,toRecipients,receivedDateTime,isRead,hasAttachments,bodyPreview,conversationId,webLink"
+        }
+      },
+      "items_path": "value",
+      "id_path": "id",
+      "cursor": {
+        "field": "receivedDateTime",
+        "param": "receivedDateTime"
+      },
+      "paginate": {
+        "style": "next_url",
+        "cursor_path": "@odata.nextLink",
+        "max_pages": 10
+      },
+      "order": "oldest_first",
+      "sample": {
+        "id": "AAMkAGI2TAAA=",
+        "subject": "Invoice 1042",
+        "receivedDateTime": "2026-12-24T09:00:00Z",
+        "isRead": false,
+        "hasAttachments": true,
+        "bodyPreview": "Please find attached the invoice for December.",
+        "conversationId": "AAQkAGI2TQ=",
+        "from": {
+          "emailAddress": {
+            "name": "Ana Silva",
+            "address": "ana@example.com"
+          }
+        },
+        "toRecipients": [
+          {
+            "emailAddress": {
+              "name": "Accounts",
+              "address": "accounts@contoso.com"
+            }
+          }
+        ],
+        "webLink": "https://outlook.office365.com/owa/?ItemID=AAMkAGI2TAAA%3D"
+      }
+    }
+  ],
+  "test": "who_am_i",
+  "lists": [
+    {"name": "list_folders", "title": "The folders of the mailbox", "description": "The folders of the mailbox, to pick one.", "effect": "read", "scopes": ["Mail.Read"], "input_schema": {"type": "object", "properties": {}, "additionalProperties": false}, "request": {"method": "GET", "path": "/me/mailFolders", "query": {"$top": 100, "$select": "id,displayName,totalItemCount"}}, "items_path": "value"}
+  ],
+  "pickers": {
+    "folder": {"title": "a mail folder", "action": "list_folders", "value": "id", "label": "displayName"}
+  },
+  "options_from": {
+    "folder": "folder"
+  },
+  "typed": {
+    "message_id": "It comes from an earlier step or the trigger: the e-mail's id"
+  }
+}

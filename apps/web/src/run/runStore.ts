@@ -29,6 +29,9 @@ export interface RunState {
   error: string | null;
   running: boolean;
   starting: boolean; // Run or Send was pressed and the run has not started yet (saving the edits, the request)
+  stopping: boolean; // Stop was pressed and the run has not ended yet
+  reconnecting: boolean; // the run's stream dropped and is being followed again
+  opened: number; // increments whenever another conversation is opened (its outcome is then read: session.ts)
   breakpoint: boolean;
   runSeq: number; // increments whenever a run ends (timeline/explain/chat refetch)
   highlight: string[]; // node ids emphasised by the timeline/explain views
@@ -54,11 +57,11 @@ const empty = {
 };
 
 export const useRun = create<RunState>((set) => ({
-  threadId: null, runId: null, running: false, starting: false, runSeq: 0, ...empty,
+  threadId: null, runId: null, running: false, starting: false, stopping: false, reconnecting: false, runSeq: 0, opened: 0, ...empty,
   reset: () => set({ ...empty }),
   apply: (ev) => set((s) => reduce(s, ev)),
   setHighlight: (highlight) => set({ highlight }),
-  setThread: (threadId) => set({ threadId, ...empty }),
+  setThread: (threadId) => set((s) => ({ threadId, ...empty, stopping: false, reconnecting: false, opened: threadId ? s.opened + 1 : s.opened })),
   setInput: (input) => set({ input }),
 }));
 
@@ -85,7 +88,7 @@ const unqueued = (w: string[]) => (w.some((x) => x.startsWith(QUEUED)) ? w.filte
 export function reduce(s: RunState, ev: RunEvent): Partial<RunState> {
   switch (ev.type) {
     case "RUN_STARTED":
-      return { threadId: ev.threadId, runId: ev.runId ?? null, running: true, error: null, interrupt: null, interrupts: [], rubric: [],
+      return { threadId: ev.threadId, runId: ev.runId ?? null, running: true, stopping: false, error: null, interrupt: null, interrupts: [], rubric: [],
         breakpoint: false, finalOutput: null, metrics: {}, usage: null, durationMs: null, route: [] };
     case "STEP_STARTED":
       return {
@@ -113,9 +116,11 @@ export function reduce(s: RunState, ev: RunEvent): Partial<RunState> {
         return { interrupts, interrupt: interrupts[0] };
       }
       if (ev.name === "ac.warning" || ev.name === "ac.cost_alert") return { warnings: [...s.warnings, String(ev.value.message ?? "")] };
-      if (ev.name === "ac.queued") { // past the organisation's runs-at-once limit: one line, kept current
+      if (ev.name === "ac.queued") { // past a runs-at-once limit (the organisation's, its project's, its deployment's or this server's): one line, kept current
         const place = Number(ev.value.position ?? 1);
-        const line = `${QUEUED} ${place === 1 ? "next in line" : `${place} in line`} (this organisation runs ${String(ev.value.limit)} at once)`;
+        const who = ev.value.server ? "this server" : ev.value.project ? "this project"
+          : ev.value.deployment ? "this deployment" : "this organisation";
+        const line = `${QUEUED} ${place === 1 ? "next in line" : `${place} in line`} (${who} runs ${String(ev.value.limit)} at once)`;
         return { warnings: [...s.warnings.filter((w) => !w.startsWith(QUEUED)), line] };
       }
       if (ev.name === "ac.rubric") {
@@ -147,10 +152,10 @@ export function reduce(s: RunState, ev: RunEvent): Partial<RunState> {
       return {};
     case "RUN_FINISHED":
       // a queued run can end before its first step (stopped while it waited, over budget at admission)
-      return { running: false, warnings: unqueued(s.warnings), finalOutput: ev.output ?? null, breakpoint: Boolean(ev.breakpoint), next: ev.next ?? [],
+      return { running: false, stopping: false, warnings: unqueued(s.warnings), finalOutput: ev.output ?? null, breakpoint: Boolean(ev.breakpoint), next: ev.next ?? [],
         runSeq: s.runSeq + 1, usage: ev.usage ?? null, durationMs: ev.duration_ms ?? null, traced: Boolean(ev.traced) };
     case "RUN_ERROR":
-      return { running: false, warnings: unqueued(s.warnings), error: ev.message, runSeq: s.runSeq + 1, usage: ev.usage ?? s.usage };
+      return { running: false, stopping: false, warnings: unqueued(s.warnings), error: ev.message, runSeq: s.runSeq + 1, usage: ev.usage ?? s.usage };
     default:
       return {};
   }

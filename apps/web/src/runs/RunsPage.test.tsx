@@ -26,7 +26,7 @@ apiFetch.mockImplementation(async (path: string) => {
   return {};
 });
 
-const { RunsPage } = await import("./RunsPage");
+const { POLL_MS, RunsPage, refreshEvery } = await import("./RunsPage");
 
 afterEach(() => { cleanup(); apiFetch.mockClear(); });
 
@@ -88,5 +88,34 @@ describe("RunsPage: add runs as dataset examples", () => {
     fireEvent.click(screen.getByLabelText("select conversation th3"));
     expect(screen.getByText(/different workflows/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Add these runs as examples" })).toBeNull();
+  });
+});
+
+describe("RunsPage freshness", () => {
+  const page = (...status: string[]) => ({ items: status.map((s, i) => ({ ...thread(`t${i}`, "wf_a"), status: s })), next_cursor: null });
+
+  it("reads the list again every few seconds only while a conversation is running", () => {
+    expect(refreshEvery([page("idle", "error")])).toBe(false);
+    expect(refreshEvery([page("idle"), page("running")])).toBe(POLL_MS);
+    expect(refreshEvery(undefined)).toBe(false);
+  });
+
+  it("has a Refresh button that reads the list again", async () => {
+    renderPage();
+    await screen.findByLabelText("select conversation th1");
+    apiFetch.mockClear();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "refresh the runs" })); });
+    expect(apiFetch.mock.calls.some(([p]) => String(p).startsWith("/threads?"))).toBe(true);
+  });
+
+  it("says how to fix a failed conversation's error", async () => {
+    const before = state.threads;
+    state.threads = [{ ...thread("th9", "wf_a"), status: "error", last_error: "AnthropicConnectionError: Connection error." } as typeof before[number]];
+    try {
+      renderPage();
+      expect((await screen.findByTestId("error-fix")).textContent).toMatch(/^How to fix: /);
+    } finally {
+      state.threads = before;
+    }
   });
 });

@@ -1,0 +1,203 @@
+{
+  "id": "airtable",
+  "title": "Airtable",
+  "description": "Find, read, add, change and delete records in Airtable bases.",
+  "category": "Data",
+  "icon": "table",
+  "docs": "https://airtable.com/developers/web/api/introduction",
+  "auth": {
+    "type": "api_key",
+    "header": "Authorization",
+    "prefix": "Bearer ",
+    "help": "Create a personal access token at airtable.com/create/tokens with the data.records scopes and the bases it may reach."
+  },
+  "base_url": "https://api.airtable.com/v0",
+  "allowed_hosts": ["api.airtable.com"],
+  "test": "who_am_i",
+  "actions": [
+    {
+      "name": "who_am_i",
+      "title": "Check the connection",
+      "description": "The Airtable user the token belongs to.",
+      "effect": "read",
+      "request": {"method": "GET", "path": "/meta/whoami"},
+      "output": {"fields": ["id", "email"]}
+    },
+    {
+      "name": "list_records",
+      "title": "List records",
+      "description": "Records of a table, optionally through a view or a formula filter.",
+      "effect": "read",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "base_id": {"type": "string", "pattern": "^app[A-Za-z0-9]{14}$"},
+          "table": {"type": "string", "minLength": 1, "maxLength": 200, "description": "table name or ID"},
+          "view": {"type": "string", "maxLength": 200},
+          "filter": {"type": "string", "maxLength": 2000, "description": "an Airtable formula"}
+        },
+        "required": ["base_id", "table"],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "GET",
+        "path": "/{{ args.base_id }}/{{ args.table }}",
+        "query": {"view": "{{ args.view }}", "filterByFormula": "{{ args.filter }}", "pageSize": 100}
+      },
+      "items_path": "records",
+      "paginate": {"style": "cursor", "cursor_path": "offset", "cursor_param": "offset", "max_pages": 10},
+      "output": {"fields": ["id", "fields", "createdTime"]}
+    },
+    {
+      "name": "create_record",
+      "title": "Add a record",
+      "description": "Add a record to a table; field names as in the table.",
+      "effect": "write",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "base_id": {"type": "string", "pattern": "^app[A-Za-z0-9]{14}$"},
+          "table": {"type": "string", "minLength": 1, "maxLength": 200},
+          "fields": {"type": "object", "maxProperties": 500}
+        },
+        "required": ["base_id", "table", "fields"],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "POST",
+        "path": "/{{ args.base_id }}/{{ args.table }}",
+        "body": {"fields": "{{ args.fields }}", "typecast": true}
+      },
+      "output": {"fields": ["id", "fields", "createdTime"]}
+    },
+    {
+      "name": "get_record",
+      "title": "Read a record",
+      "description": "One record by its id.",
+      "effect": "read",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "base_id": {"type": "string", "pattern": "^app[A-Za-z0-9]{14}$"},
+          "table": {"type": "string", "minLength": 1, "maxLength": 200},
+          "record_id": {"type": "string", "pattern": "^rec[A-Za-z0-9]{14}$", "description": "the record's id"}
+        },
+        "required": ["base_id", "table", "record_id"],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "GET",
+        "path": "/{{ args.base_id }}/{{ args.table }}/{{ args.record_id }}"
+      },
+      "output": {"fields": ["id", "fields", "createdTime"]}
+    },
+    {
+      "name": "find_records",
+      "title": "Find records",
+      "description": "Records whose field has exactly this value, e.g. Email is ana@example.com.",
+      "effect": "read",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "base_id": {"type": "string", "pattern": "^app[A-Za-z0-9]{14}$"},
+          "table": {"type": "string", "minLength": 1, "maxLength": 200},
+          "field": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^{}\\\\\\r\\n]+$", "description": "the field's name"},
+          "value": {"type": "string", "maxLength": 1000, "description": "what it holds"}
+        },
+        "required": ["base_id", "table", "field", "value"],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "GET",
+        "path": "/{{ args.base_id }}/{{ args.table }}",
+        "query": {"filterByFormula": "{{ '{' ~ args.field ~ '}' }} & '' = '{{ args.value | replace('\\\\', '\\\\\\\\') | replace(\"'\", \"\\\\'\") | replace('\\n', '\\\\n') | replace('\\r', '\\\\r') | replace('\\t', '\\\\t') }}'", "pageSize": 100}
+      },
+      "items_path": "records",
+      "paginate": {"style": "cursor", "cursor_path": "offset", "cursor_param": "offset", "max_pages": 10},
+      "output": {"fields": ["id", "fields", "createdTime"]}
+    },
+    {
+      "name": "update_record",
+      "title": "Change a record",
+      "description": "Change some fields of a record; the fields left out stay as they are.",
+      "effect": "write", "opt_in": true,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "base_id": {"type": "string", "pattern": "^app[A-Za-z0-9]{14}$"},
+          "table": {"type": "string", "minLength": 1, "maxLength": 200},
+          "record_id": {"type": "string", "pattern": "^rec[A-Za-z0-9]{14}$", "description": "the record's id"},
+          "fields": {"type": "object", "minProperties": 1, "maxProperties": 500}
+        },
+        "required": ["base_id", "table", "record_id", "fields"],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "PATCH",
+        "path": "/{{ args.base_id }}/{{ args.table }}/{{ args.record_id }}",
+        "body": {"fields": "{{ args.fields }}", "typecast": true}
+      },
+      "output": {"fields": ["id", "fields", "createdTime"]}
+    },
+    {
+      "name": "upsert_record",
+      "title": "Add or change a record",
+      "description": "Change the record that has the same value in the field to match on, or add one when there is none. Airtable refuses when several match.",
+      "effect": "write", "opt_in": true,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "base_id": {"type": "string", "pattern": "^app[A-Za-z0-9]{14}$"},
+          "table": {"type": "string", "minLength": 1, "maxLength": 200},
+          "fields": {"type": "object", "minProperties": 1, "maxProperties": 500},
+          "match_on": {"type": "array", "minItems": 1, "maxItems": 3, "items": {"type": "string", "minLength": 1, "maxLength": 200}, "description": "the names of the fields that tell records apart, e.g. Email"}
+        },
+        "required": ["base_id", "table", "fields", "match_on"],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "PATCH",
+        "path": "/{{ args.base_id }}/{{ args.table }}",
+        "body": {"performUpsert": {"fieldsToMergeOn": "{{ args.match_on }}"}, "records": [{"fields": "{{ args.fields }}"}], "typecast": true}
+      },
+      "output": {"fields": ["records", "createdRecords", "updatedRecords"]}
+    },
+    {
+      "name": "delete_record",
+      "title": "Delete a record",
+      "description": "Delete a record.",
+      "effect": "write", "opt_in": true,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "base_id": {"type": "string", "pattern": "^app[A-Za-z0-9]{14}$"},
+          "table": {"type": "string", "minLength": 1, "maxLength": 200},
+          "record_id": {"type": "string", "pattern": "^rec[A-Za-z0-9]{14}$", "description": "the record's id"}
+        },
+        "required": ["base_id", "table", "record_id"],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "DELETE",
+        "path": "/{{ args.base_id }}/{{ args.table }}/{{ args.record_id }}"
+      },
+      "output": {"fields": ["id", "deleted"]}
+    }
+  ],
+  "lists": [
+    {"name": "list_bases", "title": "The bases the key can open", "description": "The bases the key can open, to pick one.", "effect": "read", "input_schema": {"type": "object", "properties": {}, "additionalProperties": false}, "request": {"method": "GET", "path": "/meta/bases"}, "items_path": "bases", "paginate": {"style": "cursor", "cursor_path": "offset", "cursor_param": "offset"}},
+    {"name": "list_tables", "title": "The tables of a base", "description": "The tables of a base, to pick one.", "effect": "read", "input_schema": {"type": "object", "properties": {"base_id": {"type": "string", "pattern": "^app[A-Za-z0-9]{14}$"}}, "additionalProperties": false, "required": ["base_id"]}, "request": {"method": "GET", "path": "/meta/bases/{{ args.base_id }}/tables"}, "items_path": "tables"}
+  ],
+  "pickers": {
+    "base": {"title": "a base", "action": "list_bases", "value": "id", "label": "name", "address": "airtable\\.com/(app[A-Za-z0-9]{14})"},
+    "table": {"title": "a table", "action": "list_tables", "value": "id", "label": "name", "needs": ["base_id"], "address": "/(tbl[A-Za-z0-9]{14})"}
+  },
+  "options_from": {
+    "base_id": "base",
+    "table": "table"
+  },
+  "typed": {
+    "record_id": "It comes from an earlier step: the record's id, as List records and Find records give it",
+    "view": "The view's name, as Airtable shows it above the table"
+  }
+}

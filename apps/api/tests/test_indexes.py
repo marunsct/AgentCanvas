@@ -17,7 +17,6 @@ from agentcanvas.runtime.runner import periods, workflow_spend
 
 # small tables, or parents deleted rarely (a person, a dataset): a scan per deleted row costs nothing there
 SMALL = {
-    ("membership", "user_id"),
     ("personal_token", "user_id"),
     ("scim_group_member", "user_id"),
     ("experiment", "dataset_id"),
@@ -25,6 +24,20 @@ SMALL = {
     ("online_evaluator", "evaluator_id"),
     ("trigger", "deployment_id"),
     ("org_notifier", "updated_by"),  # one row per organisation
+    # who made it: people are deleted rarely, and each organisation has few of these rows
+    ("connection", "created_by"),
+    ("data_table", "created_by"),
+    ("project_variable", "created_by"),
+    ("prompt", "created_by"),
+    ("prompt_version", "created_by"),
+    ("event_subscription", "created_by"),
+    ("run_notify_rule", "created_by"),
+    ("guard_connection", "created_by"),
+    ("org_guard", "created_by"),
+    ("org_model", "created_by"),
+    ("org_model", "updated_by"),
+    ("knowledge_source", "created_by"),
+    ("red_team_schedule", "created_by"),
 }
 
 
@@ -127,3 +140,45 @@ async def test_a_budget_counts_this_months_runs_of_older_conversations(app, api_
         await s.commit()
         today, this_month = await workflow_spend(s, wf)
     assert (today, this_month) == (4, 4)  # th_back's two runs, not th_old's
+
+
+async def test_a_persons_memberships_are_read_through_an_index(app, sqlite_only):
+    """Every signed-in request reads the caller's memberships by user alone; the primary key leads with the
+    organisation, so that read walked the whole table."""
+    from agentcanvas.db.repositories import DEV_USER, UserRepo
+
+    with executed(app) as seen:
+        async with app.state.db.sessionmaker() as s:
+            assert await UserRepo(s).memberships(DEV_USER)
+    [(q, args)] = [(q, a) for q, a in seen if "FROM membership" in q]
+    assert "membership_user_idx (user_id=?)" in await plan(app, q, args)
+
+
+async def test_the_conversations_list_says_where_each_came_from_by_its_first_run(app, api_client):
+    """The Runs page's From column: a conversation a schedule started and a person continued from the Inbox is the
+    schedule's, not the editor's; a share link's, an event handler's and the API's say so too."""
+    wf = await make_greeter(api_client)
+    for thread in ("th_cron", "th_share", "th_mcp", "th_editor"):
+        await converse(api_client, wf, thread)
+    await converse(api_client, wf, "th_cron")  # a second run: continued by a person
+    async with app.state.db.sessionmaker() as s:
+        runs = (await s.execute(select(Run.id, Run.thread_id).order_by(Run.started_at, Run.id))).all()
+        first = {}
+        for run_id, thread in runs:
+            first.setdefault(thread, run_id)
+        await s.execute(update(Run).where(Run.id == first["th_cron"]).values(origin="trigger"))
+        await s.execute(update(Run).where(Run.id == first["th_share"]).values(labels={"channel": "share"}))
+        await s.execute(update(Run).where(Run.id == first["th_mcp"]).values(labels={"mcp_task": "t1"}))
+        await s.commit()
+    items = (await api_client.get("/v1/threads", params={"workflow_id": wf})).json()["items"]
+    source = {i["id"]: i["source"] for i in items}
+    assert source == {"th_cron": "trigger", "th_share": "share", "th_mcp": "mcp", "th_editor": "editor"}
+
+
+def test_a_label_a_caller_sets_names_only_a_known_channel():
+    from agentcanvas.api.v1.runs import run_source
+
+    assert run_source("user", {"channel": "<script>"}, "dep_1") == "api"
+    assert run_source("user", {"channel": "slack"}, "dep_1") == "slack"
+    assert run_source("event", {"channel": "share"}, None) == "event"
+    assert run_source(None, None, None) == "editor"

@@ -10,9 +10,11 @@ project_access.py), may spend a UTC day and a calendar month (UTC).
   organisation's caps bind its projects as well.
 - Spending counts every run of the scope, whatever started it (the editor's draft and debug runs, test cases,
   experiments, deployments, schedules, webhooks, event handlers), what conversations deleted since had spent
-  (`spend_archive`), and the model calls outside runs: the Copilot's answers and AI judges (`model_spend`, written
-  by `SpendCaps.record`). A new Copilot answer is refused at a cap like a run; judges are counted, not stopped (they
-  score runs that the caps already stop).
+  (`spend_archive`), and the model calls outside runs: the Copilot's answers, AI judges, model rerankers of
+  knowledge searches and models writing dataset examples (`model_spend`, written by `SpendCaps.record`). A new Copilot
+  answer, or a request to write examples, is refused at a cap like a run, and a reranker reranks no more (its search
+  keeps its own order); judges are counted, not stopped (they score runs that the caps already stop). A reranker's
+  call inside a run is the run's own.
 
 Where they are enforced: before a run starts (`Runner.start`), a scope at or over a cap refuses the run with 429;
 and after each model call of a run in flight (`Runner._pump`), the run saves what it has spent on its row, and stops
@@ -55,7 +57,7 @@ from agentcanvas.db.repositories import AuditRepo
 from agentcanvas.errors import InvalidInput, SpendingCapReached
 from agentcanvas.ids import new_id
 from agentcanvas.log import get_logger
-from agentcanvas.services import org_settings
+from agentcanvas.services import org_settings, outbound
 from agentcanvas.settings import Settings
 
 log = get_logger(__name__)
@@ -401,6 +403,12 @@ class SpendCaps:
             try:
                 async with self.db.sessionmaker() as s:
                     s.add(alert)
+                    if share >= 1:  # with the alert: a webhook hears of a cap once, however many runs crossed it
+                        data = {
+                            "alert_id": alert.id, "scope": "project" if cap.scope else "organisation",
+                            "period": cap.period, "period_start": label, "limit_usd": cap.limit, "run_id": run_id,
+                        }  # fmt: skip
+                        await outbound.emit(s, conf.org_id, cap.scope or None, "spend_cap.reached", data)
                     row = AuditLog(org_id=conf.org_id, actor_id=None, action=action, target=target, detail=detail)
                     await AuditRepo(s).add(row)  # with the alert; the outbox takes it to the SIEM
             except IntegrityError:

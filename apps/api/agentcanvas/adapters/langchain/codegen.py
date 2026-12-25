@@ -17,7 +17,8 @@ from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from agentcanvas import designs, guardrails
 from agentcanvas.adapters.langchain.interpreter import wait_settings
 from agentcanvas.adapters.langchain.plan import lower
-from agentcanvas.errors import WorkflowHasErrors
+from agentcanvas.connectors import lower as lowering
+from agentcanvas.errors import Unavailable, WorkflowHasErrors
 from agentcanvas.filecontent import file_fields
 from agentcanvas.ir.models import Workflow
 from agentcanvas.registry import Registry
@@ -57,6 +58,8 @@ CompileError = WorkflowHasErrors  # backwards-compatible name
 
 
 def generate(wf: Workflow, *, format_code: bool = True, registry: Registry | None = None) -> str:
+    if lowering.has_blocks(wf):  # business app blocks: as the export carries them (web API tools)
+        wf = lowering.lower(wf)
     diags = validate(wf, registry)
     if has_errors(diags):
         errors = [d.model_dump() for d in diags if d.severity == "error"]
@@ -99,9 +102,18 @@ def _sub_prefix(path: list[str] | tuple[str, ...]) -> str:
     return "_" + "__".join(path).upper() + "_"
 
 
+RUFF_TIMEOUT_S = 30.0
+
+
 def ruff_format(source: str) -> str:
-    """Format with ruff so output is deterministic and readable (requires `ruff` installed)."""
-    proc = subprocess.run(["ruff", "format", "-"], input=source, capture_output=True, text=True, check=False)
+    """Format with ruff so output is deterministic and readable (requires `ruff` installed). A ruff that does not
+    answer is stopped: the request fails (503) instead of holding its thread, or the event loop, for good."""
+    try:
+        proc = subprocess.run(
+            ["ruff", "format", "-"], input=source, capture_output=True, text=True, check=False, timeout=RUFF_TIMEOUT_S
+        )
+    except subprocess.TimeoutExpired:
+        raise Unavailable(f"formatting the generated code took longer than {RUFF_TIMEOUT_S:g} s: try again") from None
     if proc.returncode != 0:
         raise WorkflowHasErrors(f"generated code is not valid Python:\n{proc.stderr}")
     return proc.stdout

@@ -1,0 +1,22 @@
+# AWS: the API's service account takes the IAM role (IRSA); attached files, the workspaces (no ReadWriteMany volume)
+# and the backups go to the S3 bucket, reached with that role.
+api:
+  serviceAccount:
+    create: true
+    name: ${jsonencode(service_account_name)}
+    annotations:
+      eks.amazonaws.com/role-arn: ${jsonencode(role_arn)}
+blobStore:
+  kind: s3
+  s3:
+    endpoint: ${jsonencode(s3_endpoint)}
+    bucket: ${jsonencode(bucket)}
+    region: ${jsonencode(s3_region)}
+    prefix: ""
+workspaces:
+  storage: object
+backup:
+  target: s3
+  s3:
+    bucket: ""
+    prefix: backups

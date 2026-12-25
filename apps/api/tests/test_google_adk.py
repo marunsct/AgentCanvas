@@ -338,7 +338,7 @@ async def test_without_adk_a_run_says_how_to_install_it(adapter, monkeypatch):
 
 # ------------------------------------------------------------------ code ----
 def test_generated_workflow_is_native_adk_code():
-    source = codegen.generate(_agent_wf(approve_tools=["send_reply"], run_limit=3))
+    source = codegen.generate(validated=True, wf=_agent_wf(approve_tools=["send_reply"], run_limit=3))
     ast.parse(source)
     assert "from google.adk import Agent, Workflow" in source
     assert 'tools=run.tools(["send"], approve=["send_reply"])' in source
@@ -352,7 +352,9 @@ def test_paths_joins_and_loops_become_adk_edges():
 
     def source(case_id: str) -> str:
         case = next(c for c in CASES if c.id == case_id)
-        return codegen.generate(Workflow.model_validate({**case.workflow, "framework": "google_adk"}))
+        return codegen.generate(
+            validated=True, wf=Workflow.model_validate({**case.workflow, "framework": "google_adk"})
+        )
 
     parallel = source("flow/parallel")
     assert "from google.adk.workflow import JoinNode" in parallel
@@ -372,7 +374,7 @@ def test_step_names_stay_unique_and_valid():
                   {"id": "n_3", "type": "core.set", "name": "build", "config": {"values": {"x": "3"}}}],
         "edges": [_flow("START", "n_1"), _flow("n_1", "n_2"), _flow("n_2", "n_3"), _flow("n_3", "END")],
     })  # fmt: skip
-    source = codegen.generate(wf)
+    source = codegen.generate(validated=True, wf=wf)
     ast.parse(source)
     assert "async def build_step(" in source and "async def list_step(" in source
     assert "async def build_step2(" in source and "def build() -> Workflow:" in source
@@ -392,11 +394,12 @@ TEMPLATE_SUPPORT = sorted(
 @pytest.mark.parametrize("name", TEMPLATE_SUPPORT)
 def test_supported_templates_generate_valid_python(name):
     wf = Workflow.model_validate({**json.loads((TEMPLATES / f"{name}.ir.json").read_text()), "framework": "google_adk"})
-    compile(codegen.generate(wf), name, "exec")
+    compile(codegen.generate(validated=True, wf=wf), name, "exec")
 
 
 def test_most_templates_run_on_adk():
-    assert len(TEMPLATE_SUPPORT) >= 20, TEMPLATE_SUPPORT
+    # templates that deliver (HELP-9) end in steps that act, which run on LangGraph flows only (the block says why)
+    assert len(TEMPLATE_SUPPORT) >= 17, TEMPLATE_SUPPORT
 
 
 @needs_adk
@@ -463,7 +466,7 @@ def test_export_is_an_adk_project(tmp_path):
     assert not any("langchain" in n for n in names)
     pyproject = (project / "pyproject.toml").read_text()
     assert "google-adk==2.14.0" in pyproject and "litellm==1.105.7" in pyproject
-    assert (project / ".env.example").read_text() == "OPENAI_API_KEY=\n"
+    assert "\nOPENAI_API_KEY=\n" in (project / ".env.example").read_text()  # with the deploy kit's settings (DEV-11)
     for py in project.rglob("*.py"):
         compile(py.read_text(), str(py), "exec")
     python = adk_adapter.adk_python()

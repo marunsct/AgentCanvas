@@ -19,9 +19,11 @@ from sqlalchemy import select
 
 from agentcanvas.adapters.spi import ThreadStateAbility, require
 from agentcanvas.db.models import Run, Thread, WorkflowVersion
+from agentcanvas.db.repositories import LIGHT_RUN, RECORDED_RUN
 from agentcanvas.errors import InvalidInput
 from agentcanvas.ids import new_id
 from agentcanvas.ir.models import Workflow
+from agentcanvas.services import run_archive
 from agentcanvas.services.explain import explain
 from agentcanvas.services.run_search import RunFilters, when
 from agentcanvas.services.secrets import hide_secrets
@@ -102,6 +104,7 @@ class RunAccess:
         async with self.sessionmaker() as s:
             q = (
                 select(Run)
+                .options(*LIGHT_RUN)
                 .join(Thread, Thread.id == Run.thread_id)
                 .where(Thread.workflow_id == self.workflow.id)
                 .order_by(Run.started_at.desc())
@@ -118,10 +121,13 @@ class RunAccess:
         async with self.sessionmaker() as s:
             q = (
                 select(Run)
+                .options(*RECORDED_RUN)
                 .join(Thread, Thread.id == Run.thread_id)
                 .where(Run.id == run_id, Thread.workflow_id == self.workflow.id)
             )
-            return await s.scalar(q)
+            run = await s.scalar(q)
+            await run_archive.hydrate([run] if run else [])  # OPS-12
+            return run
 
     async def _ran(self, run: Run) -> Workflow:
         """What the run ran: a deployment's pinned version, else the draft."""
@@ -141,9 +147,10 @@ class RunAccess:
         steps: list[dict[str, Any]] = []
         try:
             wf = await self._ran(run)
-            res = self.runner.resources(run.thread_id, wf)
             travel = require(self.runner.adapter_for(wf), "time_travel", ThreadStateAbility)
-            history = await travel.history(wf, run.thread_id, res, 60, include_values=True)
+            async with self.runner.with_code(wf, run.workflow_version_id):
+                res = self.runner.resources(run.thread_id, wf)
+                history = await travel.history(wf, run.thread_id, res, 60, include_values=True)
             steps = [{"step": s["step"], "text": s["text"]} for s in explain(wf, history)]
         except Exception as exc:  # noqa: BLE001 - e.g. checkpoints removed by retention; the rest still helps
             steps = [{"step": 0, "text": f"step history unavailable: {type(exc).__name__}"}]

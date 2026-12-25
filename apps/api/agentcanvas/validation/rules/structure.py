@@ -32,7 +32,7 @@ def unique_ids_and_names(ctx: ValidationContext) -> Iterator[Diagnostic]:
     channels = Counter(c.name for c in wf.state.channels)
     for dup, n in sorted(channels.items()):
         if n > 1:
-            yield error("E000", f"state channel '{dup}' is declared {n} times")
+            yield error("E000", f"the data field '{dup}' is declared {n} times")
 
 
 @rule

@@ -1,0 +1,429 @@
+{
+ "connector": "servicenow",
+ "params": {
+  "instance": "acme"
+ },
+ "actions": [
+  {
+   "name": "check the connection",
+   "action": "check_connection",
+   "args": {},
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://acme.service-now.com/api/now/table/incident",
+      "query": {
+       "sysparm_limit": 1,
+       "sysparm_fields": "sys_id"
+      }
+     },
+     "response": {
+      "status": 200,
+      "json": {
+       "result": [
+        {
+         "sys_id": "00000000000000000000000000000001"
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "items": [
+     {
+      "sys_id": "00000000000000000000000000000001"
+     }
+    ]
+   }
+  },
+  {
+   "name": "search incidents with an encoded query",
+   "action": "search_incidents",
+   "args": {
+    "query": "active=true^priority=1",
+    "limit": 5
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://acme.service-now.com/api/now/table/incident",
+      "query": {
+       "sysparm_query": "active=true^priority=1^ORDERBYDESCsys_created_on",
+       "sysparm_limit": 5,
+       "sysparm_fields": "sys_id,number,short_description,description,state,priority,urgency,impact,category,caller_id,assigned_to,assignment_group,opened_at,sys_created_on,sys_updated_on",
+       "sysparm_display_value": "true",
+       "sysparm_exclude_reference_link": "true"
+      }
+     },
+     "response": {
+      "status": 200,
+      "json": {
+       "result": [
+        {
+         "sys_id": "0000000000000000000000000000002a",
+         "number": "INC0010042",
+         "short_description": "Incident 42"
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "items": [
+     {
+      "sys_id": "0000000000000000000000000000002a",
+      "number": "INC0010042",
+      "short_description": "Incident 42"
+     }
+    ]
+   }
+  },
+  {
+   "name": "read an incident by number",
+   "action": "get_incident",
+   "args": {
+    "number": "INC0010042"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://acme.service-now.com/api/now/table/incident",
+      "query": {
+       "sysparm_query": "number=INC0010042",
+       "sysparm_limit": 1,
+       "sysparm_fields": "sys_id,number,short_description,description,state,priority,urgency,impact,category,caller_id,assigned_to,assignment_group,opened_at,sys_created_on,sys_updated_on,comments_and_work_notes,close_code,close_notes",
+       "sysparm_display_value": "true",
+       "sysparm_exclude_reference_link": "true"
+      }
+     },
+     "response": {
+      "status": 200,
+      "json": {
+       "result": [
+        {
+         "sys_id": "0000000000000000000000000000002a",
+         "number": "INC0010042",
+         "short_description": "Incident 42"
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "sys_id": "0000000000000000000000000000002a",
+    "number": "INC0010042",
+    "short_description": "Incident 42"
+   }
+  },
+  {
+   "name": "open an incident",
+   "action": "create_incident",
+   "args": {
+    "short_description": "VPN down",
+    "urgency": "1",
+    "assignment_group": "Service Desk"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://acme.service-now.com/api/now/table/incident",
+      "json": {
+       "short_description": "VPN down",
+       "urgency": "1",
+       "assignment_group": "Service Desk"
+      },
+      "query": {
+       "sysparm_fields": "sys_id,number,state,short_description"
+      }
+     },
+     "response": {
+      "status": 201,
+      "json": {
+       "result": {
+        "sys_id": "0000000000000000000000000000002c",
+        "number": "INC0010044",
+        "short_description": "Incident 44",
+        "state": "1"
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "number": "INC0010044",
+    "state": "1"
+   }
+  },
+  {
+   "name": "resolve an incident",
+   "action": "update_incident",
+   "args": {
+    "sys_id": "0000000000000000000000000000002a",
+    "state": "6",
+    "close_code": "Solved (Permanently)",
+    "close_notes": "Reset the token"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "PATCH",
+      "url": "https://acme.service-now.com/api/now/table/incident/0000000000000000000000000000002a",
+      "json": {
+       "state": "6",
+       "close_code": "Solved (Permanently)",
+       "close_notes": "Reset the token"
+      },
+      "query": {
+       "sysparm_fields": "sys_id,number,state"
+      }
+     },
+     "response": {
+      "status": 200,
+      "json": {
+       "result": {
+        "sys_id": "0000000000000000000000000000002a",
+        "number": "INC0010042",
+        "state": "6"
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "state": "6"
+   }
+  },
+  {
+   "name": "a comment the caller sees",
+   "action": "add_comment",
+   "args": {
+    "sys_id": "0000000000000000000000000000002a",
+    "text": "We are on it."
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "PATCH",
+      "url": "https://acme.service-now.com/api/now/table/incident/0000000000000000000000000000002a",
+      "json": {
+       "comments": "We are on it."
+      },
+      "query": {
+       "sysparm_fields": "sys_id,number"
+      }
+     },
+     "response": {
+      "status": 200,
+      "json": {
+       "result": {
+        "sys_id": "0000000000000000000000000000002a",
+        "number": "INC0010042"
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "number": "INC0010042"
+   }
+  },
+  {
+   "name": "a work note only the team sees",
+   "action": "add_work_note",
+   "args": {
+    "sys_id": "0000000000000000000000000000002a",
+    "text": "Token expired."
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "PATCH",
+      "url": "https://acme.service-now.com/api/now/table/incident/0000000000000000000000000000002a",
+      "json": {
+       "work_notes": "Token expired."
+      },
+      "query": {
+       "sysparm_fields": "sys_id,number"
+      }
+     },
+     "response": {
+      "status": 200,
+      "json": {
+       "result": {
+        "sys_id": "0000000000000000000000000000002a",
+        "number": "INC0010042"
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "number": "INC0010042"
+   }
+  },
+  {
+   "name": "an unknown incident says so",
+   "action": "update_incident",
+   "args": {
+    "sys_id": "00000000000000000000000000000063",
+    "state": "2"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "PATCH",
+      "url": "https://acme.service-now.com/api/now/table/incident/00000000000000000000000000000063",
+      "json": {
+       "state": "2"
+      },
+      "query": {
+       "sysparm_fields": "sys_id,number,state"
+      }
+     },
+     "response": {
+      "status": 404,
+      "json": {
+       "error": {
+        "message": "No Record found",
+        "detail": "Record doesn't exist or ACL restricts the record retrieval"
+       },
+       "status": "failure"
+      }
+     }
+    }
+   ],
+   "error": "No Record found"
+  },
+  {
+   "name": "search published articles; a ^ cannot add a condition",
+   "action": "search_knowledge",
+   "args": {
+    "query": "vpn^active=false"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://acme.service-now.com/api/now/table/kb_knowledge",
+      "query": {
+       "sysparm_query": "workflow_state=published^123TEXTQUERY321=vpn active=false",
+       "sysparm_limit": 10,
+       "sysparm_display_value": "true",
+       "sysparm_fields": "sys_id,number,short_description,text,kb_knowledge_base,sys_updated_on"
+      }
+     },
+     "response": {
+      "status": 200,
+      "json": {
+       "result": [
+        {
+         "number": "KB0010001",
+         "short_description": "Reset the VPN client"
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "items": [
+     {
+      "number": "KB0010001"
+     }
+    ]
+   }
+  }
+ ],
+ "triggers": [
+  {
+   "name": "the first poll reads the newest incidents; later ones those numbered after the cursor",
+   "trigger": "new_incident",
+   "inputs": {
+    "query": "assignment_group.name=Service Desk"
+   },
+   "polls": [
+    {
+     "cursor": null,
+     "exchanges": [
+      {
+       "request": {
+        "method": "GET",
+        "url": "https://acme.service-now.com/api/now/table/incident",
+        "query": {
+         "sysparm_query": "assignment_group.name=Service Desk^ORDERBYDESCnumber",
+         "sysparm_limit": 100,
+         "sysparm_fields": "sys_id,number,short_description,description,state,priority,urgency,impact,category,caller_id,assigned_to,assignment_group,opened_at,sys_created_on,sys_updated_on",
+         "sysparm_display_value": "true",
+         "sysparm_exclude_reference_link": "true"
+        }
+       },
+       "response": {
+        "status": 200,
+        "json": {
+         "result": [
+          {
+           "sys_id": "0000000000000000000000000000002b",
+           "number": "INC0010043",
+           "short_description": "Incident 43"
+          },
+          {
+           "sys_id": "0000000000000000000000000000002a",
+           "number": "INC0010042",
+           "short_description": "Incident 42"
+          }
+         ]
+        }
+       }
+      }
+     ],
+     "ids": [
+      "0000000000000000000000000000002a",
+      "0000000000000000000000000000002b"
+     ],
+     "next_cursor": "INC0010043"
+    },
+    {
+     "cursor": "INC0010043",
+     "exchanges": [
+      {
+       "request": {
+        "method": "GET",
+        "url": "https://acme.service-now.com/api/now/table/incident",
+        "query": {
+         "sysparm_query": "assignment_group.name=Service Desk^number>INC0010043^ORDERBYnumber",
+         "sysparm_limit": 100,
+         "sysparm_fields": "sys_id,number,short_description,description,state,priority,urgency,impact,category,caller_id,assigned_to,assignment_group,opened_at,sys_created_on,sys_updated_on",
+         "sysparm_display_value": "true",
+         "sysparm_exclude_reference_link": "true"
+        }
+       },
+       "response": {
+        "status": 200,
+        "json": {
+         "result": [
+          {
+           "sys_id": "0000000000000000000000000000002c",
+           "number": "INC0010044",
+           "short_description": "Incident 44"
+          }
+         ]
+        }
+       }
+      }
+     ],
+     "ids": [
+      "0000000000000000000000000000002c"
+     ],
+     "next_cursor": "INC0010044"
+    }
+   ]
+  }
+ ]
+}

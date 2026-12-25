@@ -50,7 +50,35 @@ LATER = [
     MIGRATIONS / "20261110_24a6fd6e48f9_audit_chain.py",
     MIGRATIONS / "20261112_37a370ccacd7_run_digest.py",
     MIGRATIONS / "20261112_a7872ec7fc84_digest_notice.py",
+    MIGRATIONS / "20261224_3f1c8e2a9b7d_org_connector.py",
     MIGRATIONS / "20261111_a4c85440520c_project_member.py",
+    MIGRATIONS / "20261224_d7e3a1c9b5f2_releases.py",
+    MIGRATIONS / "20261224_17093146c0a8_outbound_deliveries.py",
+    MIGRATIONS / "20261224_b5c9d2e8f1a4_run_policy_holds_limits.py",
+    MIGRATIONS / "20261224_6b2d9e4f1a83_project_tables.py",
+    MIGRATIONS / "20261224_6bbe3f2dcc45_custom_roles.py",
+    MIGRATIONS / "20261224_7d3a9c5e2b14_org_guards.py",
+    MIGRATIONS / "20261225_e8b2d4f6a1c3_environment_values.py",
+    MIGRATIONS / "20261227_e2f6a9c4b8d1_service_accounts.py",
+    MIGRATIONS / "20261226_e4a7c1f9b3d2_org_model.py",
+    MIGRATIONS / "20261226_b7c4e9f2a5d8_knowledge_sources.py",
+    MIGRATIONS / "20261228_f3b7d1a9c5e2_deployment_apps.py",
+    MIGRATIONS / "20261228_f1b6d3a8c2e7_idempotency_keys.py",
+    MIGRATIONS / "20261229_c8d2f4a6e1b9_channel_bindings.py",
+    MIGRATIONS / "20261229_a9d4f2c6e8b1_red_team_schedules.py",
+    MIGRATIONS / "20261229_c5e1b7d3f9a2_knowledge_quality.py",
+    MIGRATIONS / "20261230_a4e8c2f6b1d3_online_job.py",
+    MIGRATIONS / "20261231_d6b1f3a9e2c5_ai_incident.py",
+    MIGRATIONS / "20261230_d4a8e2c6f0b3_legal_holds.py",
+    MIGRATIONS / "20261230_d4a8f2c6b9e1_batch_runs_and_run_summaries.py",
+    MIGRATIONS / "20270101_b3e7f1a9c4d2_run_event.py",
+    MIGRATIONS / "20261231_e7c3a9f1b5d2_audit_checkpoint.py",
+    MIGRATIONS / "20270102_f2c8a4d6b1e9_deployment_rollout.py",
+    MIGRATIONS / "20270103_a7e2c4f9d1b6_gallery_item.py",
+    MIGRATIONS / "20270104_b8d3f5a1c7e4_model_stat.py",
+    MIGRATIONS / "20270105_c5e9a2f7d3b1_prompt_registry.py",
+    MIGRATIONS / "20270106_d9f4b2a6c8e1_library_version.py",
+    MIGRATIONS / "20270108_b6d1f4a9c2e7_named_connections.py",
 ]  # tables added after it, each with its own policy
 
 
@@ -303,11 +331,17 @@ async def test_the_api_refuses_to_start_when_its_connections_would_see_no_rows(a
 async def test_an_owner_that_is_not_a_superuser_still_creates_the_api_role(app):
     """Only a superuser may give a role a default for a custom setting. A managed Postgres's owner (RDS, Cloud SQL)
     is not one: the role is still created, and the step says what it could not do instead of failing the upgrade."""
-    from agentcanvas.db.app_role import ensure
+    from agentcanvas.db.app_role import RUN_STORE, ensure
 
     owner, role = "agentcanvas_rls_owner", "agentcanvas_rls_made"
     engine = create_async_engine(async_url(URL))
     async with engine.begin() as conn:
+        # the run store's tables may be another test's API role's: here everything is the owner's, as on a new server
+        others = (await conn.execute(text(
+            "SELECT tablename, tableowner FROM pg_tables WHERE schemaname = 'public' AND tablename = ANY(:names)"
+            " AND tableowner <> current_user"), {"names": list(RUN_STORE)})).all()  # fmt: skip
+        for table, _ in others:
+            await conn.execute(text(f"ALTER TABLE public.{table} OWNER TO CURRENT_USER"))
         for r in (role, owner):
             await conn.execute(text(f"DROP ROLE IF EXISTS {r}"))
         await conn.execute(text(f"CREATE ROLE {owner} LOGIN CREATEROLE PASSWORD '{owner}'"))
@@ -322,4 +356,6 @@ async def test_an_owner_that_is_not_a_superuser_still_creates_the_api_role(app):
             for r in (role, owner):
                 await conn.execute(text(f"DROP OWNED BY {r}"))
                 await conn.execute(text(f"DROP ROLE {r}"))
+            for table, was in others:
+                await conn.execute(text(f'ALTER TABLE public.{table} OWNER TO "{was}"'))
         await engine.dispose()

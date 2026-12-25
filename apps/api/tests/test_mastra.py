@@ -12,6 +12,7 @@ import io
 import json
 import shutil
 import subprocess
+import sys
 import threading
 import zipfile
 from pathlib import Path
@@ -408,7 +409,9 @@ def test_cancelling_a_run_ends_it_while_it_waits_on_the_server(tmp_path):
 
 # ------------------------------------------------------------------ code ----
 def test_generated_flow_is_typescript_with_mastra_agents(tmp_path):
-    source = codegen.generate(_agent_wf("mastra", approve_tools=["send_reply"], run_limit=3, response_format=SCHEMA))
+    source = codegen.generate(
+        validated=True, wf=_agent_wf("mastra", approve_tools=["send_reply"], run_limit=3, response_format=SCHEMA)
+    )
     assert 'import { Agent } from "@mastra/core/agent";' in source and 'import { z } from "zod";' in source
     assert 'import * as rt from "./runtime.ts";' in source
     assert "function supportAgent(run: rt.Run): Agent {" in source
@@ -433,7 +436,7 @@ def test_step_names_stay_unique_and_valid(tmp_path):
                   for i, (a, b) in enumerate([("START", "n_1"), ("n_1", "n_2"), ("n_2", "n_3"), ("n_3", "n_4"),
                                               ("n_4", "END")])],
     })  # fmt: skip
-    source = codegen.generate(wf)
+    source = codegen.generate(validated=True, wf=wf)
     for name in ("run2(", "delete2(", "run3(", "eval2("):
         assert f"export async function {name}" in source, source
     _node_check(source, tmp_path)
@@ -442,11 +445,12 @@ def test_step_names_stay_unique_and_valid(tmp_path):
 @pytest.mark.parametrize("name", _supported("mastra"))
 def test_supported_templates_generate_typescript_node_runs(name, tmp_path):
     wf = Workflow.model_validate({**json.loads((TEMPLATES / f"{name}.ir.json").read_text()), "framework": "mastra"})
-    _node_check(codegen.generate(wf), tmp_path)
+    _node_check(codegen.generate(validated=True, wf=wf), tmp_path)
 
 
 def test_most_templates_run_on_mastra():
-    assert len(_supported("mastra")) >= 20, _supported("mastra")
+    # templates that deliver (HELP-9) end in steps that act, which run on LangGraph flows only (the block says why)
+    assert len(_supported("mastra")) >= 17, _supported("mastra")
 
 
 @installed
@@ -494,14 +498,14 @@ def test_export_is_a_typescript_project_of_its_own(tmp_path):
             "python/tools/orders.py"} <= names  # fmt: skip
     manifest = json.loads((project / "package.json").read_text())
     assert manifest["dependencies"]["@mastra/core"] == codegen.MASTRA_VERSION
-    assert manifest["scripts"]["test"] == "node --test tests/workflow.test.ts"
+    assert manifest["scripts"]["test"] == "node --test tests/workflow.test.ts tests/service.test.ts"
     # the tested set of every package, not today's newest: `npm ci` installs exactly what the server runs
     lock = json.loads((project / "package-lock.json").read_text())
     assert (lock["name"], lock["version"]) == (manifest["name"], "1.2.0")
     assert lock["packages"][""]["dependencies"] == manifest["dependencies"] == codegen.PACKAGES
     assert lock["packages"]["node_modules/@mastra/core"]["version"] == codegen.MASTRA_VERSION
     assert "npm ci" in (project / "README.md").read_text()
-    assert (project / ".env.example").read_text() == "OPENAI_API_KEY=\n"
+    assert "\nOPENAI_API_KEY=\n" in (project / ".env.example").read_text()  # with the deploy kit's settings (DEV-11)
     for py in project.rglob("*.py"):
         compile(py.read_text(), str(py), "exec")
     env_dir = mastra_adapter.mastra_dir()
@@ -545,3 +549,28 @@ def test_export_is_a_typescript_project_of_its_own(tmp_path):
     tests = subprocess.run([node, "--test", "tests/workflow.test.ts"], cwd=project, env=env, capture_output=True,
                            text=True, timeout=180, check=False)  # fmt: skip
     assert tests.returncode == 0, tests.stdout + tests.stderr
+
+
+async def test_an_export_searches_its_knowledge_bases_offline(api_client, tmp_path):
+    """A Mastra export carries the knowledge bases it searches where its Python helper reads them (FIX-2): the
+    route puts them in src/knowledge/, as for every framework, and the helper finds them there with no settings."""
+    from test_knowledge import P, make_search_flow
+
+    assert (await api_client.post(f"{P}/knowledge", json={"sample": "handbook"})).status_code == 201
+    wf = await make_search_flow(api_client)
+    r = await api_client.get(f"/v1/workflows/{wf}/export.zip", params={"framework": "mastra"})
+    assert r.status_code == 200, r.text
+    out_dir = tmp_path / "export"  # of its own: the server's workspaces are in tmp_path too
+    zipfile.ZipFile(io.BytesIO(r.content)).extractall(out_dir)
+    (project,) = out_dir.iterdir()
+    assert (project / "python" / "sidecar.py").is_file()
+    assert (project / "src" / "knowledge" / "handbook.jsonl").is_file()
+    request = {"op": "search", "knowledge_base": "handbook", "query": "How many vacation days?", "mode": "hybrid",
+               "top_k": 3, "min_score": 0.0}  # fmt: skip
+    out = subprocess.run(
+        [sys.executable, "-I", "python/sidecar.py"], cwd=project, input=json.dumps(request) + "\n",
+        capture_output=True, text=True, timeout=60, check=False, env={"PATH": "/usr/bin:/bin"},
+    )  # fmt: skip
+    reply = json.loads(out.stdout.splitlines()[0])
+    assert "error" not in reply, reply
+    assert reply["value"] and reply["value"][0]["source"] == "vacation-policy.md", reply

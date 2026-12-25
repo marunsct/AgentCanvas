@@ -39,6 +39,7 @@
       "arguments": {
         "type": "object",
         "title": "Arguments",
+        "format": "key_values",
         "additionalProperties": {
           "type": "string"
         },

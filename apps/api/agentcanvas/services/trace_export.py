@@ -245,13 +245,13 @@ async def internal_address(url: str) -> str | None:
     at all), or None when it is. The hosted edition refuses such a destination."""
     from urllib.parse import urlsplit
 
-    from agentcanvas.adapters.langchain.pinned import RefusedAddress, public_address
+    from agentcanvas.adapters.langchain.pinned import RefusedAddress, public_addresses
 
     parts = urlsplit(url)
     if not parts.hostname:
         return f"'{url}' has no host"
     try:
-        await public_address(parts.hostname, parts.port or (443 if parts.scheme == "https" else 80))
+        await public_addresses(parts.hostname, parts.port or (443 if parts.scheme == "https" else 80))
     except RefusedAddress as exc:
         return str(exc)
     except OSError:
@@ -260,11 +260,11 @@ async def internal_address(url: str) -> str | None:
 
 
 def _session(public_only: bool) -> Any:
-    if not public_only:
-        return None
+    """Hosted: public addresses only; elsewhere any address but a link-local or metadata one (M3). Both checked as
+    each connection is made."""
     from agentcanvas.adapters.langchain.pinned import public_requests_session
 
-    return public_requests_session()
+    return public_requests_session(private=not public_only)
 
 
 class Exporter:

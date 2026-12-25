@@ -22,6 +22,8 @@ x-api: &api
     # the API connects as an ordinary role, so row-level security applies (the owner only runs migrations)
     DATABASE_URL: postgresql://agentcanvas_app:${POSTGRES_APP_PASSWORD:?set POSTGRES_APP_PASSWORD}@postgres:5432/agentcanvas
     AGENTCANVAS_ENV: ${AGENTCANVAS_ENV:-prod}
+    # enterprise = refuse to start unless every security setting is strict (docs/user-guide/security.md); "" = no profile
+    AGENTCANVAS_PROFILE: ${AGENTCANVAS_PROFILE:-}
     # dev = one company's own server (builders may reach its private network); hosted = shared by organisations
     # that do not trust each other (public addresses only). See docs/user-guide/deploy.md, "Essential settings".
     AGENTCANVAS_EDITION: ${AGENTCANVAS_EDITION:-dev}
@@ -46,12 +48,16 @@ x-api: &api
     AGENTCANVAS_EGRESS_SECRET: ${AGENTCANVAS_EGRESS_SECRET:?set AGENTCANVAS_EGRESS_SECRET (32+ random characters)}
     # the network the API shares with the sandbox service: workspace code runs there, so its requests are refused
     AGENTCANVAS_REFUSE_CLIENTS: '["${SANDBOX_CONTROL_SUBNET:-10.250.250.0/24}"]'
+    # published versions' workspace files, copied from the workspaces' history for their runs: on the disk, never in
+    # /tmp, which is memory here. At most AGENTCANVAS_VERSION_CODE_MAX_MB (512) of them
+    AGENTCANVAS_VERSION_CODE_DIR: /data/versions/code
     FORWARDED_ALLOW_IPS: ${FRONT_SUBNET:-10.250.251.0/24}  # only nginx (web, on `front`) is trusted for X-Forwarded-*
     OPENAI_API_KEY: ${OPENAI_API_KEY:-}
     ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
   volumes:
     - workspaces:/data/workspaces              # project workspaces (git), shared by the replicas on this host
-  # nothing but the workspaces volume, /tmp (exports, uploads, framework workers) and the app user's home (caches some
+    - versions:/data/versions                  # copies only (AGENTCANVAS_VERSION_CODE_DIR): not in a backup
+  # nothing but these volumes, /tmp (exports, uploads, framework workers) and the app user's home (caches some
   # frameworks keep) is writable; API_READ_ONLY=false turns the read-only root off if a framework needs more
   read_only: ${API_READ_ONLY:-true}
   tmpfs:
@@ -86,7 +92,9 @@ services:
     mem_limit: 2g
     cpus: 2
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/healthz', timeout=2)"]
+      # an empty environment: the check runs as the user workspace code runs as, which could read the token from
+      # this process's /proc/<pid>/environ while it runs
+      test: ["CMD", "env", "-i", "/app/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/healthz', timeout=2)"]
       interval: 5s
       retries: 20
     restart: unless-stopped
@@ -210,3 +218,4 @@ networks:
 volumes:
   pgdata:
   workspaces:
+  versions:   # copies of published versions' workspace files; may be deleted while the API is stopped

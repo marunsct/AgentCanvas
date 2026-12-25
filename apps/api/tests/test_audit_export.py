@@ -92,3 +92,18 @@ async def test_refused_sign_ins_and_actions_are_logged_without_the_credential(cl
     assert refused[1]["credential"] == "SCIM token scim_BBBBB"
     assert refused[2]["org_id"] == "org_default" and refused[2]["user_id"] and refused[2]["route"] == "put_org_settings"
     assert "A" * 20 not in json.dumps(refused) and "B" * 20 not in json.dumps(refused)
+
+
+def test_a_refusal_logs_the_route_not_the_capability_in_the_path():
+    """L6: a refused share-link or export-link request logged its whole path, the link's token with it."""
+    from starlette.requests import Request
+    from starlette.routing import Route
+
+    from agentcanvas.api.audit import logged_path
+
+    path = "/v1/share/sh_0123456789abcdefghijklmnop/runs/stream"
+    matched = Request({"type": "http", "path": path, "headers": [], "path_params": {"token": path.split("/")[3]},
+                       "route": Route("/share/{token}/runs/stream", lambda r: None)})  # fmt: skip
+    assert logged_path(matched) == "/v1/share/{token}/runs/stream"
+    unmatched = Request({"type": "http", "path": "/v1/exports/acx_0123456789abcdefghijklmnop", "headers": []})
+    assert logged_path(unmatched) == "/v1/exports/***"  # the whole token is masked (log.redact_path, HELP-4)

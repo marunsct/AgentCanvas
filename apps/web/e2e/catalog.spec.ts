@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { answerDialog, expect, test } from "./fixtures";
+import { answerDialog, expect, fromTemplate, runInput, test } from "./fixtures";
 
 // Sprint 5 acceptance: map-reduce research with a Deep Agent, and the structured-output designer.
 
@@ -8,16 +8,16 @@ const handle = (page: Page, node: string, id: string) =>
 
 test("research template: map fans out per topic and the Deep Agent saves findings to /memories/", async ({ page }) => {
   await page.goto("/");
-  await page.getByTestId("template-research_brief").click();
+  await fromTemplate(page, "research_brief");
   await expect(page.getByTestId("node-writer")).toBeVisible();
   await expect(handle(page, "each_topic", "each")).toBeAttached();
   await expect(handle(page, "each_topic", "empty")).toBeAttached();
   await expect(handle(page, "fact_checker", "model")).toBeAttached(); // resources can take inputs (subagent model)
   await expect(page.locator(".problems")).not.toContainText("E0");
 
-  await page.getByRole("tab", { name: "Run" }).click();
-  await expect(page.getByLabel("run input")).toHaveValue(/"topics": \[\]/);
-  await page.getByLabel("run input").fill(JSON.stringify({ question: "Hot drinks", topics: ["tea", "coffee", "cocoa"] }));
+  await page.getByRole("tab", { name: "Run", exact: true }).click();
+  await expect(await runInput(page)).toHaveValue(/"topics": \[\s*"solar"/); // the template's sample input
+  await (await runInput(page)).fill(JSON.stringify({ question: "Hot drinks", topics: ["tea", "coffee", "cocoa"] }));
   await page.getByRole("button", { name: "▶ Run" }).click();
   // three map workers and a Deep Agent: a real model takes a while
   await expect(page.getByTestId("node-writer")).toHaveClass(/status-ok/, { timeout: 120_000 });
@@ -45,7 +45,7 @@ test("research template: map fans out per topic and the Deep Agent saves finding
 
 test("structured output designer adds a schema; the missing channel is reported until declared", async ({ page }) => {
   await page.goto("/");
-  await page.getByTestId("template-chat_assistant").click();
+  await fromTemplate(page, "chat_assistant");
   await expect(page.getByTestId("node-assistant")).toBeVisible();
   await page.getByTestId("node-assistant").click();
   await page.getByRole("button", { name: "+ Field" }).click();
@@ -55,8 +55,8 @@ test("structured output designer adds a schema; the missing channel is reported 
   await expect(page.locator(".problems")).toContainText("structured_response", { timeout: 5_000 });
 
   await page.locator(".react-flow__pane").click({ position: { x: 20, y: 20 } });
-  await page.getByRole("button", { name: "+ Channel" }).click();
-  const names = page.getByLabel("channel name");
+  await page.getByRole("button", { name: "+ Data field", exact: true }).click();
+  const names = page.getByLabel("data field name");
   await names.last().fill("structured_response");
   await names.last().blur();
   await expect(page.getByText("No problems — the workflow can run.")).toBeVisible({ timeout: 5_000 });
@@ -69,7 +69,7 @@ test("connector gallery: a GitHub connector is one double-click away (S15)", asy
   const api = page.request;
   const wf = await (await api.post("/api/v1/projects/prj_default/workflows", { data: { name: `Connectors ${Date.now()}` } })).json();
   await page.goto(`/workflows/${wf.id}`);
-  await page.getByLabel("Search widgets").fill("github");
+  await page.getByLabel("Search blocks").fill("github");
   await page.getByTestId("palette-connector-github").dblclick();
   await expect(page.getByTestId("node-github")).toBeVisible();
   const ir = await (async () => {

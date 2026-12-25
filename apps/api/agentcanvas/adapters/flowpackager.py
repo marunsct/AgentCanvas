@@ -17,12 +17,12 @@ from pathlib import Path
 from typing import Any
 
 from agentcanvas import licensing
+from agentcanvas.adapters import actionkit, deploykit
 from agentcanvas.adapters.agno.codegen import AGNO_VERSION, OPENAI_VERSION
 from agentcanvas.adapters.langchain.packager import (
     RESERVED,
     _dist,
     _exportable_cases,
-    _secret_names,
     _version,
     gaps_md,
     package_name,
@@ -68,6 +68,8 @@ def make_model(resource: str, spec: dict[str, Any], settings: dict[str, Any]) ->
         base_url=os.environ.get(f"{env}_BASE_URL") or os.environ.get("MODEL_BASE_URL") or spec["base_url"],
         api_key=os.environ.get(spec["key_env"]) or "not-needed",
     )
+    if spec.get("timeout"):  # the model block's time limit, in seconds
+        settings = {**settings, "timeout": spec["timeout"]}
     return OpenAIChatModel(os.environ.get(f"{env}_MODEL") or spec["model"], provider=provider,
                            settings=settings or None)  # type: ignore[arg-type]
 
@@ -100,6 +102,7 @@ def make_model(resource: str, spec: dict[str, Any], settings: dict[str, Any]) ->
         id=os.environ.get(f"{env}_MODEL") or spec["model"],
         base_url=os.environ.get(f"{env}_BASE_URL") or os.environ.get("MODEL_BASE_URL") or spec["base_url"],
         api_key=os.environ.get(spec["key_env"]) or "not-needed",
+        **({"timeout": spec["timeout"]} if spec.get("timeout") else {}),  # the model block's time limit (s)
         **settings,
     )
 
@@ -166,6 +169,8 @@ def make_model(resource: str, spec: dict[str, Any], settings: dict[str, Any]) ->
         "base_url": os.environ.get(f"{env}_BASE_URL") or os.environ.get("MODEL_BASE_URL") or spec["base_url"],
         "api_key": os.environ.get(spec["key_env"]) or "not-needed",
     }
+    if spec.get("timeout"):  # the model block's time limit, in seconds
+        client_args["timeout"] = spec["timeout"]
     return OpenAIModel(client_args=client_args, model_id=os.environ.get(f"{env}_MODEL") or spec["model"],
                        params=settings or None)
 
@@ -216,6 +221,7 @@ def make_model(resource: str, spec: dict[str, Any], settings: dict[str, Any]) ->
         api_key=os.environ.get(spec["key_env"]) or "not-needed",
         is_chat_model=True,
         is_function_calling_model=True,
+        **({"timeout": spec["timeout"]} if spec.get("timeout") else {}),  # the model block's time limit (s)
         **settings,
     )
 
@@ -316,6 +322,7 @@ def flow_package(name: str, workspace: set[str] | None = None) -> str:
 
 def _pyproject(wf: Workflow, t: Target, pkg: str, version: str, extra: list[str]) -> str:
     pinned = [*t.pins, *(f"{d}=={v}" if (v := _version(d)) else d for d in PINNED)]
+    pinned += deploykit.FLOW_SERVICE  # the service of the deploy kit (DEV-11)
     have = {_dist(d) for d in pinned}
     deps = "".join(f"  {json.dumps(d)},\n" for d in [*pinned, *(r for r in extra if _dist(r) not in have)])
     return f'''[project]
@@ -327,7 +334,7 @@ dependencies = [
 {deps}]
 
 [dependency-groups]
-dev = ["pytest>=8", "pytest-asyncio>=0.24"]
+dev = ["pytest>=8", "pytest-asyncio>=0.24", "httpx>=0.27"]  # httpx: FastAPI's TestClient
 
 [tool.uv]
 package = false
@@ -397,18 +404,19 @@ from pathlib import Path
 from typing import Any
 
 {models_code}
-from agentcanvas import knowledge_search as ks
+from agentcanvas import knowledge_search as ks{acting_import}
 
 MODELS: dict[str, dict[str, Any]] = {models}
 TOOLS: dict[str, str] = {tools}
 KNOWLEDGE_DIR = Path(__file__).resolve().parents[1] / "knowledge"
 
 
-class Host:
+class Host{acting}:
     """`mocks` (model block -> replies, as saved test cases have them) script the models instead of calling them."""
 
     def __init__(self, mocks: dict[str, list[Any]] | None = None):
         self.mocks = mocks or {{}}
+        self.preview = mocks is not None  # a test or demo run: a step that sends says what it would send
         self._kbs: dict[str, ks.Index] = {{}}
 
     def model(self, resource: str, step: str, **settings: Any) -> Any:
@@ -563,7 +571,7 @@ def test_flow_loads():
 @pytest.mark.parametrize("case", CASES, ids=[c["name"] for c in CASES] or None)
 async def test_saved_case(case, tmp_path, monkeypatch):
     monkeypatch.setenv("RUNS_DIR", str(tmp_path))
-    last = await run_once(case["input"], mocks=case["mocks"], quiet=True)
+    last = await run_once(case["input"], mocks=case["mocks"] or {{}}, quiet=True)
     status = {{"success": "success", "interrupt": "interrupted"}}.get(last.get("outcome"), "error")
     expect = case["expect"] or {{}}
     assert status == expect.get("status", "success"), last
@@ -580,8 +588,10 @@ def package(
     workspace: Path | None = None,
     test_cases: list[dict[str, Any]] | None = None,
     version: str = "0.0.0",
+    target: str = "local",
 ) -> tuple[str, bytes]:
-    """(file name, zip bytes) of the standalone project for `wf`, whose generated flow for `framework` is `source`."""
+    """(file name, zip bytes) of the standalone project for `wf`, whose generated flow for `framework` is `source`,
+    with the deploy kit for `target` (one of deploykit.TARGETS)."""
     refuse_plain_secrets(wf)
     t = TARGETS[framework]
     found = bundle.collect(workspace, wf.id, wf.model_dump_json(), source) if workspace is not None else None
@@ -592,18 +602,23 @@ def package(
         )  # fmt: skip
     pkg = flow_package(wf.name, {rel.split("/")[0].removesuffix(".py") for rel in found.files} if found else set())
     root = f"{pkg.replace('_', '-')}-{t.slug}"
-    models = model_specs(wf)
-    for m in models.values():
-        m.pop("fallbacks", None)  # not exported for these flows (see the README)
+    models = model_specs(wf, backups=False)  # backup models are not exported for these flows (see GAPS.md)
     tools = {r.name: r.config["import_path"] for r in wf.resources if r.type == "tool.python"}
-    keys = sorted({m["key_env"] for m in models.values()} | _secret_names(wf.model_dump(mode="json")))
-    host = HOST.format(models_code=t.models, models=json.dumps(models, indent=4), tools=json.dumps(tools, indent=4))
+    cases = _exportable_cases(wf, test_cases or [])
+    kit, kit_readme = deploykit.flow_kit(wf, framework, pkg, version, cases, target)
+    host = HOST.format(
+        models_code=t.models,
+        models=json.dumps(models, indent=4),
+        tools=json.dumps(tools, indent=4),
+        **actionkit.host_base(wf),
+    )
     files: dict[str, str | bytes] = {
-        "pyproject.toml": _pyproject(wf, t, pkg, version, found.requirements if found else []),
-        "GAPS.md": gaps_md(wf, f"a {t.label} flow"),
-        "README.md": _readme(wf, t, framework, pkg, models),
-        ".env.example": "".join(f"{k}=\n" for k in keys),
-        ".gitignore": ".venv/\n__pycache__/\n.env\n.runs/\n",
+        "pyproject.toml": _pyproject(
+            wf, t, pkg, version, [*(found.requirements if found else []), *actionkit.requirements(wf)]
+        ),
+        "GAPS.md": gaps_md(wf, f"a {t.label} flow", framework),
+        "README.md": _readme(wf, t, framework, pkg, models) + kit_readme,
+        ".gitignore": ".venv/\n__pycache__/\n.env\n.runs/\ndata/\n",
         f"src/{pkg}/__init__.py": json.dumps(f"{wf.name} (a {t.label} flow exported from AgentCanvas).") + "\n",
         f"src/{pkg}/workflow.py": source,
         f"src/{pkg}/host.py": host,
@@ -612,10 +627,13 @@ def package(
         "src/agentcanvas/adapters/__init__.py": "",
         f"src/agentcanvas/adapters/{framework}/__init__.py": "",
         "tests/test_workflow.py": TESTS.format(pkg=pkg),
-        "tests/test_cases.json": json.dumps(_exportable_cases(wf, test_cases or []), indent=2) + "\n",
+        "tests/test_cases.json": json.dumps(cases, indent=2) + "\n",
     }
+    files.update(kit)  # the service, its deploy files and guides (its .env.example says every setting)
     for rel in ["expr.py", "knowledge_search.py", "adapters/supersteps.py", f"adapters/{framework}/runtime.py"]:
         files[f"src/agentcanvas/{rel}"] = (API_ROOT / rel).read_bytes()
+    if actionkit.acting(wf):  # steps that act: our code for them, with its address checks
+        files.update(actionkit.files())
     for rel in found.files if found else []:
         files[f"src/{rel}"] = (workspace / rel).read_bytes()  # pyright: ignore[reportOptionalOperand]
     files = licensing.with_license(files)  # it carries AgentCanvas code: the License goes with each copy
@@ -624,6 +642,6 @@ def package(
         for rel, content in sorted(files.items()):
             info = zipfile.ZipInfo(f"{root}/{rel}", date_time=(2026, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
-            info.external_attr = 0o644 << 16
+            info.external_attr = deploykit.zip_mode(rel)
             z.writestr(info, content)
     return f"{root}-{version}.zip", buf.getvalue()

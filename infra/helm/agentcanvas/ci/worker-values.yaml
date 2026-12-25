@@ -1,0 +1,6 @@
+# On top of test-values.yaml: the worker tier (API pods in role api), its HorizontalPodAutoscaler on the runs waiting
+# for a worker, and a per-pod limit of runs at once.
+worker:
+  enabled: true
+  maxRunsPerServer: 6
+  autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 12, runsPerWorker: 3 }

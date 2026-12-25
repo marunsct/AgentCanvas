@@ -9,7 +9,7 @@ const dialog = vi.hoisted(() => ({ promptDialog: vi.fn(), confirmDialog: vi.fn()
 vi.mock("../api/client", () => ({ ApiError: class extends Error {}, apiFetch, apiDownload }));
 vi.mock("../api/auth", () => ({ maturaMode: () => false }));
 vi.mock("../api/session", () => ({
-  useCan: () => true, useCanOrg: () => true, orgPortalUrl: () => null,
+  useCan: () => true, useCanOrg: () => true, usePermission: () => true, orgPortalUrl: () => null,
   useMe: (pick: (s: unknown) => unknown) => pick({ me: { id: "usr_me" } }),
 }));
 vi.mock("../ui/dialog", () => dialog);
@@ -48,5 +48,23 @@ describe("Members: data-subject requests", () => {
     await renderIt();
     await act(async () => { fireEvent.click(await screen.findByRole("button", { name: "Export data" })); });
     expect(apiDownload).toHaveBeenCalledWith("/org/members/usr_ana/export", "agentcanvas-usr_ana.json");
+  });
+});
+
+describe("Members: signing someone out", () => {
+  it("signs a member out everywhere after asking, and says how many sessions ended", async () => {
+    await renderIt();
+    apiFetch.mockImplementation(async (path: string) => (path === "/org/members" ? [ana] : { sessions: 2 }));
+    dialog.confirmDialog.mockResolvedValue(true);
+    await act(async () => { fireEvent.click(await screen.findByRole("button", { name: "Sign out" })); });
+    expect(apiFetch).toHaveBeenCalledWith("/org/members/usr_ana/sign-out", { method: "POST" });
+    expect(dialog.toast).toHaveBeenCalledWith("Signed out of 2 sessions");
+  });
+
+  it("does nothing when the admin thinks better of it", async () => {
+    await renderIt();
+    dialog.confirmDialog.mockResolvedValue(false);
+    await act(async () => { fireEvent.click(await screen.findByRole("button", { name: "Sign out" })); });
+    expect(apiFetch).not.toHaveBeenCalledWith(expect.stringContaining("/sign-out"), expect.anything());
   });
 });

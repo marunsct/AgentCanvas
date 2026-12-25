@@ -1,0 +1,62 @@
+{
+  "type": "action.add_row",
+  "kind": "runtime",
+  "label": "Add row",
+  "category": "Actions",
+  "icon": "table",
+  "color": "#0F766E",
+  "description": "Adds a row to a table as a step of the flow, for example a lead or a ticket an AI step sorted. The table is kept in this project (see Tables; download it as CSV), or the row goes to a webhook that adds it to a spreadsheet (Zapier, Make, Power Automate). Test runs only say what they would add.",
+  "outputs": [
+    {
+      "name": "next",
+      "type": "Flow",
+      "description": "Where to go once the row is added: connect the next step, or Finish."
+    }
+  ],
+  "config_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["values", "output"],
+    "properties": {
+      "table": {
+        "type": "string",
+        "title": "Table",
+        "format": "data_table",
+        "maxLength": 100,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9 _.-]{0,99}$",
+        "description": "A table of this project (Tables). A new name makes the table with the first row."
+      },
+      "connection": {
+        "type": "string",
+        "title": "Or send the row to",
+        "format": "action_connection",
+        "maxLength": 100,
+        "description": "Instead of a table here: a webhook connection (Settings › Mailboxes and webhooks) that takes the row as JSON, e.g. a Zapier, Make or Power Automate address that adds it to Google Sheets, Excel or Airtable."
+      },
+      "values": {
+        "type": "object",
+        "title": "Columns",
+        "format": "key_values",
+        "additionalProperties": {"type": "string", "format": "template"},
+        "minProperties": 1,
+        "maxProperties": 50,
+        "description": "Each column and its value: text, or a data field of this flow. A column the table lacks is added."
+      },
+      "output": {
+        "type": "string",
+        "title": "Save the result in",
+        "format": "channel",
+        "default": "row_result",
+        "description": "Gets {ok, status, summary, table, row_id}: status is sent, preview (a test run), duplicate (not added twice) or failed."
+      },
+      "on_error": {
+        "enum": ["stop", "continue"],
+        "title": "If it fails",
+        "default": "stop",
+        "description": "stop = the run stops with the error; continue = the error is saved in the result field ({ok: false, error}) and the flow goes on."
+      }
+    }
+  },
+  "channel_fields": ["output"],
+  "side_effects": ["external_write"]
+}

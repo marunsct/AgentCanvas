@@ -92,6 +92,16 @@ function computeAutoPositions(wf: WF): Layout {
   return out;
 }
 
+export type Flow = { nodes: Node<CanvasData>[]; edges: Edge[] };
+
+/** What a run lays over the canvas: each element's status, its streamed text and metrics, the highlighted ones. */
+export interface RunOverlay {
+  status?: Record<string, NodeStatus>;
+  highlight?: string[];
+  output?: Record<string, string>;
+  metrics?: Record<string, NodeMetrics>;
+}
+
 export function irToFlow(
   wf: WF,
   layout: Layout,
@@ -100,8 +110,21 @@ export function irToFlow(
   status: Record<string, NodeStatus> = {},
   selected: string | null = null,
   extras: FlowExtras = {},
-): { nodes: Node<CanvasData>[]; edges: Edge[] } {
-  const hl = new Set(extras.highlight ?? []);
+): Flow {
+  const { highlight, output, metrics, ...rest } = extras;
+  return withRun(baseFlow(wf, layout, manifests, diagnostics, selected, rest), { status, highlight, output, metrics });
+}
+
+/** The canvas as the workflow, its layout and the editor's choices make it, with no run on it: the canvas keeps it
+ * while a run streams (`withRun` is what changes then), rather than rebuilding every element several times a second. */
+export function baseFlow(
+  wf: WF,
+  layout: Layout,
+  manifests: Map<string, NodeManifest>,
+  diagnostics: Diagnostic[] = [],
+  selected: string | null = null,
+  extras: Omit<FlowExtras, "highlight" | "output" | "metrics"> = {},
+): Flow {
   const bp = new Set(extras.breakpoints ?? []);
   const added = new Set(extras.diff?.added ?? []);
   const changed = new Set(extras.diff?.changed ?? []);
@@ -136,11 +159,11 @@ export function irToFlow(
       data: {
         kind, manifest, type: el.type, name: el.name, label: el.label || manifest?.label || el.name,
         routes: kind === "node" && manifest?.dynamic_outputs === "routes" ? routesOf(el as IRNode) : undefined,
-        errors: counts.get(el.id)?.error ?? 0, warnings: counts.get(el.id)?.warning ?? 0, status: status[el.id] ?? "idle",
+        errors: counts.get(el.id)?.error ?? 0, warnings: counts.get(el.id)?.warning ?? 0, status: "idle",
         disabled: kind === "node" && Boolean((el as IRNode).disabled),
-        breakpoint: bp.has(el.id), highlight: hl.has(el.id), pinned: Boolean(extras.pins?.[el.id]),
-        preview: extras.output?.[el.id] ? extras.output[el.id].slice(-120) : undefined,
-        metrics: extras.metrics?.[el.id] ? formatMetrics(extras.metrics[el.id]) || undefined : undefined,
+        breakpoint: bp.has(el.id), highlight: false, pinned: Boolean(extras.pins?.[el.id]),
+        preview: undefined,
+        metrics: undefined,
         diff: added.has(el.id) ? "added" : changed.has(el.id) ? "changed" : removed.has(el.id) ? "removed" : undefined,
         blast: extras.blast?.[el.id],
         framework: kind === "node" ? frameworkBadge(el.type, (el as IRNode).config) : undefined,
@@ -168,12 +191,33 @@ export function irToFlow(
     }
     const port = e.source.port ?? undefined;
     const route = port?.startsWith("route:") ? port.slice(6) : port; // route name, or a named output (each/empty)
-    const active = status[e.source.node] === "ok" && ["running", "ok", "interrupted"].includes(status[e.target.node] ?? "");
     return {
       id: e.id, source: e.source.node, target: e.target.node, sourceHandle: e.source.port ?? "next", targetHandle: "in",
-      label: route, className: `edge-flow${removed.has(e.id) ? " edge-removed" : ""}`, animated: active, data: { kind: e.kind },
-      style: { strokeWidth: 2, stroke: active ? "#22c55e" : "var(--flow)" },
+      label: route, className: `edge-flow${removed.has(e.id) ? " edge-removed" : ""}`, animated: false, data: { kind: e.kind },
+      style: { strokeWidth: 2, stroke: "var(--flow)" },
     };
+  });
+  return { nodes, edges };
+}
+
+/** `flow` with a run laid over it. Elements the run does not touch keep their objects, so the canvas can tell at a
+ * glance that they did not change. */
+export function withRun(flow: Flow, run: RunOverlay): Flow {
+  const status = run.status ?? {};
+  const hl = new Set(run.highlight ?? []);
+  const nodes = flow.nodes.map((n) => {
+    if (n.data.kind === "terminal") return n;
+    const st = status[n.id] ?? "idle", h = hl.has(n.id), out = run.output?.[n.id], m = run.metrics?.[n.id];
+    if (st === "idle" && !h && !out && !m) return n;
+    return {
+      ...n,
+      data: { ...n.data, status: st, highlight: h, preview: out ? out.slice(-120) : undefined, metrics: m ? formatMetrics(m) || undefined : undefined },
+    };
+  });
+  const edges = flow.edges.map((e) => {
+    if ((e.data as { kind?: string } | undefined)?.kind === "wiring") return e;
+    const active = status[e.source] === "ok" && ["running", "ok", "interrupted"].includes(status[e.target] ?? "");
+    return active ? { ...e, animated: true, style: { ...e.style, stroke: "#22c55e" } } : e;
   });
   return { nodes, edges };
 }

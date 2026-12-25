@@ -1,0 +1,27 @@
+# Load-test overlay on top of compose.load.yml: the two tiers apart, API_REPLICAS servers that only answer requests and
+# WORKER_REPLICAS that only run runs (docs/user-guide/operations.md, "A separate worker tier"). infra/load/tiers.sh
+# starts and stops it:
+#   docker compose -p ac-load -f infra/compose.prod.yml -f infra/load/compose.load.yml \
+#     -f infra/load/compose.workers.yml --env-file <settings> up -d --wait
+# LOAD_SLOTS: how many runs a worker holds at once; an organisation's limit is out of the way, so what is measured is
+# the servers.
+services:
+  api:
+    environment:
+      AGENTCANVAS_ROLE: api
+      AGENTCANVAS_MAX_CONCURRENT_RUNS: "1000"
+  worker:
+    extends: { file: compose.prod.yml, service: api }   # relative to infra/, as every path here
+    command: ["uvicorn", "--app-dir", "/load", "demo_server:app", "--host", "0.0.0.0", "--port", "8000",
+              "--timeout-graceful-shutdown", "30"]
+    volumes:
+      - ./load/demo_server.py:/load/demo_server.py:ro
+    environment:
+      AGENTCANVAS_ROLE: worker
+      AGENTCANVAS_ENV: dev
+      AGENTCANVAS_AUTH_MODE: dev
+      AGENTCANVAS_MAX_CONCURRENT_RUNS: "1000"
+      AGENTCANVAS_MAX_RUNS_PER_SERVER: ${LOAD_SLOTS:-50}
+      LOAD_MODEL_MS: ${LOAD_MODEL_MS:-300}
+    deploy:
+      replicas: ${WORKER_REPLICAS:-2}

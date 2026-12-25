@@ -9,7 +9,7 @@ import httpx
 from langchain_core.messages import AIMessage
 
 from agentcanvas.adapters.langchain.testing import DemoResources, scripted
-from agentcanvas.services.github import files_of
+from agentcanvas.services.git_hosts import files_of
 
 P = "/v1/projects/prj_default"
 TOKEN = "ghp_test_token_value_123"
@@ -79,7 +79,8 @@ async def test_playground_model_errors_are_readable(app, api_client):
         r = await api_client.post(f"{P}/playground/chat", json={"messages": [{"role": "user", "content": "x"}]})
     finally:
         app.state.models.chat = original
-    assert r.status_code == 422 and "RuntimeError: rate limited" in r.text
+    # in plain words, never the provider's own text (AIQ-12, tests/test_model_errors.py)
+    assert r.status_code == 422 and "limiting requests" in r.text and "RuntimeError" not in r.text
 
 
 async def test_playground_becomes_a_workflow_that_runs(app, api_client):
@@ -266,7 +267,7 @@ async def test_playground_streams_the_answer(app, api_client):
     app.state.models.stream = broken
     r = await api_client.post(f"{P}/playground/chat/stream", json={"messages": [{"role": "user", "content": "hi"}]})
     last = json.loads([line for line in r.text.splitlines() if line.startswith("data:")][-1][5:])
-    assert last["type"] == "error" and "rate limited" in last["message"]
+    assert last["type"] == "error" and "limiting requests" in last["message"]
 
 
 # ------------------------------------------------------------------ Playground tools ----

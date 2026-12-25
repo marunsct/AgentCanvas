@@ -1,0 +1,54 @@
+{{- /* A nightly backup (OPS-6): pg_dump of the database (as the owner: MIGRATE_DATABASE_URL, else DATABASE_URL), the
+workspaces (the volume's folders, or with workspaces.storage object each project's bundle) and a manifest with each
+file's sha256 and the ids of the keys a restore needs (never the keys), by python -m agentcanvas.ops.backup, into
+backup.target: pvc, a volume of its own, or s3, a bucket. The newest backup.keep are kept. Off by default: with managed
+Postgres rely on its point-in-time recovery first; this is the portable second copy. Restore with restore.enabled
+(restore-job.yaml) or as docs/user-guide/disaster-recovery.md describes. */}}
+{{- if .Values.backup.enabled }}
+{{- $name := include "agentcanvas.fullname" . }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ $name }}-backup
+  labels:
+    {{- include "agentcanvas.labels" . | nindent 4 }}
+    app.kubernetes.io/component: backup
+spec:
+  schedule: {{ .Values.backup.schedule | quote }}
+  concurrencyPolicy: Forbid
+  suspend: {{ .Values.restore.enabled }}   # no backup of half-restored data
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: {{ .Values.backup.activeDeadlineSeconds }}
+      template:
+        metadata:
+          labels:
+            {{- include "agentcanvas.labels" . | nindent 12 }}
+            app.kubernetes.io/component: backup
+            {{- with include "agentcanvas.identityLabels" . }}{{ . | nindent 12 }}{{- end }}
+        spec:
+          {{- include "agentcanvas.backupPod" (dict "root" . "label" "") | nindent 10 }}
+{{- end }}
+{{- if and (or .Values.backup.enabled .Values.migrations.preDump) (eq (include "agentcanvas.backupTarget" .) "pvc") (not .Values.backup.persistence.existingClaim) }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "agentcanvas.fullname" . }}-backups
+  labels:
+    {{- include "agentcanvas.labels" . | nindent 4 }}
+    app.kubernetes.io/component: backup
+  annotations:
+    helm.sh/resource-policy: keep   # backups outlive an uninstall
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with .Values.backup.persistence.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.backup.persistence.size }}
+{{- end }}

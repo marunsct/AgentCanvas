@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ast
 from collections.abc import Callable
+from functools import partial
 from typing import Any
 
 import pytest
@@ -40,15 +41,17 @@ CORPUS = [
     "control \x0c\x1b[0m characters\n",
 ]
 
+# the texts are what is checked, not the workflows: a bare block (no output, a CrewAI task on any framework) is
+# generated as if validated
 GENERATORS: dict[str, Callable[[Workflow], str]] = {
-    "openai_agents": openai_agents.generate,
-    "crewai": crewai.generate,
-    "google_adk": google_adk.generate,
-    "pydantic_ai": pydantic_ai.generate,
-    "agno": agno.generate,
-    "strands": strands.generate,
-    "llamaindex": llamaindex.generate,
-    "microsoft_agent_framework": maf.generate,
+    "openai_agents": partial(openai_agents.generate, validated=True),
+    "crewai": partial(crewai.generate, validated=True),
+    "google_adk": partial(google_adk.generate, validated=True),
+    "pydantic_ai": partial(pydantic_ai.generate, validated=True),
+    "agno": partial(agno.generate, validated=True),
+    "strands": partial(strands.generate, validated=True),
+    "llamaindex": partial(llamaindex.generate, validated=True),
+    "microsoft_agent_framework": partial(maf.generate, validated=True),
     "langgraph": lambda wf: langgraph.generate(wf, format_code=False),
 }
 
@@ -64,6 +67,18 @@ def _node(kind: str, text: str) -> dict[str, Any]:
         return {"type": "core.human_input", "config": {"prompt": text, "output": "answer"}}
     if kind == "search":
         return {"type": "knowledge.search", "config": {"knowledge_base": "docs", "query": text, "output": "answer"}}
+    if kind == "email":
+        return {"type": "action.email", "config": {"to": "a@example.com", "subject": text, "body": text,
+                                                   "output": "answer"}}  # fmt: skip
+    if kind == "http":
+        return {"type": "action.http", "config": {"url": "https://api.example.com/x", "body": {"note": text},
+                                                  "raw_body": text, "output": "answer"}}  # fmt: skip
+    if kind == "message":
+        return {"type": "action.message", "config": {"connection": "Team chat", "title": text, "text": text,
+                                                     "fields": {"Note": text}, "output": "answer"}}  # fmt: skip
+    if kind == "row":
+        return {"type": "action.add_row", "config": {"table": "Leads", "values": {"Note": text},
+                                                     "output": "answer"}}  # fmt: skip
     if kind == "task":
         return {"type": "crewai.task", "config": {"role": "Writer", "goal": text, "backstory": text,
                                                   "description": text, "expected_output": text}}  # fmt: skip
@@ -71,7 +86,10 @@ def _node(kind: str, text: str) -> dict[str, Any]:
 
 
 KINDS = ["set", "llm", "agent", "human_input", "search"]
-CASES = [(framework, kind) for framework in GENERATORS for kind in KINDS] + [("crewai", "task")]
+# steps that act run on LangGraph only (other frameworks refuse them)
+CASES = [(framework, kind) for framework in GENERATORS for kind in KINDS] + [
+    ("crewai", "task"), ("langgraph", "email"), ("langgraph", "http"), ("langgraph", "message"), ("langgraph", "row"),
+]  # fmt: skip
 
 
 def _workflow(kind: str, text: str) -> Workflow:

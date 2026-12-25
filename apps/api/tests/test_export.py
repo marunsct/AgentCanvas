@@ -12,7 +12,7 @@ from typing import Any
 
 from test_versions import HIGH_CASE, new_triage
 
-from agentcanvas.adapters.langchain import deploykit
+from agentcanvas.adapters import deploykit
 from agentcanvas.adapters.langchain.packager import dependencies, package_name
 from agentcanvas.ir.models import Workflow
 
@@ -305,7 +305,7 @@ def test_budget_limits_an_export_does_not_enforce_are_listed_and_warned_about():
     import pytest
     from test_export_secrets import PACKAGERS, _workflow
 
-    from agentcanvas.services import github
+    from agentcanvas.services import git_hosts
     from agentcanvas.validation import validate
 
     base = _workflow({}).model_dump(mode="json")
@@ -314,7 +314,7 @@ def test_budget_limits_an_export_does_not_enforce_are_listed_and_warned_about():
     for name, pack in PACKAGERS.items():
         out: Any = pack(wf)
         out = next(x for x in out if isinstance(x, bytes | dict)) if isinstance(out, tuple) else out
-        files = github.files_of(out) if isinstance(out, bytes) else {k.split("/", 1)[-1]: v for k, v in out.items()}
+        files = git_hosts.files_of(out) if isinstance(out, bytes) else {k.split("/", 1)[-1]: v for k, v in out.items()}
         gaps: Any = files.get("GAPS.md", b"")
         gaps = gaps if isinstance(gaps, str) else gaps.decode()
         assert "cost per day (3)" in gaps, name
@@ -324,7 +324,7 @@ def test_budget_limits_an_export_does_not_enforce_are_listed_and_warned_about():
     from agentcanvas.adapters.langchain import packager
 
     _, zipped = packager.package(plain, source="")
-    assert "GAPS.md" not in github.files_of(zipped)  # nothing to list: no file
+    assert "GAPS.md" not in git_hosts.files_of(zipped)  # nothing to list: no file
     [w] = [d for d in validate(wf) if d.code == "W026"]
     assert "cost per day" in w.message and "cost per run" not in w.message and "LangGraph" in w.message
     crew = Workflow.model_validate({**base, "framework": "crewai", "settings": {"budget": {"max_seconds": 9}}})
@@ -409,7 +409,7 @@ def test_the_generated_smoke_test_stands_in_for_mcp_servers_that_cannot_be_reach
 
 def test_the_smoke_input_uses_what_a_channel_says_about_its_values():
     """An exported service is tried with an example input: a made-up string would not parse as a date."""
-    from agentcanvas.adapters.langchain import deploykit
+    from agentcanvas.adapters import deploykit
     from agentcanvas.ir.models import Workflow
 
     wf = Workflow.model_validate({
@@ -429,3 +429,30 @@ def test_the_smoke_input_uses_what_a_channel_says_about_its_values():
         "limit": 5,
         "note": "An example a free note",
     }
+
+
+def test_the_smoke_input_takes_the_sample_input_and_gives_an_email_step_an_address():
+    """An e-mail step refuses "An example customer": the service's own tests and `make smoke` failed on every
+    workflow that sends to a field of its input."""
+    from agentcanvas.adapters import deploykit
+    from agentcanvas.ir.models import Workflow
+
+    data = {
+        "id": "wf_x", "name": "X",
+        "state": {"channels": [
+            {"name": "customer", "io": "in", "description": "Who to answer"},
+            {"name": "subject", "io": "in", "description": "subject"},
+            {"name": "sent", "io": "out"},
+        ]},
+        "nodes": [{"id": "n_send", "type": "action.email", "name": "send",
+                   "config": {"to": "{{ state.customer }}", "subject": "Re: {{ state.subject }}", "body": "Hi"}}],
+        "edges": [],
+    }  # fmt: skip
+    example = deploykit._example(Workflow.model_validate(data), [])
+    assert example == {"customer": deploykit.EXAMPLE_ADDRESS, "subject": "An example subject"}
+    sample = {"customer": "ana@example.com", "sent": "not an input"}
+    for metadata in ({"sample_input": sample}, {"gallery": {"sample_input": sample}}):  # a workflow's, a template's
+        wf = Workflow.model_validate({**data, "metadata": metadata})
+        assert deploykit._example(wf, []) == {"customer": "ana@example.com", "subject": "An example subject"}
+        saved = [{"input": {"customer": "case@example.com"}}]
+        assert deploykit._example(wf, saved) == saved[0]["input"]  # a saved test case still comes first

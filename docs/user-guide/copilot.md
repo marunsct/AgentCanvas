@@ -25,6 +25,11 @@ Open it with **✦ Copilot** in the editor's top bar (or the **Copilot** tab on 
    canvas is read-only while you look. **Accept** applies it as one edit (Undo takes it back in one step);
    **Reject** throws it away. If you edit the workflow first, the proposal is still offered when it applies cleanly.
 
+A proposal can also hold what **starts** the workflow: a new item in a business app, a schedule or a form. Untick what
+you do not want. Accepting makes it, switched **off**; you turn it on from the
+[Go-live checklist](publish.md#the-go-live-checklist). An id only you know (a channel, a folder) is left for you to
+choose in the step's panel.
+
 The Copilot tells you what it cannot do for you, such as adding an API key as a [secret](workspace.md) or filling
 a memory space.
 
@@ -34,6 +39,11 @@ a memory space.
   where it stopped. **New chat** keeps the current one there.
 - **■ Stop** ends an answer while it is being written: the Copilot stops on the server straight away, so it spends no
   more tokens; what was said so far is kept and marked "stopped".
+- You can type your next message while the Copilot answers. It is sent when you press Enter after the answer ends.
+- When a model call fails, the Copilot says what kind of failure it was (the key was refused, a rate limit, the
+  model's server cannot be reached) with a reference such as `(reference 3f9a1c2e)`. The provider's own message is
+  not shown, because it can hold parts of a key or a private server's address; your administrator finds it in the
+  server log under that reference (`model.call_failed`). The playground, code help and Ask about runs do the same.
 - On a longer build the Copilot keeps a short **Plan** (a to-do list, "2 of 5 done") under its answer, so you see
   where it is.
 - A proposal lists each change with a tick box: untick what you do not want (unticking a step unticks the wires to
@@ -128,6 +138,19 @@ is used; **New chat** starts over with a fresh limit. What the Copilot's answers
 organisation's and the project's [spending caps](settings.md#spending-caps): at a cap, a new question (and code help
 in the code editor) is refused with a message saying which cap was reached.
 
+**Context size of a local model** is how many tokens your local server takes at once (llama.cpp's `-c`, LM Studio's
+context length). The Copilot fits what it sends into it: with a small one (32,000, the default for a model it does
+not know) it sends a shorter product guide and less of a long conversation, and looks up details with its tools. An
+Ollama server is asked for that context size with each request (Ollama otherwise uses a few thousand tokens and
+silently drops the rest). A context of 16,000 tokens or less is too small for the Copilot's instructions and tools:
+the panel says so when it opens, and the Copilot does not call the model. A local server can also be busy with
+other requests: the Copilot waits up to 20 minutes for an answer before it says so (5 minutes for a cloud model,
+which is asked once more). Code help and Ask about runs keep to the same limits.
+
+**Blocks that follow the project's model** (Settings › Models) use that model in the draft's runs, checks and every
+export, including Agent Spec and a designed agent's code; a published version keeps the one it was saved with. When the Copilot gives such a block a model of its own, the block
+stops following the project's model, and the Copilot says so.
+
 ## What it knows
 
 The Copilot gets a knowledge pack built from the running product on every message: how workflows are put together,
@@ -137,8 +160,11 @@ cheap after the first message: the cost shown prices cache reads and writes at t
 its problems, read past runs, search this user guide, and list the models and which secrets are set (names only).
 It can also see the project's [secrets](workspace.md) by name (never their values) and which ones the workflow
 needs, its [knowledge bases](knowledge.md) (documents, embedding model, whether one needs reindexing), and what an
-[export](export.md) of the workflow would hold and lack. These are for explaining and pointing you to the right
-page, in either mode: adding a secret or a document, and exporting, stay with you.
+[export](export.md) of the workflow would hold and lack. It sees the project's
+[connections](actions.md#connections) by name and kind, and the [business apps](connectors/index.md): which are
+switched on and connected, and what their actions and triggers are called and take, never anything inside an app. These
+are for explaining and pointing you to the right page, in either mode: adding a secret or a document, connecting an
+app, and exporting, stay with you.
 An answer that used this guide ends with **From: Guide › page › section** links, which open the section in the
 app's own copy of the guide. Each answer also shows the tokens it used, and its cost when the model has a price.
 
@@ -150,12 +176,14 @@ do. The Copilot refuses to put API keys or passwords into settings and uses secr
 - `GET/PUT /v1/projects/{id}/copilot-settings` turns the Copilot on or off and sets its model and token limit.
 - `GET /v1/workflows/{id}/copilot` returns your conversation, its brief and any open proposal;
   `POST …/copilot/messages` streams an answer (Server-Sent Events); `POST …/copilot/stop` ends it (Stop);
-  `POST …/copilot/proposals/{id}` records
-  accept or reject; `DELETE …/copilot` starts a new chat. Conversations are per person and per workflow.
-- `make copilot-evals` (from the repository root) measures the Copilot with a model of your choice on your own
-  computer: `MODEL=ollama:qwen3` (the default) or any `provider:model`, `ENGINE=loop` or `deepagents`, and
-  `OUT=report.json` for the results. It runs both suites below; without a reachable model it says so and runs an
-  offline demo Copilot, whose score means nothing but shows the harness works.
+  `POST …/copilot/proposals/{id}/accept` (with `If-Match`) applies the ticked changes and saves their tests, notes
+  and files in one step, or none of them; `POST …/copilot/proposals/{id}` records a rejection; `DELETE …/copilot`
+  starts a new chat. Conversations are per person and per workflow.
+- `make copilot-evals` (from the repository root) measures the Copilot on your own computer: with the project's
+  default model from first-run setup, or `MODEL=provider:model` (and `BASE_URL=` for a local server), `ENGINE=loop` or
+  `deepagents`, and `OUT=report.json` for the results. It runs the build, debug and scenario suites; with no model
+  to use it stops and says so (`MODEL=demo` runs an offline demo Copilot, whose score means nothing but shows the
+  harness works).
 - Developers can measure a model's building quality with the eval harness:
   `uv run python -m agentcanvas.copilot.evals --model anthropic:claude-sonnet-5-5` builds ten workflows from plain
   requests and checks each one validates and uses the expected blocks; `--suite debug` plants over a hundred bugs in the

@@ -32,6 +32,10 @@ def main() -> None:
 
     openapi = create_app().openapi()
     (OUT / "openapi.json").write_text(json.dumps(openapi, indent=2, sort_keys=True) + "\n")
+    # the documentation site's API reference (docs/user-guide/api-reference) is made from that document
+    import gen_api_reference
+
+    gen_api_reference.main([])
     print(f"wrote {OUT}: ir.schema.json, diagnostics.json, node-types.json ({len(manifests)} node types), openapi.json")
 
 

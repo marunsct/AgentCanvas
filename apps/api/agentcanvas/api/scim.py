@@ -15,6 +15,7 @@ from starlette.responses import JSONResponse
 
 from agentcanvas.api.deps import get_session
 from agentcanvas.api.urls import api_base
+from agentcanvas.db import rls
 from agentcanvas.errors import DomainError
 from agentcanvas.services import networks, scim
 from agentcanvas.services.scim import ScimError, ScimService
@@ -53,16 +54,17 @@ router = APIRouter(prefix="/scim/v2", tags=["scim"], route_class=ScimRoute)
 
 async def scim_service(request: Request, session: AsyncSession = Depends(get_session)) -> ScimService:
     """The service for the organisation whose SCIM token the request carries (401 otherwise)."""
-    if request.app.state.settings.auth_mode != "oidc":
+    if request.app.state.settings.auth_mode not in ("oidc", "saml"):
         raise ScimError(
             403,
-            "SCIM needs sign-in through OpenID Connect (Matura manages its own members)",
+            "SCIM needs sign-in through OpenID Connect or SAML (Matura manages its own members)",
         )
     scheme, _, token = (request.headers.get("authorization") or "").partition(" ")
     if scheme.lower() != "bearer" or not token.strip():
         raise ScimError(401, "send Authorization: Bearer scim_...")
     org = await scim.organisation_of(session, token.strip())
     networks.check(request, org.id, org.settings, "SCIM")
+    await rls.scope(session, org.id)  # the token is checked: from here the database shows this organisation only
     return ScimService(session, org.id)
 
 

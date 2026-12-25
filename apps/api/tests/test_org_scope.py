@@ -174,23 +174,61 @@ CHILD_PARAMS = {
     "path": "a file inside {project_id}'s workspace",
     "policy_id": "PolicyRepo.require filters by the caller's organisation",
     "user_id": "member routes act on the caller's organisation only",
-    "connection_id": "/connections: a connection of the caller's own organisation and, but for admins, own owner",
+    "connection_id": "/connections: a connection of the caller's own organisation and, but for admins, own owner; "
+    "/org/connectors: named.service_row looks it up within the caller's organisation and the connector",
     "group_id": "/scim/v2: ScimService looks groups up within the organisation of the SCIM token",
     "key_id": "DeploymentService.revoke_key looks the key up within {dep_id}",
     "token_id": "TokenService.revoke compares the token's organisation (and, for /me, its owner) with the caller's",
-    "org_id": "/me/invitations: the caller's own invitations only",
+    "org_id": "/me/invitations: the caller's own invitations only; /operator: any organisation, for the service's "
+    "operators only (api/v1/operator.py checks on every route, OPS-7a)",
     "target": "a framework name, not a stored object (S22 bridge export)",
     "node_id": "an Agent block inside {wf_id}'s workflow (S21)",
     "proposal_id": "a Copilot proposal looked up within the caller's conversation about {wf_id}",
     "conv_id": "a Copilot conversation looked up within {wf_id} and the caller's own conversations",
     "doc_id": "a knowledge document looked up within {kb_id}",
-    "file_id": "an uploaded file looked up within {project_id}",
-    "token": "a share link's or an export link's token: public routes, the token is the capability (S23, E-7)",
+    "source_id": "a knowledge source looked up within {kb_id} (COMP-6)",
+    "waiting_id": "/waiting: waiting._mine finds it among the items of the caller's own organisation and projects that "
+    "name them (LAST-H)",
+    "schedule_id": "a red-team schedule looked up within {wf_id} (AIQ-05)",
+    "file_id": "an uploaded file looked up within {project_id}, or a file the result of {app_run_id} shows (HELP-6)",
+    "binding_id": "a deployment's Slack app or Teams bot: public routes, Slack's signature with that app's signing "
+    "secret (or Microsoft's token for that bot's App ID) is the check, and the session is narrowed to its "
+    "organisation (HELP-5a/5b)",
+    "app_id": "AppService.open compares the app's organisation with the caller's, and its audience (HELP-6)",
+    "app_run_id": "own_run: a run of {app_id}'s deployment the caller started as its end user (HELP-6)",
+    "app_thread_id": "own_thread: a conversation of {app_id}'s deployment the caller started (HELP-6)",
+    "app_batch_id": "BatchService.own: one of the caller's own bulk runs of {app_id} (HELP-7)",
+    "link_id": "a summary link looked up within {run_id} or {app_run_id}, which is checked first (HELP-7)",
+    "token": "a share link's, an export link's or a run summary link's token: public routes, the token is the "
+    "capability (S23, E-7, HELP-7); /me/run-summaries compares the run's organisation with the caller's",
     "export_id": "an organisation export looked up within the caller's organisation (E-7)",
     "page": "a page of the user guide shipped with the server, the same for every organisation",
+    "recipe_key": "an outcome wizard shipped with the server, the same for every organisation (HELP-8)",
+    "gallery_item_id": "a pack of the organisation's gallery, looked up with the caller's organisation (COMP-10)",
+    "library_tag": "a version of the organisation's block library, looked up with the caller's organisation (DEV-9b)",
+    "check_id": "a Go-live check of {wf_id}, which is checked first (HELP-8)",
     "session_id": "an editor tab of {wf_id} (G-4): only the caller's own rows of that workflow are removed",
     "checkpoint_id": "a checkpoint read from {thread_id}'s own saved state",
     "member_id": "a project member looked up within {project_id} (E-10)",
+    "role_key": "a custom role looked up within the caller's organisation (SEC-4)",
+    "sa_id": "ServiceAccountService.get compares the service account's organisation with the caller's (SEC-5)",
+    "hold_id": "run_hold.release compares the hold's organisation with the caller's (SEC-10)",
+    "legal_hold_id": "legal_holds.release compares the hold's organisation with the caller's (SEC-6a)",
+    "hook_id": "org_webhooks._hook compares the webhook's organisation with the caller's (DEV-4)",
+    "delivery_id": "a delivery looked up within {hook_id}, which is checked first (DEV-4)",
+    "connector_id": "a gallery manifest, or the OrgConnector row keyed by the caller's organisation (COMP-1)",
+    "action": "an action name of {connector_id}'s manifest, not a stored object (COMP-1)",
+    "trigger_name": "a trigger name of {connector_id}'s manifest, not a stored object (COMP-5)",
+    "conn_id": "an action connection looked up within {project_id} (HELP-1a), or a guard connection whose organisation"
+    " org_guards._conn_row compares with the caller's (AIQ-02b)",
+    "guard_id": "org_guards._guard_row compares the guard's organisation with the caller's (AIQ-02b)",
+    "org_model_id": "org_models._entry compares the model entry's organisation with the caller's (AIQ-06a)",
+    "incident_id": "incidents._row compares the incident's organisation with the caller's (AIQ-11)",
+    "table_id": "a project table looked up within {project_id} (HELP-1b)",
+    "row_id": "a table row looked up within {table_id} (HELP-1b)",
+    "prompt_name": "a saved prompt looked up within {project_id} (AIQ-10)",
+    "version": "a version looked up within {prompt_name}, which is looked up within {project_id} (AIQ-10)",
+    "label": "a label of {prompt_name}, which is looked up within {project_id} (AIQ-10)",
 }
 
 
@@ -218,7 +256,7 @@ async def test_thread_ids_of_another_organisation_tell_nothing(app, api_client, 
     try:
         assert (await api_client.get("/v1/threads", params={"cursor": "support-42"})).json() == (
             await api_client.get("/v1/threads", params={"cursor": "th_missing"})
-        ).json() | {"detail": "unknown cursor 'support-42'"}
+        ).json() | {"detail": "unknown cursor 'support-42': start again without one"}
         wf_b = (await api_client.post(f"/v1/projects/{PROJECT_B}/workflows", json={"name": "b"})).json()["id"]
         r = await api_client.put(f"/v1/workflows/{wf_b}", json={"ir": greeter(wf_b, "Hi")}, headers={"If-Match": "1"})
         assert r.status_code == 200, r.text

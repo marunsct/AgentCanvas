@@ -1,5 +1,37 @@
 {
   "diagnostics": {
+    "E060": {
+      "what": "A Business app block or step names an app this server does not have, or a connector of your organisation’s own that is switched off or was removed.",
+      "fix": "Select the block and pick an app from the list. Settings › Connectors shows every app the server offers and your organisation’s own; an admin switches one on there."
+    },
+    "E061": {
+      "what": "A Business app block or step names an action its app does not have, or a step has no action yet.",
+      "fix": "Select the block and pick the action again from the list."
+    },
+    "E062": {
+      "what": "A step that does something in an app leaves out a field its action needs, or fills in one the action does not take.",
+      "fix": "Select the step and fill in the field (you can insert data with {{ state.<field> }}), or remove the extra one."
+    },
+    "W060": {
+      "what": "An agent can take an action that changes something in a business app (posts, creates, deletes) without asking a person first.",
+      "fix": "Select the Business app block and set “Ask a person before” to “writes”, or add the action’s tool to the agent’s tools that need approval."
+    },
+    "W061": {
+      "what": "A Business app block is not plugged into any agent, so nothing can use its actions.",
+      "fix": "Drag from the block’s tools dot to an agent’s tools input, or delete the block."
+    },
+    "W062": {
+      "what": "The business app is not switched on in your organisation, or the block acts as the organisation’s service connection and nobody connected it. Its runs fail until then.",
+      "fix": "Ask an admin to switch the app on (and connect the service account) in Settings › Connectors. To act as yourself, connect your own account there."
+    },
+    "E063": {
+      "what": "A Business app block or step acts as one of the organisation’s service connections that this project may not use in the environment you publish to, that does not exist, or it names none although there are several and no default.",
+      "fix": "Select the block and pick one of the connections it lists under “Which connection”. An admin adds connections, and says which projects and which environment may use each, in Settings › Connectors."
+    },
+    "W063": {
+      "what": "A Business app block or step names a service connection this project may not use, or names none although there are several and no default. Publishing is refused until it is put right.",
+      "fix": "Select the block and pick one of the connections it lists under “Which connection”. An admin adds connections, and says which projects may use each, in Settings › Connectors."
+    },
     "E000": {
       "what": "Two things have the same name (or a name is reserved).",
       "fix": "Rename one of them: select it and change its name in the Inspector."
@@ -78,7 +110,7 @@
     },
     "E021": {
       "what": "A step uses a data field that does not exist yet.",
-      "fix": "Click empty canvas, then add the field (\u201c+ Channel\u201d) with the exact name from the message, or pick an existing field in the step's settings."
+      "fix": "Click empty canvas, then add the field (\u201c+ Data field\u201d) with the exact name from the message, or pick an existing field in the step's settings."
     },
     "E022": {
       "what": "\u201cRepeat for each item\u201d runs copies at the same time, and they overwrite the same field.",
@@ -86,7 +118,7 @@
     },
     "E023": {
       "what": "A step reads a data field that does not exist.",
-      "fix": "Add the field (click empty canvas, \u201c+ Channel\u201d) or correct its name in the step."
+      "fix": "Add the field (click empty canvas, \u201c+ Data field\u201d) or correct its name in the step."
     },
     "E024": {
       "what": "This AI model runs in your own cloud account (AWS Bedrock or Google Vertex AI) and needs a region: the place its prompts are sent to and processed in. It always uses the provider's own address.",
@@ -146,7 +178,7 @@
     },
     "E050": {
       "what": "A password or API key is typed straight into a setting, where others could see it.",
-      "fix": "Store it as a project secret (Workspace \u2192 Secrets) and pick it from the list instead."
+      "fix": "Store it as a project secret (Settings \u203a Secrets) and pick it from the list instead."
     },
     "E051": {
       "what": "A secret is referenced by a name that is not a plain variable name, so exports could not pass it as a setting.",
@@ -164,6 +196,10 @@
       "what": "The Python function is not in your Workspace.",
       "fix": "Pick a function from the Workspace (scripts., tools. or nodes.)."
     },
+    "E086": {
+      "what": "This code step is written in JavaScript, and this server runs JavaScript only in a sandbox container, which it does not have.",
+      "fix": "Choose Python as the step’s language and write the code in a .py file, or ask whoever runs the server to set AGENTCANVAS_SCRIPT_EXECUTION to docker or remote."
+    },
     "E095": {
       "what": "Your organisation's rules do not allow this.",
       "fix": "Read the rule in the message and change the workflow to follow it, or ask an admin."
@@ -175,6 +211,43 @@
     "E097": {
       "what": "A Wait block is missing how long or until when to wait, or a duration, time, time zone or event it cannot use.",
       "fix": "Select the Wait block and fill in how long (e.g. 3d or 2h 30m), the time (e.g. 2026-12-01T09:00), or the event and its time limit. A wait lasts at most a year."
+    },
+    "E130": {
+      "what": "An HTTP request step's address takes its host from the run's data, and nothing says which hosts it may call.",
+      "fix": "Select the step and list the hosts it may call under Allowed domains, e.g. api.example.com."
+    },
+    "E131": {
+      "what": "A step that sends (Send email, HTTP request, Post message, Add row) names a connection of the wrong kind, or, when publishing, one this project does not have.",
+      "fix": "Add the connection under Settings \u203a Connections with that name, or pick another one in the step's \u201cSend from\u201d, \u201cSign in with\u201d, \u201cPost to\u201d or \u201cOr send the row to\u201d setting.",
+      "link": {"to": "/settings/action-connections", "label": "Open Connections"}
+    },
+    "E098": {
+      "what": "This AI model is not one of your organisation's approved models, so runs that use it are refused.",
+      "fix": "Pick an approved model (the message names the one in use; backup models and \u201cUse the cheapest of\u201d count too), or ask an admin to approve it in Settings \u203a Models."
+    },
+    "E099": {
+      "what": "This app connector is not one of your organisation's approved connectors, so runs that use it are refused.",
+      "fix": "Use an approved connector, or ask an admin to add its gallery name or its address's host in Settings \u203a Policies."
+    },
+    "E132": {
+      "what": "An Add row step needs one place to add the row: a table of this project, or a webhook connection. It names neither, or both.",
+      "fix": "In the step, pick a table (or type a new table's name), or pick a connection under \u201cOr send the row to\u201d, and leave the other empty.",
+      "link": {"to": "/tables", "label": "Open Tables"}
+    },
+    "E133": {
+      "what": "The block takes a saved prompt for a setting that is not one of its prompts. Only prompt settings (an AI step\u2019s instructions, an agent\u2019s system prompt) can come from the project\u2019s saved prompts.",
+      "fix": "Unlink the saved prompt from that setting, or link it to the block\u2019s prompt setting instead.",
+      "link": {"to": "/settings/prompts", "label": "Open Prompts"}
+    },
+    "E134": {
+      "what": "The block takes a saved prompt the project does not have, or a label the prompt does not have. Publishing would pin the block\u2019s own text, which nobody chose for this release.",
+      "fix": "Save the prompt under Settings \u203a Prompts, point the label at a version, or unlink the setting so the block keeps its own text.",
+      "link": {"to": "/settings/prompts", "label": "Open Prompts"}
+    },
+    "E150": {
+      "what": "A block uses a custom block, tool or script from the organisation library, and this project pins no version of the library, or the version it pins does not have it.",
+      "fix": "Open the Workspace and, under Organisation library, pin a version that has it; or pick another block.",
+      "link": {"to": "/workspace", "label": "Open the Workspace"}
     },
     "E999": {
       "what": "One of the checks failed while checking this workflow (a problem in AgentCanvas, not in your workflow). The other checks still ran.",
@@ -246,11 +319,11 @@
     },
     "W015": {
       "what": "The cost limit cannot count this model, because its price is unknown.",
-      "fix": "Use a token limit instead, or a model with a known price."
+      "fix": "Ask an admin to set its price in Settings \u203a Models (0 for a model on your own hardware), use a token limit instead, or a model with a known price."
     },
     "W024": {
-      "what": "A model in \u201cUse the cheapest of\u201d is listed twice, is a local model (a run never picks those by price), or has no known price (it is chosen only when no priced model qualifies).",
-      "fix": "Remove the repeat, move a local model to the backup models, or ask your operator to set the price."
+      "what": "A model in \u201cUse the cheapest of\u201d is listed twice, is a local model (a run never picks those by price), or has no known price (it is chosen only when no priced model qualifies); or \u201cPick by\u201d asks for the fastest or best rated model while the list is empty.",
+      "fix": "Remove the repeat, move a local model to the backup models, ask your operator to set the price, or list the models to pick from."
     },
     "W016": {
       "what": "This backup model is already tried before it, so it adds nothing when the model fails.",
@@ -276,6 +349,18 @@
       "what": "This workflow has file or image fields, but the framework it is set to run on does not show them to an AI model. The file is carried along as plain data and no step reads it.",
       "fix": "Run the workflow on LangChain (Framework in the workflow settings), where Ask AI and AI Agent steps show the files to their model."
     },
+    "P009": {
+      "what": "An export to this workflow's framework reaches every AI model over the OpenAI API, and this model's provider has no OpenAI-compatible address (AWS Bedrock, Azure, Google Vertex AI, or a server with no Base URL). The export stops with this message. Runs here are not affected.",
+      "fix": "Set the model block's Base URL to an OpenAI-compatible address for the model (a LiteLLM proxy, for example), pick another model, or export to LangGraph, which reaches these providers directly."
+    },
+    "P010": {
+      "what": "This AI Agent's answer shape (structured output) uses something the framework's code cannot write as classes, such as anyOf or $ref, so on this framework the agent answers in plain text instead.",
+      "fix": "Give the answer shape plain fields (text, numbers, true/false, a list of choices, lists or nested objects), or run the workflow on LangChain, which takes any shape."
+    },
+    "P011": {
+      "what": "An export to this workflow's framework leaves out something this model block or the workflow's budget does here: backup models, picking the cheapest model, the answer cache, the time limit, or the budget's limits. Runs here keep them; the export's GAPS.md lists them too.",
+      "fix": "Nothing to do if the exported project can do without it; otherwise add it in the exported code (a timeout or retry on the model client, a spending cap at the provider), or export to LangGraph, which keeps them."
+    },
     "W025": {
       "what": "This step is shown a file or image field, but its model cannot see images. Images are left out and a PDF is read as plain text, so layout, tables and scans are lost.",
       "fix": "Pick a model that takes images, or limit the step to the fields it needs under “Files to show the AI”."
@@ -294,15 +379,20 @@
     },
     "W021": {
       "what": "A header or environment value that looks like a key is typed in as plain text. Runs work, but an export would write it into the code, so exports refuse it.",
-      "fix": "Store it as a project secret (Workspace \u2192 Secrets) and pick it from the list instead."
+      "fix": "Store it as a project secret (Settings \u203a Secrets) and pick it from the list instead."
     },
     "W023": {
       "what": "The provider stops serving this model on the day shown; after it, every call to it fails.",
-      "fix": "Pick a newer model from the list before that day (the provider names a successor)."
+      "fix": "Pick a newer model from the list before that day: the hint names the replacement your organisation chose, or the provider's successor."
     },
-    "W028": {
+    "W030": {
       "what": "This AI model runs in your own cloud account, but no credentials for it were found: neither project secrets nor an identity of the server's.",
-      "fix": "Add the project secrets the message names (Workspace \u2192 Secrets), or ask whoever runs the server to give it a cloud identity (an IAM role on AWS, Workload Identity on Google Cloud)."
+      "fix": "Add the project secrets the message names (Settings \u203a Secrets), or ask whoever runs the server to give it a cloud identity (an IAM role on AWS, Workload Identity on Google Cloud)."
+    },
+    "W033": {
+      "what": "This AI model's provider needs an API key, and none is set up for this project (no project secret, no server variable), so its calls would fail.",
+      "fix": "Add the key the message names in Settings \u203a Secrets (Settings \u203a Models saves it for you), or pick a model that is set up here.",
+      "link": {"to": "/settings/secrets", "label": "Open Secrets"}
     },
     "W029": {
       "what": "A region or Google Cloud project is set on a model that is not in your own cloud account, so it is not used.",
@@ -319,18 +409,75 @@
     "W096": {
       "what": "A Wait block waits for an event without a key: one such event ends every run that waits for it.",
       "fix": "Set \u201cOnly the event with this key\u201d (e.g. {{ state.order_id }}) and send the same value as \"key\" in the event's data."
+    },
+    "W097": {
+      "what": "This workflow is being published with an AI model that runs on your own machine or server (a local model), and its budget sets no time limit. A local model server that is busy or stuck may never answer, and each run then waits for hours.",
+      "fix": "In the workflow panel, set Budget \u203a Seconds per run to the longest a run should take (for example 300). Runs that pass it stop with an error instead of waiting."
+    },
+    "W130": {
+      "what": "A step that sends (Send email, HTTP request, Post message, Add row to a webhook) sends text an AI step wrote, and nobody checks it first: whatever the AI writes goes out as it is.",
+      "fix": "Add an Approval step between the AI step and this one, so a person reads it before it is sent. Test runs never send, so you can try the flow safely first."
+    },
+    "W131": {
+      "what": "An HTTP request step signs in with a connection over plain http://, so its key or password travels unencrypted.",
+      "fix": "Change the address to https:// if the service offers it."
+    },
+    "W132": {
+      "what": "A step that sends (Send email, HTTP request, Post message, Add row) names a connection this project does not have yet. Test runs only preview the step and say the connection is missing; a real run would fail, and publishing waits until it is added.",
+      "fix": "Add the connection under Settings \u203a Connections with the name the step shows (a template names the one it needs), or pick another one in the step.",
+      "link": {"to": "/settings/action-connections", "label": "Open Connections"}
+    },
+    "W133": {
+      "what": "The block takes a saved prompt the project does not have, or a label the prompt does not have. Test runs use the block\u2019s own text instead, and publishing is refused until it is found.",
+      "fix": "Save the prompt under Settings \u203a Prompts (or point its label at a version), or unlink the setting so the block keeps its own text.",
+      "link": {"to": "/settings/prompts", "label": "Open Prompts"}
+    },
+    "W098": {
+      "what": "This AI model is not one of your organisation's approved models. Runs still work for now, but each one notes it.",
+      "fix": "Pick an approved model, or ask an admin to approve it in Settings \u203a Models."
+    },
+    "W099": {
+      "what": "This app connector is not one of your organisation's approved connectors. Runs still work for now, but each one notes it.",
+      "fix": "Use an approved connector, or ask an admin to add it in Settings \u203a Policies."
     }
   },
   "run_errors": [
+    {
+      "pattern": "your organisation's safety rule",
+      "what": "One of your organisation's guards found a problem (personal data, prompt injection, harmful content, or what an outside checking service flagged) and stopped it: the run's start, its answer, a step that sends, or a tool's answer. Guards apply to every run they cover, whatever the workflow says. When a guard's checking service cannot answer, it stops the text too, unless the guard lets it through.",
+      "fix": "The message names the guard and what it found (never the text). Change what the run is given or what the workflow writes, or ask an admin to look at the guard in Settings › Safety, where Try checks a sample text."
+    },
+    {
+      "pattern": "refused by your organisation's polic",
+      "what": "Your organisation has a policy that refuses runs of a workflow like this one, that uses a model or connector it has not approved, or that may call a model without a price under a cost limit. The run did not start.",
+      "fix": "The message names the policy and what breaks it; the editor's Problems dock shows the same. Change the workflow to follow it, or ask an admin to change the policy or set it to warn (Settings \u203a Policies), or to approve or price the model (Settings \u203a Models)."
+    },
+    {
+      "pattern": "New runs (in this organisation|of this workflow|of this deployment) are held",
+      "what": "An admin has held new runs, usually during an incident. Nothing new starts until the hold is released or ends.",
+      "fix": "Wait for the admin to release the hold (Settings \u203a Organisation \u203a Stop all runs shows it and its reason), then try again. Schedules and webhooks skip while it lasts."
+    },
+    {
+      "pattern": "longest a run may take here",
+      "what": "The run went on longer than this server allows for a run whose workflow sets no time limit of its own (6 hours unless the operator or your organisation changed it). Usually a model or tool stopped answering.",
+      "fix": "Look at the run's last step to see what it was waiting for. If the workflow really needs longer, set Budget \u203a Seconds per run in the workflow panel: the workflow's own limit wins over the server's."
+    },
     {
       "pattern": "safety check .* stopped the run|GuardrailError",
       "what": "A safety block found a problem (personal data, prompt injection, harmful content or a wrong output format) and was set to stop the run.",
       "fix": "The message says which block and why. If the text is fine, adjust the block's settings (e.g. the sensitivity threshold); to carry on instead, set \u201cWhen it fails\u201d to flag and branch on the saved verdict with \u201cChoose a path\u201d."
     },
     {
+      "pattern": "needs [A-Z0-9_]+: add it in Settings",
+      "what": "This AI model's provider needs an API key, and none is set up for this project.",
+      "fix": "Add the key named in the message in Settings \u203a Secrets (Settings \u203a Models saves it for you), or switch the AI model block to a model that is set up here.",
+      "link": {"to": "/settings/secrets", "label": "Open Secrets"}
+    },
+    {
       "pattern": "api[_ ]?key|authentication|unauthori[sz]ed|\\b401\\b|invalid x-api-key|credentials",
       "what": "The AI provider refused the API key (missing or wrong).",
-      "fix": "Open Model (home page) or the AI model block and check the key. Keys are stored as project secrets named after the provider, e.g. ANTHROPIC_API_KEY."
+      "fix": "Check the key in Settings \u203a Secrets: keys are project secrets named after the provider, e.g. ANTHROPIC_API_KEY (a block can also name its own key). Replace it if it was revoked or mistyped.",
+      "link": {"to": "/settings/secrets", "label": "Open Secrets"}
     },
     {
       "pattern": "rate.?limit|\\b429\\b|quota|insufficient_quota|too many requests",
@@ -338,9 +485,16 @@
       "fix": "Wait a minute and run again, or check your plan and billing with the provider."
     },
     {
+      "pattern": "(anthropic|groq|mistral|gemini|google\\w*|xai|deepseek)\\w*connection\\w*error|connect[^\\n]*(api\\.(anthropic|openai|groq|mistral|deepseek)\\.(com|ai)|api\\.x\\.ai|googleapis\\.com)",
+      "what": "Could not reach the AI provider's API over the internet (the provider is named in the message).",
+      "fix": "Check that this server can reach the internet (a proxy or firewall, or a container without network access), and the provider's status page. To use a model on your own machine instead, change the project's model in Settings \u203a Models.",
+      "link": {"to": "/settings/models", "label": "Open Models"}
+    },
+    {
       "pattern": "connection refused|ECONNREFUSED|failed to establish|connect(ion)? error|name or service not known|getaddrinfo",
       "what": "Could not reach the AI model's server.",
-      "fix": "If you use a local model (Ollama, LM Studio\u2026), make sure it is running and the Base URL is right. Otherwise check your internet connection."
+      "fix": "A local model (Ollama, LM Studio\u2026): make sure its server is running and the block's Base URL is right; inside Docker, localhost is the container itself, so use host.docker.internal. A hosted provider (Anthropic, OpenAI\u2026): check this server's internet connection. Settings \u203a Models shows whether the project's model answers.",
+      "link": {"to": "/settings/models", "label": "Open Models"}
     },
     {
       "pattern": "model.*not.?found|not_found_error|does not exist|unknown model|\\b404\\b",

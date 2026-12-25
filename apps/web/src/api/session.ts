@@ -5,9 +5,12 @@ import { portalUrl } from "./auth";
 import { apiFetch } from "./client";
 import type { MeOut } from "./generated";
 import { applyPreferences } from "./preferences";
+import { setLocale, storedLocale } from "../i18n";
 
-export type Role = "viewer" | "reviewer" | "builder" | "admin";
-const RANK: Record<Role, number> = { viewer: 0, reviewer: 1, builder: 2, admin: 3 };
+/** The built-in roles, weakest first (SEC-4): `user` only runs the apps shared with them. A custom role has one of
+ * them as its base (`custom_role` on /me); what it may do is `permissions`. */
+export type Role = "user" | "viewer" | "reviewer" | "builder" | "admin";
+const RANK: Record<Role, number> = { user: 0, viewer: 1, reviewer: 2, builder: 3, admin: 4 };
 
 /** GET /me with the roles narrowed (the API types them as strings), and the role in the current project. */
 export type Me = Omit<MeOut, "role" | "memberships"> & {
@@ -29,6 +32,8 @@ useMe.subscribe((s) => { ME = s.me; });
 
 export async function loadMe(): Promise<Me> {
   const me = await apiFetch<Me>("/me");
+  // the language before the first page draws (HELP-12): the person's choice, else the organisation's default
+  await setLocale(storedLocale() ?? me.locale);
   useMe.setState({ me, loaded: true });
   void applyPreferences(me.preferences);
   return me;
@@ -62,6 +67,33 @@ export function useCanOrg(role: Role): boolean {
 /** Whether the signed-in user's role in the organisation is at least `role`. */
 export function canOrg(role: Role): boolean {
   return RANK[ME.role] >= RANK[role];
+}
+
+/** Whether the organisation role may do what `permission` covers (`GET /org/permissions`): a custom role may have
+ * permissions above its base, or lack some of it. Before /me answers (dev mode, unit tests): admins may. */
+export function hasPermission(me: Me, permission: string): boolean {
+  return me.permissions ? me.permissions.includes(permission) : me.role === "admin";
+}
+
+/** Someone who only runs the apps shared with them (the `user` role, or a custom role without reading): the app
+ * shows them Apps and nothing else (HELP-6). */
+export function isRunOnly(me: Me): boolean {
+  return !hasPermission(me, "workspace.read") && (me.permissions ? me.permissions.includes("apps.use") : me.role === "user");
+}
+
+/** `isRunOnly` for the signed-in person, outside React. */
+export function runOnly(): boolean {
+  return isRunOnly(ME);
+}
+
+/** `isRunOnly`, for components. */
+export function useRunOnly(): boolean {
+  return isRunOnly(useMe((s) => s.me));
+}
+
+/** `hasPermission`, for components. */
+export function usePermission(permission: string): boolean {
+  return hasPermission(useMe((s) => s.me), permission);
 }
 
 /** A page of the current organisation in Matura's customer portal (`members`, or "" for its overview with SSO and

@@ -18,11 +18,15 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas.api.audit import note
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.db.repositories import ProjectRepo
 from agentcanvas.errors import InvalidInput
 from agentcanvas.registry import ProviderInfo, default_registry, installed_providers
+from agentcanvas.security import outbound_errors
+from agentcanvas.services import org_models, version_model
 from agentcanvas.services.secrets import SecretService, redact
+from agentcanvas.services.system_record import host
 
 router = APIRouter(prefix="/projects/{project_id}/setup", tags=["setup"])
 COMPATIBLE_KEY = "OPENAI_COMPATIBLE_API_KEY"  # the secret for an OpenAI-compatible API that needs a key
@@ -42,6 +46,7 @@ class SetupOut(BaseModel):
     default_model: DefaultModel | None = None
     key_secret: str | None = Field(None, description="the project secret the default model's key is read from")
     key_set: bool = Field(False, description="that secret exists, or the server has the variable")
+    warning: str | None = Field(None, description="why the default model cannot answer yet (a hosted one's key)")
 
 
 class SetupIn(BaseModel):
@@ -123,9 +128,12 @@ async def get_setup(project_id: str, request: Request, session: AsyncSession = D
     dm = DefaultModel.model_validate(settings["default_model"]) if settings.get("default_model") else None
     p = default_registry().provider(dm.model.partition(":")[0]) if dm else None
     name = _key_secret(p) if p else None
+    key_set = _key_set(request, project_id, name)
+    needed = dm and p and p.key_env and not (dm.api_key or key_set)  # a hosted provider's key, nowhere
     return SetupOut(
-        done=bool(settings.get("setup_done")), default_model=dm, key_secret=name,
-        key_set=_key_set(request, project_id, name),
+        done=bool(settings.get("setup_done")), default_model=dm, key_secret=name, key_set=key_set,
+        warning=f"{p.key_env} is not set, so runs with {dm.model} fail until it is added in Settings > Secrets"
+        if needed and p and dm else None,
     )  # fmt: skip
 
 
@@ -137,9 +145,14 @@ async def put_setup(
     session: AsyncSession = Depends(get_session),
     user: CurrentUser = Depends(current_user),
 ) -> SetupOut:
-    """Save the default model (and its key as a project secret) and mark setup as done."""
+    """Save the default model (and its key as a project secret) and mark setup as done. A model the organisation
+    does not allow (Settings > Models) is refused. Drafts whose blocks follow the project's model use it from their
+    next run; published versions keep the model they were saved with (`GET .../setup/reach` lists them)."""
     project = await ProjectRepo(session).require(project_id)
     p = _provider(body.model)
+    _, lists = await org_models.load_for_project(session, project_id)
+    if why := lists.refuses(body.model):
+        raise InvalidInput(f"{why}; pick an approved model, or ask an admin (Settings > Models)")
     key = (body.api_key or "").strip()
     name = _key_secret(p)
     dm = _default_model(body, p, bool(key) or _key_set(request, project_id, name))
@@ -147,6 +160,9 @@ async def put_setup(
         await SecretService(session, request.app.state.keyring).put(project_id, name, key, user.id)
         await request.app.state.secrets.refresh(project_id)  # runs here see it right away, other instances soon
     project = await ProjectRepo(session).require(project_id, lock=True)  # the secret's commit ended the last read
+    before = (project.settings or {}).get("default_model") or {}
+    note(request, model=dm.model, server=host(dm.base_url), previous_model=before.get("model"),
+         previous_server=host(before.get("base_url")), key_set=bool(key and name))  # fmt: skip
     project.settings = {
         **(project.settings or {}),
         "default_model": dm.model_dump(exclude_none=True),
@@ -154,6 +170,15 @@ async def put_setup(
     }
     await session.commit()
     return await get_setup(project_id, request, session)
+
+
+@router.get("/reach", response_model=version_model.ModelReach)
+async def model_reach(project_id: str, session: AsyncSession = Depends(get_session)) -> version_model.ModelReach:
+    """What a change of the project's model reaches: how many drafts follow it, and the live deployments with blocks
+    that did, with the model each version kept (`current` false: publish the workflow again to use the project's
+    model as it is now)."""
+    await ProjectRepo(session).require(project_id)
+    return await version_model.reach(session, project_id)
 
 
 @router.post("/skip", response_model=SetupOut)
@@ -165,12 +190,39 @@ async def skip_setup(project_id: str, request: Request, session: AsyncSession = 
     return await get_setup(project_id, request, session)
 
 
+TESTS_PER_MINUTE = 10  # Test connection calls a person makes in a project (each is a real, paid model call)
+PROJECT_TESTS_PER_MINUTE = 30  # and everyone in the project together
+
+
+async def before_test(
+    request: Request, project_id: str, user_id: str, model: str | None = None, session: AsyncSession | None = None
+) -> None:
+    """A Test button sends a real request to an address the caller typed: rate-limited (429) like the public API,
+    refused (429) when the organisation or project reached a spending cap, like a run, and refused (422) for a
+    `model` the organisation does not allow (its approved models, Settings > Models)."""
+    if model and session is not None:
+        _, lists = await org_models.load_for_project(session, project_id)
+        if why := lists.refuses(model):
+            raise InvalidInput(f"{why}: Test connection does not call it; ask an admin (Settings > Models)")
+    await request.app.state.ratelimit.hit(
+        (f"connection test:{project_id}:{user_id}", TESTS_PER_MINUTE),
+        (f"connection test:{project_id}", PROJECT_TESTS_PER_MINUTE),
+    )
+    await request.app.state.spend_caps.refuse(project_id)
+
+
 @router.post("/test", response_model=TestOut)
 async def test_model(
-    project_id: str, body: SetupIn, request: Request, session: AsyncSession = Depends(get_session)
+    project_id: str,
+    body: SetupIn,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    user: CurrentUser = Depends(current_user),
 ) -> TestOut:
-    """Send one short message to the model with these settings (nothing is saved)."""
+    """Send one short message to the model with these settings (nothing is saved). Errors say the error's class,
+    the HTTP status and a hint, never the server's answer."""
     project = await ProjectRepo(session).require(project_id)
+    await before_test(request, project_id, user.id, body.model, session)
     p = _provider(body.model)
     projects = request.app.state.projects
     secrets = dict(projects.secrets.get(project_id, {}))
@@ -196,19 +248,21 @@ async def test_model(
         return TestOut(ok=False, error=f"no answer within {TEST_TIMEOUT_S} s")
     except Exception as exc:  # noqa: BLE001 - any provider error is the answer to "does this work?"
         hidden = [v for v in secrets.values() if len(v) >= 6]
-        return TestOut(ok=False, error=redact(f"{type(exc).__name__}: {exc}", hidden)[:300])
+        return TestOut(ok=False, error=redact(outbound_errors.describe(exc, "model test"), hidden)[:300])
     return TestOut(ok=True, reply=reply[:200])
 
 
 @router.post("/server-models", response_model=ServerModelsOut)
 async def server_models(project_id: str, body: ServerModelsIn, request: Request,
-                        session: AsyncSession = Depends(get_session)) -> ServerModelsOut:  # fmt: skip
+                        session: AsyncSession = Depends(get_session),
+                        user: CurrentUser = Depends(current_user)) -> ServerModelsOut:  # fmt: skip
     """The models a local server (Ollama, LM Studio, vLLM, llama.cpp) or an OpenAI-compatible API offers, read from
     its model list (`/api/tags` for Ollama, `/models` otherwise), so the model name can be picked instead of typed."""
     project = await ProjectRepo(session).require(project_id)
     p = next((x for x in installed_providers() if x.id == body.provider), None)
     if p is None or not (p.local or p.base_url_required):
         raise InvalidInput(f"'{body.provider}' is not a local server or an OpenAI-compatible API")
+    await request.app.state.ratelimit.hit((f"connection test:{project_id}:{user.id}", TESTS_PER_MINUTE))
     base = (body.base_url or "").strip() or p.base_url  # installed_providers() maps localhost for Docker
     if not base:
         return ServerModelsOut(ok=False, error=f"{p.label} needs a base URL")
@@ -217,6 +271,22 @@ async def server_models(project_id: str, body: ServerModelsIn, request: Request,
     if not key and name and stored_key_may_go(project.settings or {}, p, base):  # another server gets a typed key only
         key = request.app.state.projects.secrets.get(project_id, {}).get(name) or os.environ.get(name)
     return await list_server_models(request, p, base, key)
+
+
+def _list_error(exc: Exception) -> str:
+    """Why a model list could not be read, in a few words (M2): never the server's answer or the system's error
+    text, which would make the address field a way to read or probe what the API server can reach."""
+    from agentcanvas.adapters.langchain.pinned import RefusedAddress
+
+    if isinstance(exc, RefusedAddress):
+        return str(exc)
+    if isinstance(exc, httpx.TimeoutException):
+        return "the server did not answer in time"
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"the server answered {exc.response.status_code}: is this its OpenAI-compatible address (…/v1)?"
+    if isinstance(exc, httpx.ConnectError | httpx.UnsupportedProtocol | httpx.InvalidURL | OSError):
+        return "could not connect: is the server running, and is this its address?"
+    return "the answer is not a model list: is this the server's OpenAI-compatible address (…/v1)?"
 
 
 async def list_server_models(
@@ -230,10 +300,11 @@ async def list_server_models(
         return ServerModelsOut(ok=False, error=f"{p.label} runs on your own machine: the hosted service cannot ask it")
     try:
         transport = getattr(request.app.state, "model_list_transport", None)  # tests serve a fake server here
-        if transport is None and hosted:  # S-5: public addresses only, checked as it connects
-            from agentcanvas.adapters.langchain.pinned import public_async_client
+        if transport is None:  # S-5: hosted, public addresses only; M2: else never a metadata one. Checked on connect
+            from agentcanvas.adapters.langchain.pinned import no_metadata_async_client, public_async_client
 
-            client = public_async_client(timeout=timeout, follow_redirects=False)
+            pinned = public_async_client if hosted else no_metadata_async_client
+            client = pinned(timeout=timeout, follow_redirects=False)
         else:
             client = httpx.AsyncClient(timeout=timeout, follow_redirects=False, transport=transport)
         async with client:
@@ -247,6 +318,5 @@ async def list_server_models(
         items = data.get("models" if ollama else "data") if isinstance(data, dict) else None
         ids = [str(m.get("name" if ollama else "id")) for m in items or [] if isinstance(m, dict)]
     except Exception as exc:  # noqa: BLE001 - any connection or format error is the answer
-        hidden = [key] if key and len(key) >= 6 else []
-        return ServerModelsOut(ok=False, error=redact(f"{type(exc).__name__}: {exc}", hidden)[:300])
+        return ServerModelsOut(ok=False, error=_list_error(exc))
     return ServerModelsOut(ok=True, models=sorted({i for i in ids if i and i != "None"})[:MAX_SERVER_MODELS])

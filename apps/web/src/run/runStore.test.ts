@@ -91,6 +91,22 @@ describe("the run queue (F-5)", () => {
     expect(st.warnings).toEqual([]);
   });
 
+  it("says when the server's own limit holds the run, not the organisation's", () => {
+    let st = useRun.getState();
+    const step = (ev: Parameters<typeof reduce>[1]) => { st = { ...st, ...reduce(st, ev) }; };
+    step({ type: "CUSTOM", name: "ac.queued", value: { position: 2, limit: 8, server: true } });
+    expect(st.warnings).toEqual([`${QUEUED} 2 in line (this server runs 8 at once)`]);
+  });
+
+  it("says when its project's or deployment's own limit holds the run", () => {
+    let st = useRun.getState();
+    const step = (ev: Parameters<typeof reduce>[1]) => { st = { ...st, ...reduce(st, ev) }; };
+    step({ type: "CUSTOM", name: "ac.queued", value: { position: 1, limit: 2, project: true } });
+    expect(st.warnings).toEqual([`${QUEUED} next in line (this project runs 2 at once)`]);
+    step({ type: "CUSTOM", name: "ac.queued", value: { position: 2, limit: 1, deployment: true } });
+    expect(st.warnings).toEqual([`${QUEUED} 2 in line (this deployment runs 1 at once)`]);
+  });
+
   it.each([
     ["stopped while it waits", { type: "RUN_ERROR", message: "cancelled by user" }],
     ["finished without a step", { type: "RUN_FINISHED", threadId: "t", outcome: "success" }],

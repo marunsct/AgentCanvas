@@ -1,0 +1,4 @@
+# What builds the Python client and the command line (scripts/build-packages.sh), pinned with hashes in
+# package-build-requirements.txt: uv pip compile --universal --generate-hashes --python-version 3.11 \
+#   scripts/package-build-requirements.in -o scripts/package-build-requirements.txt
+hatchling

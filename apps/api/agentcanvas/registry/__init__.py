@@ -9,7 +9,10 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Sequence
+from collections.abc import Iterable, Iterator, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, field
 from datetime import date
 from functools import cache
 from importlib.util import find_spec
@@ -103,6 +106,12 @@ class ModelInfo(BaseModel):
     # such as GPT-5 take the default only, so a run leaves them out for a model marked False
     sampling: bool = True
     retires: date | None = None  # the day the provider stops serving it (W023 warns; new choices do not offer it)
+    # what an organisation's admin says of it in Settings > Models (services/org_models.py); the catalogue's own
+    # entries leave them unset. `replacement`: the model to move to once it retires (W023 names it); `region`: where
+    # it serves requests, in the admin's words ("eu", "us-east-1"); `zero_retention`: the provider keeps no prompts
+    replacement: str | None = None
+    region: str | None = None
+    zero_retention: bool | None = None
 
 
 def token_counts(meta: Any) -> dict[str, int]:
@@ -199,6 +208,64 @@ class Registry:
         """A registry that also contains workspace/custom manifests (Sprint 7)."""
         return Registry([*self._by_type.values(), *extra], list(self._models.values()), list(self._providers.values()))
 
+    def with_models(self, models: Iterable[ModelInfo]) -> Registry:
+        """A registry whose model catalogue is this one's with `models` added or put in place of the entries of the
+        same id: an organisation's own models and its prices, dates and notes (Settings > Models, AIQ-06a)."""
+        extra = list(models)
+        if not extra:
+            return self
+        merged = {**self._models, **{m.id: m for m in extra}}
+        return Registry(list(self._by_type.values()), list(merged.values()), list(self._providers.values()))
+
+
+Unpriced = Literal["ignore", "price", "refuse"]
+
+
+@dataclass(frozen=True)
+class ModelOverlay:
+    """An organisation's model registry (services/org_models.py) as pricing and checks read it: its models (catalogue
+    entries it changed and models of its own), and what a model without a price costs. `unpriced`: `ignore` counts
+    nothing for it (a USD budget does not see its calls, as before), `price` charges `fallback` (USD per million
+    input and output tokens), `refuse` refuses a run under a USD limit that may call it."""
+
+    models: dict[str, ModelInfo] = field(default_factory=dict)
+    unpriced: Unpriced = "ignore"
+    fallback: tuple[float, float] | None = None
+    revision: str = ""  # changes whenever any of the above does (caches key on it)
+
+    def model(self, model_id: str) -> ModelInfo | None:
+        return self.models.get(model_id) or default_registry().model(model_id)
+
+    def registry(self, base: Registry | None) -> Registry:
+        """`base` (the project's registry: built-in and workspace nodes) with the organisation's models."""
+        return (base or default_registry()).with_models(self.models.values())
+
+
+# the organisation registry a model call is priced with: set for a run's task (runtime/runner.py), a Copilot turn
+# and an AI judge's calls, so code that prices a call without being told whose it is (a model wrapper's usage
+# record) still uses the organisation's prices. None: the catalogue's.
+MODEL_OVERLAY: ContextVar[ModelOverlay | None] = ContextVar("agentcanvas_model_overlay", default=None)
+
+
+@contextmanager
+def use_models(overlay: ModelOverlay | None) -> Iterator[None]:
+    """Price the model calls made inside the block with `overlay` (None: leave as it is)."""
+    if overlay is None:
+        yield
+        return
+    token = MODEL_OVERLAY.set(overlay)
+    try:
+        yield
+    finally:
+        MODEL_OVERLAY.reset(token)
+
+
+def model_info(model_id: str | None, overlay: ModelOverlay | None = None) -> ModelInfo | None:
+    """A model's entry as the organisation sees it: `overlay`, else the one in force (`MODEL_OVERLAY`), else the
+    catalogue's."""
+    found = overlay or MODEL_OVERLAY.get()
+    return found.model(model_id or "") if found is not None else default_registry().model(model_id or "")
+
 
 def load_manifests(directory: Path = HERE / "nodes") -> list[NodeManifest]:
     return [NodeManifest.model_validate(json.loads(p.read_text())) for p in sorted(directory.glob("*.json"))]
@@ -259,6 +326,14 @@ def load_gallery() -> dict[str, Any]:
     """The curated MCP connector gallery (S15): `{"version": 1, "connectors": [...]}`."""
     path = HERE / "mcp_gallery.json"
     return json.loads(path.read_text()) if path.exists() else {"version": 1, "connectors": []}
+
+
+def load_connector_manifests() -> dict[str, dict[str, Any]]:
+    """The business connectors' manifests (`registry/connectors/<id>.json`), as JSON, by file name; checked by
+    `agentcanvas.connectors.manifest`."""
+    folder = HERE / "connectors"
+    found = sorted(p for p in folder.glob("*.json") if p.name != "schema.json") if folder.is_dir() else []
+    return {p.stem: json.loads(p.read_text()) for p in found}
 
 
 @cache

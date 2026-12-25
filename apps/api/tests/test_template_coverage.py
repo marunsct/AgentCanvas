@@ -13,8 +13,12 @@ from agentcanvas.services.workflows import TEMPLATES, block_types, template_gall
 DOCS = {p.name.removesuffix(".ir.json"): json.loads(p.read_text()) for p in sorted(TEMPLATES.glob("*.ir.json"))}
 
 
+# blocks that cannot work without an outside service the organisation sets up first (a template cannot bring one)
+NEEDS_AN_OUTSIDE_SERVICE = {"guard.external"}
+
+
 def test_every_block_in_the_palette_is_in_a_template():
-    used = set().union(*(block_types(d) for d in DOCS.values()))
+    used = set().union(*(block_types(d) for d in DOCS.values())) | NEEDS_AN_OUTSIDE_SERVICE
     missing = sorted(m.type for m in default_registry().all() if m.type not in used)
     assert not missing, f"blocks no template shows: {missing}"
 

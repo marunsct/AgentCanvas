@@ -1,9 +1,14 @@
 """Approval notifications (E-6): tell the people who may decide an Inbox item that it waits, and when it expires.
 
 An organisation's admin chooses the channels (Settings > Organisation > Notifications, `OrgNotifier`): e-mail through
-the server's SMTP server (`AGENTCANVAS_SMTP_*`), a Slack incoming webhook, and a webhook of their own whose requests
-are signed like webhook triggers (`X-AgentCanvas-Signature: sha256=<HMAC of "<timestamp>." + body>`). The Slack
-address and the signing secret are encrypted with the organisation's data key.
+the server's SMTP server (`AGENTCANVAS_SMTP_*`), a Slack incoming webhook, a Microsoft Teams workflow webhook, and a
+webhook of their own whose requests are signed like webhook triggers (`X-AgentCanvas-Signature: sha256=<HMAC of
+"<timestamp>." + body>`). The addresses and the signing secret are encrypted with the organisation's data key. A new
+organisation starts with e-mail on (`db.models.new_org_notifier`).
+
+A person may ask for the e-mail themselves, without an admin (`preferences.approval_email`, Settings > You > My
+notices): the channel `personal` then writes to those of an item's deciders who asked and whom the organisation's own
+e-mail does not already reach.
 
 Every API server runs the job. A tick first announces new Inbox items: it claims each one with a conditional update
 (`interrupt_task.noticed`, set only where it is still NULL), so one server wins whatever the number of servers, and in
@@ -17,7 +22,8 @@ Inbox; never what the run asks (it can hold personal data). Draft runs a person 
 announced unless their step names who decides them: that person is watching the run. Test and evaluation runs never.
 
 With the organisation's Approve and Deny links on (`OrgNotifier.actions`, services/approval_links.py), an approval's
-e-mail goes to each person on their own, with links bound to them; Slack gets the links as buttons and the webhook as
+e-mail goes to each person on their own, with links bound to them (one e-mail to all of them, with links that open the
+Inbox, where no link may decide without a sign-in); Slack gets the links as buttons and the webhook as
 `actions`, there links that open the item in the Inbox (a channel is not a person).
 
 An announced item still waiting `AGENTCANVAS_APPROVAL_REMINDER_HOURS` before it expires or escalates is announced
@@ -29,6 +35,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import secrets
 import smtplib
 import socket
@@ -45,13 +52,14 @@ from prometheus_client import Counter
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agentcanvas import observability
+from agentcanvas import i18n, observability
 from agentcanvas.db.models import (
     ApprovalNotice,
     AppUser,
     AuditLog,
     InterruptTask,
     Membership,
+    Organization,
     OrgNotifier,
     Project,
     Run,
@@ -64,9 +72,9 @@ from agentcanvas.db.repositories import AuditRepo
 from agentcanvas.errors import InvalidInput
 from agentcanvas.ids import new_id
 from agentcanvas.log import get_logger
-from agentcanvas.security.addresses import is_metadata, is_public
+from agentcanvas.security.addresses import answering, is_metadata, is_public
 from agentcanvas.security.kms import Keyring
-from agentcanvas.services import approval_links, project_access
+from agentcanvas.services import approval_links, outbound, project_access
 from agentcanvas.services.approvers import ROLES, Approvers
 from agentcanvas.services.triggers import sign
 from agentcanvas.settings import Settings
@@ -82,7 +90,8 @@ ESCALATED = Counter(
     "agentcanvas_approvals_escalated_total",
     "Inbox items handed to their step's escalation role: nobody decided in time",
 )
-CHANNELS = ("email", "slack", "webhook")
+CHANNELS = ("email", "slack", "teams", "webhook")
+PERSONAL = "personal"  # an e-mail to the deciders who asked for one themselves
 MAX_ATTEMPTS = 6
 BACKOFF_S = (30, 120, 600, 1800, 7200)  # after the 1st, 2nd... failed attempt
 LEASE_S = 120  # a claimed notice not finished by then (its server died) is sent again
@@ -107,13 +116,16 @@ class Channels:
     email: bool = False
     email_to: list[str] = field(default_factory=list)
     slack_url: str | None = None
+    teams_url: str | None = None
     webhook_url: str | None = None
     webhook_secret: str | None = None
     actions: bool = False  # Approve and Deny links
+    decide_by_link: bool = True  # a link e-mailed to a person decides (else every link opens the Inbox)
 
-    def enabled(self, smtp: bool) -> list[str]:
+    def enabled(self, smtp: bool, teams: bool = False) -> list[str]:
+        """The channels that are on; `teams` for a caller that writes Teams messages (release requests do not)."""
         on = {
-            "email": self.email and smtp, "slack": bool(self.slack_url),
+            "email": self.email and smtp, "slack": bool(self.slack_url), "teams": teams and bool(self.teams_url),
             "webhook": bool(self.webhook_url and self.webhook_secret),
         }  # fmt: skip
         return [c for c in CHANNELS if on[c]]
@@ -121,7 +133,7 @@ class Channels:
 
 def channels_on(row: OrgNotifier, smtp: bool) -> list[str]:
     """The channels an organisation has on, from its columns alone (nothing to decrypt)."""
-    on = {"email": row.email and smtp, "slack": row.slack_url is not None,
+    on = {"email": row.email and smtp, "slack": row.slack_url is not None, "teams": row.teams_url is not None,
           "webhook": bool(row.webhook_url) and row.webhook_secret is not None}  # fmt: skip
     return [c for c in CHANNELS if on[c]]
 
@@ -134,10 +146,11 @@ async def load(session: AsyncSession, keyring: Keyring, org_id: str) -> Channels
     row = await session.get(OrgNotifier, org_id)
     if row is None:
         return None
-    f = await keyring.fernet(session, org_id) if row.slack_url or row.webhook_secret else None
+    f = await keyring.fernet(session, org_id) if row.slack_url or row.teams_url or row.webhook_secret else None
     return Channels(
         email=row.email, email_to=list(row.email_to or []), webhook_url=row.webhook_url, actions=row.actions,
         slack_url=f.decrypt(row.slack_url).decode() if f and row.slack_url else None,
+        teams_url=f.decrypt(row.teams_url).decode() if f and row.teams_url else None,
         webhook_secret=f.decrypt(row.webhook_secret).decode() if f and row.webhook_secret else None,
     )  # fmt: skip
 
@@ -147,6 +160,25 @@ def check_slack_url(url: str) -> str:
     if parts.scheme != "https" or parts.hostname not in SLACK_HOSTS or not parts.path.startswith("/services/"):
         raise InvalidInput("a Slack incoming webhook address looks like https://hooks.slack.com/services/…")
     return url.strip()
+
+
+def check_teams_url(url: str) -> str:
+    from agentcanvas.adapters.langchain.actions import TEAMS_HOSTS, _host_allowed
+
+    parts = urlsplit(url.strip())
+    if parts.scheme != "https" or not _host_allowed(parts.hostname or "", TEAMS_HOSTS):
+        raise InvalidInput(
+            "a Teams workflow webhook address looks like https://….logic.azure.com/workflows/… or "
+            "https://….api.powerplatform.com/…: in Teams, add the workflow “Post to a channel when a webhook request "
+            "is received” and copy its address"
+        )
+    return url.strip()
+
+
+def private_allowed(settings: Any) -> bool:
+    """Whether webhooks may go to private addresses: the operator's AGENTCANVAS_NOTIFY_ALLOW_PRIVATE, never in the
+    hosted edition, whose private network is the operator's, not a tenant's."""
+    return bool(settings.notify_allow_private) and settings.edition != "hosted"
 
 
 def check_webhook_url(url: str, allow_private: bool) -> str:
@@ -195,6 +227,7 @@ class Notice:
     escalate_to: str | None = None
     item_expires: datetime | None = None  # when it expires, escalating first or not: its links' end
     sample: bool = False  # the test notification: no item to decide
+    locale: str = "en"  # the organisation's language (HELP-12)
 
     @property
     def decidable(self) -> bool:
@@ -203,9 +236,10 @@ class Notice:
 
     @property
     def subject(self) -> str:
-        what = "Question" if self.kind == "input" else "Approval"
-        lead = {"escalated": "escalated", "reminder": "still waiting"}.get(self.event, "waiting")
-        return _one_line(f"{what} {lead}: {self.workflow_name}, {self.step}")
+        return _one_line(
+            i18n.t("notice.subject", self.locale, kind=self.kind, event=self.event, workflow=self.workflow_name,
+                   step=self.step)
+        )  # fmt: skip
 
     @property
     def text(self) -> str:
@@ -213,20 +247,21 @@ class Notice:
 
     def body(self, links: Links | None = None) -> str:
         """The message; with `links`, Approve and Deny before the Inbox link (always the last line)."""
-        what = "an answer" if self.kind == "input" else "a decision"
+        loc = self.locale
         lines = [
-            *(["A reminder: nobody has decided this yet."] if self.event == "reminder" else []),
-            f'{self.workflow_name} (project {self.project_name}) is waiting for {what} at the step "{self.step}".',
-            *(["Nobody decided it in time, so it was escalated."] if self.event == "escalated" else []),
-            f"Who may decide: {self.deciders}.",
-            f"If nobody decides it by {self.escalates_at:%Y-%m-%d %H:%M} UTC, it goes to the {self.escalate_to} role."
+            *([i18n.t("notice.reminder", loc)] if self.event == "reminder" else []),
+            i18n.t("notice.waiting", loc, workflow=self.workflow_name, project=self.project_name, kind=self.kind,
+                   step=self.step),
+            *([i18n.t("notice.escalated", loc)] if self.event == "escalated" else []),
+            i18n.t("notice.deciders", loc, who=self.deciders),
+            i18n.t("notice.escalates", loc, when=i18n.when(self.escalates_at, loc), role=self.escalate_to)
             if self.escalates_at
-            else f"It expires on {self.expires_at:%Y-%m-%d %H:%M} UTC unless someone decides it."
+            else i18n.t("notice.expires", loc, when=i18n.when(self.expires_at, loc))
             if self.expires_at
-            else "It waits until someone decides it.",
-            *(links.lines() if links else []),
-            f"Open it in the Inbox: {self.link}",
-        ]
+            else i18n.t("notice.waits", loc),
+            *(links.lines(loc) if links else []),
+            i18n.t("notice.open", loc, link=self.link),
+        ]  # fmt: skip
         return "\n".join(lines) + "\n"
 
     def payload(self, notice_id: str, links: Links | None = None) -> dict[str, Any]:
@@ -252,13 +287,12 @@ class Links:
     expires: datetime
     personal: bool
 
-    def lines(self) -> list[str]:
-        how = (
-            "Each opens a page that asks you to confirm, works once and for you only"
-            if self.personal
-            else "Each opens it in AgentCanvas, where you sign in to decide"
-        )
-        return [f"Approve: {self.approve}", f"Deny: {self.deny}", f"{how}, until {self.expires:%Y-%m-%d %H:%M} UTC."]
+    def lines(self, locale: str = "en") -> list[str]:
+        how = "links.personal" if self.personal else "links.channel"
+        return [
+            i18n.t("links.approve", locale, link=self.approve), i18n.t("links.deny", locale, link=self.deny),
+            i18n.t(how, locale, when=i18n.when(self.expires, locale)),
+        ]  # fmt: skip
 
 
 def _one_line(text: str) -> str:
@@ -273,22 +307,55 @@ def slack_escape(text: str) -> str:
 def slack_body(n: Notice, links: Links | None = None) -> dict[str, Any]:
     lines = [slack_escape(line) for line in n.text.strip().splitlines()[:-1]]
     head = {"type": "section", "text": {"type": "mrkdwn", "text": f"*{slack_escape(n.subject)}*\n" + "\n".join(lines)}}
+    loc = n.locale
     if links is None:
+        inbox = f"<{n.link}|{i18n.t('slack.openInbox', loc)}>"
         return {"text": slack_escape(n.subject), "blocks": [
-            head, {"type": "section", "text": {"type": "mrkdwn", "text": f"<{n.link}|Open it in the Inbox>"}},
+            head, {"type": "section", "text": {"type": "mrkdwn", "text": inbox}},
         ]}  # fmt: skip
     # link buttons (no Slack app needed): each opens AgentCanvas, where the person signs in and confirms
     buttons = [
         {"type": "button", "action_id": "approve", "style": "primary", "url": links.approve,
-         "text": {"type": "plain_text", "text": "Approve"}},
+         "text": {"type": "plain_text", "text": i18n.t("slack.approve", loc)}},
         {"type": "button", "action_id": "deny", "style": "danger", "url": links.deny,
-         "text": {"type": "plain_text", "text": "Deny"}},
+         "text": {"type": "plain_text", "text": i18n.t("slack.deny", loc)}},
         {"type": "button", "action_id": "open", "url": n.link,
-         "text": {"type": "plain_text", "text": "Open in the Inbox"}},
+         "text": {"type": "plain_text", "text": i18n.t("slack.open", loc)}},
     ]  # fmt: skip
-    note = f"Approve and Deny open AgentCanvas: sign in to decide. Until {links.expires:%Y-%m-%d %H:%M} UTC."
+    note = i18n.t("slack.note", loc, when=i18n.when(links.expires, loc))
     context = {"type": "context", "elements": [{"type": "plain_text", "text": note}]}
     return {"text": slack_escape(n.subject), "blocks": [head, {"type": "actions", "elements": buttons}, context]}
+
+
+def teams_card(subject: str, lines: list[str], links: list[tuple[str, str]]) -> dict[str, Any]:
+    """A Teams message: an Adaptive Card with a heading, a paragraph a line and a button a link (label, address). Plain
+    text blocks: names someone typed cannot mention people or make links."""
+    body = [{"type": "TextBlock", "text": _plain(subject), "weight": "Bolder", "size": "Medium", "wrap": True}]
+    body += [{"type": "TextBlock", "text": _plain(line), "wrap": True} for line in lines]
+    card = {
+        "$schema": "http://adaptivecards.io/schemas/adaptive-card.json", "type": "AdaptiveCard", "version": "1.4",
+        "body": body, "actions": [{"type": "Action.OpenUrl", "title": title, "url": url} for title, url in links],
+    }  # fmt: skip
+    return {"type": "message", "attachments": [
+        {"contentType": "application/vnd.microsoft.card.adaptive", "content": card},
+    ]}  # fmt: skip
+
+
+def _plain(text: str) -> str:
+    """Text a card shows as it is: Teams reads Markdown links and emphasis in a TextBlock."""
+    return re.sub(r"([\\\[\]*_`~])", r"\\\1", text)
+
+
+def teams_body(n: Notice, links: Links | None = None) -> dict[str, Any]:
+    loc = n.locale
+    lines = n.text.strip().splitlines()[:-1]
+    if links is None:
+        return teams_card(n.subject, lines, [(i18n.t("slack.openInbox", loc), n.link)])
+    lines.append(i18n.t("slack.note", loc, when=i18n.when(links.expires, loc)))
+    return teams_card(n.subject, lines, [
+        (i18n.t("slack.approve", loc), links.approve), (i18n.t("slack.deny", loc), links.deny),
+        (i18n.t("slack.open", loc), n.link),
+    ])  # fmt: skip
 
 
 # ------------------------------------------------------------------------------------------------ delivery ---
@@ -317,7 +384,7 @@ async def _address(host: str, port: int, allow_private: bool) -> str:
         _allowed(host, a, allow_private)
     if not answers:
         raise DeliveryError(f"'{host}' does not resolve")
-    return answers[0]
+    return await answering(answers, port)
 
 
 async def post(url: str, body: bytes, headers: dict[str, str], allow_private: bool, transport: Any = None) -> None:
@@ -404,8 +471,8 @@ async def escalate(s: AsyncSession, items: list[tuple[str, str, str]], now: date
         escalated = AuditLog(org_id=org_id, action="approval_escalated", target=f"interrupt_id={interrupt_id}",
                              detail={"role": role, "why": why})  # fmt: skip
         await AuditRepo(s).add(escalated, commit=False)  # in the caller's transaction, with the claim
-        row = await s.get(OrgNotifier, org_id)
-        NotifierJob._queue(s, org_id, interrupt_id, "escalated", channels_on(row, smtp) if row else [], now)
+        on = (await org_channels(s, {org_id}, smtp)).get(org_id, [])
+        NotifierJob._queue(s, org_id, interrupt_id, "escalated", on, now)
         log.info("notifier.escalated", interrupt_id=interrupt_id, role=role, why=why)
         n += 1
     ESCALATED.inc(n)
@@ -413,6 +480,41 @@ async def escalate(s: AsyncSession, items: list[tuple[str, str, str]], now: date
 
 
 # -------------------------------------------------------------------------------------------------- people ---
+def _asked() -> Any:
+    """People who asked to be told of what waits for them (`preferences.approval_email`)."""
+    return AppUser.preferences["approval_email"].as_boolean().is_(True)
+
+
+async def asked_to_be_told(session: AsyncSession, user_ids: list[str]) -> set[str]:
+    """Those of `user_ids` who asked for an e-mail when something waits for them, and have an address."""
+    if not user_ids:
+        return set()
+    q = select(AppUser.id).where(AppUser.id.in_(user_ids), AppUser.email != "", _asked())
+    return set((await session.scalars(q)).all())
+
+
+async def org_channels(session: AsyncSession, org_ids: set[str], smtp: bool) -> dict[str, list[str]]:
+    """Each organisation's channels for a waiting item: those it has on, and `personal` when a member asked for the
+    e-mail and the organisation's own does not go to everyone who may decide."""
+    if not org_ids:
+        return {}
+    found = await session.scalars(select(OrgNotifier).where(OrgNotifier.org_id.in_(org_ids)))
+    rows = {row.org_id: row for row in found.all()}
+    out = {org_id: channels_on(rows[org_id], smtp) if org_id in rows else [] for org_id in org_ids}
+    if not smtp:
+        return out
+    q = (
+        select(Membership.org_id)
+        .join(AppUser, AppUser.id == Membership.user_id)
+        .where(Membership.org_id.in_(org_ids), Membership.accepted.is_(True), Membership.suspended.is_(False), _asked())
+        .distinct()
+    )
+    for org_id in (await session.scalars(q)).all():
+        if "email" not in out[org_id] or rows[org_id].email_to:
+            out[org_id].append(PERSONAL)
+    return out
+
+
 async def deciders_of(
     session: AsyncSession,
     org_id: str,
@@ -543,6 +645,10 @@ class NotifierJob:
                     Thread.deployment_id,
                     Run.origin,
                     Project.org_id,
+                    Project.id.label("project_id"),
+                    InterruptTask.kind,
+                    InterruptTask.thread_id,
+                    InterruptTask.run_id,
                 )
                 .join(Thread, Thread.id == InterruptTask.thread_id)
                 .join(WorkflowRow, WorkflowRow.id == Thread.workflow_id)
@@ -553,12 +659,11 @@ class NotifierJob:
                 .limit(BATCH)
             )
             rows = (await s.execute(q)).all()
-            found = await s.scalars(select(OrgNotifier).where(OrgNotifier.org_id.in_({r.org_id for r in rows})))
-            configs = {row.org_id: channels_on(row, smtp) for row in found.all()}
+            configs = await org_channels(s, {r.org_id for r in rows}, smtp)
             queued = 0
             for r in rows:
                 channels = configs.get(r.org_id, [])
-                quiet = r.origin in ("test", "eval") or (
+                quiet = r.origin in ("test", "eval", "shadow") or (
                     r.deployment_id is None and r.origin in ("user", None) and not Approvers.of(r.approvers).routed
                 )
                 state = "quiet" if quiet else "waiting" if channels else "off"
@@ -567,8 +672,14 @@ class NotifierJob:
                     .where(InterruptTask.id == r.id, InterruptTask.noticed.is_(None))
                     .values(noticed=state)
                 )
-                if claimed.rowcount != 1 or state != "waiting":  # type: ignore[attr-defined]
+                if claimed.rowcount != 1:  # type: ignore[attr-defined]
                     continue  # another server announced it
+                if r.kind != "timer" and r.origin not in ("test", "eval", "shadow"):  # the organisation's webhooks
+                    data = {"interrupt_id": r.id, "kind": r.kind, "thread_id": r.thread_id, "run_id": r.run_id,
+                            "deployment_id": r.deployment_id}  # fmt: skip
+                    await outbound.emit(s, r.org_id, r.project_id, "approval.requested", data)
+                if state != "waiting":
+                    continue
                 queued += self._queue(s, r.org_id, r.id, "waiting", channels, now)
             await s.commit()
         return queued
@@ -602,8 +713,7 @@ class NotifierJob:
                 .limit(BATCH)
             )
             rows = (await s.execute(q)).all()
-            found = await s.scalars(select(OrgNotifier).where(OrgNotifier.org_id.in_({r.org_id for r in rows})))
-            configs = {row.org_id: channels_on(row, smtp) for row in found.all()}
+            configs = await org_channels(s, {org_id for _, org_id in rows}, smtp)
             queued = 0
             for item, org_id in rows:
                 due = self.deadline(item)
@@ -669,14 +779,18 @@ class NotifierJob:
             channel, attempts = row.channel, row.attempts
             notice = await self.notice(s, row.interrupt_id, row.event)
             channels = await load(s, self.keyring, row.org_id)
-            to = (
-                await self._recipients(s, row.interrupt_id, row.org_id, channels, row.event)
-                if channel == "email"
-                else []
-            )
+            if channels is not None and channels.actions:  # what its links may do now (AGENTCANVAS_APPROVAL_LINKS)
+                own = await s.scalar(select(Organization.settings).where(Organization.id == row.org_id))
+                channels.actions = approval_links.level(self.settings, own) != approval_links.OFF
+                channels.decide_by_link = approval_links.why_sign_in(self.settings, own) is None
+            to: list[tuple[str, str | None]] = []
+            if channel == "email":
+                to = await self._recipients(s, row.interrupt_id, row.org_id, channels, row.event)
+            elif channel == PERSONAL:
+                to = await self._who_asked(s, row.interrupt_id, row.org_id, channels, row.event)
         outcome, error = "sent", None
-        if notice is None:
-            outcome = "dropped"  # decided, expired or deleted before it was sent: nothing to tell
+        if notice is None or (channel == PERSONAL and not to):
+            outcome = "dropped"  # decided, expired or deleted before it was sent, or no decider asked: nothing to tell
         else:
             try:
                 await self._deliver(channel, notice, notice_id, channels, to)
@@ -716,14 +830,20 @@ class NotifierJob:
         self, channel: str, n: Notice, notice_id: str, channels: Channels | None, to: list[tuple[str, str | None]]
     ) -> None:
         """Send `n` on `channel`; `to`: the e-mail recipients, each with their user id (None: a team address)."""
-        if channels is None or channel not in channels.enabled(smtp_ready(self.settings)):
+        smtp = smtp_ready(self.settings)
+        if channel == PERSONAL:  # each person's own choice: nothing of the organisation's has to be on
+            if not smtp:
+                raise DeliveryError("the server has no mail server any more")
+            channels = channels or Channels()
+        elif channels is None or channel not in channels.enabled(smtp, teams=True):
             raise DeliveryError(f"the organisation no longer sends {channel} notifications")
         actions = channels.actions and n.decidable
-        if channel == "email":
+        if channel in ("email", PERSONAL):
             if not to:
                 raise DeliveryError("nobody to send it to: no member may decide it")
-            if not actions:  # one message, everyone in Bcc
-                await asyncio.to_thread(self.mailer, self.settings, [e for e, _ in to], n.subject, n.text)
+            if not (actions and channels.decide_by_link):  # one message, everyone in Bcc
+                text = n.body(self.links(n, None)) if actions else n.text
+                await asyncio.to_thread(self.mailer, self.settings, [e for e, _ in to], n.subject, text)
                 return
             # each person their own links (a team address gets the channel's); a failure part way sends them all
             # again on the retry, which is harmless: an item is decided once
@@ -734,6 +854,10 @@ class NotifierJob:
             assert channels.slack_url
             body = json.dumps(slack_body(n, self.links(n, None) if actions else None)).encode()
             await post(channels.slack_url, body, {"Content-Type": "application/json"}, False, self.transport)
+        elif channel == "teams":
+            assert channels.teams_url
+            body = json.dumps(teams_body(n, self.links(n, None) if actions else None)).encode()
+            await post(channels.teams_url, body, {"Content-Type": "application/json"}, False, self.transport)
         else:
             assert channels.webhook_url and channels.webhook_secret
             body = json.dumps(n.payload(notice_id, self.links(n, None) if actions else None)).encode()
@@ -743,7 +867,7 @@ class NotifierJob:
                 "X-AgentCanvas-Event": f"approval.{n.event}", "X-AgentCanvas-Delivery": notice_id,
                 "X-AgentCanvas-Timestamp": stamp, "X-AgentCanvas-Signature": sign(channels.webhook_secret, body, stamp),
             }  # fmt: skip
-            await post(channels.webhook_url, body, headers, self.settings.notify_allow_private, self.transport)
+            await post(channels.webhook_url, body, headers, private_allowed(self.settings), self.transport)
 
     async def _recipients(
         self, s: AsyncSession, interrupt_id: str, org_id: str, channels: Channels | None, event: str
@@ -758,6 +882,31 @@ class NotifierJob:
         elif not policy.named and channels is not None and channels.email_to:
             # the organisation's team address for steps naming nobody
             return [(e, None) for e in channels.email_to[:MAX_RECIPIENTS]]
+        return await self._deciders(s, item, org_id, policy)
+
+    async def _who_asked(
+        self, s: AsyncSession, interrupt_id: str, org_id: str, channels: Channels | None, event: str
+    ) -> list[tuple[str, str | None]]:
+        """Who gets the `personal` e-mail: those of the item's deciders who asked for it, without anyone the
+        organisation's own e-mail reaches."""
+        item = await s.get(InterruptTask, interrupt_id)
+        if item is None:
+            return []
+        reached: set[str] = set()
+        if channels is not None and "email" in channels.enabled(smtp_ready(self.settings)):
+            reached = {e.lower() for e, _ in await self._recipients(s, interrupt_id, org_id, channels, event)}
+        policy = Approvers.of(item.approvers)
+        if event == "escalated" and item.assignee_role:
+            policy = Approvers(roles=[item.assignee_role], not_initiator=policy.not_initiator)
+        people = await self._deciders(s, item, org_id, policy)
+        asked = await asked_to_be_told(s, [uid for _, uid in people if uid])
+        return [(e, uid) for e, uid in people if uid in asked and e.lower() not in reached]
+
+    @staticmethod
+    async def _deciders(
+        s: AsyncSession, item: InterruptTask, org_id: str, policy: Approvers
+    ) -> list[tuple[str, str | None]]:
+        """The people who may decide `item` by `policy`: each address with its person's user id."""
         thread = await s.execute(
             select(Thread.created_by, WorkflowRow.project_id)
             .join(WorkflowRow, WorkflowRow.id == Thread.workflow_id)
@@ -770,7 +919,7 @@ class NotifierJob:
         people: dict[str | None, str] = {email: uid for email, uid in found.all()}
         emails = sorted(e for e in people if e)
         if len(emails) > MAX_RECIPIENTS:
-            log.warning("notifier.too_many_recipients", interrupt_id=interrupt_id, recipients=len(emails))
+            log.warning("notifier.too_many_recipients", interrupt_id=item.id, recipients=len(emails))
         return [(e, people[e]) for e in emails[:MAX_RECIPIENTS]]
 
     async def notice(self, s: AsyncSession, interrupt_id: str, event: str) -> Notice | None:
@@ -790,14 +939,16 @@ class NotifierJob:
         policy, days = Approvers.of(item.approvers), self.settings.approval_expiry_days
         expires = (item.escalated_at or item.created_at) + timedelta(days=days) if days > 0 else None
         escalates = None if item.escalated_at or not policy.escalate_to else item.escalate_at or expires
+        # the organisation's language (an e-mail has no browser to ask: "auto" is English)
+        locale = i18n.resolve(await i18n.org_choice(s, self.settings, project.org_id))
         return Notice(
             interrupt_id=item.id, event=event, kind=item.kind, org_id=project.org_id, project_id=project.id,
             project_name=project.name, workflow_id=workflow_id, workflow_name=workflow_name,
             step=node.get("label") or str(node.get("name") or item.canvas_node_id).replace("_", " "),
             thread_id=item.thread_id, run_id=item.run_id,
-            deciders=policy.summary(item.assignee_role), created_at=item.created_at,
+            deciders=policy.summary(item.assignee_role, locale), created_at=item.created_at,
             expires_at=None if escalates else expires, link=f"{self.base_url}/inbox?item={item.id}",
-            escalates_at=escalates, escalate_to=policy.escalate_to, item_expires=expires,
+            escalates_at=escalates, escalate_to=policy.escalate_to, item_expires=expires, locale=locale,
         )  # fmt: skip
 
     async def test(self, s: AsyncSession, org_id: str, email: str | None) -> list[dict[str, Any]]:
@@ -806,14 +957,16 @@ class NotifierJob:
         channels = await load(s, self.keyring, org_id)
         if channels is None:
             return []
+        loc = i18n.resolve(await i18n.org_choice(s, self.settings, org_id))
         n = Notice(
             interrupt_id="test", event="waiting", kind="approval", org_id=org_id, project_id="-",
-            project_name="(a test)", workflow_id="-", workflow_name="Notification test", step="Ask for approval",
-            thread_id="-", run_id="-", deciders="you", created_at=datetime.now(UTC), expires_at=None,
-            link=f"{self.base_url}/inbox", sample=True,
+            project_name=i18n.t("notice.test.project", loc), workflow_id="-",
+            workflow_name=i18n.t("notice.test.workflow", loc), step=i18n.t("notice.test.step", loc),
+            thread_id="-", run_id="-", deciders=i18n.t("notice.test.deciders", loc), created_at=datetime.now(UTC),
+            expires_at=None, link=f"{self.base_url}/inbox", sample=True, locale=loc,
         )  # fmt: skip
         out = []
-        for channel in channels.enabled(smtp_ready(self.settings)):
+        for channel in channels.enabled(smtp_ready(self.settings), teams=True):
             try:
                 await self._deliver(channel, n, new_id("ntc"), channels, [(email, None)] if email else [])
                 out.append({"channel": channel, "ok": True, "error": None})

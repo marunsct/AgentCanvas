@@ -832,6 +832,20 @@
                     "title": "Secret name"
                   }
                 }
+              },
+              {
+                "type": "object",
+                "title": "Variable",
+                "required": [
+                  "$var"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "$var": {
+                    "type": "string",
+                    "title": "Variable name"
+                  }
+                }
               }
             ]
           },
@@ -933,6 +947,7 @@
         "arguments": {
           "type": "object",
           "title": "Arguments",
+          "format": "key_values",
           "additionalProperties": {
             "type": "string"
           },
@@ -1014,6 +1029,12 @@
           "pattern": "^[a-z0-9_\\-]+:.+$",
           "description": "provider:model, e.g. anthropic:claude-sonnet-5-5, openai:gpt-5.5, ollama:llama3.3, lmstudio:<model>"
         },
+        "use_project_model": {
+          "type": "boolean",
+          "title": "Use the project's model",
+          "format": "hidden",
+          "description": "Follow the project's model (Settings \u203a Models): the draft's runs, checks and exports use it as it is then, a saved version keeps it, and Model holds a copy. Choose another model to stop following it"
+        },
         "temperature": {
           "type": "number",
           "title": "Temperature",
@@ -1083,7 +1104,17 @@
             "pattern": "^[a-z0-9_\\-]+:.+$"
           },
           "maxItems": 10,
-          "description": "Each run uses the cheapest of these models that is ready (its provider has a key here) and that your organisation's policies allow, instead of the model above, which stays the choice when none qualifies. Cheapest by catalog price, input plus output; a model with no price only when no priced one qualifies; local models are never chosen (list them among the backup models). Backup models still apply after the one chosen. Exports use the model above."
+          "description": "Each run uses one of these models that is ready (its provider has a key here) and that your organisation's policies allow, instead of the model above, which stays the choice when none qualifies: the cheapest, unless 'Pick by' says otherwise. Cheapest by catalog price, input plus output; a model with no price only when no priced one qualifies; local models are never chosen (list them among the backup models). Backup models still apply after the one chosen. Exports use the model above."
+        },
+        "route_by": {
+          "enum": [
+            "cheapest",
+            "fastest",
+            "best_quality"
+          ],
+          "title": "Pick by",
+          "default": "cheapest",
+          "description": "How a run picks from the list above. cheapest = lowest price; fastest = shortest average call your organisation's runs measured in the last 14 days; best_quality = highest share of passing scores (online evaluators, thumbs up or down, reviews) of this workflow's deployment runs in the last 30 days, compared by the same evaluators; up to 1 in 10 of those runs tries a listed model that has fewer than 30 scores. A model measured too little to compare (10 calls or 10 scores) comes after the measured ones, so a block picks the cheapest until there is something to compare."
         },
         "cache_ttl": {
           "type": "integer",
@@ -1106,6 +1137,657 @@
     "builtin_tools": [],
     "interrupts": false,
     "side_effects": [],
+    "hosted_forbidden": false,
+    "stability": "stable",
+    "targets": {
+      "python": "full"
+    },
+    "impl": null,
+    "provenance": "builtin",
+    "docs": null
+  },
+  {
+    "type": "action.add_row",
+    "version": "1.0.0",
+    "kind": "runtime",
+    "label": "Add row",
+    "category": "Actions",
+    "icon": "table",
+    "color": "#0F766E",
+    "description": "Adds a row to a table as a step of the flow, for example a lead or a ticket an AI step sorted. The table is kept in this project (see Tables; download it as CSV), or the row goes to a webhook that adds it to a spreadsheet (Zapier, Make, Power Automate). Test runs only say what they would add.",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "next",
+        "type": "Flow",
+        "required": false,
+        "multi": false,
+        "ordered": false,
+        "description": "Where to go once the row is added: connect the next step, or Finish."
+      }
+    ],
+    "dynamic_outputs": null,
+    "config_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "values",
+        "output"
+      ],
+      "properties": {
+        "table": {
+          "type": "string",
+          "title": "Table",
+          "format": "data_table",
+          "maxLength": 100,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9 _.-]{0,99}$",
+          "description": "A table of this project (Tables). A new name makes the table with the first row."
+        },
+        "connection": {
+          "type": "string",
+          "title": "Or send the row to",
+          "format": "action_connection",
+          "maxLength": 100,
+          "description": "Instead of a table here: a webhook connection (Settings \u203a Mailboxes and webhooks) that takes the row as JSON, e.g. a Zapier, Make or Power Automate address that adds it to Google Sheets, Excel or Airtable."
+        },
+        "values": {
+          "type": "object",
+          "title": "Columns",
+          "format": "key_values",
+          "additionalProperties": {
+            "type": "string",
+            "format": "template"
+          },
+          "minProperties": 1,
+          "maxProperties": 50,
+          "description": "Each column and its value: text, or a data field of this flow. A column the table lacks is added."
+        },
+        "output": {
+          "type": "string",
+          "title": "Save the result in",
+          "format": "channel",
+          "default": "row_result",
+          "description": "Gets {ok, status, summary, table, row_id}: status is sent, preview (a test run), duplicate (not added twice) or failed."
+        },
+        "on_error": {
+          "enum": [
+            "stop",
+            "continue"
+          ],
+          "title": "If it fails",
+          "default": "stop",
+          "description": "stop = the run stops with the error; continue = the error is saved in the result field ({ok: false, error}) and the flow goes on."
+        }
+      }
+    },
+    "reads": [],
+    "writes": [],
+    "channel_fields": [
+      "output"
+    ],
+    "read_fields": [],
+    "channel_map_fields": [],
+    "list_write_fields": [],
+    "list_read_fields": [],
+    "conditional_writes": {},
+    "template_fields": [],
+    "builtin_tools": [],
+    "interrupts": false,
+    "side_effects": [
+      "external_write"
+    ],
+    "hosted_forbidden": false,
+    "stability": "stable",
+    "targets": {
+      "python": "full"
+    },
+    "impl": null,
+    "provenance": "builtin",
+    "docs": null
+  },
+  {
+    "type": "action.http",
+    "version": "1.0.0",
+    "kind": "runtime",
+    "label": "HTTP request",
+    "category": "Actions",
+    "icon": "send",
+    "color": "#0F766E",
+    "description": "Sends a request to a web service (an HTTP API) as a step of the flow, for example to create a ticket or update a record, and saves the answer in a data field. Test runs only say what it would send.",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "next",
+        "type": "Flow",
+        "required": false,
+        "multi": false,
+        "ordered": false,
+        "description": "Where to go once the request is sent: connect the next step, or Finish."
+      }
+    ],
+    "dynamic_outputs": null,
+    "config_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "url",
+        "output"
+      ],
+      "properties": {
+        "method": {
+          "enum": [
+            "GET",
+            "POST",
+            "PUT",
+            "PATCH",
+            "DELETE"
+          ],
+          "title": "Method",
+          "default": "POST",
+          "description": "POST creates something, PUT or PATCH changes it, GET reads, DELETE removes."
+        },
+        "url": {
+          "type": "string",
+          "title": "Address (URL)",
+          "format": "url_template",
+          "pattern": "^https?://",
+          "description": "The web service's address, e.g. https://api.example.com/tickets. It may use a data field: https://api.example.com/orders/{{ state.order_id }}"
+        },
+        "connection": {
+          "type": "string",
+          "title": "Sign in with",
+          "format": "action_connection",
+          "maxLength": 100,
+          "description": "A connection that holds the service's key or password (Settings \u203a Mailboxes and webhooks). Leave empty for a service that needs no sign-in."
+        },
+        "body": {
+          "type": "object",
+          "title": "Fields to send",
+          "format": "key_values",
+          "additionalProperties": {
+            "type": "string",
+            "format": "template"
+          },
+          "maxProperties": 100,
+          "description": "Each field the service expects and its value: text, or a data field of this flow. Sent as JSON unless you choose otherwise below."
+        },
+        "query": {
+          "type": "object",
+          "title": "Address parameters",
+          "format": "key_values",
+          "additionalProperties": {
+            "type": "string",
+            "format": "template"
+          },
+          "maxProperties": 50,
+          "description": "Added to the address as ?name=value."
+        },
+        "headers": {
+          "type": "object",
+          "title": "Headers",
+          "format": "key_values",
+          "additionalProperties": {
+            "type": "string",
+            "format": "template"
+          },
+          "maxProperties": 50,
+          "description": "Extra request headers. Put keys and passwords in a connection, not here."
+        },
+        "body_type": {
+          "enum": [
+            "json",
+            "form",
+            "text",
+            "none"
+          ],
+          "title": "Send the fields as",
+          "description": "json (most APIs), form (like a web form), text, or none. Default: json, none for GET and DELETE."
+        },
+        "raw_body": {
+          "type": "string",
+          "title": "Body as text (advanced)",
+          "format": "template",
+          "maxLength": 100000,
+          "description": "Instead of the fields above: the whole body, written out (a template)."
+        },
+        "allowed_domains": {
+          "type": "array",
+          "title": "Allowed domains",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 253
+          },
+          "maxItems": 50,
+          "description": "Only these hosts (and their subdomains) may be called. Empty: the address's own host, when it is written out."
+        },
+        "allow_private_network": {
+          "type": "boolean",
+          "title": "May reach the company network",
+          "default": false,
+          "description": "Allow private addresses (never cloud metadata ones; never in the hosted edition)."
+        },
+        "timeout": {
+          "type": "number",
+          "title": "Give up after (seconds)",
+          "minimum": 1,
+          "maximum": 120,
+          "default": 20
+        },
+        "output": {
+          "type": "string",
+          "title": "Save the answer in",
+          "format": "channel",
+          "default": "response",
+          "description": "Gets {ok, status, status_code, body, summary}: status is sent, preview (a test run), duplicate (not sent twice) or failed."
+        },
+        "on_error": {
+          "enum": [
+            "stop",
+            "continue"
+          ],
+          "title": "If it fails",
+          "default": "stop",
+          "description": "stop = the run stops with the error; continue = the error is saved in the answer field ({ok: false, error}) and the flow goes on."
+        }
+      }
+    },
+    "reads": [],
+    "writes": [],
+    "channel_fields": [
+      "output"
+    ],
+    "read_fields": [],
+    "channel_map_fields": [],
+    "list_write_fields": [],
+    "list_read_fields": [],
+    "conditional_writes": {},
+    "template_fields": [
+      "url",
+      "raw_body"
+    ],
+    "builtin_tools": [],
+    "interrupts": false,
+    "side_effects": [
+      "external_write"
+    ],
+    "hosted_forbidden": false,
+    "stability": "stable",
+    "targets": {
+      "python": "full"
+    },
+    "impl": null,
+    "provenance": "builtin",
+    "docs": null
+  },
+  {
+    "type": "action.message",
+    "version": "1.0.0",
+    "kind": "runtime",
+    "label": "Post message",
+    "category": "Actions",
+    "icon": "message-square",
+    "color": "#0F766E",
+    "description": "Posts a message to Slack, a Microsoft Teams channel or a webhook as a step of the flow, for example a summary an AI step wrote once a person approved it. Test runs only say what it would post. Put an \u201cAsk for approval\u201d step before it when AI writes the text.",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "next",
+        "type": "Flow",
+        "required": false,
+        "multi": false,
+        "ordered": false,
+        "description": "Where to go once the message is posted: connect the next step, or Finish."
+      }
+    ],
+    "dynamic_outputs": null,
+    "config_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "connection",
+        "text",
+        "output"
+      ],
+      "properties": {
+        "connection": {
+          "type": "string",
+          "title": "Post to",
+          "format": "action_connection",
+          "maxLength": 100,
+          "description": "A Slack, Teams or webhook connection (Settings \u203a Mailboxes and webhooks)."
+        },
+        "channel": {
+          "type": "string",
+          "title": "Slack channel",
+          "format": "template",
+          "maxLength": 200,
+          "description": "For a Slack bot: the channel to post in, e.g. #support or its ID (C0\u2026). Empty: the connection's channel. A webhook posts where it was made for."
+        },
+        "title": {
+          "type": "string",
+          "title": "Title",
+          "format": "template",
+          "maxLength": 1000,
+          "description": "Optional: a bold first line, e.g. New ticket from {{ state.customer }}"
+        },
+        "text": {
+          "type": "string",
+          "title": "Message",
+          "format": "prompt",
+          "maxLength": 100000,
+          "description": "The text to post. Insert data fields with the buttons below, e.g. the summary an AI step wrote."
+        },
+        "fields": {
+          "type": "object",
+          "title": "Details",
+          "format": "key_values",
+          "additionalProperties": {
+            "type": "string",
+            "format": "template"
+          },
+          "maxProperties": 25,
+          "description": "Optional: short facts shown under the text, each a name and a value (text, or a data field), e.g. Priority: {{ state.priority }}"
+        },
+        "link_url": {
+          "type": "string",
+          "title": "Button link",
+          "format": "url_template",
+          "maxLength": 2000,
+          "description": "Optional: a button under the message that opens this address, e.g. the ticket."
+        },
+        "link_label": {
+          "type": "string",
+          "title": "Button text",
+          "maxLength": 75,
+          "default": "Open"
+        },
+        "thread": {
+          "type": "string",
+          "title": "Reply in thread (Slack bot)",
+          "format": "template",
+          "maxLength": 200,
+          "description": "Optional: the ts of a Slack message to answer under, e.g. {{ state.posted.ts }} from an earlier Post message step."
+        },
+        "output": {
+          "type": "string",
+          "title": "Save the result in",
+          "format": "channel",
+          "default": "posted",
+          "description": "Gets {ok, status, summary} and, for a Slack bot, channel and ts: status is sent, preview (a test run), duplicate (not posted twice) or failed."
+        },
+        "on_error": {
+          "enum": [
+            "stop",
+            "continue"
+          ],
+          "title": "If it fails",
+          "default": "stop",
+          "description": "stop = the run stops with the error; continue = the error is saved in the result field ({ok: false, error}) and the flow goes on."
+        }
+      }
+    },
+    "reads": [],
+    "writes": [],
+    "channel_fields": [
+      "output"
+    ],
+    "read_fields": [],
+    "channel_map_fields": [],
+    "list_write_fields": [],
+    "list_read_fields": [],
+    "conditional_writes": {},
+    "template_fields": [
+      "channel",
+      "title",
+      "text",
+      "link_url",
+      "thread"
+    ],
+    "builtin_tools": [],
+    "interrupts": false,
+    "side_effects": [
+      "message_send"
+    ],
+    "hosted_forbidden": false,
+    "stability": "stable",
+    "targets": {
+      "python": "full"
+    },
+    "impl": null,
+    "provenance": "builtin",
+    "docs": null
+  },
+  {
+    "type": "action.read_rows",
+    "version": "1.0.0",
+    "kind": "runtime",
+    "label": "Read rows",
+    "category": "Actions",
+    "icon": "table",
+    "color": "#0F766E",
+    "description": "Reads the newest rows of a table of this project (see Tables) as a step of the flow, for example yesterday's numbers for a report. It changes nothing, so test runs read the table too.",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "next",
+        "type": "Flow",
+        "required": false,
+        "multi": false,
+        "ordered": false,
+        "description": "Where to go once the rows are read: connect the next step, or Finish."
+      }
+    ],
+    "dynamic_outputs": null,
+    "config_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "table",
+        "output"
+      ],
+      "properties": {
+        "table": {
+          "type": "string",
+          "title": "Table",
+          "format": "data_table",
+          "maxLength": 100,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9 _.-]{0,99}$",
+          "description": "A table of this project (Tables)."
+        },
+        "limit": {
+          "type": "integer",
+          "title": "How many rows",
+          "minimum": 1,
+          "maximum": 500,
+          "default": 50,
+          "description": "The newest rows, at most this many. They come oldest first."
+        },
+        "output": {
+          "type": "string",
+          "title": "Save the rows in",
+          "format": "channel",
+          "default": "table_rows",
+          "description": "Gets {ok, status, table, columns, rows, total}: rows is a list of {column: value} with added_at, when the row was added; total is how many rows the table has."
+        },
+        "on_error": {
+          "enum": [
+            "stop",
+            "continue"
+          ],
+          "title": "If it fails",
+          "default": "stop",
+          "description": "stop = the run stops with the error (a table that does not exist); continue = the error is saved in the result field ({ok: false, error}) and the flow goes on."
+        }
+      }
+    },
+    "reads": [],
+    "writes": [],
+    "channel_fields": [
+      "output"
+    ],
+    "read_fields": [],
+    "channel_map_fields": [],
+    "list_write_fields": [],
+    "list_read_fields": [],
+    "conditional_writes": {},
+    "template_fields": [],
+    "builtin_tools": [],
+    "interrupts": false,
+    "side_effects": [],
+    "hosted_forbidden": false,
+    "stability": "stable",
+    "targets": {
+      "python": "full"
+    },
+    "impl": null,
+    "provenance": "builtin",
+    "docs": null
+  },
+  {
+    "type": "action.email",
+    "version": "1.0.0",
+    "kind": "runtime",
+    "label": "Send email",
+    "category": "Actions",
+    "icon": "mail",
+    "color": "#0F766E",
+    "description": "Sends an e-mail as a step of the flow, for example the reply an AI step wrote once a person approved it. Test runs only say what it would send. Put an \u201cAsk for approval\u201d step before it when AI writes the text.",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "next",
+        "type": "Flow",
+        "required": false,
+        "multi": false,
+        "ordered": false,
+        "description": "Where to go once the e-mail is sent: connect the next step, or Finish."
+      }
+    ],
+    "dynamic_outputs": null,
+    "config_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "to",
+        "subject",
+        "body",
+        "output"
+      ],
+      "properties": {
+        "connection": {
+          "type": "string",
+          "title": "Send from",
+          "format": "action_connection",
+          "maxLength": 100,
+          "description": "An e-mail connection (Settings \u203a Mailboxes and webhooks). Leave empty to send through the server's own mail server."
+        },
+        "to": {
+          "type": "string",
+          "title": "To",
+          "format": "template",
+          "maxLength": 5000,
+          "description": "Addresses separated by commas, or a data field holding them, e.g. {{ state.customer_email }}"
+        },
+        "cc": {
+          "type": "string",
+          "title": "Cc",
+          "format": "template",
+          "maxLength": 5000
+        },
+        "bcc": {
+          "type": "string",
+          "title": "Bcc",
+          "format": "template",
+          "maxLength": 5000
+        },
+        "reply_to": {
+          "type": "string",
+          "title": "Replies go to",
+          "format": "template",
+          "maxLength": 1000,
+          "description": "Optional: where answers should go, when not to the sender."
+        },
+        "subject": {
+          "type": "string",
+          "title": "Subject",
+          "format": "template",
+          "maxLength": 2000
+        },
+        "body": {
+          "type": "string",
+          "title": "Message",
+          "format": "prompt",
+          "maxLength": 200000,
+          "description": "The text of the e-mail. Insert data fields with the buttons below, e.g. the reply an AI step wrote."
+        },
+        "from_name": {
+          "type": "string",
+          "title": "Sender name",
+          "maxLength": 200,
+          "description": "Optional: the name shown beside the sender's address, e.g. Support team."
+        },
+        "reply_to_message": {
+          "type": "string",
+          "title": "In reply to (message id)",
+          "format": "template",
+          "maxLength": 1000,
+          "description": "Optional: the id of the e-mail this answers (<\u2026@\u2026>), so it shows in the same conversation."
+        },
+        "attachments": {
+          "type": "array",
+          "title": "Attach the files in",
+          "items": {
+            "type": "string",
+            "format": "channel"
+          },
+          "maxItems": 20,
+          "description": "Data fields that hold files (10 MB together at most)."
+        },
+        "output": {
+          "type": "string",
+          "title": "Save the result in",
+          "format": "channel",
+          "default": "email_result",
+          "description": "Gets {ok, status, message_id, recipients, summary}: status is sent, preview (a test run), duplicate (not sent twice) or failed."
+        },
+        "on_error": {
+          "enum": [
+            "stop",
+            "continue"
+          ],
+          "title": "If it fails",
+          "default": "stop",
+          "description": "stop = the run stops with the error; continue = the error is saved in the result field ({ok: false, error}) and the flow goes on."
+        }
+      }
+    },
+    "reads": [],
+    "writes": [],
+    "channel_fields": [
+      "output"
+    ],
+    "read_fields": [],
+    "channel_map_fields": [],
+    "list_write_fields": [],
+    "list_read_fields": [
+      "attachments"
+    ],
+    "conditional_writes": {},
+    "template_fields": [
+      "to",
+      "cc",
+      "bcc",
+      "reply_to",
+      "subject",
+      "body",
+      "reply_to_message"
+    ],
+    "builtin_tools": [],
+    "interrupts": false,
+    "side_effects": [
+      "message_send"
+    ],
     "hosted_forbidden": false,
     "stability": "stable",
     "targets": {
@@ -1867,6 +2549,210 @@
     "docs": null
   },
   {
+    "type": "connector.app",
+    "version": "1.0.0",
+    "kind": "resource",
+    "label": "Business app",
+    "category": "Apps",
+    "icon": "briefcase",
+    "color": "#0F766E",
+    "description": "Lets an agent use a business app such as Slack, GitHub or Airtable: pick the app and the actions the agent may take. An admin switches the app on in Settings \u203a Connectors, and each person connects their own account there. Actions that change something ask a person first, unless you say otherwise.",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "tools",
+        "type": "Tool",
+        "required": false,
+        "multi": false,
+        "ordered": false,
+        "description": "Each action you picked, as a tool. Plug this into an agent's \u201ctools\u201d input."
+      }
+    ],
+    "dynamic_outputs": null,
+    "config_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "connector"
+      ],
+      "properties": {
+        "connector": {
+          "type": "string",
+          "title": "App",
+          "format": "connector",
+          "pattern": "^[a-z][a-z0-9_]{1,40}$",
+          "description": "The business app (Settings \u203a Connectors lists them)"
+        },
+        "actions": {
+          "type": "array",
+          "title": "Actions the agent may take",
+          "format": "connector_actions",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,63}$"
+          },
+          "description": "Empty = every action of the app, except newer ones that change something, which are offered only when chosen. Each becomes a tool named <block>_<action>"
+        },
+        "identity": {
+          "enum": [
+            "auto",
+            "starter",
+            "service"
+          ],
+          "title": "Acts as",
+          "default": "starter",
+          "description": "auto = the organisation's service connection on a schedule, a trigger or once published, and your own when you try the draft (new blocks use it); starter = always the person who started the run (their own connection); service = always the service connection, which an admin connects. Left out: starter"
+        },
+        "connection": {
+          "type": "string",
+          "title": "Which connection",
+          "format": "connector_connection",
+          "maxLength": 100,
+          "description": "When it acts as the organisation (Acts as: service, or auto once nobody starts it): the name of the organisation's connection to use, when it has several (Settings \u203a Connectors). Empty = the default one"
+        },
+        "approval": {
+          "enum": [
+            "writes",
+            "all",
+            "none"
+          ],
+          "title": "Ask a person before",
+          "default": "writes",
+          "description": "writes = actions that change something in the app (recommended); all = every action; none = never ask (W060 warns about actions that change things)"
+        }
+      }
+    },
+    "reads": [],
+    "writes": [],
+    "channel_fields": [],
+    "read_fields": [],
+    "channel_map_fields": [],
+    "list_write_fields": [],
+    "list_read_fields": [],
+    "conditional_writes": {},
+    "template_fields": [],
+    "builtin_tools": [],
+    "interrupts": false,
+    "side_effects": [],
+    "hosted_forbidden": false,
+    "stability": "stable",
+    "targets": {
+      "python": "full"
+    },
+    "impl": null,
+    "provenance": "builtin",
+    "docs": null
+  },
+  {
+    "type": "connector.action",
+    "version": "1.0.0",
+    "kind": "runtime",
+    "label": "Do something in an app",
+    "category": "Apps",
+    "icon": "send",
+    "color": "#0F766E",
+    "description": "Does one thing in a business app as a step, for example posts a message to Slack or adds a row to Airtable. Pick the app and the action, then fill in each field; a field may insert data with {{ state.<field> }}. The app's answer is saved in a data field.",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "next",
+        "type": "Flow",
+        "required": false,
+        "multi": false,
+        "ordered": false,
+        "description": "Where to go when the action is done: connect the next step, or Finish."
+      }
+    ],
+    "dynamic_outputs": null,
+    "config_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "connector",
+        "action"
+      ],
+      "properties": {
+        "connector": {
+          "type": "string",
+          "title": "App",
+          "format": "connector",
+          "pattern": "^[a-z][a-z0-9_]{1,40}$",
+          "description": "The business app (Settings \u203a Connectors lists them)"
+        },
+        "action": {
+          "type": "string",
+          "title": "Action",
+          "format": "connector_action",
+          "pattern": "^[a-z][a-z0-9_]{0,63}$"
+        },
+        "arguments": {
+          "type": "object",
+          "title": "Fields",
+          "format": "connector_args",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "The action's fields; each value may insert data with {{ state.<field> }}. A number, a yes/no or a list may be written as JSON (42, true, [\"a\", \"b\"])"
+        },
+        "identity": {
+          "enum": [
+            "auto",
+            "starter",
+            "service"
+          ],
+          "title": "Acts as",
+          "default": "starter",
+          "description": "auto = the organisation's service connection on a schedule, a trigger or once published, and your own when you try the draft (new steps use it); starter = always the person who started the run; service = always the service connection. Left out: starter"
+        },
+        "connection": {
+          "type": "string",
+          "title": "Which connection",
+          "format": "connector_connection",
+          "maxLength": 100,
+          "description": "When it acts as the organisation (Acts as: service, or auto once nobody starts it): the name of the organisation's connection to use, when it has several (Settings \u203a Connectors). Empty = the default one"
+        },
+        "output": {
+          "type": "string",
+          "title": "Save the answer in",
+          "format": "channel",
+          "description": "Optional: the data field that receives the app's answer (an object; a list comes as its items)"
+        },
+        "approve": {
+          "type": "boolean",
+          "title": "Ask a person before it runs",
+          "default": false,
+          "description": "Pause with an approval card showing what will be sent; a rejection skips the step"
+        }
+      }
+    },
+    "reads": [],
+    "writes": [],
+    "channel_fields": [
+      "output"
+    ],
+    "read_fields": [],
+    "channel_map_fields": [],
+    "list_write_fields": [],
+    "list_read_fields": [],
+    "conditional_writes": {},
+    "template_fields": [],
+    "builtin_tools": [],
+    "interrupts": true,
+    "side_effects": [
+      "external_write"
+    ],
+    "hosted_forbidden": false,
+    "stability": "stable",
+    "targets": {
+      "python": "full"
+    },
+    "impl": null,
+    "provenance": "builtin",
+    "docs": null
+  },
+  {
     "type": "crewai.task",
     "version": "1.0.0",
     "kind": "runtime",
@@ -2198,11 +3084,11 @@
     "type": "core.script",
     "version": "1.0.0",
     "kind": "runtime",
-    "label": "Run Python code",
+    "label": "Run code",
     "category": "Data",
     "icon": "code",
     "color": "#475569",
-    "description": "Runs a Python function you wrote in the Workspace. It receives the current data and returns the fields to update: `def run(state) -> dict`.",
+    "description": "Runs a function you wrote in the Workspace, in Python (`def run(state) -> dict` in scripts/) or JavaScript (`export default async function run(state)` in a scripts/ .mjs file). It receives the current data and returns the fields to update.",
     "inputs": [],
     "outputs": [
       {
@@ -2222,6 +3108,16 @@
         "import_path"
       ],
       "properties": {
+        "language": {
+          "type": "string",
+          "title": "Language",
+          "enum": [
+            "python",
+            "javascript"
+          ],
+          "default": "python",
+          "description": "python: a .py file; javascript: a .mjs file, run with Node.js in the sandbox (the server must run code in docker or remote mode)"
+        },
         "import_path": {
           "type": "string",
           "title": "Function",
@@ -2307,6 +3203,8 @@
         "values": {
           "type": "object",
           "title": "Values",
+          "format": "key_values",
+          "description": "Each data field to fill and its value: text, which may name other data fields, e.g. {{ state.customer }}.",
           "minProperties": 1,
           "additionalProperties": {
             "type": "string",
@@ -2930,6 +3828,41 @@
           "maximum": 1,
           "default": 0,
           "description": "Drop passages scoring below this, 0-1 (0 = keep the best ones whatever their score). Keywords: relative to the best match; meaning: the cosine similarity; hybrid: 1 is first in both rankings, 0.5 first in one"
+        },
+        "filter": {
+          "type": "object",
+          "title": "Only documents where",
+          "format": "key_values",
+          "maxProperties": 20,
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": [
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              },
+              {
+                "type": "array",
+                "maxItems": 100,
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                }
+              }
+            ]
+          },
+          "description": "Optional: search only the documents whose metadata (set on the Knowledge page) has these values, e.g. {\"team\": \"{{ state.team }}\", \"year\": 2026}; a list matches any of its values. Text values are Jinja templates; one that comes out empty does not filter. This narrows what is searched; it is not access control."
+        },
+        "rerank": {
+          "type": "boolean",
+          "title": "Rerank",
+          "default": true,
+          "description": "Use the knowledge base's reranker, when it has one (Knowledge page): more passages are found and the reranker keeps the best ones, in its order. Off: the search's own order."
         },
         "output": {
           "type": "string",
@@ -3998,6 +4931,125 @@
     "docs": null
   },
   {
+    "type": "guard.external",
+    "version": "1.0.0",
+    "kind": "runtime",
+    "label": "External safety check",
+    "category": "Safety",
+    "icon": "shield",
+    "color": "#DC2626",
+    "description": "Sends a data field to an outside checking service (Microsoft Presidio, Amazon Bedrock Guardrails, Azure AI Content Safety or your own) through one of your organisation's guard connections, and stops the run, flags it or hides what the service found. Lists what kinds it found, never the text.",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "next",
+        "type": "Flow",
+        "required": false,
+        "multi": false,
+        "ordered": false,
+        "description": "Where to go after the check: connect the next step, or Finish."
+      }
+    ],
+    "dynamic_outputs": null,
+    "config_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "input",
+        "connection"
+      ],
+      "properties": {
+        "input": {
+          "type": "string",
+          "title": "Text to check",
+          "format": "channel",
+          "default": "messages",
+          "description": "The data field to check. For the conversation (messages) the newest message is checked."
+        },
+        "connection": {
+          "type": "string",
+          "title": "Checking service",
+          "format": "guard_connection",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "One of your organisation's guard connections (Settings \u203a Organisation \u203a Safety). In an exported app: the environment variable AGENTCANVAS_GUARD_<NAME>."
+        },
+        "stage": {
+          "enum": [
+            "input",
+            "output"
+          ],
+          "title": "The text is",
+          "default": "input",
+          "description": "input = what a person or a tool sent in; output = what the AI wrote. Some services check the two differently (Amazon Bedrock, Azure Prompt Shields)."
+        },
+        "on_fail": {
+          "enum": [
+            "stop",
+            "flag",
+            "redact"
+          ],
+          "title": "When it fails",
+          "default": "stop",
+          "description": "stop = end the run with an error; flag = change nothing and save the verdict; redact = hide what the service found and carry on (a service that cannot hide text, such as Azure, stops the run)."
+        },
+        "fail_open": {
+          "type": "boolean",
+          "title": "Carry on if the service does not answer",
+          "default": false,
+          "description": "Off (safer): the run stops when the service cannot be reached or its answer cannot be read. On: the text goes on unchecked, and the report says why."
+        },
+        "flag_output": {
+          "type": "string",
+          "title": "Save yes/no in",
+          "format": "channel",
+          "description": "Optional: a true/false field that is true when the check fails. Branch on it with Choose a path, e.g. state.flagged == true."
+        },
+        "report_output": {
+          "type": "string",
+          "title": "Save the details in",
+          "format": "channel",
+          "description": "Optional: a field that receives what was found and why (never the text itself)."
+        },
+        "output": {
+          "type": "string",
+          "title": "Save the checked text in",
+          "format": "channel",
+          "description": "Optional: leave empty to hide what was found in place (the message itself, for messages)."
+        }
+      }
+    },
+    "reads": [],
+    "writes": [],
+    "channel_fields": [
+      "input",
+      "output",
+      "flag_output",
+      "report_output"
+    ],
+    "read_fields": [
+      "input"
+    ],
+    "channel_map_fields": [],
+    "list_write_fields": [],
+    "list_read_fields": [],
+    "conditional_writes": {},
+    "template_fields": [],
+    "builtin_tools": [],
+    "interrupts": false,
+    "side_effects": [
+      "pii_read"
+    ],
+    "hosted_forbidden": false,
+    "stability": "stable",
+    "targets": {
+      "python": "full"
+    },
+    "impl": null,
+    "provenance": "builtin",
+    "docs": null
+  },
+  {
     "type": "guard.pii",
     "version": "1.0.0",
     "kind": "runtime",
@@ -4073,10 +5125,18 @@
               "credit_card",
               "iban",
               "ip_address",
-              "us_ssn"
+              "us_ssn",
+              "uk_nino",
+              "in_aadhaar",
+              "ca_sin",
+              "es_dni",
+              "passport",
+              "date_of_birth",
+              "person_name",
+              "street_address"
             ]
           },
-          "description": "email, phone, credit_card (checked with the Luhn test), iban, ip_address, us_ssn."
+          "description": "email, phone, credit_card (checked with the Luhn test), iban, ip_address, us_ssn; also, when ticked: uk_nino, in_aadhaar, ca_sin, es_dni (national ids, with their check digits), passport and date_of_birth (after words such as \u201cpassport no.\u201d or \u201cborn on\u201d), person_name (after a title such as Mrs or words such as \u201cmy name is\u201d) and street_address (a numbered street, or a UK postcode). For names without a title, use the External safety check with Presidio."
         },
         "custom_patterns": {
           "type": "array",
@@ -4215,6 +5275,20 @@
                     "title": "Secret name"
                   }
                 }
+              },
+              {
+                "type": "object",
+                "title": "Variable",
+                "required": [
+                  "$var"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "$var": {
+                    "type": "string",
+                    "title": "Variable name"
+                  }
+                }
               }
             ]
           }
@@ -4271,6 +5345,20 @@
                   "$secret": {
                     "type": "string",
                     "title": "Secret name"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "title": "Variable",
+                "required": [
+                  "$var"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "$var": {
+                    "type": "string",
+                    "title": "Variable name"
                   }
                 }
               }
@@ -4584,6 +5672,20 @@
                   "$secret": {
                     "type": "string",
                     "title": "Secret name"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "title": "Variable",
+                "required": [
+                  "$var"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "$var": {
+                    "type": "string",
+                    "title": "Variable name"
                   }
                 }
               }

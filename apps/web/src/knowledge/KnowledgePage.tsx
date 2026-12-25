@@ -3,20 +3,28 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { Link } from "react-router";
-import { apiFetch } from "../api/client";
+import { ApiError, apiFetch, SLOW_REQUEST_TIMEOUT_MS } from "../api/client";
 import type { ChunkOut, DocumentOut, KnowledgeBaseOut, RecrawlResult, SearchOut } from "../api/generated";
 import { PROJECT_ID, useEmbeddingModels } from "../api/queries";
 import { can } from "../api/session";
 import { ModelSelect } from "../ui/ModelSelect";
 import { QueryStatus } from "../ui/QueryStatus";
 import {
-  ACCEPT, blockSnippet, checkFiles, chunkingLabel, citation, crawlSummary, embeddingLabel, MODES, type Mode, NAME_PATTERN,
-  RECRAWL_CHOICES, STRATEGIES, suggestName,
+  ACCEPT, blockSnippet, checkFiles, chunkingLabel, citation, crawlSummary, embeddingLabel, latestFailure, MODES, type Mode,
+  NAME_PATTERN, RECRAWL_CHOICES, STRATEGIES, suggestName,
 } from "./knowledge";
 import { confirmDialog } from "../ui/dialog";
 import { PageHeader } from "../ui/PageHeader";
+import { DocumentMeta } from "./DocumentMeta";
+import { Reranker } from "./Reranker";
+import { Sources } from "./Sources";
+import { Unanswered } from "./Unanswered";
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+/** A long upload that ran out of time may still finish on the server: say so, and that trying again is safe. */
+const addError = (e: unknown) => (e instanceof ApiError && e.status === 0
+  ? `${e.message} The server may still be reading it: the list refreshes, and adding it again is safe (the same text is never added twice).`
+  : errorText(e));
 
 export function KnowledgePage() {
   const qc = useQueryClient();
@@ -65,7 +73,8 @@ export function KnowledgePage() {
       )}
       {create.isError && <p className="error-box" role="alert">{errorText(create.error)}</p>}
       {kbs.data?.length === 0 && (
-        <p className="muted" data-testid="knowledge-empty">No knowledge bases yet. Create one, or load the sample to try searching.</p>
+        <p className="muted" data-testid="knowledge-empty">No knowledge bases yet. Create one, or load the sample to try searching.
+          Knowledge holds documents to search; what workflows learn about each person goes in <Link to="/memory">Memory</Link>.</p>
       )}
       <div className="memory-layout">
         <nav aria-label="knowledge bases">
@@ -101,17 +110,20 @@ function KnowledgeBase({ kb, builder, onChange, onDeleted }: {
     mutationFn: (files: File[]) => {
       const form = new FormData();
       files.forEach((f) => form.append("files", f));
-      return apiFetch<DocumentOut[]>(`${base}/documents`, { method: "POST", body: form });
+      return apiFetch<DocumentOut[]>(`${base}/documents`, { method: "POST", body: form, timeoutMs: SLOW_REQUEST_TIMEOUT_MS });
     },
     onSuccess: done,
+    onError: done, // a timed-out upload may have gone in after all: show what the server has
   });
   const addUrl = useMutation({
-    mutationFn: () => apiFetch<DocumentOut>(`${base}/documents/url`, { method: "POST", json: { url } }),
+    mutationFn: () => apiFetch<DocumentOut>(`${base}/documents/url`, { method: "POST", json: { url }, timeoutMs: SLOW_REQUEST_TIMEOUT_MS }),
     onSuccess: () => { setUrl(""); done(); },
+    onError: done,
   });
   const addSitemap = useMutation({
-    mutationFn: () => apiFetch<RecrawlResult>(`${base}/documents/sitemap`, { method: "POST", json: { url: sitemap } }),
+    mutationFn: () => apiFetch<RecrawlResult>(`${base}/documents/sitemap`, { method: "POST", json: { url: sitemap }, timeoutMs: SLOW_REQUEST_TIMEOUT_MS }),
     onSuccess: () => { setSitemap(""); done(); },
+    onError: done,
   });
   const addText = useMutation({
     mutationFn: () => apiFetch<DocumentOut>(`${base}/documents/text`, { method: "POST", json: { title, text } }),
@@ -134,7 +146,7 @@ function KnowledgeBase({ kb, builder, onChange, onDeleted }: {
     onSuccess: () => { setEditing(false); onChange(); },
   });
   const drop = useMutation({ mutationFn: () => apiFetch(base, { method: "DELETE" }), onSuccess: onDeleted });
-  const failure = [upload, addUrl, addSitemap, addText, remove, reindex, settings, about, drop].find((m) => m.isError)?.error;
+  const failure = latestFailure([upload, addUrl, addSitemap, addText, remove, reindex, settings, about, drop]);
 
   const pick = (list: FileList | null) => {
     const files = Array.from(list ?? []);
@@ -169,7 +181,7 @@ function KnowledgeBase({ kb, builder, onChange, onDeleted }: {
           {builder && <button type="button" onClick={() => reindex.mutate()} disabled={reindex.isPending}>{reindex.isPending ? "Reindexing…" : "Reindex"}</button>}
         </div>
       )}
-      {failure != null && <p className="error-box" role="alert">{errorText(failure)}</p>}
+      {failure != null && <p className="error-box" role="alert">{addError(failure)}</p>}
       {refused.length > 0 && <p className="error-box" role="alert">Not uploaded: {refused.join("; ")}</p>}
 
       <SearchTester base={base} />
@@ -231,14 +243,17 @@ function KnowledgeBase({ kb, builder, onChange, onDeleted }: {
         </details>
       )}
 
+      <Reranker kb={kb} base={base} builder={builder} onChange={done} />
+      <Unanswered kbId={kb.id} base={base} builder={builder} />
       <Recrawl kb={kb} base={base} builder={builder} onChange={done} />
+      <Sources kbId={kb.id} builder={builder} onChange={done} />
 
       <QueryStatus q={docs} what="documents" />
       <table className="memory-table">
         <thead><tr><th>Document</th><th>From</th><th>Chunks</th><th /></tr></thead>
         <tbody>
           {docs.data?.map((d) => (
-            <DocumentRow key={d.id} doc={d} base={base} open={open === d.id} builder={builder}
+            <DocumentRow key={d.id} doc={d} base={base} open={open === d.id} builder={builder} onChange={done}
               onToggle={() => setOpen(open === d.id ? null : d.id)} onRemove={async () => {
                 if (await confirmDialog({ title: `Remove ${d.name}?`, body: "Its passages are taken out of the search index.", confirm: "Remove", danger: true })) remove.mutate(d.id);
               }} />
@@ -323,8 +338,8 @@ function hostOf(url: string): string | null {
   }
 }
 
-function DocumentRow({ doc, base, open, builder, onToggle, onRemove }: {
-  doc: DocumentOut; base: string; open: boolean; builder: boolean; onToggle: () => void; onRemove: () => void;
+function DocumentRow({ doc, base, open, builder, onChange, onToggle, onRemove }: {
+  doc: DocumentOut; base: string; open: boolean; builder: boolean; onChange: () => void; onToggle: () => void; onRemove: () => void;
 }) {
   const chunks = useQuery({
     queryKey: ["knowledge", "chunks", doc.id],
@@ -340,10 +355,13 @@ function DocumentRow({ doc, base, open, builder, onToggle, onRemove }: {
           {host ? <a href={doc.url!} target="_blank" rel="noreferrer">{host}</a> : doc.url || doc.source}
         </td>
         <td>{doc.chunks}</td>
-        <td>{builder && <button type="button" aria-label={`remove ${doc.name}`} onClick={onRemove}>Remove</button>}</td>
+        <td>{builder && (doc.source_id
+          ? <span className="muted small" title="kept in step with a source: removed there, it goes here at the next sync">synced</span>
+          : <button type="button" aria-label={`remove ${doc.name}`} onClick={onRemove}>Remove</button>)}</td>
       </tr>
       {open && (
         <tr><td colSpan={4}>
+          <DocumentMeta doc={doc} base={base} builder={builder} onChange={onChange} />
           <QueryStatus q={chunks} what="chunks" />
           <ol className="kb-chunks" data-testid="kb-chunks">
             {chunks.data?.map((c) => (

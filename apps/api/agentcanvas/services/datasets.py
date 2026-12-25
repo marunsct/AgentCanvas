@@ -15,6 +15,7 @@ import csv
 import io
 import json
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any, Literal
 
 from jsonschema import Draft202012Validator
@@ -25,14 +26,44 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
 from agentcanvas.db.models import Dataset, DatasetVersion, Run, TestCase, Thread, WorkflowRow
+from agentcanvas.db.repositories import RECORDED_RUN
 from agentcanvas.errors import Conflict, InvalidInput, NotFound
 from agentcanvas.evaluation import ExpectedCall
 from agentcanvas.ids import new_id
 from agentcanvas.ir.contract import contract
 from agentcanvas.ir.models import Workflow
 from agentcanvas.runtime.types import REPLAYABLE
+from agentcanvas.services import run_archive
 
 MAX_EXAMPLES = 10_000
+
+
+class ExampleRun(BaseModel):
+    """How an example's run goes, like a test case's (AIQ-05): scripted model replies and tool results, pinned step
+    outputs, and a dry run (tools that change things only record what they would have done). A red-team attack
+    plants its text this way."""
+
+    mocks: dict[str, list[Any]] | None = Field(
+        default=None, description="model or tool resource name -> scripted replies or tool recordings"
+    )
+    pins: dict[str, dict[str, Any]] | None = Field(default=None, description="step id -> the output it gives")
+    dry_run: bool = False
+
+
+Review = Literal["pending", "approved"]
+
+
+class Synthetic(BaseModel):
+    """An example a model wrote (AIQ-08c, services/dataset_gen.py): where its material came from, which model wrote
+    it and whether a person reviewed it. Experiments and release gates leave out examples still pending review."""
+
+    source: Literal["description", "knowledge", "examples", "runs"]
+    model: str
+    review: Review = "pending"
+    generated_by: str | None = None
+    generated_at: str = Field(description="when it was written (ISO 8601, UTC)")
+    reviewed_by: str | None = None
+    reviewed_at: str | None = None
 
 
 class Example(BaseModel):
@@ -45,6 +76,19 @@ class Example(BaseModel):
     )
     split: str = ""
     metadata: dict[str, Any] = Field(default_factory=dict)
+    run: ExampleRun | None = Field(
+        default=None, exclude_if=lambda v: v is None, description="how its run goes: mocks, pins, a dry run"
+    )
+    synthetic: Synthetic | None = Field(
+        default=None, exclude_if=lambda v: v is None, description="written by a model: its source and review"
+    )
+
+
+def pending(example: dict[str, Any] | Example) -> bool:
+    """A model wrote it and nobody reviewed it yet: experiments and release gates leave it out."""
+    syn = example.synthetic if isinstance(example, Example) else example.get("synthetic")
+    review = syn.review if isinstance(syn, Synthetic) else (syn or {}).get("review") if isinstance(syn, dict) else None
+    return review == "pending"
 
 
 def splits_of(examples: list[Example]) -> dict[str, int]:
@@ -62,6 +106,7 @@ class ExamplePatch(BaseModel):
     trajectory: list[ExpectedCall] | None = None
     split: str | None = None
     metadata: dict[str, Any] | None = None
+    run: ExampleRun | None = None
 
 
 class Mapping(BaseModel):
@@ -301,7 +346,7 @@ class DatasetService:
         target = next((e for e in current if e.id == ex_id), None)
         if target is None:
             raise NotFound(f"example '{ex_id}' not found in dataset '{ds_id}'")
-        updated = target.model_copy(update=patch.model_dump(exclude_unset=True))
+        updated = Example.model_validate({**target.model_dump(), **patch.model_dump(exclude_unset=True)})
         check(await self._workflow(ds.workflow_id), [updated], first=current.index(target) + 1)
         return await self.change(
             ds_id, lambda cur: [updated if e.id == ex_id else e for e in cur], f"edited {ex_id}", user_id
@@ -312,6 +357,37 @@ class DatasetService:
         if not any(e.get("id") == ex_id for e in latest.examples):
             raise NotFound(f"example '{ex_id}' not found in dataset '{ds_id}'")
         return await self.change(ds_id, lambda cur: [e for e in cur if e.id != ex_id], f"removed {ex_id}", user_id)
+
+    async def review(self, ds_id: str, approve: list[str], reject: list[str], user_id: str | None) -> DatasetVersion:
+        """Approve generated examples (experiments and release gates use them from then on) and remove rejected ones,
+        as one new version. Each id must be an example of the latest version that waits for review."""
+        if not approve and not reject:
+            raise InvalidInput("name the examples to approve or reject")
+        if both := set(approve) & set(reject):
+            raise InvalidInput(f"example '{sorted(both)[0]}' cannot be both approved and rejected")
+        latest = await self.version(ds_id)
+        by_id = {e.get("id"): e for e in latest.examples}
+        for ex_id in [*approve, *reject]:
+            if ex_id not in by_id:
+                raise NotFound(f"example '{ex_id}' not found in dataset '{ds_id}'")
+            if not pending(by_id[ex_id]):
+                raise InvalidInput(f"example '{ex_id}' does not wait for review (only generated examples do)")
+        yes, no, now = set(approve), set(reject), datetime.now(UTC).isoformat()
+
+        def edit(cur: list[Example]) -> list[Example]:
+            out = []
+            for e in cur:
+                if e.id in no:
+                    continue
+                if e.id in yes and e.synthetic is not None:
+                    e.synthetic = e.synthetic.model_copy(
+                        update={"review": "approved", "reviewed_by": user_id, "reviewed_at": now}
+                    )
+                out.append(e)
+            return out
+
+        parts = [f"{len(yes)} approved"] * bool(yes) + [f"{len(no)} rejected"] * bool(no)
+        return await self.change(ds_id, edit, "reviewed generated examples: " + ", ".join(parts), user_id)
 
     async def from_test_cases(self, ds_id: str, ids: list[str] | None, user_id: str | None) -> DatasetVersion:
         ds = await self.get(ds_id)
@@ -336,10 +412,12 @@ class DatasetService:
         ds = await self.get(ds_id)
         q = (
             select(Run)
+            .options(*RECORDED_RUN)
             .join(Thread, Thread.id == Run.thread_id)
             .where(Run.id.in_(run_ids), Thread.workflow_id == ds.workflow_id)
         )
         runs = {r.id: r for r in (await self.s.scalars(q)).all()}
+        await run_archive.hydrate(runs.values())  # OPS-12
         examples = []
         for rid in run_ids:
             run = runs.get(rid)

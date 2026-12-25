@@ -17,6 +17,9 @@ describe("parseBlocks", () => {
       { kind: "p", text: "plain\ntext" },
     ]);
   });
+  it("keeps the number a list starts at", () => {
+    expect(parseBlocks("3. third\n4. fourth")).toEqual([{ kind: "ol", items: ["third", "fourth"], start: 3 }]);
+  });
   it("shows an unclosed code block as code (a reply that is still streaming)", () => {
     expect(parseBlocks("```\npartial")).toEqual([{ kind: "code", lang: "", text: "partial" }]);
   });

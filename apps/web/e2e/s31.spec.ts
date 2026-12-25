@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { expect, test } from "./fixtures";
+import { expect, openMore, openPublish, test } from "./fixtures";
 
 // Sprint 31: onboarding and switching. A Langflow export opens and runs on the canvas; n8n imports list what did not
 // carry over; the playground turns a chat into a workflow; Simple mode hides advanced blocks; Push to GitHub explains
@@ -12,9 +12,9 @@ test("a Langflow export opens and runs on the canvas", async ({ page }) => {
   await page.locator("#import-file").setInputFiles({ name: "basic.json", mimeType: "application/json", buffer: fixture("langflow_basic_prompting") });
   await expect(page).toHaveURL(/\/workflows\/wf_/); // nothing to check first: it opens straight away
   await expect(page.getByTestId("node-open_ai")).toBeVisible();
-  await page.getByRole("tab", { name: "Run" }).click();
+  await page.getByRole("tab", { name: "Run", exact: true }).click();
   await page.getByLabel("chat message").fill("What can I build?");
-  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByTestId("node-open_ai")).toHaveClass(/status-ok/, { timeout: 30_000 });
 });
 
@@ -28,14 +28,27 @@ test("an n8n import lists what did not carry over", async ({ page }) => {
   await expect(page.getByTestId("node-ai_agent")).toBeVisible();
 });
 
+test("an n8n import keeps its app steps, and its webhook comes along switched off", async ({ page }) => {
+  await page.goto("/");
+  await page.locator("#import-file").setInputFiles({ name: "lead.json", mimeType: "application/json", buffer: fixture("n8n_lead_webhook") });
+  const notes = page.getByTestId("import-notes");
+  await expect(notes).toContainText("press New secret address");
+  await expect(notes).toContainText("No credentials came with the file");
+  await notes.getByRole("link", { name: /Open New lead/ }).click();
+  await expect(page.getByTestId("node-add_to_sheet")).toBeVisible();
+  await expect(page.getByTestId("node-tell_sales")).toBeVisible();
+  await openPublish(page, "Triggers & schedules");
+  await expect(page.getByTestId("trigger-webhook").getByText("off", { exact: true })).toBeVisible();
+});
+
 test("the playground chats with a model and becomes a workflow", async ({ page }) => {
   await page.goto("/");
-  await page.getByTestId("playground-link").click();
+  await openMore(page, "playground-link");
   await expect(page.getByTestId("playground")).toBeVisible();
   await page.locator("#pg-model").selectOption({ index: 1 });
   await page.getByLabel("Instructions").fill("Answer in one sentence.");
   await page.getByLabel("Your message").fill("Hello there");
-  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByTestId("pg-log").locator(".bubble.ai")).toHaveCount(1);
   await page.getByLabel("Workflow name").fill(`Playground ${Date.now()}`);
   await page.getByTestId("pg-make").click();
@@ -65,8 +78,9 @@ test("Simple mode shows the beginner blocks and panels; Push to GitHub needs a t
   await page.getByTestId("simple-toggle").click();
   await expect(page.getByTestId("palette-core.subgraph")).toHaveCount(0);
   await expect(page.getByTestId("palette-core.llm")).toBeVisible();
-  await expect(page.getByRole("tab", { name: "Tests" })).toHaveCount(0);
-  await expect(page.getByRole("tab", { name: "Versions" })).toBeVisible(); // it hides blocks, not publishing
+  await expect(page.getByRole("tab", { name: "Test cases" })).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: "Versions" })).toBeVisible(); // it hides blocks, not versions
+  await expect(page.getByTestId("publish-button")).toBeVisible(); // nor publishing
   await expect(page.getByTestId("evaluation-link")).toBeVisible();
   await page.getByTestId("more-menu").click();
   await expect(page.getByTestId("workspace-link")).toBeVisible();
@@ -78,7 +92,7 @@ test("Simple mode shows the beginner blocks and panels; Push to GitHub needs a t
   await page.getByTestId("full-toggle").click();
   await expect(page.getByTestId("palette-core.subgraph")).toBeVisible();
 
-  await page.getByRole("tab", { name: "Versions" }).click();
+  await openPublish(page, "Export");
   await page.getByTestId("export-open").click();
   await page.getByTestId("github-push").locator("summary").click();
   await page.locator("#gh-repo").fill("acme/agents");

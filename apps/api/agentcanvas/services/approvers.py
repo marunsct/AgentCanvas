@@ -23,11 +23,13 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas import i18n
 from agentcanvas.db.models import AppUser, InterruptTask, Run, ScimGroup, ScimGroupMember
 from agentcanvas.errors import Conflict, Forbidden, NotFound
 from agentcanvas.ir.models import Workflow
 
 ROLES = ("reviewer", "builder", "admin")
+RUN_ONLY = "user"  # runs the apps shared with them; decides only what names them (`entitled`)
 
 
 class Approvers(BaseModel):
@@ -60,12 +62,13 @@ class Approvers(BaseModel):
         """Changes who may decide at all: then the caller of a published workflow answers only if allowed."""
         return self.named or self.not_initiator
 
-    def summary(self, assignee_role: str | None = None) -> str:
-        """Who may decide, in words: for an error message, a notification or the Inbox."""
+    def summary(self, assignee_role: str | None = None, locale: str = "en") -> str:
+        """Who may decide, in words: for an error message, a notification or the Inbox (in `locale`, HELP-12)."""
         roles: list[str] = list(dict.fromkeys([*self.roles, *([assignee_role] if assignee_role else [])]))
-        parts = [f"{', '.join(roles)} role{'s' if len(roles) > 1 else ''}" if roles else ""]
-        parts += [f"group {', '.join(self.groups)}" if self.groups else "", ", ".join(self.people)]
-        return "; ".join(p for p in parts if p) or "anyone who answers the Inbox"
+        parts = [i18n.t("deciders.roles", locale, roles=", ".join(roles), n=len(roles)) if roles else ""]
+        parts += [i18n.t("deciders.groups", locale, groups=", ".join(self.groups)) if self.groups else ""]
+        parts += [", ".join(self.people)]
+        return "; ".join(p for p in parts if p) or i18n.t("deciders.anyone", locale)
 
 
 def node_approvers(wf: Workflow) -> dict[str, dict[str, Any]]:
@@ -133,10 +136,20 @@ async def member(session: AsyncSession, who: Decider) -> Member:
     return Member(who.user_id, who.role, (email or "").strip().lower(), {g.casefold() for g in groups.all()})
 
 
-def refusal(policy: Approvers, assignee_role: str | None, m: Member, started_by: str | None) -> str | None:
-    """Why `m` may not decide an item with this setting, or None when they may."""
+def entitled(policy: Approvers, role: str | None, perms: Iterable[str]) -> bool:
+    """Whether someone with this role and these permissions in the item's project may decide at all (whether they may
+    decide this item is `refusal`'s to say): those with `inbox.decide`, and a person who only runs apps when the step
+    names people or groups. A viewer was given a role that reads and does not decide, so naming one is not enough."""
+    held = set(perms)
+    return "inbox.decide" in held or (role == RUN_ONLY and "apps.use" in held and bool(policy.people or policy.groups))
+
+
+def refusal(
+    policy: Approvers, assignee_role: str | None, m: Member, started_by: str | None, locale: str = "en"
+) -> str | None:
+    """Why `m` may not decide an item with this setting (in `locale`), or None when they may."""
     if policy.not_initiator and started_by == m.user_id:
-        return "this step may not be decided by the person who started the run: ask another reviewer"
+        return i18n.t("deciders.notStarter", locale)
     if not policy.named:
         return None
     if m.role in policy.roles or (assignee_role and m.role == assignee_role):
@@ -145,7 +158,7 @@ def refusal(policy: Approvers, assignee_role: str | None, m: Member, started_by:
         return None
     if m.groups & {g.casefold() for g in policy.groups}:
         return None
-    return f"this step may be decided only by: {policy.summary(assignee_role)}"
+    return i18n.t("deciders.only", locale, who=policy.summary(assignee_role, locale))
 
 
 def caller_refusal(policy: Approvers) -> str | None:
@@ -158,10 +171,14 @@ def caller_refusal(policy: Approvers) -> str | None:
 
 
 async def check(
-    session: AsyncSession, tasks: Iterable[InterruptTask], who: Decider, started_by: str | None = None
+    session: AsyncSession,
+    tasks: Iterable[InterruptTask],
+    who: Decider,
+    started_by: str | None = None,
+    locale: str = "en",
 ) -> None:
-    """Refuse (403) unless `who` may decide every one of `tasks`. `started_by`: who started the conversation, for
-    items that do not record who asked."""
+    """Refuse (403, in `locale`) unless `who` may decide every one of `tasks`. `started_by`: who started the
+    conversation, for items that do not record who asked."""
     tasks = list(tasks)
     m: Member | None = None
     for task in tasks:
@@ -171,16 +188,22 @@ async def check(
         else:
             if m is None:
                 m = await member(session, who)
-            why = refusal(policy, task.assignee_role, m, task.requested_by or started_by)
+            why = refusal(policy, task.assignee_role, m, task.requested_by or started_by, locale)
         if why:
             raise Forbidden(why)
 
 
-EXPIRED = "this approval expired: nobody answered it in time, and its run was cancelled"
-WITHDRAWN = (
-    "this question was withdrawn: the conversation moved on past it (its state was edited, it went back to an "
-    "earlier point, or a new message started it over), so it can no longer be answered"
-)
+# refusals that know their key: the web app's reader gets them in their language (i18n.tell)
+EXPIRED = i18n.said("decide.expired")
+WITHDRAWN = i18n.said("decide.withdrawn")
+
+
+def over(interrupt_id: str, status: str) -> i18n.Said:
+    """What someone hears who answers an item that is not waiting any more."""
+    if status == "withdrawn":
+        return WITHDRAWN
+    key = status if status in ("expired", "cancelled") else "decided"
+    return i18n.said(f"decide.over.{key}", id=interrupt_id)
 
 
 async def answered(session: AsyncSession, thread_id: str, interrupt_id: str | None) -> InterruptTask | None:
@@ -197,7 +220,7 @@ async def answered(session: AsyncSession, thread_id: str, interrupt_id: str | No
         if row.status == "withdrawn":
             raise Conflict(WITHDRAWN)
         if row.status != "pending":
-            raise Conflict(f"inbox item '{interrupt_id}' was already decided")
+            raise Conflict(over(interrupt_id, "decided"))
         return row
     waiting = list((await session.scalars(q.where(InterruptTask.status == "pending"))).all())
     if len(waiting) > 1:

@@ -24,6 +24,7 @@ import warnings
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
+from dataclasses import replace as replaced
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any
@@ -326,7 +327,8 @@ GATEWAY_KEYS = (
     "fallbacks",
     "cache_ttl",
     "cheapest_of",
-)  # model block settings of the gateway (S26, G-8), not the client's
+    "route_by",
+)  # model block settings of the gateway (S26, G-8, AIQ-06b), not the client's
 BACKUP_KEYS = ("temperature", "max_tokens", "timeout")  # settings a block's backup models share with it
 
 # Model providers (the `provider:` prefix of a model id). Kept in step with registry/providers.json (tested).
@@ -367,10 +369,35 @@ def _local(url: str) -> str:
     return url.replace("localhost", host, 1) if host else url
 
 
+# Other places a provider's SDK finds its key or identity: the variable it also reads, or a config setting that
+# stands in for the key (Azure's Entra ID token, Gemini through Vertex AI's cloud identity).
+OTHER_KEYS: dict[str, tuple[str, ...]] = {"google_genai": ("GEMINI_API_KEY",)}
+KEY_STAND_INS = ("azure_ad_token", "azure_ad_token_provider", "vertexai", "credentials")
+
+
+def has_provider_key(provider: str, params: dict[str, Any], secrets: dict[str, str]) -> bool:
+    """Whether a keyed provider's model has a key: in its config, a project secret or a server variable (its own
+    name or one its SDK also reads), or a setting that replaces the key. True for providers that take no key."""
+    key = PROVIDER_KEYS.get(provider)
+    if key is None or params.get("api_key") or any(params.get(k) for k in KEY_STAND_INS):
+        return True
+    return any(secrets.get(n) or os.environ.get(n) for n in (key, *OTHER_KEYS.get(provider, ())))
+
+
+class MissingKey(ValueError):
+    """A keyed provider's model with no key anywhere (W033 says so before a run)."""
+
+
+def missing_key_message(model: str, key: str) -> str:
+    """The error for a model whose provider's key is nowhere (run errors' help matches its wording)."""
+    return f"model '{model}' needs {key}: add it in Settings > Secrets (or choose a model that is set up here)"
+
+
 def chat_model_args(model: str, params: dict[str, Any], secrets: dict[str, str]) -> tuple[str, dict[str, Any]]:
     """The `init_chat_model` id and keyword arguments for a model id and its resolved config."""
     provider, _, name = model.partition(":")
     params, _ = without_sampling(model, dict(params))  # W020: the provider would refuse them with a 400
+    params.pop("use_project_model", None)  # the block follows the project's model: a setting of AgentCanvas's own
     if provider in cloudmodels.CLOUD:  # AWS Bedrock, Google Vertex AI: a region and a cloud identity, not a key
         return cloudmodels.client_args(model, params, secrets)
     for k in cloudmodels.BLOCK_ONLY:  # left from a cloud model the block had before (W029)
@@ -402,21 +429,94 @@ def chat_model_args(model: str, params: dict[str, Any], secrets: dict[str, str])
         )
     if key and "api_key" not in params and key in secrets:
         params["api_key"] = secrets[key]
+    if key and "api_key" not in params and not has_provider_key(provider, params, secrets):
+        # the SDK would start without a key and fail at the first call with a misleading error (Anthropic's is
+        # "Connection error.", not "no key"), after the run had already begun
+        raise MissingKey(missing_key_message(model, key))
     if provider in ("openai", "azure_openai"):  # the same, for OpenAI at an address of its own (and Azure)
         params.setdefault("stream_usage", True)
     return model, params
 
 
+# Model-call time limits for models on your own machine or network (Ollama, LM Studio, vLLM, llama.cpp, any model
+# at a private address). Their connection gets a short limit, so a server that is not there (a dead tunnel, a host
+# that does not answer) fails the run in seconds instead of holding it: Ollama's client had no limit at all. The
+# answer itself gets none: such a server queues requests beyond the few it serves at once, so the first token can
+# legitimately come minutes later. A block's Timeout sets the answer's limit (for Ollama too, whose client used to
+# ignore it). Hosted providers keep their SDK's own limits (a connect limit of seconds, ten minutes for the answer).
+CONNECT_TIMEOUT_S = 10.0
+LOCAL_PROVIDERS = ("ollama", *OPENAI_COMPATIBLE)
+
+
+def private_address(url: str | None) -> bool:
+    """A URL on this machine or a private network (by its literal host: names are not looked up)."""
+    import ipaddress
+
+    host = (urlsplit(url or "").hostname or "").lower()
+    if host == "localhost" or host.endswith((".localhost", ".local", ".internal", ".lan")):
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return ip.is_private or ip.is_loopback or ip.is_link_local
+
+
+def call_timeouts(model: str, model_id: str, args: dict[str, Any]) -> dict[str, Any]:
+    """`init_chat_model` arguments (for `model`, built as `model_id`) with the time limits of a local model."""
+    import httpx
+
+    provider = model.partition(":")[0]
+    if provider not in LOCAL_PROVIDERS and not private_address(args.get("base_url")):
+        return args
+    seconds = args.get("timeout")
+    if isinstance(seconds, httpx.Timeout):
+        return args
+    answer = float(seconds) if isinstance(seconds, int | float) and seconds > 0 else None
+    limit = httpx.Timeout(answer, connect=min(CONNECT_TIMEOUT_S, answer or CONNECT_TIMEOUT_S))
+    if model_id.partition(":")[0] == "ollama":  # ChatOllama ignores `timeout`: its HTTP client takes it
+        rest = {k: v for k, v in args.items() if k != "timeout"}
+        return {**rest, "client_kwargs": {"timeout": limit, **(args.get("client_kwargs") or {})}}
+    return {**args, "timeout": limit}
+
+
 # Providers built on the OpenAI SDK, which takes the hosted edition's public-address client (`pinned.py`).
 PINNABLE = ("openai", "azure_openai")
 ADDRESS_HINTS = ("url", "endpoint", "api_base", "host", "client", "proxy")  # config keys that choose where to connect
+# LangChain's other AWS Bedrock integrations (langchain-aws's ChatBedrock and BedrockEmbeddings, ChatAnthropicBedrock):
+# boto3 signs their calls with whatever identity the server has unless the block gives its own keys
+AWS_LEGACY = ("bedrock", "anthropic_bedrock")
+
+
+def hosted_providers() -> frozenset[str]:
+    """The providers a hosted model or embedder may use, after `chat_model_args` (whose OpenAI-compatible servers are
+    `openai:` and Vertex AI's Gemini is `google_genai:`): the registry's, plus LangChain's own Bedrock ids, which must
+    bring their own keys. Any other LangChain provider (Hugging Face runs the model on this server, Cohere,
+    Fireworks, …) was never checked for where it connects or whose identity it uses."""
+    return frozenset((*PROVIDER_KEYS, *OPENAI_COMPATIBLE, *cloudmodels.CLOUD, "ollama", *AWS_LEGACY))
 
 
 def public_only_args(model_id: str, args: dict[str, Any], what: str) -> dict[str, Any]:
     """The hosted edition (S-5): a model or embedder connects to public addresses only. An OpenAI SDK client gets
     the connection-pinned HTTP client; any other provider is refused an address of its own (or a local default,
-    like Ollama's), because its client cannot be pinned."""
+    like Ollama's), because its client cannot be pinned. Only the registry's providers are taken."""
     provider = model_id.partition(":")[0]
+    if provider not in hosted_providers():
+        raise ValueError(
+            f"{what} '{model_id}': the provider '{provider}' is not available in the hosted edition; use one of "
+            "the listed providers (or openai_compatible:<model> with its base URL)"
+        )
+    if provider in AWS_LEGACY:
+        # the project's own keys, named in the block; a profile or an address of its own would pick the server's
+        chosen = [k for k in args if "profile" in k.lower() or any(h in k.lower() for h in ADDRESS_HINTS)]
+        own = args.get("aws_access_key_id") and args.get("aws_secret_access_key")
+        region = str(args.get("region_name") or "")
+        if chosen or not own or (region and not cloudmodels.REGION["aws"].fullmatch(region)):
+            raise ValueError(
+                f"{what} '{model_id}': {cloudmodels.hosted_problem('aws')}, with bedrock_converse:<model> (or set "
+                "this block's aws_access_key_id and aws_secret_access_key, and no profile or address of its own)"
+            )
+        return args
     cloud = {cloudmodels.BEDROCK: "aws", cloudmodels.CLAUDE_VERTEX: "gcp"}.get(provider)
     if cloud or args.get("vertexai"):
         # the provider's own address, from a checked region; the server's cloud identity is the operator's, not a
@@ -439,11 +539,47 @@ def public_only_args(model_id: str, args: dict[str, Any], what: str) -> dict[str
     return args
 
 
+# names of cloud metadata services: an address a client that cannot be pinned is given is refused by them too
+METADATA_NAMES = ("metadata", "metadata.google.internal", "instance-data", "instance-data.ec2.internal")
+
+
+def no_metadata_args(model_id: str, args: dict[str, Any], what: str) -> dict[str, Any]:
+    """The server outside the hosted edition (M2): a model or embedder may be at a private address (a local model
+    server, http://host.docker.internal:2001), never at a link-local or cloud metadata one, which hands out the
+    node's cloud credentials. OpenAI SDK and Ollama clients get an HTTP client that checks each connection (redirects
+    and DNS answers included, `pinned.py`); any other provider's own address is checked once, without a lookup."""
+    from agentcanvas.adapters.langchain import pinned
+
+    provider = model_id.partition(":")[0]
+    if provider in PINNABLE:
+        args["http_async_client"] = pinned.no_metadata_async_client()
+        return args
+    if provider == "ollama":
+        args["async_client_kwargs"] = {**(args.get("async_client_kwargs") or {}),
+                                       "transport": pinned.no_metadata_transport()}  # fmt: skip
+    from agentcanvas.security.addresses import is_metadata
+
+    for key, value in args.items():
+        if not isinstance(value, str) or not any(h in key.lower() for h in ADDRESS_HINTS):
+            continue
+        host = (urlsplit(value).hostname if "://" in value else value.split(":")[0]) or ""
+        host = host.rstrip(".").lower()
+        try:
+            bad = is_metadata(host)
+        except ValueError:  # a name
+            bad = host in METADATA_NAMES
+        if bad:
+            raise ValueError(f"{what} '{model_id}': {key} is a link-local or cloud metadata address; refused")
+    return args
+
+
 def knowledge_embedder(
-    spec: dict[str, Any], secrets: dict[str, str], *, public_only: bool = False
+    spec: dict[str, Any], secrets: dict[str, str], *, public_only: bool = False, guard_metadata: bool = False
 ) -> Callable[[Sequence[str]], Awaitable[list[list[float]]]]:
     """The embedding function of a knowledge base (S24): the built-in offline embedder, or a provider model
-    ("openai:text-embedding-3-small", "ollama:nomic-embed-text", …) through LangChain's `init_embeddings`."""
+    ("openai:text-embedding-3-small", "ollama:nomic-embed-text", …) through LangChain's `init_embeddings`.
+    `public_only`: the hosted edition's public addresses; `guard_metadata`: the server's other editions, any address
+    but a metadata one."""
     model = spec.get("model") or ks.BUILTIN
     if model == ks.BUILTIN:
 
@@ -468,6 +604,8 @@ def knowledge_embedder(
         params.setdefault("check_embedding_ctx_length", False)
     if public_only:
         params = public_only_args(model_id, params, "embedding model")
+    elif guard_metadata:
+        params = no_metadata_args(model_id, params, "embedding model")
     embeddings = init_embeddings(model_id, **params)
 
     async def provider(texts: Sequence[str]) -> list[list[float]]:
@@ -494,6 +632,11 @@ class Resources:
     ):
         self._overrides = overrides or {}
         self._secrets = secrets if secrets is not None else {}
+        # DEV-2: the project's variables as a run in `environment` sees them ({"$var": NAME}), updated in place; and
+        # every secret value of the project (each environment's too), which what shows a conversation masks
+        self.variables: dict[str, str] = {}
+        self.environment: str | None = None
+        self.mask_values: Callable[[], dict[str, str]] | None = None
         self._http_transport = http_transport
         self.workspace = workspace  # project workspace root: scripts./tools./nodes. resolve here
         self.script_runner = script_runner  # sandboxed execution of workspace scripts (M5-T4); None = in-process
@@ -504,6 +647,9 @@ class Resources:
         self.client_context: list[dict[str, str]] = []
         # hosted edition: tools and agents reach public addresses only, whatever allow_private_network says
         self.public_only = False
+        self.reading = False  # only builds a graph to read saved state: a connector that is gone has no tools
+        # set by the server in its other editions: models and MCP servers at any address but a metadata one (M2)
+        self.guard_metadata = False
         # a `SandboxRunner` when local (stdio) app connectors start in the sandbox (`sandbox_mcp`), not on this server
         self.mcp_sandbox: Any = None
         self._cache: OrderedDict[str, Any] = OrderedDict()  # model clients, least recently used first
@@ -519,6 +665,10 @@ class Resources:
         # the server's files (G-5): reads a file field's reference; None = the reference carries its bytes or url
         self.files: filecontent.FileReader | None = None
         self._kb_files: dict[str, tuple[float, ks.Index, Callable[..., Awaitable[list[list[float]]]]]] = {}
+        # flow steps that act (HELP-1a, actions.py): the server's gateway (its connections, claims and audit log);
+        # None = an exported app's (connections from the environment)
+        self.actions: Any = None
+        self.preview_actions = False  # the key-less demo server: steps that act only say what they would send
 
     def _key(self, config: dict[str, Any]) -> str:
         """A cache key for a client built from `config`: its settings and the project's secret values, so a rotated
@@ -529,7 +679,7 @@ class Resources:
     def secrets_fingerprint(self) -> str:
         """Changes whenever a secret value does (the secrets cache updates the dict in place): clients and graphs
         built with the old values are rebuilt."""
-        values = json.dumps(sorted(self._secrets.items()))
+        values = json.dumps([sorted(self._secrets.items()), sorted(self.variables.items())])
         return hashlib.sha256(values.encode()).hexdigest()[:16]
 
     def model(self, name: str, config: dict[str, Any]) -> BaseChatModel:
@@ -543,6 +693,8 @@ class Resources:
         model_id, args = chat_model_args(config["model"], params, self._secrets)
         if self.public_only:  # hosted: a model's own address must be public (S-5)
             args = public_only_args(model_id, args, "model")
+        elif self.guard_metadata:  # the server's other editions: never a metadata address (M2)
+            args = no_metadata_args(model_id, args, "model")
         shared = {k: v for k, v in params.items() if k in BACKUP_KEYS}  # backups use their provider's own key
 
         def backup(model: str) -> BaseChatModel:
@@ -553,9 +705,11 @@ class Resources:
             backup_id, backup_args = chat_model_args(model, own, self._secrets)
             if self.public_only:  # e.g. a local server's default address
                 backup_args = public_only_args(backup_id, backup_args, "backup model")
-            return init_chat_model(backup_id, **backup_args)
+            elif self.guard_metadata:
+                backup_args = no_metadata_args(backup_id, backup_args, "backup model")
+            return init_chat_model(backup_id, **call_timeouts(model, backup_id, backup_args))
 
-        model = tag_model(init_chat_model(model_id, **args), config["model"])
+        model = tag_model(init_chat_model(model_id, **call_timeouts(config["model"], model_id, args)), config["model"])
         model = self._cache[key] = tag_model(self.gateway(config, model, backup), config["model"], name)
         while len(self._cache) > MODEL_CACHE_SIZE:
             self._cache.popitem(last=False)  # edited configs would otherwise keep old clients (and keys) forever
@@ -565,12 +719,17 @@ class Resources:
         self, config: dict[str, Any], model: BaseChatModel, backup: Callable[[str], BaseChatModel]
     ) -> BaseChatModel:
         """The model with its block's backup models and answer cache (S26), or the model itself if it has neither."""
-        backups = [str(b) for b in config.get("fallbacks") or [] if b]
+        backups, built = [str(b) for b in config.get("fallbacks") or [] if b], []
+        for b in list(backups):
+            try:
+                built.append(tag_model(backup(b), b))
+            except MissingKey:  # a backup with no key would only fail later, in an outage: left out (W033 says so)
+                backups.remove(b)
         ttl = config.get("cache_ttl")
         if not backups and not ttl:
             return model
         return GatewayModel(
-            models=[model, *(tag_model(backup(b), b) for b in backups)],
+            models=[model, *built],
             names=[str(config["model"]), *backups],
             settings=_config_key(config),
             cache_ttl=ttl,
@@ -584,6 +743,8 @@ class Resources:
             calls = ReplayQueue(self._replays[name])  # a fresh queue per graph build
             if type_ == "mcp.server":  # never contacts the server
                 found: Any = replay_stubs(name, calls)
+            elif type_ == "connector.app":  # each action's tool answers from the recordings
+                found = [replay_tool(t, name, calls) for t in self._tool(name, config, type_)]
             else:
                 found = replay_tool(as_tool(self._tool(name, config, type_)), name, calls)
         else:
@@ -595,7 +756,8 @@ class Resources:
         if self.dry_run is None or name in self._replays:  # a replay never runs the real tool: keep its recorded output
             return found
         if isinstance(found, list):  # MCP: also the live `destructive_hint`, in case "Browse tools" is stale or unused
-            return [dry_run_tool(t) if t.name in self.dry_run or mcp_tool_info(t)["destructive"] else t for t in found]
+            return [dry_run_tool(t) if t.name in self.dry_run or mcp_tool_info(t)["destructive"]
+                    or (t.metadata or {}).get("ac_effect") == "write" else t for t in found]  # fmt: skip
         return dry_run_tool(found) if name in self.dry_run or getattr(found, "name", None) in self.dry_run else found
 
     def pinned(self) -> Resources:
@@ -637,6 +799,8 @@ class Resources:
             return self._mcp[key]
         if name in self._overrides:
             return self._overrides[name]
+        if type_ == "connector.app":
+            return connector_tools(name=name, config=config, missing_ok=self.reading)
         if type_ == "tool.http":
             if self.public_only:
                 config = {**config, "allow_private_network": False}
@@ -646,16 +810,30 @@ class Resources:
         return safe_import(config["import_path"], self.workspace)
 
     async def search_knowledge(
-        self, name: str, query: str, *, mode: str = "hybrid", top_k: int = 5, min_score: float = 0.0
+        self,
+        name: str,
+        query: str,
+        *,
+        mode: str = "hybrid",
+        top_k: int = 5,
+        min_score: float = 0.0,
+        filter: dict[str, Any] | None = None,
+        rerank: bool = True,
     ) -> list[dict[str, Any]]:
         """Search the knowledge base `name` (S24): the server's own when it injected `knowledge`, else the file
         `knowledge/<name>.jsonl` (in $AGENTCANVAS_KNOWLEDGE_DIR, the workspace, an export's src/ folder or the
-        current directory)."""
+        current directory). `filter` keeps the documents whose metadata matches it; `rerank`: with the knowledge
+        base's reranker, when it has one (the server's knowledge bases only: a file has none)."""
         if self.knowledge is not None:
-            return await self.knowledge(name, query, mode=mode, top_k=top_k, min_score=min_score)
+            extra: dict[str, Any] = {}
+            if filter:
+                extra["filter"] = filter
+            if not rerank:
+                extra["rerank"] = False
+            return await self.knowledge(name, query, mode=mode, top_k=top_k, min_score=min_score, **extra)
         index, embed = self._knowledge_file(name)
         qv = (await embed([query]))[0] if mode != "keyword" and query.strip() else None
-        return ks.search(index, query, mode=mode, top_k=top_k, min_score=min_score, query_vector=qv)
+        return ks.search(index, query, mode=mode, top_k=top_k, min_score=min_score, query_vector=qv, filter=filter)
 
     def _knowledge_file(self, name: str) -> tuple[ks.Index, Callable[..., Awaitable[list[list[float]]]]]:
         if not ks.NAME.match(name):
@@ -670,7 +848,8 @@ class Resources:
         cached = self._kb_files.get(name)
         if cached is None or cached[0] != mtime:
             header, chunks = ks.load_jsonl(path.read_text(encoding="utf-8"))
-            embed = knowledge_embedder(header.get("embedding") or {}, self._secrets, public_only=self.public_only)
+            embed = knowledge_embedder(header.get("embedding") or {}, self._secrets, public_only=self.public_only,
+                                       guard_metadata=self.guard_metadata)  # fmt: skip
             cached = self._kb_files[name] = (mtime, ks.Index(chunks), embed)
         return cached[1], cached[2]
 
@@ -726,11 +905,12 @@ class Resources:
                 tools = await sandboxed_mcp_tools(name, config, self)
             else:
                 if target is None:
-                    target = mcp_target(config, self._resolve, public_only=self.public_only)
+                    target = mcp_target(config, self._resolve, public_only=self.public_only,
+                                        guard_metadata=self.guard_metadata)  # fmt: skip
                     if not local and MCP_CLIENT_FACTORY is None:  # tests set one
                         parts = urlsplit(config["url"])  # never the cloud metadata address; hosted: public ones only
                         port = parts.port or (443 if parts.scheme == "https" else 80)
-                        await _reachable_address(parts.hostname or "", port, private_ok=not self.public_only)
+                        await _reachable_addresses(parts.hostname or "", port, private_ok=not self.public_only)
                 tools = await mcp_tools(target)
             wanted = config.get("tool_filter") or []
             tools = [t for t in tools if not wanted or t.name in wanted]
@@ -758,16 +938,25 @@ class Resources:
         return self._http_transport
 
     def resolve(self, value: Any) -> Any:
-        """A config value with `{"$secret": name}` replaced by the project's secret."""
+        """A config value with `{"$secret": name}` replaced by the project's secret, and `{"$var": name}` by its
+        variable (DEV-2), as the run's environment has them."""
         return self._resolve(value)
 
     def _resolve(self, value: Any) -> Any:
         if isinstance(value, dict) and "$secret" in value:
             key = value["$secret"]
             if key not in self._secrets:
-                raise KeyError(f"secret '{key}' is not set for this project")
+                raise KeyError(f"secret '{key}' is not set for this project{self._where()}")
             return self._secrets[key]
+        if isinstance(value, dict) and isinstance(value.get("$var"), str) and len(value) == 1:
+            key = value["$var"]
+            if key not in self.variables:
+                raise KeyError(f"variable '{key}' is not set for this project{self._where()}")
+            return self.variables[key]
         return value
+
+    def _where(self) -> str:
+        return f" in {self.environment}" if self.environment else ""
 
 
 # ------------------------------------------------------------ dry run (FR-X-02) ----
@@ -815,17 +1004,20 @@ def is_tool_recording(r: Any) -> bool:
     return isinstance(r, dict) and "tool" in r and ("output" in r or "error" in r) and "content" not in r
 
 
+ANY_TOOL = "*"  # a recording any tool of the resource may take (a red-team attack's planted result, AIQ-05)
+
+
 class ReplayQueue:
     """A tool resource's recorded calls. A call takes the first unused recording of that tool with the same
-    arguments, else the next unused one of that tool, else reuses one with the same arguments (a resumed run
-    rebuilds its graph); with none left it is a tool error, never a real call."""
+    arguments, else the next unused one of that tool (or one recorded for `ANY_TOOL`), else reuses one with the same
+    arguments (a resumed run rebuilds its graph); with none left it is a tool error, never a real call."""
 
     def __init__(self, recordings: list[dict[str, Any]]):
         self.recordings = list(recordings)
         self.used = [False] * len(self.recordings)
 
     def take(self, tool: str, args: dict[str, Any]) -> Any:
-        same = [i for i, r in enumerate(self.recordings) if r.get("tool") == tool]
+        same = [i for i, r in enumerate(self.recordings) if r.get("tool") in (tool, ANY_TOOL)]
         exact = [i for i in same if self.recordings[i].get("args") == args]
         pick = next((i for i in exact + same if not self.used[i]), exact[0] if exact else None)
         if pick is None:
@@ -837,7 +1029,7 @@ class ReplayQueue:
         return r.get("output")
 
     def tools(self) -> list[str]:
-        return list(dict.fromkeys(str(r.get("tool")) for r in self.recordings))
+        return list(dict.fromkeys(str(r.get("tool")) for r in self.recordings if r.get("tool") != ANY_TOOL))
 
 
 def replay_tool(t: Any, resource: str, calls: ReplayQueue) -> Any:
@@ -884,10 +1076,14 @@ RUN_HEADERS: Callable[[], dict[str, str]] | None = None
 MCP_CLIENT_FACTORY: Callable[..., Any] | None = None
 
 
-def mcp_target(config: dict[str, Any], resolve: Callable[[Any], Any] = lambda v: v, public_only: bool = False) -> Any:
+def mcp_target(
+    config: dict[str, Any], resolve: Callable[[Any], Any] = lambda v: v, public_only: bool = False,
+    guard_metadata: bool = False,
+) -> Any:  # fmt: skip
     """FastMCP transport for an `mcp.server` resource. Strings are never passed through: a string naming a file
     would launch it (langchain.mcp rejects that too); stdio is explicit and admin-gated (E042). `public_only`
-    (the hosted edition): connections go to public addresses only, checked as they are made (S-5)."""
+    (the hosted edition): connections go to public addresses only, checked as they are made (S-5);
+    `guard_metadata` (the server's other editions): to any address but a link-local or metadata one (M2)."""
     from fastmcp.client.transports import StdioTransport, StreamableHttpTransport
 
     if config.get("transport", "http") == "stdio":
@@ -904,6 +1100,10 @@ def mcp_target(config: dict[str, Any], resolve: Callable[[Any], Any] = lambda v:
         from agentcanvas.adapters.langchain.pinned import public_mcp_client_factory
 
         factory = public_mcp_client_factory
+    elif guard_metadata and factory is None:
+        from agentcanvas.adapters.langchain.pinned import no_metadata_mcp_client_factory
+
+        factory = no_metadata_mcp_client_factory
     if RUN_HEADERS is not None:
         factory = _naming_the_run(factory)
     return StreamableHttpTransport(config["url"], headers=headers or None, auth=auth, httpx_client_factory=factory)
@@ -953,7 +1153,9 @@ async def sandboxed_mcp_tools(name: str, config: dict[str, Any], resources: Reso
         return MCPAdapter(sandbox.mcp_transport(name, command, args, env)).client
 
     # a sandbox serves one project's connector as configured (its secrets included), never another's
-    connector = hashlib.sha256(f"{sandbox.workspace}:{name}:{resources._key(config)}".encode()).hexdigest()[:24]
+    # (nor one whose mounted files are gone: a version's folder that was cleaned up and built again is another folder)
+    mounted = f"{sandbox.workspace}:{_inode(sandbox.workspace)}"
+    connector = hashlib.sha256(f"{mounted}:{name}:{resources._key(config)}".encode()).hexdigest()[:24]
     scope = "thread" if config.get("session") == "thread" else "run"
     async with SESSIONS.once(open_client) as client:
         listed = await client.list_tools()
@@ -971,6 +1173,13 @@ async def sandboxed_mcp_tools(name: str, config: dict[str, Any], resources: Reso
         return template.model_copy(update={"coroutine": call})
 
     return [routed(tpl, t) for tpl, t in zip(templates, listed, strict=True)]
+
+
+def _inode(folder: Any) -> int:
+    try:
+        return os.stat(folder).st_ino
+    except (OSError, TypeError):
+        return 0
 
 
 def _connector_scope(scope: str, connector: str) -> tuple[str, str, str] | None:
@@ -1096,31 +1305,100 @@ async def _resolve(host: str, port: int) -> list[str]:
     return [str(info[4][0]) for info in infos]
 
 
-async def _public_address(host: str, port: int) -> str:
-    """One address `host` resolves to, refusing hosts that resolve to a private, loopback, link-local (cloud
-    metadata, 169.254.169.254), reserved or multicast address (S7). The caller connects to this very address, so
-    a second DNS answer cannot point the request elsewhere (rebinding)."""
+async def _public_addresses(host: str, port: int) -> list[str]:
+    """The addresses `host` resolves to, refusing hosts that resolve to a private, loopback, link-local (cloud
+    metadata, 169.254.169.254), reserved or multicast address (S7)."""
     from agentcanvas.security.addresses import is_public
 
     addresses = await _resolve(host, port)
     for a in addresses:
         if not is_public(a):  # NAT64 and other IPv6 forms of a private IPv4 address too (RT-15)
             raise ToolException(f"'{host}' resolves to a private or internal address ({a}); refused")
-    return addresses[0]
+    return addresses
 
 
-async def _reachable_address(host: str, port: int, private_ok: bool) -> str:
-    """`_public_address`, or with `private_ok` (a step that may reach the company's network) any address but a
+async def _reachable_addresses(host: str, port: int, private_ok: bool) -> list[str]:
+    """`_public_addresses`, or with `private_ok` (a step that may reach the company's network) any address but a
     link-local or cloud metadata one: from the server that one hands out the node's cloud credentials."""
     if not private_ok:
-        return await _public_address(host, port)
+        return await _public_addresses(host, port)
     from agentcanvas.security.addresses import is_metadata
 
     addresses = await _resolve(host, port)
     for a in addresses:
         if is_metadata(a):
             raise ToolException(f"'{host}' resolves to a link-local or cloud metadata address ({a}); refused")
-    return addresses[0]
+    return addresses
+
+
+async def _connect_address(host: str, port: int, private_ok: bool) -> str:
+    """The address to connect to: one of `_reachable_addresses` that answers. The caller connects to this very
+    address, so a second DNS answer cannot point the request elsewhere (rebinding)."""
+    from agentcanvas.security.addresses import answering
+
+    return await answering(await _reachable_addresses(host, port, private_ok), port)
+
+
+@dataclass
+class HttpAnswer:
+    """What `http_request` got back: the status, the headers and the body (at most `max_bytes` of it)."""
+
+    status_code: int
+    headers: dict[str, str]
+    body: bytes
+    encoding: str | None
+
+    def text(self, limit: int | None = None) -> str:
+        text = self.body.decode(self.encoding or "utf-8", errors="replace")
+        return text if limit is None else text[:limit]
+
+
+async def http_request(
+    method: str,
+    url: str,
+    *,
+    allowed: Sequence[str],
+    who: str,
+    headers: dict[str, str] | None = None,
+    params: Any = None,
+    json_body: Any = None,
+    content: bytes | None = None,
+    private_ok: bool = False,
+    timeout: float = 20,
+    max_bytes: int = 80_000,
+    transport: Any = None,
+) -> HttpAnswer:
+    """One HTTP request from a flow (the Web API tool, the HTTP request step): only to hosts in `allowed` (and their
+    subdomains), over http(s), to the address checked the moment it is made (a public one, or with `private_ok` any
+    but a link-local or cloud metadata one), redirects not followed, at most `max_bytes` of the answer read.
+    A refused host raises `ToolException` naming `who`; an HTTP error status does not raise (the caller decides)."""
+    import httpx
+
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.hostname or not _host_allowed(parts.hostname, allowed):
+        raise ToolException(f"'{parts.hostname or url}' is not an allowed domain for {who}")
+    headers = dict(headers or {})
+    extensions: dict[str, Any] = {}
+    if transport is None:  # tests inject a transport
+        port = parts.port or (443 if parts.scheme == "https" else 80)
+        ip = await _connect_address(parts.hostname, port, private_ok)
+        headers.setdefault("Host", parts.netloc.rsplit("@", 1)[-1])
+        extensions["sni_hostname"] = parts.hostname  # TLS still checks the certificate of the name
+        url = parts._replace(netloc=f"[{ip}]:{port}" if ":" in ip else f"{ip}:{port}").geturl()
+    async with httpx.AsyncClient(timeout=timeout, transport=transport) as client:
+        request = client.build_request(
+            method, url, headers=headers, params=params, json=json_body, content=content, extensions=extensions or None
+        )  # redirects are not followed: a redirect cannot leave the allowed domains
+        r = await client.send(request, stream=True)
+        try:  # only what may be used is read: a huge answer never sits in memory whole (RT-8)
+            body = bytearray()
+            async for chunk in r.aiter_bytes():
+                body += chunk
+                if len(body) >= max_bytes:
+                    break
+        finally:
+            await r.aclose()
+    return HttpAnswer(r.status_code, {k.lower(): v for k, v in r.headers.items()}, bytes(body[:max_bytes]), r.encoding)
 
 
 def http_tool(
@@ -1128,8 +1406,6 @@ def http_tool(
 ) -> StructuredTool:
     """An HTTP request as a tool (M3-T6). Only hosts in `allowed_domains` (and their subdomains) are reachable;
     a refused host or an HTTP error comes back to the model as a tool error, not an exception."""
-    import httpx
-
     method = config.get("method", "GET").upper()
     send = config.get("send_args", "auto")
     if send == "auto":
@@ -1139,38 +1415,15 @@ def http_tool(
 
     async def call(**args: Any) -> str:
         url = render_template(config["url"], {}, args=args)
-        parts = urlsplit(url)
-        if parts.scheme not in ("http", "https") or not parts.hostname or not _host_allowed(parts.hostname, allowed):
-            raise ToolException(f"'{parts.hostname or url}' is not an allowed domain for {name}")
         headers = {k: str(resolve(v)) for k, v in (config.get("headers") or {}).items()}
-        extensions: dict[str, Any] = {}
-        if transport is None:  # tests inject a transport
-            port = parts.port or (443 if parts.scheme == "https" else 80)
-            ip = await _reachable_address(parts.hostname, port, bool(config.get("allow_private_network")))
-            headers.setdefault("Host", parts.netloc.rsplit("@", 1)[-1])
-            extensions["sni_hostname"] = parts.hostname  # TLS still checks the certificate of the name
-            url = parts._replace(netloc=f"[{ip}]:{port}" if ":" in ip else f"{ip}:{port}").geturl()
-        async with httpx.AsyncClient(timeout=config.get("timeout", 20), transport=transport) as client:
-            request = client.build_request(
-                method,
-                url,
-                headers=headers,
-                params=args if send == "query" else None,
-                json=args if send == "json" else None,
-                extensions=extensions or None,
-            )  # redirects are not followed: a redirect cannot leave the allowed domains
-            r = await client.send(request, stream=True)
-            try:  # only what the model may see is read: a huge answer never sits in memory whole (RT-8)
-                body = bytearray()
-                async for chunk in r.aiter_bytes():
-                    body += chunk
-                    if len(body) >= limit * 4:  # a character is at most 4 bytes
-                        break
-            finally:
-                await r.aclose()
-        text = bytes(body).decode(r.encoding or "utf-8", errors="replace")[:limit]
-        if r.status_code >= 400:
-            raise ToolException(f"HTTP {r.status_code} from {parts.hostname}: {text[:500]}")
+        answer = await http_request(
+            method, url, allowed=allowed, who=name, headers=headers, params=args if send == "query" else None,
+            json_body=args if send == "json" else None, private_ok=bool(config.get("allow_private_network")),
+            timeout=config.get("timeout", 20), max_bytes=limit * 4, transport=transport,
+        )  # fmt: skip
+        text = answer.text(limit)  # a character is at most 4 bytes
+        if answer.status_code >= 400:
+            raise ToolException(f"HTTP {answer.status_code} from {urlsplit(url).hostname}: {text[:500]}")
         return text
 
     return StructuredTool(
@@ -1180,6 +1433,107 @@ def http_tool(
         coroutine=call,
         handle_tool_error=True,
     )
+
+
+# ---------------------------------------------------- tools: business connectors ----
+# (the connector framework lives on the server: imported when a block is built, never by an exported project, whose
+# export turns these blocks into web API tools first)
+def connector_tools(*, name: str, config: dict[str, Any], missing_ok: bool = False) -> list[BaseTool]:
+    """A `connector.app` block's actions as tools, one per action (`<block>_<action>`). A failure (no connection,
+    the app refused) comes back to the model as a tool error, as for web API tools. `missing_ok`: no tools, not an
+    error, when the connector does not resolve (a graph that only reads a conversation's state)."""
+    from agentcanvas.connectors import blocks, own
+
+    manifest = blocks.manifest_of(config.get("connector"))
+    if manifest is None:
+        if missing_ok:
+            return []
+        raise RuntimeError(f"'{name}': {own.why_not(config.get('connector'))}")
+
+    def make(spec: Any) -> BaseTool:
+        async def call(**args: Any) -> str:
+            try:
+                which = [spec.connection] if spec.connection else []
+                result = await blocks.run_action(spec.connector, spec.action, args, spec.identity, *which)
+            except ToolException:
+                raise
+            except Exception as exc:
+                raise ToolException(f"{manifest.title} ({spec.action}): {exc}") from exc
+            return blocks.result_text(result)
+
+        return StructuredTool(
+            name=spec.name, description=spec.description, args_schema=spec.schema, coroutine=call,
+            handle_tool_error=True, metadata={"ac_connector": spec.connector, "ac_effect": spec.effect},
+        )  # fmt: skip
+
+    return [make(s) for s in blocks.tool_specs(name, config, manifest)]
+
+
+def connector_action_node(
+    *, node_id: str, name: str, connector: str, action: str, arguments: dict[str, str] | None = None,
+    identity: str = "starter", output: str | None = None, approve: bool = False, resources: Any = None,
+    connection: str | None = None, check: Callable[[Any], Awaitable[Any]] | None = None,
+) -> Callable:  # fmt: skip
+    """One action of a business app as a step: its fields rendered from the state, an optional approval card first,
+    and the app's answer (an object) saved in `output`. An action that changes something goes through the flow-action
+    provider `connector` (actions.py): a test run previews it ({ok, status: "preview", summary, fields}), a retried run
+    does not repeat it ({ok, status: "duplicate", summary}), and it counts, stops and is audited like Send email.
+    `check`: what a read answered as the flow may read it (the server's organisation guards; a write's answer passes
+    them in its provider)."""
+    from agentcanvas.adapters.langchain import actions as acts
+    from agentcanvas.connectors import blocks, own
+
+    manifest = blocks.manifest_of(connector)
+    missing = own.why_not(connector) if manifest is None else ""
+    act = manifest.action(action) if manifest else None
+    templates = {k: v for k, v in (arguments or {}).items() if isinstance(v, str)}
+
+    async def run(state: Any) -> dict:
+        if manifest is None:
+            raise RuntimeError(f"'{name}': {missing}")
+        if act is None:
+            raise RuntimeError(f"'{name}': this server has no business app action '{connector}.{action}'")
+        args = blocks.coerce(act.input_schema, {k: render_template(v, state) for k, v in templates.items()})
+        dry = getattr(resources, "dry_run", None) is not None
+        if approve and not dry:  # a dry run asks nobody (it records what the step would do)
+            card = {"app": manifest.title, "action": act.title, "effect": act.effect, "fields": args}
+            decision = interrupt({"kind": "approval", "canvas_node_id": node_id, "value": card})
+            if isinstance(decision, dict):
+                decision = decision.get("approved")
+            if not (decision.strip().lower() in YES_WORDS if isinstance(decision, str) else bool(decision)):
+                return {}  # rejected: the step is skipped
+        result: Any
+        if act.effect == "write":
+            ctx = acts.context(node_id, name, resources)
+            step = {"connector": connector, "action": action, "args": args, "identity": identity,
+                    "connection": connection}  # fmt: skip
+            try:
+                done = await acts.perform(blocks.ConnectorAction.kind, step, state, ctx)
+            except acts.ActionRefused:
+                raise
+            except acts.ActionError as exc:
+                raise RuntimeError(f"'{name}': {manifest.title} ({act.title}) failed: {exc}") from exc
+            # sent: the app's answer, as before; a preview or a send not repeated: what happened instead
+            result = done["result"] if done.get("status") == "sent" else done
+        else:
+            try:
+                which = [connection] if connection else []
+                result = await blocks.run_action(connector, action, args, identity, *which)
+            except Exception as exc:
+                raise RuntimeError(f"'{name}': {manifest.title} ({act.title}) failed: {exc}") from exc
+            if check is not None:
+                result = await check(result)
+        if not output:
+            return {}
+        if output == "messages":
+            from langchain_core.messages import AIMessage
+
+            text = result.get("summary") if isinstance(result, dict) and "status" in result and "ok" in result else None
+            return {"messages": [AIMessage(content=text or blocks.result_text(result), name=name)]}
+        return {output: result}
+
+    run.__name__ = name
+    return run
 
 
 # ------------------------------------------------------------- middleware ----
@@ -1507,10 +1861,19 @@ def deep_agent_node(
     approve_tools: Sequence[str] | None = None,
     permissions: Sequence[dict[str, Any]] | None = None,
     response_format: dict[str, Any] | None = None,
+    tool_guard: AgentMiddleware | None = None,
 ):
-    """A Deep Agent (create_deep_agent) as a subgraph node; reads/writes the parent's `messages`."""
+    """A Deep Agent (create_deep_agent) as a subgraph node; reads/writes the parent's `messages`. `tool_guard`
+    (`tool_guard_middleware`) sees what tools give it and each of its subagents, the general one it makes itself too."""
     from deepagents import FilesystemPermission, create_deep_agent
 
+    if tool_guard is not None:
+        from deepagents.middleware.subagents import GENERAL_PURPOSE_SUBAGENT as GENERAL
+
+        middleware = [tool_guard, *middleware]
+        if not any(s.get("name") == GENERAL["name"] for s in subagents):  # as create_deep_agent adds it, guarded
+            subagents = [GENERAL, *subagents]
+        subagents = [{**s, "middleware": [tool_guard, *s.get("middleware", [])]} for s in subagents]
     stack = [TodoListMiddleware(), *middleware] if planning else list(middleware)
     return create_deep_agent(
         model=model,
@@ -1584,6 +1947,34 @@ def files_middleware(names: Sequence[str], read_file: filecontent.FileReader | N
             )
 
     return Files()
+
+
+def tool_guard_middleware(check: Callable[[Any], Awaitable[tuple[Any, str | None]]]) -> AgentMiddleware:
+    """What a tool or app connector gives an agent passes `check` first (the server's organisation guards for tool
+    results, AIQ-02b): it answers (content, None) with what it found hidden, or (content, guard name) to withhold the
+    answer, and the agent is told the answer was withheld instead. It goes first in an agent's middleware, so it sees
+    the answer last, as the agent will read it: also one another middleware wrote (the caller's application's tools)."""
+    from langchain_core.messages import ToolMessage
+
+    async def checked(message: Any) -> Any:
+        if not isinstance(message, ToolMessage):
+            return message
+        content, blocked = await check(message.content)
+        if blocked:
+            withheld = f"[withheld: this tool's answer broke your organisation's safety rule '{blocked}']"
+            return message.model_copy(update={"content": withheld, "status": "error"})
+        return message.model_copy(update={"content": content}) if content is not message.content else message
+
+    class ToolResults(AgentMiddleware):
+        async def awrap_tool_call(self, request: Any, handler: Any) -> Any:
+            result = await handler(request)
+            update = getattr(result, "update", None) if isinstance(result, Command) else None
+            if isinstance(update, dict) and isinstance(update.get("messages"), list):  # e.g. a subagent's answer
+                messages = [await checked(m) for m in update["messages"]]
+                return replaced(result, update={**update, "messages": messages})
+            return await checked(result)
+
+    return ToolResults()
 
 
 def client_tools_middleware(tools: Sequence[dict[str, Any]], context: Sequence[dict[str, str]]) -> AgentMiddleware:
@@ -1808,6 +2199,13 @@ def map_fn(
     return fan_out
 
 
+def action_node(*, node_id: str, name: str, type_: str, config: dict[str, Any], resources: Any = None) -> Callable:
+    """A flow step that acts: call a web API, send an e-mail (HELP-1a, `actions.py`)."""
+    from agentcanvas.adapters.langchain.actions import action_node as build
+
+    return build(node_id=node_id, name=name, type_=type_, config=config, resources=resources)
+
+
 def set_node(*, values: dict[str, str]) -> Callable:
     """Write templated values into channels, e.g. {"greeting": "Hi {{ state.name }}"}."""
 
@@ -1828,14 +2226,28 @@ def knowledge_search_node(
     min_score: float = 0.0,
     sources_output: str | None = None,
     resources: Resources | None = None,
+    filter: dict[str, Any] | None = None,
+    rerank: bool = True,
 ) -> Callable:
     """Search knowledge (S24): the passages of a knowledge base that best match the rendered query, each with
-    its title, page and a `cite` number, saved in `output`; `sources_output` gets the citation list."""
+    its title, page and a `cite` number, saved in `output`; `sources_output` gets the citation list. `filter`
+    ({field: value or [values]}, text values Jinja templates) keeps the documents whose metadata matches; `rerank`
+    uses the knowledge base's reranker, when it has one (AIQ-07)."""
+
+    def rendered(state: Any) -> dict[str, Any] | None:
+        if not filter:
+            return None
+
+        def one(v: Any) -> Any:
+            return render_template(v, state).strip() if isinstance(v, str) else v
+
+        out = {k: [one(x) for x in v] if isinstance(v, list) else one(v) for k, v in filter.items()}
+        return {k: v for k, v in out.items() if v not in ("", [])} or None  # an empty value: that field unfiltered
 
     async def run(state: Any) -> dict:
         q = render_template(query, state).strip()
         found = await (resources or Resources()).search_knowledge(
-            knowledge_base, q, mode=mode, top_k=top_k, min_score=min_score
+            knowledge_base, q, mode=mode, top_k=top_k, min_score=min_score, filter=rendered(state), rerank=rerank
         ) if q else []  # fmt: skip
         out: dict[str, Any] = {output: found}
         if sources_output:
@@ -1875,9 +2287,29 @@ def guard_text(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, default=str)
 
 
+def emit_guard(value: dict[str, Any]) -> None:
+    """Note a safety decision in the run's events (`ac.guard`: which check, what it decided, what kinds it found;
+    never the text), for the guard counts and the Safety page."""
+    try:
+        get_stream_writer()({"ac_guard": value})
+    except Exception:  # noqa: BLE001 - outside a graph run there is no stream to note it in
+        pass
+
+
 def _guard_outputs(
-    verdict: guard.Verdict, *, name: str, what: str, on_fail: str, flag_output: str | None, report_output: str | None
+    verdict: guard.Verdict,
+    *,
+    name: str,
+    what: str,
+    on_fail: str,
+    flag_output: str | None,
+    report_output: str | None,
+    provider: str = "",
 ) -> dict[str, Any]:
+    outcome = "pass" if not verdict.flagged else {"stop": "blocked", "redact": "redacted"}.get(on_fail, "flagged")
+    categories = verdict.details.get("flagged_categories") or sorted(verdict.details.get("found") or {})
+    emit_guard({"source": "block", "node": name, "provider": provider or what, "outcome": outcome,
+                "categories": list(getattr(verdict, "categories", None) or categories)})  # fmt: skip
     if verdict.flagged and on_fail == "stop":
         raise guard.GuardrailError(guard.stop_message(name, what, verdict))
     out: dict[str, Any] = {}
@@ -1937,6 +2369,7 @@ def pii_guard_node(
             verdict,
             name=name,
             what="personal data",
+            provider="pii",
             on_fail=on_fail,
             flag_output=flag_output,
             report_output=report_output,
@@ -1976,6 +2409,7 @@ def injection_guard_node(
             verdict,
             name=name,
             what="possible prompt injection",
+            provider="injection",
             on_fail=on_fail,
             flag_output=flag_output,
             report_output=report_output,
@@ -2015,6 +2449,7 @@ def moderation_guard_node(
             verdict,
             name=name,
             what="harmful content",
+            provider="moderation",
             on_fail=on_fail,
             flag_output=flag_output,
             report_output=report_output,
@@ -2056,6 +2491,7 @@ def schema_guard_node(
             verdict,
             name=name,
             what="output format",
+            provider="schema",
             on_fail=on_fail,
             flag_output=flag_output,
             report_output=report_output,
@@ -2067,15 +2503,135 @@ def schema_guard_node(
     return run
 
 
-def script_node(*, import_path: str, resources: Resources | None = None) -> Callable:
+def external_guard_node(
+    *,
+    name: str,
+    input: str,
+    connection: str,
+    stage: str = "input",
+    on_fail: str = "stop",
+    fail_open: bool = False,
+    output: str | None = None,
+    flag_output: str | None = None,
+    report_output: str | None = None,
+    resources: Any = None,
+) -> Callable:
+    """Check a field with an outside service (`guards/`: Presidio, Amazon Bedrock Guardrails, Azure AI Content
+    Safety or a webhook), through the guard connection `connection`: the server's (Settings > Organisation >
+    Safety), or in an exported app `AGENTCANVAS_GUARD_<NAME>`. `on_fail`: stop the run, flag it, or redact (hide
+    what the service found, in place or into `output`; a service that cannot hide text stops the run). A service
+    that cannot answer stops the run unless `fail_open`."""
+    from agentcanvas import guards
+
+    async def find() -> guards.GuardConnection | None:
+        gateway = getattr(resources, "guards", None)
+        if gateway is not None and hasattr(gateway, "connection"):
+            return await gateway.connection(connection)
+        return guards.connection_from_env(connection)
+
+    async def run(state: Any) -> dict:
+        value = state.get(input)
+        message = _last_turn(value) if _is_messages(value) else None
+        text = guard_text(value)
+        conn = await find()
+        gateway = getattr(resources, "guards", None)
+        public_only = bool(getattr(gateway, "public_only", False) or getattr(resources, "public_only", False))
+        transport = getattr(gateway, "transport", None) or getattr(resources, "http_transport", None)
+        try:
+            if conn is None:
+                raise guards.GuardUnavailable(f"there is no guard connection '{connection}'")
+            made: Any = guards.provider(conn.provider, None, conn, public_only=public_only, transport=transport)
+        except guards.GuardUnavailable as exc:
+            made = exc
+        action = {"stop": "block", "redact": "redact"}.get(on_fail, "flag")
+        timeout = float((conn.config if conn else {}).get("timeout_s") or guards.DEFAULT_TIMEOUT_S)
+        d = await guards.decide(made, text, stage, action=action, fail_open=fail_open, timeout_s=timeout)
+        emit_guard({"source": "block", "node": name, "provider": conn.provider if conn else "external",
+                    "outcome": d.outcome, "categories": d.categories, "latency_ms": d.latency_ms})  # fmt: skip
+        report = d.verdict.report() if d.verdict else {"flagged": False, "reasons": d.reasons, "error": d.error}
+        if d.blocked:
+            why = "; ".join(d.reasons) or "the check failed"
+            raise guard.GuardrailError(f"Safety check '{name}' stopped the run: {why}")
+        out: dict[str, Any] = {}
+        if flag_output:
+            out[flag_output] = bool(d.verdict and d.verdict.flagged)
+        if report_output:
+            out[report_output] = report
+        if d.outcome == "redacted":
+            if output and output != input:
+                out[output] = d.text
+            elif message is not None:
+                out[input] = [message.model_copy(update={"content": d.text})]  # same id: add_messages replaces it
+            else:
+                out[input] = d.text
+        elif output and output != input:
+            out[output] = text
+        return out
+
+    return run
+
+
+def script_node(*, import_path: str, resources: Resources | None = None, language: str = "python") -> Callable:
     """User code from the Workspace: 'package.module:function', signature (state) -> dict (sync or async).
 
     With a sandbox configured (M5-T4) each call runs in an isolated process instead of in this one, whatever
     workspace folder the function lives in (a `tools.` or `nodes.` path used to run in-process).
+
+    `language="javascript"`: the function is exported by `<module>.mjs` and runs under Node.js, in the sandbox on
+    AgentCanvas (the server refuses it without one) and, in an exported project, in a Node.js process of its own
+    (`node_script`).
     """
+    if language == "javascript":
+        if resources is not None and resources.script_runner is not None:
+            return resources.script_runner(import_path, None, "javascript")
+        return node_script(import_path, resources.workspace if resources else None)
     if resources is not None and resources.script_runner is not None:
         return resources.script_runner(import_path)
     return ensure_async(safe_import(import_path, resources.workspace if resources else None))
+
+
+NODE_CHILD = Path(__file__).resolve().parents[2] / "sandbox" / "child.mjs"
+
+
+def _js_root(import_path: str, workspace: Path | None) -> Path:
+    """The folder `scripts/...mjs` is found under: the workspace, else the first on the import path (an export's
+    src/), else the working directory."""
+    import sys
+
+    rel = Path(*import_path.partition(":")[0].split(".")).with_suffix(".mjs")
+    for base in [*([workspace] if workspace else []), *(Path(p) for p in sys.path if p), Path.cwd()]:
+        if (base / rel).is_file():
+            return base
+    raise RuntimeError(f"{import_path}: {rel.as_posix()} not found")
+
+
+def node_script(import_path: str, workspace: Path | None = None) -> Callable:
+    """A JavaScript code step in an exported project: each call starts Node.js (NODE, else `node` on the PATH) on
+    the step's function with the run's data, as the sandbox does, and returns its update. AgentCanvas itself never
+    calls this: there JavaScript runs only in the sandbox."""
+    import shutil
+
+    async def run(state: Any) -> dict:
+        node = os.environ.get("NODE") or shutil.which("node")
+        if not node:
+            raise RuntimeError(f"{import_path}: a JavaScript code step needs Node.js 22 or later (set NODE)")
+        proc = await asyncio.create_subprocess_exec(
+            node, str(NODE_CHILD), import_path, cwd=str(_js_root(import_path, workspace)),
+            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        )  # fmt: skip
+        payload = json.dumps({"state": dict(state), "config": None}, default=str).encode()
+        out, err = await proc.communicate(payload)
+        lines = [ln for ln in out.decode(errors="replace").splitlines() if ln.strip()]
+        try:
+            result = json.loads(lines[-1])
+        except (IndexError, ValueError):
+            raise RuntimeError(f"{import_path} crashed (exit {proc.returncode}): {err.decode()[-500:]}") from None
+        if not result.get("ok"):
+            raise RuntimeError(f"{import_path} failed: {result.get('error')}")
+        return result.get("update") or {}
+
+    run.__name__ = import_path.rpartition(":")[2] or "script"
+    return run
 
 
 def subgraph_node(*, graph: Any, inputs: Sequence[str], outputs: Sequence[str], append: Sequence[str] = ()) -> Callable:

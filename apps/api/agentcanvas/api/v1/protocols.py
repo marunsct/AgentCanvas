@@ -34,7 +34,9 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.api.audit import note, payload_hash
+from agentcanvas.api.conventions import RATE_LIMITED
 from agentcanvas.api.deps import get_session, get_settings_dep
+from agentcanvas.api.public import READS, admit
 from agentcanvas.api.urls import api_base, api_url
 from agentcanvas.api.v1 import mcp_input
 from agentcanvas.api.v1.deployments import (
@@ -53,7 +55,9 @@ from agentcanvas.api.v1.deployments import (
     signed_in,
 )
 from agentcanvas.api.v1.runs import stop_run
+from agentcanvas.db import held
 from agentcanvas.db.models import Deployment, InterruptTask, Run, Thread, WorkflowVersion
+from agentcanvas.db.repositories import ScopeRepo
 from agentcanvas.errors import (
     Conflict,
     DomainError,
@@ -68,7 +72,7 @@ from agentcanvas.ir.models import Workflow
 from agentcanvas.runtime import nesting
 from agentcanvas.runtime.runner import RunHandle
 from agentcanvas.runtime.types import ResumeSpec
-from agentcanvas.services import approvers, deployment_oauth
+from agentcanvas.services import approvers, deployment_oauth, enduser_limits
 from agentcanvas.services.disclosure import AI_HEADER
 from agentcanvas.services.run_results import ResultRepo
 from agentcanvas.settings import Settings
@@ -260,7 +264,8 @@ async def _resume_run(
     labels: dict[str, str] | None = None,
 ) -> RunHandle:
     """Answer a pause of the deployment's conversation: the run that goes on (no connection held while it works)."""
-    await own_thread(session, dep, thread_id, bound_end_user(request, dep))
+    thread = await own_thread(session, dep, thread_id, bound_end_user(request, dep))
+    await enduser_limits.check(request, session, dep, thread.end_user)  # AIQ-09
     iid = await approvers.check_pending(session, thread_id, iid, approvers.CALLER)
     wf, version_id = await _continue_on(session, dep, wf, thread_id)
     h = await request.app.state.runner.start(
@@ -413,6 +418,7 @@ async def _answer_call(
 
 async def _settles(h: RunHandle) -> bool:
     """Whether the run ends within `TASK_AFTER_S` without waiting in the run queue."""
+    await held.release("waiting for a run")
     loop = asyncio.get_running_loop()
     deadline = loop.time() + TASK_AFTER_S
     while not h.done.is_set():
@@ -500,14 +506,18 @@ async def _answer_asked(
             raise RpcError(-32602, "the paused run is gone (its conversation was deleted)")
         return _call_result(request, dep, wf, api_result(found), tool, args, caller)
     interrupt = {"id": row.id, "kind": row.kind, "payload": row.payload}
+    # what the caller may read again is what the run told it: the Inbox's own copy did not pass the output guards
+    told = await session.scalar(select(Run.interrupts).where(Run.id == row.run_id)) or []
+    asked = next((i for i in told if isinstance(i, dict) and i.get("id") == row.id), None)
+    shown = {**interrupt, "payload": asked.get("payload")} if asked is not None else interrupt
     responses = params.get("inputResponses")
     response = responses.get(row.id) if isinstance(responses, dict) else None
     outcome, value = mcp_input.answer(interrupt, response, lambda ok, why: answer_value(interrupt, ok, why, None))
     if outcome == "ask_again":
-        return _input_required(request, dep, wf, state.thread_id, interrupt, tool, args)
+        return _input_required(request, dep, wf, state.thread_id, shown, tool, args)
     if outcome in ("declined", "dismissed"):
         what = "declined to answer" if outcome == "declined" else "closed the question without answering"
-        paused = ApiResult(run_id=row.run_id, thread_id=state.thread_id, status="interrupted", interrupts=[interrupt])
+        paused = ApiResult(run_id=row.run_id, thread_id=state.thread_id, status="interrupted", interrupts=[shown])
         return {
             "content": [{"type": "text", "text": f"The person {what}. The run still waits (thread_id "
                          f"{state.thread_id}); it can also be answered in AgentCanvas's Inbox."}],
@@ -633,16 +643,16 @@ def _marking(method: str) -> dict[str, str] | None:
     return AI_HEADER if method in RUN_METHODS else None
 
 
-@router.get("/deployments/{dep_id}/mcp/server-card")
+@router.get("/deployments/{dep_id}/mcp/server-card", responses=RATE_LIMITED)
 async def mcp_server_card(dep_id: str, request: Request, session: AsyncSession = Depends(get_session)) -> Response:
     """The deployment's MCP Server Card, at the place the MCP Server Card extension reserves for it
     (`<streamable-http-url>/server-card`). Public, like the A2A card: discovery happens before authentication."""
-    dep, wf, semver = await _deployment(session, dep_id)
+    dep, wf, semver = await _discovered(request, session, dep_id, "MCP server card")
     card = server_card(request, dep_id, wf, semver, oauth=dep.oauth is not None)
     return _card_response(request, card, SERVER_CARD_TYPE, cors=True)
 
 
-@router.post("/deployments/{dep_id}/mcp", name="mcp_endpoint")
+@router.post("/deployments/{dep_id}/mcp", name="mcp_endpoint", responses=RATE_LIMITED)
 async def mcp_endpoint(
     dep_id: str,
     request: Request,
@@ -823,6 +833,17 @@ async def _deployment(session: AsyncSession, dep_id: str) -> tuple[Deployment, W
     return dep, Workflow.model_validate(version.ir), version.semver
 
 
+async def _discovered(
+    request: Request, session: AsyncSession, dep_id: str, what: str
+) -> tuple[Deployment, Workflow, str]:
+    """A deployment whose public card is read: its organisation's networks (L5), a limit for each client, and the
+    database narrowed to that organisation, before anything of it is read."""
+    org_id = await ScopeRepo(session).org_of("deployment", dep_id)
+    if org_id:
+        await admit(request, session, org_id, what=what, key=f"card:{dep_id}", times=READS)
+    return await _deployment(session, dep_id)
+
+
 @dataclass(frozen=True)
 class CardSignIn:
     """What an agent card says about OAuth sign-in (E-11): where to get a token, and for what."""
@@ -908,13 +929,13 @@ def _card_v03(wf: Workflow, semver: str, url: str, oauth: CardSignIn | None = No
     }
 
 
-@router.get("/deployments/{dep_id}/a2a/.well-known/agent-card.json")
-@router.get("/deployments/{dep_id}/a2a/.well-known/agent.json")
+@router.get("/deployments/{dep_id}/a2a/.well-known/agent-card.json", responses=RATE_LIMITED)
+@router.get("/deployments/{dep_id}/a2a/.well-known/agent.json", responses=RATE_LIMITED)
 async def a2a_card(dep_id: str, request: Request, session: AsyncSession = Depends(get_session)) -> Response:
     """The deployment's A2A agent card. Public, as A2A clients read it before they authenticate: it names the
     workflow and its input fields; running it needs the key. Cached as A2A 1.0 section 8.6 asks; its shape depends
     on `A2A-Version`, so caches keep one per version."""
-    dep, wf, semver = await _deployment(session, dep_id)
+    dep, wf, semver = await _discovered(request, session, dep_id, "agent card")
     url = api_url(request, "a2a_endpoint", dep_id=dep_id)  # as callers reach it, e.g. behind nginx's /api
     card = agent_card(wf, semver, url, request.headers.get("a2a-version"), _card_sign_in(request, dep, url))
     return _card_response(request, card, "application/json", vary="A2A-Version")
@@ -942,6 +963,9 @@ async def protected_resource(
     one, at the path of the endpoint's public address."""
     path = "/" + resource_path
     found = ENDPOINT_PATH.search(path)
+    org_id = await ScopeRepo(session).org_of("deployment", found[1]) if found else None
+    if found and org_id:
+        await admit(request, session, org_id, what="sign-in metadata", key=f"card:{found[1]}", times=READS)
     dep = await session.get(Deployment, found[1]) if found else None
     cfg = deployment_oauth.config(dep.oauth) if dep is not None and dep.active else None
     issuer = deployment_oauth.issuer_of(cfg, request.app.state.settings) if cfg else None
@@ -1124,6 +1148,7 @@ async def _a2a_cancel(
     runner = request.app.state.runner
     stopped = await stop_run(session, runner, res.run_id)
     if stopped["cancelled"] and not stopped["pending"] and (h := runner.handles.get(res.run_id)) is not None:
+        await held.release("waiting for a run to stop")  # which needs a connection to save its outcome
         with contextlib.suppress(TimeoutError):  # it stops at once here; saving its outcome takes a moment
             await asyncio.wait_for(h.done.wait(), CANCEL_WAIT_S)
     return _task(await _task_result(request, session, dep, task_id), task_id)
@@ -1148,7 +1173,7 @@ async def _a2a_v1(
     raise RpcError(UNSUPPORTED_OPERATION, f"{method} is not supported by this agent (see its card's capabilities)")
 
 
-@router.post("/deployments/{dep_id}/a2a", name="a2a_endpoint")
+@router.post("/deployments/{dep_id}/a2a", name="a2a_endpoint", responses=RATE_LIMITED)
 async def a2a_endpoint(
     dep_id: str,
     request: Request,

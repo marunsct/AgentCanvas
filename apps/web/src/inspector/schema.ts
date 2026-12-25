@@ -8,9 +8,12 @@ export function uiSchemaFromFormats(schema: Schema): Schema {
   const ui: Schema = {};
   const fmt = schema.format;
   if (typeof fmt === "string" && WIDGET_FORMATS.has(fmt)) ui["ui:widget"] = fmt;
+  if (fmt === "hidden") ui["ui:widget"] = "hidden"; // set by a widget beside it (the model block's project model)
   if (fmt === "json_schema") return { "ui:field": "json_schema" };
   if (fmt === "subgraph") return { "ui:field": "subgraph" };
   if (fmt === "secret_ref") return { "ui:field": "secret_ref" };
+  if (fmt === "connector_actions" || fmt === "connector_args") return { "ui:field": fmt }; // business app blocks
+  if (fmt === "key_values") return { "ui:field": "key_values" };
   const props = schema.properties as Record<string, Schema> | undefined;
   if (props) for (const [k, sub] of Object.entries(props)) {
     const child = uiSchemaFromFormats(sub);
@@ -29,8 +32,8 @@ export function uiSchemaFromFormats(schema: Schema): Schema {
   return ui;
 }
 
-export const WIDGET_FORMATS = new Set(["prompt", "template", "channel", "cel", "model", "import_path", "regex", "url_template", "knowledge_base", "member_email", "wait_duration", "wait_time"]);
-export const CUSTOM_FORMATS = [...WIDGET_FORMATS, "json_schema", "subgraph", "secret_ref"];
+export const WIDGET_FORMATS = new Set(["prompt", "template", "channel", "cel", "model", "import_path", "regex", "url_template", "knowledge_base", "member_email", "wait_duration", "wait_time", "connector", "connector_action", "connector_connection", "action_connection", "data_table", "guard_connection"]);
+export const CUSTOM_FORMATS = [...WIDGET_FORMATS, "json_schema", "subgraph", "secret_ref", "connector_actions", "connector_args", "key_values"];
 
 const isObject = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === "object" && !Array.isArray(v);
 

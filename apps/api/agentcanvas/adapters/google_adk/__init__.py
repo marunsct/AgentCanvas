@@ -60,7 +60,7 @@ class GoogleADKAdapter(CrewAIAdapter):
         return shared_worker(python, AdkWorker)
 
     def source(self, wf: Workflow) -> str:
-        return codegen.generate(wf)
+        return codegen.generate(wf, validated=True)  # generate() and the runner have validated
 
     def package(
         self,
@@ -74,4 +74,6 @@ class GoogleADKAdapter(CrewAIAdapter):
     ) -> tuple[str, bytes]:
         from agentcanvas.adapters.google_adk.packager import package
 
-        return package(wf, self.generate(wf, registry), workspace=workspace, test_cases=test_cases, version=version)
+        return package(
+            wf, self.generate(wf, registry), workspace=workspace, test_cases=test_cases, version=version, target=target
+        )

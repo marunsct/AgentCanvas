@@ -38,6 +38,16 @@ describe("Settings › Organisation › Notifications", () => {
     expect((screen.getByLabelText("Slack webhook address") as HTMLInputElement).value).toBe(""); // never shown back
   });
 
+  it("saves a Teams address without showing it back", async () => {
+    renderIt();
+    const url = "https://prod-1.westeurope.logic.azure.com/workflows/x";
+    const box = await screen.findByLabelText<HTMLInputElement>("Teams webhook address");
+    fireEvent.change(box, { target: { value: url } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save" })); });
+    expect(apiFetch).toHaveBeenCalledWith("/org/notifications", { method: "PUT", json: { teams_url: url } });
+    expect(box.value).toBe("");
+  });
+
   it("opts in to weekly run digests (off until an admin ticks it)", async () => {
     renderIt();
     const box = await screen.findByLabelText("send weekly run digests") as HTMLInputElement;
@@ -54,6 +64,20 @@ describe("Settings › Organisation › Notifications", () => {
     fireEvent.click(box);
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save" })); });
     expect(apiFetch).toHaveBeenCalledWith("/org/notifications", { method: "PUT", json: { actions: true } });
+  });
+
+  it("says in plain words what a link in an e-mail does, as the server or the limits have it", async () => {
+    renderIt();
+    expect((await screen.findByTestId("approval-links")).textContent).toContain("works for whoever holds the message");
+    cleanup();
+    for (const [links, words] of [["open", "opens the item in the Inbox, where the person signs in"], ["off", "messages carry none"]]) {
+      apiFetch.mockImplementationOnce(async () => ({ ...stored, approval_links: links }));
+      renderIt();
+      const said = (await screen.findByTestId("approval-links")).textContent;
+      expect(said).toContain(words);
+      expect(said).not.toContain("whoever holds");
+      cleanup();
+    }
   });
 
   it("sends a test and says how each channel went", async () => {

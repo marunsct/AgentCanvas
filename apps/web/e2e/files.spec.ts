@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures";
+import { expect, runInput, test } from "./fixtures";
 
 // G-5: a person attaches an image to a file field in the Run tab, sees a preview, and the run gets the reference.
 
@@ -22,11 +22,11 @@ test("attach an image to a file field in the Run tab and run with it", async ({ 
   const put = await api.put(`/api/v1/workflows/${wf.id}`, { data: { ir }, headers: { "If-Match": "1" } });
   expect(put.ok(), await put.text()).toBeTruthy();
   await page.goto(`/workflows/${wf.id}`);
-  await page.getByRole("tab", { name: "Run" }).click();
+  await page.getByRole("tab", { name: "Run", exact: true }).click();
 
   // the sample input leaves the file out; the picker is below it
-  await expect(page.getByLabel("run input")).not.toContainText("photo");
-  await page.getByLabel("run input").fill(JSON.stringify({ who: "Ada" }));
+  await expect(await runInput(page)).not.toContainText("photo");
+  await (await runInput(page)).fill(JSON.stringify({ who: "Ada" }));
 
   // something that is not an image is refused before it is sent
   await page.getByLabel("photo file").setInputFiles({ name: "notes.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7") });

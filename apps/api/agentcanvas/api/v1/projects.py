@@ -14,6 +14,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas.api import paging
 from agentcanvas.api.audit import note
 from agentcanvas.api.deps import (
     CurrentUser,
@@ -21,21 +22,32 @@ from agentcanvas.api.deps import (
     get_session,
     get_settings_dep,
     members_here,
+    org_roles,
     project_access,
     refuse_token,
 )
 from agentcanvas.api.v1.org import CapUse
-from agentcanvas.db.models import AppUser, Membership, Organization, Project, ScimGroup, WorkflowRow
+from agentcanvas.db.models import (
+    AppUser,
+    Membership,
+    Organization,
+    Project,
+    ProjectMember,
+    ScimGroup,
+    WorkflowRow,
+)
 from agentcanvas.db.repositories import ProjectMemberRepo, ProjectRepo
 from agentcanvas.db.retry import retrying
 from agentcanvas.errors import Conflict, InvalidInput
 from agentcanvas.registry import default_registry
-from agentcanvas.services import matura, model_defaults, org_settings, spend_caps
+from agentcanvas.security.permissions import RoleDef
+from agentcanvas.services import legal_holds, matura, model_defaults, org_settings, roles, spend_caps
 from agentcanvas.services.spend_caps import ProjectCaps
 from agentcanvas.settings import Settings
+from agentcanvas.workspace import remote
 
 router = APIRouter(tags=["projects"])
-Role = Literal["admin", "builder", "reviewer", "viewer"]
+Role = Literal["admin", "builder", "reviewer", "viewer", "user"]
 
 
 class ProjectOut(BaseModel):
@@ -80,14 +92,21 @@ async def list_workspaces(
 @router.get("/projects", response_model=list[ProjectOut])
 async def list_projects(
     request: Request,
+    response: Response,
     workspace_id: str | None = Query(None, description="only the projects in this Matura workspace"),
+    limit: int | None = Query(None, ge=1, le=500, description="at most this many (default: all of them)"),
+    cursor: str | None = paging.cursor_query(),
     session: AsyncSession = Depends(get_session),
     user: CurrentUser = Depends(current_user),
 ) -> list[ProjectOut]:
-    """The projects you see (all of the organisation's, unless its projects are private), with your role in each."""
+    """The projects you see (all of the organisation's, unless its projects are private), with your role in each; a
+    page at a time with `limit` and `cursor` (`X-Next-Cursor`, `Link`)."""
     access = await project_access(request, session, user)
     rows = await ProjectRepo(session).list(user.org_id, workspace_id)
-    return [_out(p, role) for p in rows if (role := access.role_in(p.id)) is not None]
+    seen = [_out(p, role) for p in rows if (role := access.role_in(p.id)) is not None]
+    found, next_cursor = paging.window(seen, limit, cursor, lambda p: p.id)
+    paging.next_link(request, response, next_cursor)
+    return found
 
 
 class ProjectIn(BaseModel):
@@ -169,8 +188,9 @@ async def delete_project(
 ) -> Response:
     """Delete a project with everything in it: workflows and their versions, deployments (their endpoints stop
     answering), runs, datasets, knowledge, secrets and the workspace's code. An organisation keeps at least one
-    project (409 for the last one). Admins only."""
+    project (409 for the last one), and none a legal hold keeps (409). Admins only."""
     await ProjectRepo(session).require(project_id)
+    (await legal_holds.held(session, user.org_id)).refuse_project("this project cannot be deleted", project_id)
     if await session.scalar(select(func.count()).select_from(Project).where(Project.org_id == user.org_id)) == 1:
         raise Conflict("this is the organisation's only project: create another one before deleting it")
     # its conversations' saved state first: their rows are the only index of it, and go with the project
@@ -193,6 +213,7 @@ async def delete_project(
         await projects.forget(project_id)
     # a workspace can hold thousands of files: deleted in a worker thread, not on the event loop
     await asyncio.to_thread(shutil.rmtree, Path(settings.workspaces_dir) / project_id, ignore_errors=True)
+    await remote.forget(project_id)  # and its bundles in the blob store (AGENTCANVAS_WORKSPACE_STORAGE=object)
     return Response(status_code=204)
 
 
@@ -202,7 +223,10 @@ class ProjectMemberIn(BaseModel):
 
     email: str | None = Field(None, pattern=r"^[^@\s]+@[^@\s]+$", max_length=320)
     group: str | None = Field(None, min_length=1, max_length=200, description="a SCIM group's display name")
-    role: Role
+    role: str = Field(
+        min_length=2, max_length=40,
+        description="a built-in role, a ready-made one (auditor, publisher) or the organisation's own",
+    )  # fmt: skip
 
     @model_validator(mode="after")
     def _one(self) -> Self:
@@ -219,7 +243,8 @@ class ProjectMemberOut(BaseModel):
     display_name: str | None
     group_id: str | None
     group: str | None = Field(description="the SCIM group's display name")
-    role: Role
+    role: Role = Field(description="the built-in role (a custom role's base)")
+    custom_role: str | None = Field(None, description="a custom or ready-made role on top of `role` (SEC-4)")
     created_at: datetime
 
 
@@ -227,15 +252,20 @@ def _member(b, u: AppUser | None, g: ScimGroup | None) -> ProjectMemberOut:
     return ProjectMemberOut(
         id=b.id, kind="user" if b.user_id else "group", user_id=b.user_id, email=u.email if u else None,
         display_name=u.display_name if u else None, group_id=b.group_id, group=g.display_name if g else None,
-        role=b.role, created_at=b.created_at,
+        role=b.role, custom_role=b.custom_role, created_at=b.created_at,
     )  # fmt: skip
 
 
 @router.get("/projects/{project_id}/members", response_model=list[ProjectMemberOut])
-async def list_project_members(project_id: str, session: AsyncSession = Depends(get_session)) -> list[ProjectMemberOut]:
+async def list_project_members(
+    project_id: str, session: AsyncSession = Depends(get_session), pages: paging.Pager = paging.pager()
+) -> list[ProjectMemberOut]:
     """The people and SCIM groups bound to the project, with their role there. Organisation admins are admins of every
     project without being listed."""
-    return [_member(b, u, g) for b, u, g in await ProjectMemberRepo(session).list(project_id)]
+    return [
+        _member(b, u, g)
+        for b, u, g in pages.window(await ProjectMemberRepo(session).list(project_id), lambda m: m[0].id)
+    ]
 
 
 @router.put("/projects/{project_id}/members", response_model=ProjectMemberOut, dependencies=[Depends(members_here)])
@@ -251,6 +281,11 @@ async def put_project_member(
     refuse_token(user, "change who works in a project")
     project = await ProjectRepo(session).require(project_id)
     repo = ProjectMemberRepo(session)
+    # nobody gives a role that can do more than they can here, nor changes the binding of someone who can (SEC-4)
+    wanted = await roles.resolve(session, user.org_id, body.role)
+    have = user.permissions or frozenset()
+    roles.check_within(have, user.role, wanted, "give")
+    defs = await org_roles(request, session, user.org_id)
     if body.email is not None:
         email = body.email.strip().lower()
         found = await session.scalar(
@@ -260,7 +295,8 @@ async def put_project_member(
         )
         if found is None:
             raise InvalidInput(f"{email} is not a member of the organisation: invite them in Settings > Members first")
-        row, before = await repo.bind(project_id, body.role, user_id=found.id, by=user.id)
+        await _within(session, project_id, have, user.role, defs, user_id=found.id)
+        row, before = await repo.bind(project_id, wanted.base, user_id=found.id, by=user.id, custom_role=wanted.key)
         target = f"user_id={found.id}"
         u, g = found, None
     else:
@@ -269,10 +305,28 @@ async def put_project_member(
         g = next((x for x in groups if x.display_name.casefold() == name.casefold()), None)
         if g is None:
             raise InvalidInput(f"the identity provider has not provisioned a group named '{name}' over SCIM")
-        row, before = await repo.bind(project_id, body.role, group_id=g.id, by=user.id)
+        await _within(session, project_id, have, user.role, defs, group_id=g.id)
+        row, before = await repo.bind(project_id, wanted.base, group_id=g.id, by=user.id, custom_role=wanted.key)
         target, u = f"group_id={g.id}", None
-    note(request, member=target, role=body.role, before=before)
+    note(request, member=target, role=wanted.name, before=before)
     return _member(row, u, g)
+
+
+async def _within(
+    session: AsyncSession,
+    project_id: str,
+    have: frozenset[str],
+    base: str,
+    defs: dict[str, RoleDef],
+    *,
+    user_id: str | None = None,
+    group_id: str | None = None,
+) -> None:
+    """The binding being changed, if any, must not have a role that can do more than the caller here."""
+    q = select(ProjectMember).where(ProjectMember.project_id == project_id)
+    q = q.where(ProjectMember.user_id == user_id if user_id else ProjectMember.group_id == group_id)
+    if (row := await session.scalar(q)) is not None:
+        roles.check_within(have, base, roles.current(row.role, row.custom_role, defs), "change a binding with")
 
 
 @router.delete("/projects/{project_id}/members/{member_id}", status_code=204, dependencies=[Depends(members_here)])
@@ -286,8 +340,12 @@ async def delete_project_member(
     """Take a person or group out of the project. With the organisation's projects private, they no longer see it
     (unless another binding, or being an organisation admin, still lets them)."""
     refuse_token(user, "change who works in a project")
-    row = await ProjectMemberRepo(session).remove(project_id, member_id)
-    note(request, member=f"user_id={row.user_id}" if row.user_id else f"group_id={row.group_id}", role=row.role)
+    repo = ProjectMemberRepo(session)
+    found = await repo.require(project_id, member_id)
+    theirs = roles.current(found.role, found.custom_role, await org_roles(request, session, user.org_id))
+    roles.check_within(user.permissions or frozenset(), user.role, theirs, "remove a binding with")
+    row = await repo.remove(project_id, member_id)
+    note(request, member=f"user_id={row.user_id}" if row.user_id else f"group_id={row.group_id}", role=theirs.name)
     return Response(status_code=204)
 
 

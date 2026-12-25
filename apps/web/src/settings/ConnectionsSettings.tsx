@@ -1,7 +1,9 @@
-/** Settings › You › Connections (G-7): your sign-ins to app connectors, and the organisation's service connections.
+/** Settings › You › My app sign-ins (G-7): your sign-ins to app connectors, and the organisation's service connections.
  * Connect from a connector's block in the editor; here you see them and disconnect. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { useT } from "../i18n";
+import { WhichPage } from "./WhichPage";
 import { apiFetch } from "../api/client";
 import type { ClientsOut, ConnectionOut } from "../api/generated";
 import { useCanOrg } from "../api/session";
@@ -13,6 +15,7 @@ import { CONNECTIONS_KEY, useConnections } from "./connections";
 const WHOSE = (c: ConnectionOut) => (c.owner === "you" ? "You" : c.owner === "service" ? "Service (the organisation)" : "Another person");
 
 export function ConnectionsSettings() {
+  const t = useT();
   const qc = useQueryClient();
   const admin = useCanOrg("admin");
   const list = useConnections();
@@ -21,13 +24,14 @@ export function ConnectionsSettings() {
     onSuccess: () => { toast("Disconnected"); void qc.invalidateQueries({ queryKey: CONNECTIONS_KEY }); },
   });
   return (
-    <section className="settings-card" aria-label="Connections">
-      <h2>Connections</h2>
+    <section className="settings-card" aria-label={t("settings.nav.connections")}>
+      <h2>{t("settings.nav.connections")}</h2>
       <p className="muted small">
         App connectors that need a sign-in (Linear, Atlassian…) use your own account when you start a run. Connect one from its
         block in the editor (select the block, then <b>Connect</b>). Schedules, webhooks and deployments have no person: an admin
         connects a service account and sets the block to act as it.
       </p>
+      <WhichPage here="signins" />
       <QueryStatus q={list} what="your connections" />
       {list.data && list.data.length === 0 && <p className="empty-state">No connections yet.</p>}
       {list.data && list.data.length > 0 && (

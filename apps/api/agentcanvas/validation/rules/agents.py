@@ -6,6 +6,7 @@ from collections import Counter
 from collections.abc import Iterator
 
 from agentcanvas import cloudmodels
+from agentcanvas.connectors import blocks
 from agentcanvas.ir.models import BUDGET_LIMITS, Node, Resource, unenforced_limits
 from agentcanvas.registry import SAMPLING, gallery_connector, provider_installed
 from agentcanvas.sampling import refuses
@@ -17,11 +18,13 @@ def model_catalog(ctx: ValidationContext) -> Iterator[Diagnostic]:
     for r in ctx.wf.resources:
         if r.type == "model.chat" and isinstance(r.config.get("model"), str):
             model = r.config["model"]
-            if ctx.registry.model(model) is None:
+            provider = ctx.registry.provider(model.partition(":")[0])
+            # a local or OpenAI-compatible server serves whatever model it loaded: no catalog can list those names
+            own_server = provider is not None and (provider.local or provider.base_url_required)
+            if ctx.registry.model(model) is None and not own_server:
                 yield warning(
                     "W010", f"model '{model}' is not in the model catalog; capabilities are not checked", node_id=r.id
                 )
-            provider = ctx.registry.provider(model.partition(":")[0])
             if provider is None:
                 continue
             if provider.base_url_required and not r.config.get("base_url"):
@@ -116,6 +119,18 @@ def agent_tools(ctx: ValidationContext) -> Iterator[Diagnostic]:
                         path="config.approve_tools",
                         hint="add these tools to the tools that need approval, so a person confirms each one",
                     )
+            elif t.type == blocks.APP:  # a business app: a tool per action; writes ask a person by default
+                for spec in blocks.tool_specs(t.name, t.config):
+                    names.add(spec.name)
+                    if spec.effect == "write" and not spec.needs_approval and spec.name not in approve:
+                        yield warning(
+                            "W060",
+                            f"'{el.name}' can take the {spec.connector} action '{spec.action}' ({t.name}), which "
+                            "changes something in the app, without a person's approval",
+                            node_id=el.id,
+                            hint=f"set '{t.name}' to ask a person before actions that change things, or add "
+                            f"{spec.name} to the tools that need approval",
+                        )
             elif (tm := ctx.manifest(t)) is not None and tm.builtin_tools:
                 names |= set(tm.builtin_tools)  # e.g. memory tools: search_memory, save_memory
             else:
@@ -298,7 +313,8 @@ def cost_budget_prices(ctx: ValidationContext) -> Iterator[Diagnostic]:
                     "W015",
                     f"{which} has no catalog price, so the USD budget does not count its calls",
                     node_id=r.id,
-                    hint="an operator sets its price with AGENTCANVAS_MODEL_PRICES, or use a token budget",
+                    hint="an admin sets its price in Settings > Models (0 for a model on your own hardware), or use "
+                    "a token budget",
                 )
 
 
@@ -363,12 +379,17 @@ def retiring_models(ctx: ValidationContext) -> Iterator[Diagnostic]:
                 continue
             when = info.retires.isoformat()
             said = f"was retired on {when}" if info.retires <= today else f"retires on {when}"
+            successor = (
+                f"switch to {info.replacement}, which your organisation names as its replacement (Settings > Models)"
+                if info.replacement
+                else "pick its successor from the list (the provider names one)"
+            )
             yield warning(
                 "W023",
                 f"'{r.name}': {info.label} {said}; calls to it fail from that day",
                 node_id=r.id,
                 path="config.model" if i == 0 else f"config.fallbacks[{i - 1}]",
-                hint="pick its successor from the list (the provider names one)",
+                hint=successor,
             )
 
 
@@ -393,11 +414,20 @@ def backup_models(ctx: ValidationContext) -> Iterator[Diagnostic]:
 
 @rule
 def cheapest_of_models(ctx: ValidationContext) -> Iterator[Diagnostic]:
-    """W024: a model block's `cheapest_of` list (G-8) only chooses among models a run can use and compare."""
+    """W024: a model block's `cheapest_of` list (G-8) only chooses among models a run can use and compare; its
+    `route_by` (AIQ-06b) needs that list."""
     for r in ctx.wf.resources:
         if r.type != "model.chat":
             continue
         listed = r.config.get("cheapest_of")
+        if r.config.get("route_by") in ("fastest", "best_quality") and not (isinstance(listed, list) and listed):
+            yield warning(
+                "W024",
+                f"'{r.name}' picks by {r.config['route_by']}, but lists no models to pick from",
+                hint="add models to its 'Use the cheapest of' list, or set 'Pick by' back to cheapest",
+                node_id=r.id,
+                path="config.route_by",
+            )
         if not isinstance(listed, list):
             continue
         seen: set[str] = set()
@@ -417,7 +447,7 @@ def cheapest_of_models(ctx: ValidationContext) -> Iterator[Diagnostic]:
                 yield warning(
                     "W024",
                     f"{model} has no catalog price, so it is chosen only when no priced model in the list qualifies",
-                    hint="an operator sets its price with AGENTCANVAS_MODEL_PRICES",
+                    hint="an admin sets its price in Settings > Models",
                     **where,
                 )
             seen.add(model)
@@ -439,3 +469,30 @@ def budget_not_exported(ctx: ValidationContext) -> Iterator[Diagnostic]:
             path="settings.budget",
             hint="set a spending cap at the model provider before running the export elsewhere (GAPS.md lists it)",
         )
+
+
+@rule
+def local_model_without_time_limit(ctx: ValidationContext) -> Iterator[Diagnostic]:
+    """W097 (publishing): a deployment on a local model (Ollama, LM Studio, vLLM on your own machine...) with no time
+    limit of its own. A busy or hung local server never answers, and each run then holds its conversation and a slot
+    of the run queue until the server's longest run (AGENTCANVAS_MAX_RUN_SECONDS, 6 hours by default) stops it."""
+    if not ctx.publishing:
+        return
+    budget = ctx.wf.settings.budget
+    if budget is not None and budget.max_seconds:
+        return
+    for r in ctx.wf.resources:
+        model = r.config.get("model")
+        if r.type != "model.chat" or not isinstance(model, str):
+            continue
+        provider = ctx.registry.provider(model.partition(":")[0])
+        if provider is not None and provider.local:
+            yield warning(
+                "W097",
+                f"'{r.name}' uses a local model and the workflow sets no time limit: if the model server stops "
+                "answering, each run waits until the server's longest run stops it (6 hours by default)",
+                node_id=r.id,
+                path="settings.budget.max_seconds",
+                hint="set Seconds per run in the workflow's budget",
+            )
+            return  # once: the limit is the workflow's

@@ -36,13 +36,15 @@ from pathlib import Path
 from typing import Any
 
 from agentcanvas import designs, licensing
-from agentcanvas.adapters.langchain import deploykit
+from agentcanvas.adapters import actionkit, deploykit
 from agentcanvas.adapters.langchain.codegen import one_line
 from agentcanvas.adapters.langchain.interop import FRAMEWORKS
+from agentcanvas.connectors.lower import gaps as connector_gaps
 from agentcanvas.designs import article
 from agentcanvas.errors import InvalidInput
 from agentcanvas.ir.files import is_file_schema
 from agentcanvas.ir.models import Workflow, budget_gap
+from agentcanvas.registry import adapters
 from agentcanvas.tomltext import toml_string
 from agentcanvas.validation.analysis import refuse_plain_secrets
 from agentcanvas.workspace import bundle
@@ -51,6 +53,7 @@ API_ROOT = Path(__file__).parents[2]  # the `agentcanvas` package directory
 RUNTIME_FILES = [
     "__init__.py",
     "adapters/langchain/__init__.py",
+    "adapters/langchain/actions.py",  # flow steps that act (connections from the environment)
     "adapters/langchain/bridge.py",
     "adapters/langchain/gateway.py",
     "adapters/langchain/interop.py",
@@ -62,10 +65,19 @@ RUNTIME_FILES = [
     "expr.py",
     "filecontent.py",
     "guardrails.py",
+    "guards/__init__.py",  # the External safety check's providers (AIQ-02a)
+    "guards/azure.py",
+    "guards/base.py",
+    "guards/bedrock.py",
+    "guards/builtin.py",
+    "guards/http.py",
+    "guards/presidio.py",
+    "guards/webhook.py",
     "knowledge_search.py",
     "registry/models.json",  # which models take sampling settings (`sampling.py`)
     "safe_regex.py",
     "sampling.py",
+    "sandbox/child.mjs",  # JavaScript code steps, each call in a Node.js process (`nodes.node_script`)
     "sdk.py",
     "security/__init__.py",
     "security/addresses.py",  # which addresses are public (the HTTP tool, RT-15)
@@ -131,13 +143,14 @@ def _taken(slug: str) -> bool:
         return False
 
 
-def _secret_names(value: Any) -> set[str]:
+def _secret_names(value: Any, key: str = "$secret") -> set[str]:
+    """The names `{"$secret": NAME}` (or `{"$var": NAME}`, with `key` "$var") references in `value` use."""
     if isinstance(value, dict):
-        if "$secret" in value and isinstance(value["$secret"], str):
-            return {value["$secret"]}
-        return set().union(*(_secret_names(v) for v in value.values())) if value else set()
+        if key in value and isinstance(value[key], str):
+            return {value[key]}
+        return set().union(*(_secret_names(v, key) for v in value.values())) if value else set()
     if isinstance(value, list):
-        return set().union(*(_secret_names(v) for v in value)) if value else set()
+        return set().union(*(_secret_names(v, key) for v in value)) if value else set()
     return set()
 
 
@@ -395,6 +408,7 @@ except ImportError:  # pragma: no cover
 from {pkg} import graph as generated  # noqa: E402
 
 SECRETS = {secrets}
+VARIABLES = {variables}  # the project's variables ({{"$var": NAME}}): the values of the environment this runs as
 
 
 def make_resources() -> Resources:
@@ -402,8 +416,11 @@ def make_resources() -> Resources:
     if os.environ.get("DEMO_MODE", "").lower() in ("1", "true", "yes"):  # canned replies, no model keys needed
         from agentcanvas.adapters.langchain.testing import DemoResources
 
-        return DemoResources(secrets=secrets)
-    return Resources(secrets=secrets)
+        resources = DemoResources(secrets=secrets)
+    else:
+        resources = Resources(secrets=secrets)
+    resources.variables = {{k: os.environ[k] for k in VARIABLES if k in os.environ}}
+    return resources
 
 
 async def _build():
@@ -488,7 +505,8 @@ async def test_graph_builds():
 @pytest.mark.parametrize("case", CASES, ids=[c["name"] for c in CASES] or None)
 async def test_saved_case(case):
     graph = await build(case["mocks"])
-    config = {{"configurable": {{"thread_id": "test"}}}}
+    # steps that send something only say what they would send
+    config = {{"configurable": {{"thread_id": "test", "agentcanvas_preview_actions": True}}}}
     status = "success"
     try:
         out = await graph.ainvoke(case["input"], config, context=case.get("context") or {{}})
@@ -562,23 +580,12 @@ def test_workspace_code_imports(import_path):
 '''
 
 
-def canvas_only(wf: Workflow, label: str) -> list[str]:
-    """What a block does on the canvas but not in `label` (e.g. "a CrewAI flow"), one line per block: backup models
-    and the answer cache (the canvas's model gateway gives them), and node policies (retry, timeout, cache, error
-    route), which only LangGraph applies."""
-    out = []
-    for r in wf.resources:
-        if r.type != "model.chat":
-            continue
-        if backups := [str(b) for b in r.config.get("fallbacks") or [] if b]:
-            out.append(f"Model block '{r.name}': its backup models ({', '.join(backups)}) are not tried; when its "
-                       "model fails, the step fails.")  # fmt: skip
-        if candidates := [str(m) for m in r.config.get("cheapest_of") or [] if m]:
-            out.append(f"Model block '{r.name}': it does not pick the cheapest of {', '.join(candidates)}; it always "
-                       f"uses {r.config.get('model')}.")  # fmt: skip
-        if r.config.get("cache_ttl"):
-            out.append(f"Model block '{r.name}': its answer cache ({r.config['cache_ttl']} s) is not exported; every "
-                       "request reaches the model.")  # fmt: skip
+def canvas_only(wf: Workflow, label: str, framework: str | None = None) -> list[str]:
+    """What a block does on the canvas but not in `label` (e.g. "a CrewAI flow"), one line per block: what a model
+    block does that an export to `framework` does not (`adapters.model_gaps`: backup models, the cheapest model, the
+    answer cache, the time limit; None: a bridge, which keeps none of them), and node policies (retry, timeout,
+    cache, error route), which only LangGraph applies."""
+    out = [f"Model block '{r.name}': {text}" for r, text in adapters.model_gaps(wf, framework, label)]
     names = [("retry", "retry"), ("timeout", "time limit"), ("cache", "cache"), ("error_route", "error path")]
     if files := file_fields_of(
         wf, subflows=False
@@ -592,6 +599,9 @@ def canvas_only(wf: Workflow, label: str) -> list[str]:
 
     if budget := budget_gap(wf, label):  # the AgentCanvas runner enforces it; this code has no runner
         out.append(budget)
+    out += connector_gaps(wf)  # business app blocks, exported as web API tools
+    if framework is not None:  # a bridge ships no code of ours
+        out += actionkit.gaps(wf)
     if defaults := [what for attr, what in names if getattr(wf.settings.node_defaults, attr, None)]:
         out.append(f"The workflow's default {unused(defaults)}: steps run once, with no time limit, and an error ends "
                    "the run.")  # fmt: skip
@@ -602,10 +612,10 @@ def canvas_only(wf: Workflow, label: str) -> list[str]:
     return out
 
 
-def gaps_md(wf: Workflow, label: str) -> str:
+def gaps_md(wf: Workflow, label: str, framework: str | None = None) -> str:
     """`GAPS.md` of an export to `label`: `canvas_only`, as a list to go through before relying on the export."""
     lines = [f"# What runs differently in {label}", ""]
-    lines += [f"- {g}" for g in canvas_only(wf, label)] or [
+    lines += [f"- {g}" for g in canvas_only(wf, label, framework)] or [
         "Nothing found: no backup models, answer cache or step policies."
     ]
     return "\n".join(lines) + "\n"
@@ -636,6 +646,7 @@ def package(
     pkg = package_name(wf.name)
     root = pkg.replace("_", "-")
     secrets = sorted(_secret_names(wf.model_dump(mode="json")))
+    variables = sorted(_secret_names(wf.model_dump(mode="json"), "$var"))
     cases = _exportable_cases(wf, test_cases or [])
     kit = deploykit.files(wf, deploykit.facts(wf, pkg, version, cases), deploykit.TARGETS[target])
     found = bundle.collect(workspace, wf.id, wf.model_dump_json(), source) if workspace is not None else None
@@ -651,7 +662,7 @@ def package(
         f"src/{pkg}/__init__.py": repr(f"{one_line(wf.name)} (exported from AgentCanvas).")
         + "\n",  # a literal the name cannot end
         f"src/{pkg}/graph.py": source,
-        f"src/{pkg}/server.py": SERVER.format(pkg=pkg, secrets=json.dumps(secrets)),
+        f"src/{pkg}/server.py": SERVER.format(pkg=pkg, secrets=json.dumps(secrets), variables=json.dumps(variables)),
         f"src/{pkg}/__main__.py": MAIN.format(pkg=pkg),
         "src/agentcanvas/NOTICE.md": (
             "The AgentCanvas node library, vendored so the project runs alone. It is licensed under the Business "
@@ -664,8 +675,17 @@ def package(
         ),
         "tests/test_cases.json": json.dumps(cases, indent=2) + "\n",
     }
-    if gap := budget_gap(wf, "this project", langgraph=True):  # the service enforces the per-run limits only
-        files["GAPS.md"] = f"# What runs differently in this project\n\n- {gap}\n"
+    gaps = [gap] if (gap := budget_gap(wf, "this project", langgraph=True)) else []  # the service: per-run limits
+    gaps += connector_gaps(wf)  # business app blocks, exported as web API tools
+    gaps += actionkit.gaps(wf)
+    if any(n.type == "core.script" and n.config.get("language") == "javascript" for n in wf.nodes):
+        gaps.append(
+            "JavaScript code steps run with Node.js 22 or later (NODE, else `node` on the PATH), one process per "
+            "call: without the sandbox's limits, network rules or read-only workspace that AgentCanvas gives them. "
+            "Install Node.js in the image you deploy."
+        )
+    if gaps:
+        files["GAPS.md"] = "# What runs differently in this project\n\n" + "".join(f"- {g}\n" for g in gaps)
     for rel in RUNTIME_FILES:
         files[f"src/agentcanvas/{rel}"] = (API_ROOT / rel).read_bytes()
     designed = designed_agents(wf)
@@ -700,8 +720,9 @@ def package(
             )
         for rel in found.files:
             files[f"src/{rel}"] = (workspace / rel).read_bytes()
-        if found.entry_points:
-            files["tests/test_workspace_code.py"] = WORKSPACE_IMPORTS.format(paths=json.dumps(found.entry_points))
+        python = [ep for ep in found.entry_points if ep not in found.javascript]
+        if python:  # JavaScript steps' files are not Python modules
+            files["tests/test_workspace_code.py"] = WORKSPACE_IMPORTS.format(paths=json.dumps(python))
     files = licensing.with_license(files)  # it carries AgentCanvas code: the License goes with each copy
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:

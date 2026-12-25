@@ -1,4 +1,4 @@
-import { answerDialog, expect, runnableWorkflow, test } from "./fixtures";
+import { answerDialog, expect, openPublish, runnableWorkflow, test } from "./fixtures";
 
 // Sprint 12 (FR-EVAL-02..04): build a dataset and an evaluator, run an experiment on the draft and a variant,
 // read the grid, open a run's timeline, and compare two experiments.
@@ -109,7 +109,7 @@ test("a release gate refuses a regression; an admin publishes over it with a rea
 
   expect((await api.put(`/api/v1/workflows/${wf.id}`, { data: { ir: ir("Hey") }, headers: { "If-Match": "2" } })).ok()).toBeTruthy();
   await page.goto(`/workflows/${wf.id}`);
-  await page.getByRole("tab", { name: "Versions" }).click();
+  await openPublish(page);
   await page.getByRole("button", { name: "Publish to prod" }).click();
   await expect(page.getByTestId("publish-checklist")).toContainText("exact: mean 0.0 (needs 0.9)");
   await page.getByRole("button", { name: "Publish anyway…" }).click();

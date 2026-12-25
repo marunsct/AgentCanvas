@@ -1,11 +1,11 @@
 /** Copilot state (S14): the conversation, the live answer, and the proposal previewed on the canvas. */
 import { create } from "zustand";
-import { apiFetch } from "../api/client";
+import { ApiError, apiFetch } from "../api/client";
 import type { ConversationOut } from "../api/generated";
 import type * as G from "../ir/generated";
 import type { Command } from "../ir/commands";
 import { normalize, type WF } from "../ir/model";
-import { useEditor } from "../editor/store";
+import { type CommandResult, useEditor } from "../editor/store";
 import { postStream } from "../run/sse";
 import { dependencies, preview, type ReviewDiff, toggle } from "./review";
 
@@ -33,6 +33,9 @@ export interface ProposalDiff { added: string[]; changed: string[]; removed: str
 
 export interface ProposedTest { name: string; input: Record<string, unknown>; expect?: Record<string, unknown> }
 
+/** What starts the workflow: made when accepted, switched off until the person turns it on. */
+export interface ProposedTrigger { kind: string; title: string; config?: Record<string, unknown> }
+
 /** A workspace file the Copilot wrote: written (one commit, credited to whoever accepts) only when accepted. */
 export interface ProposedFile { path: string; content: string; before: string | null }
 
@@ -43,9 +46,11 @@ export interface Proposal {
   tests?: ProposedTest[];
   notes?: string[];
   files?: ProposedFile[];
+  triggers?: ProposedTrigger[];
   base_version: number;
   status: "pending" | "accepted" | "rejected" | "superseded";
   errors: number;
+  problems?: { code: string; message: string; node_id?: string }[]; // the first ten errors left, when it was made
   diff?: ProposalDiff;
   preview?: G.Workflow;
   stale?: boolean;
@@ -92,8 +97,8 @@ type Event =
 /** What the canvas draws while a proposal is open: the workflow as it would be, with the changes marked. */
 export interface Ghost { workflow: WF; diff: ReviewDiff }
 
-/** What the person keeps of the open proposal: which changes, which tests, and whether the notes. */
-export interface Selection { changes: Set<number>; tests: Set<number>; notes: boolean; files: Set<number> }
+/** What the person keeps of the open proposal: which changes, tests, files and triggers, and whether the notes. */
+export interface Selection { changes: Set<number>; tests: Set<number>; notes: boolean; files: Set<number>; triggers: Set<number> }
 
 interface CopilotState {
   workflowId: string | null;
@@ -111,6 +116,7 @@ interface CopilotState {
   toggleChange: (i: number) => void;
   toggleTest: (i: number) => void;
   toggleFile: (i: number) => void;
+  toggleTrigger: (i: number) => void;
   toggleNotes: () => void;
   request: { text: string; mode: Mode } | null; // "Ask the Copilot" from elsewhere in the editor (S15)
   askFor: (text: string, mode: Mode) => void;
@@ -142,6 +148,9 @@ const TOOL_LABELS: Record<string, string> = {
   run_test: "Ran a test",
   reproduce_run: "Reran a past run",
   propose_tests: "Proposed tests",
+  propose_triggers: "Proposed what starts it",
+  list_connections: "Looked at the connections",
+  list_apps: "Looked at the business apps",
   save_note: "Proposed a note",
   write_todos: "Updated its plan",
   task: "Asked a helper",
@@ -166,8 +175,10 @@ function ghostOf(p: Proposal | null, sel?: Selection | null): Ghost | null {
 
 function allOf(p: Proposal | null): Selection | null {
   if (!p || p.status !== "pending" || p.stale) return null;
-  return { changes: new Set((p.commands ?? []).keys()), tests: new Set((p.tests ?? []).keys()), notes: true, files: new Set((p.files ?? []).keys()) };
+  return { changes: new Set((p.commands ?? []).keys()), tests: new Set((p.tests ?? []).keys()), notes: true, files: new Set((p.files ?? []).keys()), triggers: new Set((p.triggers ?? []).keys()) };
 }
+
+export const ALLOWED_REAL_RUNS = "You may run tests that call real models in this conversation. Carry on.";
 
 /** The Copilot answer being read; leaving the editor stops reading it (the server finishes the turn). */
 let copilotStream: AbortController | null = null;
@@ -189,7 +200,9 @@ export const useCopilot = create<CopilotState>((set, get) => ({
   asking: null,
   allowRealRuns: async () => {
     set({ realRuns: true, asking: null });
-    await get().retry();
+    // a short answer the Copilot carries on from (its open proposal carries over), instead of sending the whole
+    // request again, which repeated the turn's work and its cost
+    await get().send(ALLOWED_REAL_RUNS, get().last?.mode ?? "build");
   },
   ghost: null,
   selection: null,
@@ -215,6 +228,13 @@ export const useCopilot = create<CopilotState>((set, get) => ({
     const files = new Set(selection.files);
     if (files.has(i)) files.delete(i); else files.add(i);
     set({ selection: { ...selection, files } });
+  },
+  toggleTrigger: (i) => {
+    const selection = get().selection;
+    if (!selection) return;
+    const triggers = new Set(selection.triggers);
+    if (triggers.has(i)) triggers.delete(i); else triggers.add(i);
+    set({ selection: { ...selection, triggers } });
   },
   toggleNotes: () => {
     const selection = get().selection;
@@ -302,31 +322,29 @@ export const useCopilot = create<CopilotState>((set, get) => ({
     const { conversation, workflowId, selection } = get();
     const p = conversation?.pending;
     if (!p || !workflowId) return;
+    const editor = useEditor.getState();
+    if (editor.workflowId !== workflowId) return;
     const keep = selection ?? allOf(p)!;
-    const commands = (p.commands ?? []).filter((_, i) => keep.changes.has(i));
-    if (commands.length) {
-      const editor = useEditor.getState();
-      if (editor.workflowId !== workflowId) return;
-      await editor.flush(); // earlier edits first, so the version below moves only with these commands
-      const before = useEditor.getState().version;
-      editor.setNotice(null);
-      // edits made since the proposal are fine while the commands still apply; otherwise the edit is refused
-      editor.dispatch(commands);
-      await editor.flush();
-      const after = useEditor.getState();
-      // refused (error), not allowed (view only: nothing saved) or no longer fitting someone else's save: not
-      // accepted. An info notice is not a failure: after a conflict the edits are saved on the latest version
-      if (after.notice?.kind === "error" || after.version === before) return;
-    }
-    set({ ghost: null, selection: null });
     const sorted = (s: Set<number>) => [...s].sort((a, b) => a - b);
     try {
-      await apiFetch(`/workflows/${workflowId}/copilot/proposals/${p.id}`, {
-        method: "POST",
-        json: { status: "accepted", commands: sorted(keep.changes), tests: sorted(keep.tests), notes: keep.notes, files: sorted(keep.files) },
-      });
-    } catch (e) {  // e.g. a file the workspace refuses: the proposal stays open
+      await editor.flush(); // earlier edits first: the server applies the proposal to the draft as it is saved
+    } catch (e) {
       set({ error: `Could not accept: ${(e as Error).message}` });
+      return;
+    }
+    // one request: the ticked changes, tests, notes and files are saved together, or nothing is (a refused file
+    // used to leave the canvas changed and the proposal stuck open)
+    try {
+      const out = await apiFetch<{ workflow: CommandResult | null }>(`/workflows/${workflowId}/copilot/proposals/${p.id}/accept`, {
+        method: "POST", version: useEditor.getState().version,
+        json: { commands: sorted(keep.changes), tests: sorted(keep.tests), notes: keep.notes, files: sorted(keep.files), triggers: sorted(keep.triggers) },
+      });
+      if (out.workflow) useEditor.getState().adopt(workflowId, out.workflow);
+      set({ ghost: null, selection: null });
+    } catch (e) {
+      set({ error: `Could not accept: ${(e as Error).message}` }); // the proposal stays open, nothing was saved
+      // the draft changed elsewhere: load the latest, so Accept can be pressed again on it
+      if (e instanceof ApiError && e.status === 409) await useEditor.getState().load(workflowId).catch(() => undefined);
     }
     await get().load(workflowId, true);
   },

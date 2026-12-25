@@ -160,7 +160,7 @@ async def test_two_clients_in_different_organisations_do_not_write_on_every_requ
 
 async def test_public_routes_need_no_sign_in(client):
     cfg = (await client.get("/v1/auth/config")).json()
-    assert cfg == {"mode": "oidc", "issuer": ISSUER, "client_id": "spa",
+    assert cfg == {"mode": "oidc", "session": "token", "issuer": ISSUER, "client_id": "spa",
                    "scopes": "openid profile email offline_access", "audience": AUDIENCE,
                    "portal_url": None, "tenant_param": None}  # fmt: skip
     # deployment and webhook endpoints keep their own credentials: no sign-in, but still refused without them
@@ -189,6 +189,11 @@ def test_dev_mode_is_refused_in_production():
         check_auth_settings(Settings(edition="hosted", secret_key=strong, **oidc))
     check_auth_settings(Settings(edition="hosted", secret_key=strong, script_execution="docker", **oidc))
     check_auth_settings(Settings(env="dev"))
+    with pytest.raises(RuntimeError, match="SECRET_KEY"):  # L4: real sign-in with AGENTCANVAS_ENV left unset
+        check_auth_settings(Settings(env="dev", **oidc))
+    with pytest.raises(RuntimeError, match="SECRET_KEY"):
+        check_auth_settings(Settings(env="dev", secret_key="short", **oidc))
+    check_auth_settings(Settings(env="dev", secret_key=strong, **oidc))
 
 
 async def test_what_the_sign_in_guide_says_about_entra_id_and_google(settings):
@@ -236,9 +241,10 @@ async def test_seeded_dev_user_has_no_rights_with_sign_in_on(client):
 
 # routes reachable without signing in (S15); deployment and webhook routes check their own credentials
 PUBLIC = {
-    ("GET", "/v1/auth/config"), ("GET", "/healthz"), ("GET", "/readyz"),
+    ("GET", "/v1/auth/config"), ("GET", "/healthz"), ("GET", "/livez"), ("GET", "/readyz"),
     # G-7: our OAuth client metadata document, fetched by authorization servers (404 unless a public https URL is set)
     ("GET", "/v1/oauth/client-metadata.json"),
+    ("GET", "/v1/status"),  # OPS-7a: the service's status in one word, for a status page or a monitor
     # S15: A2A clients read the card before they authenticate; the MCP GET only says "POST" (405)
     ("GET", "/v1/deployments/{dep_id}/a2a/.well-known/agent-card.json"),
     ("GET", "/v1/deployments/{dep_id}/a2a/.well-known/agent.json"),
@@ -247,6 +253,12 @@ PUBLIC = {
     ("GET", "/v1/deployments/{dep_id}/mcp/server-card"),
     # S23: share links are public; the token in the path is the capability (an unknown one answers 404)
     ("GET", "/v1/share/{token}"),
+    # HELP-7: a run's summary page for anyone; the token is the capability (unknown: 404, for members only: 401)
+    ("GET", "/v1/run-summaries/{token}"),
+    # HELP-4: a form trigger's public page; the token in the path is the capability (an unknown one answers 404)
+    ("GET", "/v1/forms/{token}"), ("POST", "/v1/forms/{token}"),
+    # LAST-H: how one sent form is going; the sealed, expiring token in the body is the capability (unknown: 404)
+    ("POST", "/v1/form-status"),
     ("POST", "/v1/share/{token}/runs/stream"),
     ("POST", "/v1/share/{token}/threads/{thread_id}/resume"),
     ("POST", "/v1/share/{token}/runs/{run_id}/feedback"),
@@ -258,6 +270,16 @@ PUBLIC = {
     # F-9: the links in approval notifications; the signed token in the body is the capability (unknown: 404)
     ("POST", "/v1/approval-links/inspect"),
     ("POST", "/v1/approval-links/decision"),
+    # SEC-2: the web app's own sign-in (cookie sessions; 404 in token mode): login and callback start and finish it,
+    # logout needs the session's CSRF value, and the provider's back-channel logout carries its signed logout token
+    ("GET", "/v1/auth/login"), ("GET", "/v1/auth/callback"), ("POST", "/v1/auth/logout"),
+    ("POST", "/v1/auth/backchannel-logout"),
+    # SEC-5: a workload trades its platform's signed identity token for a service account's (untrusted: 401)
+    ("POST", "/v1/auth/token-exchange"),
+    # SEC-3: SAML sign-in (404 unless AUTH_MODE=saml): our metadata and the start are public by nature; the provider's
+    # answer and its logout requests carry its XML signature, checked against its metadata's certificates
+    ("GET", "/v1/auth/saml/metadata"), ("GET", "/v1/auth/saml/login"), ("POST", "/v1/auth/saml/acs"),
+    ("GET", "/v1/auth/saml/slo"), ("POST", "/v1/auth/saml/slo"),
 }  # fmt: skip
 OWN_CREDENTIALS = (
     "/v1/deployments/{dep_id}/runs/", "/v1/deployments/{dep_id}/threads/", "/v1/hooks/",
@@ -283,12 +305,16 @@ async def test_every_other_route_needs_sign_in(app, client):
     assert (await client.get("/openapi.json")).status_code == 200  # docs stay on outside production
 
 
-async def test_api_docs_are_off_in_production(settings):
+HOSTED = {"env": "dev", "edition": "hosted", "auth_mode": "oidc", "oidc_issuer": ISSUER, "oidc_audience": AUDIENCE,
+          "script_execution": "docker"}  # fmt: skip
+
+
+@pytest.mark.parametrize("where", [{"env": "prod"}, {"env": "staging"}, HOSTED])
+async def test_api_docs_are_off_in_production(settings, where):
+    """And in staging and the hosted edition, which served them to anonymous callers too."""
     from agentcanvas.api.main import create_app
 
-    prod = create_app(
-        settings.model_copy(update={"env": "prod", "secret_key": "k" * 64, "allow_unisolated_scripts": True})
-    )
+    prod = create_app(settings.model_copy(update={**where, "secret_key": "k" * 64, "allow_unisolated_scripts": True}))
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=prod), base_url="http://test") as c:
         for path in ("/docs", "/redoc", "/openapi.json"):
             assert (await c.get(path)).status_code == 404, path

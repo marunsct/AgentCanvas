@@ -1,0 +1,521 @@
+{
+ "connector": "notion",
+ "params": {},
+ "actions": [
+  {
+   "name": "who am I",
+   "action": "who_am_i",
+   "args": {},
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://api.notion.com/v1/users/me",
+      "query": {},
+      "headers": {
+       "Notion-Version": "2022-06-28"
+      }
+     },
+     "response": {
+      "json": {
+       "object": "user",
+       "id": "b1",
+       "name": "AgentCanvas",
+       "type": "bot",
+       "bot": {
+        "workspace_name": "Acme"
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "id": "b1",
+    "bot": {
+     "workspace_name": "Acme"
+    }
+   }
+  },
+  {
+   "name": "search pages by title",
+   "action": "search",
+   "args": {
+    "query": "roadmap",
+    "limit": 10
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://api.notion.com/v1/search",
+      "json": {
+       "query": "roadmap",
+       "page_size": 10,
+       "sort": {
+        "direction": "descending",
+        "timestamp": "last_edited_time"
+       }
+      },
+      "headers": {
+       "Notion-Version": "2022-06-28"
+      }
+     },
+     "response": {
+      "json": {
+       "object": "list",
+       "results": [
+        {
+         "object": "page",
+         "id": "59833787-2cf9-4fdf-8782-e53db20768a5",
+         "url": "https://www.notion.so/Roadmap-5983"
+        }
+       ],
+       "has_more": true,
+       "next_cursor": "c2"
+      }
+     }
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://api.notion.com/v1/search",
+      "json": {
+       "query": "roadmap",
+       "page_size": 9,
+       "sort": {
+        "direction": "descending",
+        "timestamp": "last_edited_time"
+       },
+       "start_cursor": "c2"
+      },
+      "headers": {
+       "Notion-Version": "2022-06-28"
+      }
+     },
+     "response": {
+      "json": {
+       "object": "list",
+       "results": [
+        {
+         "object": "page",
+         "id": "second",
+         "url": "https://www.notion.so/Roadmap-5983"
+        }
+       ],
+       "has_more": false,
+       "next_cursor": null
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "id": "59833787-2cf9-4fdf-8782-e53db20768a5"
+     },
+     {
+      "id": "second"
+     }
+    ]
+   }
+  },
+  {
+   "name": "read a page's properties",
+   "action": "get_page",
+   "args": {
+    "page_id": "59833787-2cf9-4fdf-8782-e53db20768a5"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://api.notion.com/v1/pages/59833787-2cf9-4fdf-8782-e53db20768a5"
+     },
+     "response": {
+      "json": {
+       "object": "page",
+       "id": "59833787-2cf9-4fdf-8782-e53db20768a5",
+       "url": "https://www.notion.so/Roadmap-5983",
+       "properties": {
+        "title": {
+         "title": [
+          {
+           "plain_text": "Roadmap"
+          }
+         ]
+        }
+       },
+       "archived": false
+      }
+     }
+    }
+   ],
+   "expect": {
+    "id": "59833787-2cf9-4fdf-8782-e53db20768a5",
+    "archived": false
+   }
+  },
+  {
+   "name": "read a page's content a page of blocks at a time",
+   "action": "read_page_content",
+   "args": {
+    "page_id": "59833787-2cf9-4fdf-8782-e53db20768a5"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://api.notion.com/v1/blocks/59833787-2cf9-4fdf-8782-e53db20768a5/children",
+      "query": {
+       "page_size": 100
+      }
+     },
+     "response": {
+      "json": {
+       "results": [
+        {
+         "id": "bk1",
+         "type": "paragraph"
+        }
+       ],
+       "has_more": true,
+       "next_cursor": "bk2"
+      }
+     }
+    },
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://api.notion.com/v1/blocks/59833787-2cf9-4fdf-8782-e53db20768a5/children",
+      "query": {
+       "page_size": 100,
+       "start_cursor": "bk2"
+      }
+     },
+     "response": {
+      "json": {
+       "results": [
+        {
+         "id": "bk2",
+         "type": "to_do"
+        }
+       ],
+       "has_more": false,
+       "next_cursor": null
+      }
+     }
+    }
+   ],
+   "expect": {
+    "items": [
+     {
+      "id": "bk1"
+     },
+     {
+      "id": "bk2"
+     }
+    ],
+    "more": false
+   }
+  },
+  {
+   "name": "query a database with a filter",
+   "action": "query_database",
+   "args": {
+    "database_id": "d9824bdc-8445-4327-be8b-5b47500af6ce",
+    "filter": {
+     "property": "Status",
+     "status": {
+      "equals": "Done"
+     }
+    }
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://api.notion.com/v1/databases/d9824bdc-8445-4327-be8b-5b47500af6ce/query",
+      "json": {
+       "filter": {
+        "property": "Status",
+        "status": {
+         "equals": "Done"
+        }
+       }
+      }
+     },
+     "response": {
+      "json": {
+       "object": "list",
+       "results": [
+        {
+         "object": "page",
+         "id": "59833787-2cf9-4fdf-8782-e53db20768a5"
+        }
+       ],
+       "has_more": false,
+       "next_cursor": null
+      }
+     }
+    }
+   ],
+   "expect": {
+    "results": [
+     {
+      "id": "59833787-2cf9-4fdf-8782-e53db20768a5"
+     }
+    ],
+    "has_more": false
+   }
+  },
+  {
+   "name": "create a page under a page",
+   "action": "create_page",
+   "args": {
+    "parent_page_id": "59833787-2cf9-4fdf-8782-e53db20768a5",
+    "title": "Notes",
+    "text": "First line"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://api.notion.com/v1/pages",
+      "json": {
+       "parent": {
+        "page_id": "59833787-2cf9-4fdf-8782-e53db20768a5"
+       },
+       "properties": {
+        "title": {
+         "title": [
+          {
+           "type": "text",
+           "text": {
+            "content": "Notes"
+           }
+          }
+         ]
+        }
+       },
+       "children": [
+        {
+         "object": "block",
+         "type": "paragraph",
+         "paragraph": {
+          "rich_text": [
+           {
+            "type": "text",
+            "text": {
+             "content": "First line"
+            }
+           }
+          ]
+         }
+        }
+       ]
+      }
+     },
+     "response": {
+      "json": {
+       "object": "page",
+       "id": "p2",
+       "url": "https://www.notion.so/Notes-p2",
+       "created_time": "2026-12-24T09:00:00.000Z"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "id": "p2"
+   }
+  },
+  {
+   "name": "add a database item",
+   "action": "add_database_item",
+   "args": {
+    "database_id": "d9824bdc-8445-4327-be8b-5b47500af6ce",
+    "properties": {
+     "Name": {
+      "title": [
+       {
+        "text": {
+         "content": "Ana"
+        }
+       }
+      ]
+     }
+    }
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://api.notion.com/v1/pages",
+      "json": {
+       "parent": {
+        "database_id": "d9824bdc-8445-4327-be8b-5b47500af6ce"
+       },
+       "properties": {
+        "Name": {
+         "title": [
+          {
+           "text": {
+            "content": "Ana"
+           }
+          }
+         ]
+        }
+       }
+      }
+     },
+     "response": {
+      "json": {
+       "object": "page",
+       "id": "p3",
+       "url": "https://www.notion.so/p3",
+       "properties": {}
+      }
+     }
+    }
+   ],
+   "expect": {
+    "id": "p3"
+   }
+  },
+  {
+   "name": "a refused call gives Notion's message",
+   "action": "add_database_item",
+   "args": {
+    "database_id": "d9824bdc-8445-4327-be8b-5b47500af6ce",
+    "properties": {
+     "Nope": {
+      "rich_text": []
+     }
+    }
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://api.notion.com/v1/pages",
+      "json": {
+       "parent": {
+        "database_id": "d9824bdc-8445-4327-be8b-5b47500af6ce"
+       },
+       "properties": {
+        "Nope": {
+         "rich_text": []
+        }
+       }
+      }
+     },
+     "response": {
+      "json": {
+       "object": "error",
+       "status": 400,
+       "code": "validation_error",
+       "message": "Nope is not a property that exists."
+      },
+      "status": 400
+     }
+    }
+   ],
+   "error": "400: Nope is not a property that exists."
+  },
+  {
+   "name": "update a database item",
+   "action": "update_database_item",
+   "args": {
+    "page_id": "a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3",
+    "properties": {
+     "Status": {
+      "status": {
+       "name": "Done"
+      }
+     }
+    }
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "PATCH",
+      "url": "https://api.notion.com/v1/pages/a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3",
+      "json": {
+       "properties": {
+        "Status": {
+         "status": {
+          "name": "Done"
+         }
+        }
+       }
+      }
+     },
+     "response": {
+      "json": {
+       "object": "page",
+       "id": "p3",
+       "url": "https://www.notion.so/p3"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "id": "p3"
+   }
+  },
+  {
+   "name": "add text to a page",
+   "action": "append_text",
+   "args": {
+    "page_id": "59833787-2cf9-4fdf-8782-e53db20768a5",
+    "text": "Another line"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "PATCH",
+      "url": "https://api.notion.com/v1/blocks/59833787-2cf9-4fdf-8782-e53db20768a5/children",
+      "json": {
+       "children": [
+        {
+         "object": "block",
+         "type": "paragraph",
+         "paragraph": {
+          "rich_text": [
+           {
+            "type": "text",
+            "text": {
+             "content": "Another line"
+            }
+           }
+          ]
+         }
+        }
+       ]
+      }
+     },
+     "response": {
+      "json": {
+       "object": "list",
+       "results": [
+        {
+         "id": "bk9",
+         "type": "paragraph",
+         "paragraph": {}
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "items": [
+     {
+      "id": "bk9",
+      "type": "paragraph"
+     }
+    ]
+   }
+  }
+ ]
+}

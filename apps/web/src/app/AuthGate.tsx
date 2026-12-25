@@ -3,7 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { fetchAuthConfig, initAuth, signInEnabled, switchAccount } from "../api/auth";
 import { chooseProject } from "../api/queries";
-import { loadMe } from "../api/session";
+import { isRunOnly, loadMe } from "../api/session";
 
 // one start-up per page load: StrictMode runs effects twice in development, and a second redirect callback would
 // find its sign-in state already consumed
@@ -16,7 +16,8 @@ function start(): Promise<void> {
       if (back) history.replaceState(null, "", back); // leave the callback URL before the router reads it
       return loadMe();
     })
-    .then(async () => { await chooseProject(); });
+    // someone who only runs apps sees no project (HELP-6): the Apps pages need none
+    .then(async (me) => { if (!isRunOnly(me)) await chooseProject(); });
   return startup;
 }
 

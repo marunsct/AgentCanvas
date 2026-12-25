@@ -33,6 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agentcanvas import observability
 from agentcanvas.db.models import Experiment, ExperimentResult, WorkflowRow
 from agentcanvas.db.repositories import ScopeRepo
+from agentcanvas.db.sealed import CONTENT_ORG
 from agentcanvas.errors import Conflict, InvalidInput, NotFound, Unavailable
 from agentcanvas.evaluation import (
     ONLY_IN_EXPERIMENTS,
@@ -40,6 +41,7 @@ from agentcanvas.evaluation import (
     Score,
     Spec,
     ToolCall,
+    acted_of,
     calls_of,
     code_hash,
     pairwise,
@@ -48,9 +50,13 @@ from agentcanvas.evaluation import (
 from agentcanvas.ids import new_id
 from agentcanvas.ir.models import Workflow
 from agentcanvas.log import get_logger
+from agentcanvas.registry import use_models
 from agentcanvas.runtime.runner import usage_cost
-from agentcanvas.services import simulation
+from agentcanvas.security import run_content
+from agentcanvas.services import simulation, version_code
+from agentcanvas.services.datasets import pending
 from agentcanvas.services.simulation import Simulation
+from agentcanvas.services.testcases import withdraw_questions
 
 log = get_logger(__name__)
 
@@ -104,6 +110,14 @@ def uncached(wf: Workflow) -> Workflow:
     return out
 
 
+def run_options(example: dict[str, Any]) -> dict[str, Any]:
+    """The runner's options for an example's run (`Example.run`, AIQ-05): its scripted replies and tool results, its
+    pinned step outputs and whether it is a dry run, as a test case has them."""
+    given = example.get("run")
+    run: dict[str, Any] = given if isinstance(given, dict) else {}
+    return {"mocks": run.get("mocks") or None, "pins": run.get("pins") or None, "dry_run": bool(run.get("dry_run"))}
+
+
 def context_for(wf: Workflow, given: dict[str, Any], user_id: str | None, org_id: str | None) -> dict[str, Any]:
     """The run context of an example: identity fields come from whoever started the experiment, never the data."""
     ctx: dict[str, Any] = {}
@@ -122,13 +136,27 @@ def context_for(wf: Workflow, given: dict[str, Any], user_id: str | None, org_id
 def scorers(runner: Any, wf: Workflow, usage: dict[str, Any] | None = None) -> dict[str, Any]:
     """The model service's call (for judges) and the workflow adapter's workspace functions (for code evaluators,
     with the hash of the code they run), for `wf`'s project. `usage`, when given, collects the judge's tokens per
-    model: {model: {input_tokens, output_tokens}}."""
-    adapter, resources, models = runner.adapter, runner.resources("", wf), runner.models
+    model: {model: {input_tokens, output_tokens}}. A judge's model must be one the organisation allows (its
+    approved models, AIQ-06a), and its calls are priced with the organisation's registry."""
+    adapter, models = runner.adapter, runner.models
+    with version_code.live():
+        resources = runner.resources("", wf)
 
     async def complete(system: str, prompt: str, model: str) -> str:
+        from agentcanvas.services.projects import PROJECT_OF
+
+        project_id = PROJECT_OF.get(wf.id)
+        registry = getattr(runner, "org_models", None)  # services/org_models.py, on the running app
+        overlay = None
+        if registry is not None:
+            overlay, lists = await registry.of_project(project_id)
+            if why := lists.refuses(model):
+                raise InvalidInput(f"{why}, so an AI judge cannot use it; pick an approved model for the judge")
+            await registry.refuse_unpriced(project_id, model, overlay)
         spent: dict[str, int] = {}
         try:
-            return await models.complete(resources, model, system, prompt, usage=spent)
+            with use_models(overlay):
+                return await models.complete(resources, model, system, prompt, usage=spent)
         finally:
             if usage is not None:
                 mine = usage.setdefault(model, {})
@@ -136,9 +164,7 @@ def scorers(runner: Any, wf: Workflow, usage: dict[str, Any] | None = None) -> d
                     mine[k] = mine.get(k, 0) + v
             caps = getattr(runner, "caps", None)
             if caps is not None and spent:  # a judge's calls count against the spending caps
-                from agentcanvas.services.projects import PROJECT_OF
-
-                await caps.record(PROJECT_OF.get(wf.id), "judge", usage_cost(model, spent),
+                await caps.record(project_id, "judge", usage_cost(model, spent, overlay),
                                   spent.get("input_tokens", 0), spent.get("output_tokens", 0))  # fmt: skip
 
     return {
@@ -396,12 +422,21 @@ class ExperimentService:
         workspace_commit: str | None = None,
         simulation: dict[str, Any] | None = None,
         repetitions: int = 1,
+        red_team: dict[str, Any] | None = None,
     ) -> Experiment:
-        """`targets` are resolved: {label, version, version_id, overrides, ir}."""
+        """`targets` are resolved: {label, version, version_id, overrides, ir, commit: the
+        workspace commit whose files it runs (none: the live workspace's)}. `red_team`: what a red-team run covers
+        (`red_teaming.Prepared.coverage`), never what a request says."""
         if split is not None:
             examples = [e for e in examples if e.get("split", "") == split]
+        waiting = sum(pending(e) for e in examples)
+        examples = [e for e in examples if not pending(e)]  # generated, nobody reviewed them yet (AIQ-08c)
         if not examples:
-            raise InvalidInput("the dataset version has no examples" + (f" in split '{split}'" if split else ""))
+            raise InvalidInput(
+                "the dataset version has no examples"
+                + (f" in split '{split}'" if split else "")
+                + (f" that were reviewed: {waiting} generated example(s) wait for review" if waiting else "")
+            )
         if not 1 <= repetitions <= MAX_REPETITIONS:
             raise InvalidInput(f"repetitions is 1 to {MAX_REPETITIONS}")
         if len(examples) * len(targets) * repetitions > MAX_RUNS:
@@ -419,6 +454,7 @@ class ExperimentService:
             repetitions=repetitions,
             workspace_commit=workspace_commit,
             simulation=simulation,
+            red_team=red_team,
             status="running",
             heartbeat_at=datetime.now(UTC),
             created_by=created_by,
@@ -600,6 +636,10 @@ class ExperimentJob:
             if exp is None:
                 return
             row = await s.get(WorkflowRow, exp.workflow_id)
+            # its own task: what it stores (outputs, trajectories) is the organisation's run content (SEC-8)
+            content_org = await run_content.org_of_project(s, row.project_id if row else None)
+            CONTENT_ORG.set(content_org)
+            await run_content.ready(content_org)
             # rows left running by a stopped instance start over
             await s.execute(
                 update(ExperimentResult)
@@ -755,6 +795,8 @@ class ExperimentJob:
                 user_id=user_id,
                 origin="test",
                 version_id=target.get("version_id"),
+                code_commit=target.get("commit"),
+                **run_options(example),
             )
         except Unavailable:  # draining: another instance runs this example
             return
@@ -767,6 +809,7 @@ class ExperimentJob:
         await self._scored(
             result_id, wf, example, specs, run_status=run_status, error=error, output=output,
             calls=calls_of(handle.events), usage=usage, started=started + handle.queued_s,
+            acted=acted_of(handle.events),
         )  # fmt: skip
 
     async def _not_started(self, result_id: str, specs: list[Spec], exc: Exception) -> None:
@@ -798,6 +841,10 @@ class ExperimentJob:
                 run_status, output = ev.get("status") or "success", ev.get("output") or {}
             elif ev["type"] == "RUN_ERROR":
                 run_status, error = "error", ev.get("message")
+        if run_status == "interrupted":  # the example is scored as it stands: nobody is asked to answer it
+            async with self.db.sessionmaker() as s:
+                await withdraw_questions(s, [handle.thread_id])
+                await s.commit()
         return run_status, error, output
 
     async def _scored(
@@ -813,6 +860,7 @@ class ExperimentJob:
         calls: list[ToolCall],
         usage: tuple[int, int, float],
         started: float,
+        acted: list[dict[str, Any]] | None = None,
     ) -> None:
         latency = round((time.perf_counter() - started) * 1000)
         trajectory = [c.name for c in calls]
@@ -825,6 +873,7 @@ class ExperimentJob:
             expected_trajectory=example.get("trajectory"),
             status=run_status,
             error=error,
+            acted=acted,
         )
         scores: list[dict[str, Any]] = []
         for spec in specs:
@@ -863,6 +912,7 @@ class ExperimentJob:
         first_input = {k: v for k, v in (example.get("input") or {}).items() if k != "messages"}
         transcript: list[dict[str, str]] = []
         calls: list[ToolCall] = []
+        acted: list[dict[str, Any]] = []
         tokens_in = tokens_out = 0
         cost = 0.0
         run_status, error, output, ended = "success", None, {}, "max_turns"
@@ -888,6 +938,8 @@ class ExperimentJob:
                     user_id=user_id,
                     origin="test",
                     version_id=target.get("version_id"),
+                    code_commit=target.get("commit"),
+                    **run_options(example),
                 )
             except Unavailable:
                 return
@@ -905,6 +957,7 @@ class ExperimentJob:
             tokens_out += handle.usage["output_tokens"]
             cost += float(handle.usage["cost_usd"] or 0)
             calls += calls_of(handle.events)
+            acted += acted_of(handle.events)
             transcript.append({"role": "assistant", "content": simulation.reply_of(output)})
             if run_status != "success":
                 ended = "error"
@@ -924,5 +977,5 @@ class ExperimentJob:
         final.update(transcript=transcript, turns=sum(t["role"] == "user" for t in transcript), ended=ended)
         await self._scored(
             result_id, wf, example, specs, run_status=run_status, error=error, output=final,
-            calls=calls, usage=(tokens_in, tokens_out, round(cost, 6)), started=started + waited,
+            calls=calls, usage=(tokens_in, tokens_out, round(cost, 6)), started=started + waited, acted=acted,
         )  # fmt: skip

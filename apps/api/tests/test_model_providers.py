@@ -8,6 +8,7 @@ from agentcanvas.adapters.langchain.nodes import (
     OPENAI_COMPATIBLE,
     OPTIONAL_KEYS,
     PROVIDER_KEYS,
+    MissingKey,
     Resources,
     chat_model_args,
 )
@@ -61,6 +62,62 @@ def test_project_secret_named_after_the_provider_is_the_key():
         "api_key": "mine", "stream_usage": True,  # a streamed answer reports its tokens only when asked
     }  # fmt: skip
     assert chat_model_args("ollama:llama3.3", {}, {"OPENAI_API_KEY": "x"}) == ("ollama:llama3.3", {})
+
+
+@pytest.mark.parametrize("model", ["anthropic:claude-haiku-5-5", "openai:gpt-5.5", "groq:llama-3.3-70b-versatile"])
+def test_a_model_without_its_providers_key_says_which_key_and_where(monkeypatch, model):
+    """An Anthropic block with no ANTHROPIC_API_KEY used to start and fail at its first call with
+    "AnthropicConnectionError: Connection error." and a hint about local servers."""
+    key = PROVIDER_KEYS[model.partition(":")[0]]
+    monkeypatch.delenv(key, raising=False)
+    with pytest.raises(MissingKey, match=f"model '{model}' needs {key}: add it in Settings > Secrets"):
+        chat_model_args(model, {}, {})
+    with pytest.raises(MissingKey):
+        Resources().model("m", {"model": model})
+    assert chat_model_args(model, {}, {key: "k"})[1]["api_key"] == "k"  # a project secret
+    monkeypatch.setenv(key, "from-env")
+    assert "api_key" not in chat_model_args(model, {}, {})[1]  # a server variable: the SDK reads it
+
+
+def test_stand_ins_for_a_key_are_accepted(monkeypatch):
+    for var in ("GOOGLE_API_KEY", "GEMINI_API_KEY", "AZURE_OPENAI_API_KEY"):
+        monkeypatch.delenv(var, raising=False)
+    assert chat_model_args("google_genai:gemini-2.5-flash", {}, {"GEMINI_API_KEY": "g"})
+    assert chat_model_args("google_genai:gemini-2.5-flash", {"vertexai": True}, {})
+    assert chat_model_args("azure_openai:gpt-5.5", {"azure_ad_token": "t"}, {})
+    with pytest.raises(MissingKey, match="needs AZURE_OPENAI_API_KEY"):
+        chat_model_args("azure_openai:gpt-5.5", {}, {})
+
+
+def test_an_embedding_model_without_its_key_says_so(monkeypatch):
+    from agentcanvas.adapters.langchain.nodes import knowledge_embedder
+
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    with pytest.raises(MissingKey, match="'openai:text-embedding-3-small' needs OPENAI_API_KEY"):
+        knowledge_embedder({"model": "openai:text-embedding-3-small"}, {})
+
+
+def test_a_backup_model_without_its_key_is_left_out(monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    res = Resources(secrets={"OPENAI_API_KEY": "k"})
+    model = res.model("m", {"model": "openai:gpt-5.5", "fallbacks": ["anthropic:claude-haiku-5-5"]})
+    assert type(model).__name__ == "ChatOpenAI"  # no gateway: its only backup could never answer
+
+
+def test_local_models_connect_within_seconds_and_wait_for_their_answer():
+    """A local server that is not there held the run (Ollama's client has no limit at all, and ignored a block's
+    Timeout); one that queues requests must not be cut off while it gets to them."""
+    res = Resources(secrets={"OPENAI_API_KEY": "k"})
+    ollama = res.model("a", {"model": "ollama:qwen3"})
+    timeout = ollama._async_client._client.timeout  # type: ignore[attr-defined]
+    assert (timeout.connect, timeout.read) == (10.0, None)
+    ollama = res.model("b", {"model": "ollama:qwen3", "timeout": 30})
+    assert ollama._async_client._client.timeout.read == 30.0  # type: ignore[attr-defined]  # the block's Timeout
+    lan = {"model": "openai:m", "base_url": "http://192.168.1.9:8080/v1", "api_key": "k"}
+    for config in ({"model": "llamacpp:m"}, lan):
+        client = res.model(config["model"] + "x", config).root_async_client  # type: ignore[attr-defined]
+        assert (client.timeout.connect, client.timeout.read) == (10.0, None), config
+    assert res.model("d", {"model": "openai:gpt-5.5"}).request_timeout is None  # type: ignore[attr-defined]  # SDK's
 
 
 def test_openai_compatible_local_servers():
@@ -140,3 +197,13 @@ def test_local_servers_use_their_optional_key(monkeypatch):
     # an explicit key in the config wins; no key anywhere gives the placeholder
     assert chat_model_args("lmstudio:q", {"api_key": "own"}, {"LMSTUDIO_API_KEY": "x"})[1]["api_key"] == "own"
     assert chat_model_args("llamacpp:m", {}, {})[1]["api_key"] == "not-needed"
+
+
+def test_run_error_help_for_a_missing_key_links_to_secrets():
+    from agentcanvas.adapters.langchain.nodes import missing_key_message
+    from agentcanvas.validation.help import run_error_help
+
+    found = run_error_help("MissingKey: " + missing_key_message("anthropic:claude-haiku-5-5", "ANTHROPIC_API_KEY"))
+    assert found is not None and found["link"] == {"to": "/settings/secrets", "label": "Open Secrets"}
+    hosted = run_error_help("AnthropicConnectionError: Connection error.")
+    assert hosted is not None and "Ollama" not in hosted["fix"]  # it is not a local server's fault

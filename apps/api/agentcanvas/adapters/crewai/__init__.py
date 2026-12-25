@@ -31,11 +31,14 @@ from contextlib import ExitStack, asynccontextmanager
 from pathlib import Path
 from typing import Any, ClassVar
 
+from agentcanvas.adapters import toolguard
 from agentcanvas.adapters.crewai import codegen
+from agentcanvas.adapters.flowactions import FlowActions
 from agentcanvas.adapters.langchain import nodes as ac
 from agentcanvas.adapters.langchain.bridge import model_bridge
 from agentcanvas.adapters.langchain.events import UsageTracker, node_index
 from agentcanvas.adapters.langchain.parts import WORKER_ENV as WORKER_ENV  # one allowlist for every worker
+from agentcanvas.adapters.langchain.parts import PipeWriter
 from agentcanvas.adapters.langchain.parts import worker_env as worker_env
 from agentcanvas.adapters.setup import setup_hint
 from agentcanvas.errors import WorkflowHasErrors
@@ -81,7 +84,7 @@ class CrewAIAdapter:
         return shared_worker(python)
 
     def source(self, wf: Workflow) -> str:
-        return codegen.generate(wf)
+        return codegen.generate(wf, validated=True)  # generate() and the runner have validated
 
     # ------------------------------------------------------------ compile ----
     def _blocked(self, wf: Workflow) -> list[dict[str, Any]]:
@@ -120,7 +123,9 @@ class CrewAIAdapter:
     ) -> tuple[str, bytes]:
         from agentcanvas.adapters.crewai.packager import package
 
-        return package(wf, self.generate(wf, registry), workspace=workspace, test_cases=test_cases, version=version)
+        return package(
+            wf, self.generate(wf, registry), workspace=workspace, test_cases=test_cases, version=version, target=target
+        )
 
     # ------------------------------------------------------------ runtime ----
     @asynccontextmanager
@@ -140,10 +145,15 @@ class CrewAIAdapter:
     def embedder(self, spec: dict[str, Any], secrets: dict[str, str]) -> Any:
         from agentcanvas.settings import get_settings
 
-        return ac.knowledge_embedder(spec, secrets, public_only=get_settings().edition == "hosted")
+        return ac.knowledge_embedder(spec, secrets, public_only=get_settings().edition == "hosted", guard_metadata=True)
 
-    def script(self, resources: Any, import_path: str) -> Any:
-        return ac.script_node(import_path=import_path, resources=resources)
+    def script(self, resources: Any, import_path: str, language: str = "python") -> Any:
+        if language == "javascript" and getattr(resources, "script_runner", None) is None:  # never on this machine
+            raise RuntimeError(
+                f"{import_path} is JavaScript, which this server runs only in a sandbox container: set "
+                "AGENTCANVAS_SCRIPT_EXECUTION to docker or remote"
+            )
+        return ac.script_node(import_path=import_path, resources=resources, language=language)
 
     async def execute(self, spec: RunSpec, resources: Any) -> AsyncIterator[dict[str, Any]]:
         wf = spec.workflow
@@ -170,7 +180,7 @@ class CrewAIAdapter:
                 await paused_runs.store().drop(spec.thread_id)
                 request["input"] = spec.input
             usage = UsageTracker(node_index(wf))
-            host = ServerHost(wf, resources, await model_bridge(), usage, self)
+            host = ServerHost(wf, resources, await model_bridge(), usage, self, FlowActions(wf, resources, spec))
             worker = self.worker(python)
         except Exception as exc:  # noqa: BLE001 - every failure reaches the UI as RUN_ERROR
             yield {"type": "RUN_ERROR", "code": "error", "message": f"{type(exc).__name__}: {exc}"}
@@ -185,6 +195,8 @@ class CrewAIAdapter:
                         yield {"type": "CUSTOM", "name": "ac.model_reply", "value": reply}
                     for io in usage.drain_tool_io():
                         yield {"type": "CUSTOM", "name": "ac.tool_io", "value": io}
+                    for made in host.actions.drain():
+                        yield made
                     paused = ev.pop("paused", None)
                     if paused is not None:
                         await paused_runs.save(spec.thread_id, paused)
@@ -218,8 +230,10 @@ class ServerHost:
     """What a flow's steps get from the server: canvas models through the bridge (a key per step), canvas tools,
     the project's knowledge bases and workspace code."""
 
-    def __init__(self, wf: Workflow, resources: ac.Resources, bridge: Any, usage: UsageTracker, adapter: Any):
+    def __init__(self, wf: Workflow, resources: ac.Resources, bridge: Any, usage: UsageTracker, adapter: Any,
+                 actions: FlowActions):  # fmt: skip
         self.wf, self.resources, self.bridge, self.usage, self.adapter = wf, resources, bridge, usage, adapter
+        self.actions = actions
         self._stack = ExitStack()
         self._tools: dict[tuple[str, str], Any] = {}
 
@@ -268,8 +282,8 @@ class ServerHost:
             try:  # a tool's error is told to the model, as LangGraph does
                 out = await t.ainvoke(args.get("args") or {}, config=self._config(args.get("step", "")))
             except Exception as exc:  # noqa: BLE001
-                return f"Error: {type(exc).__name__}: {exc}"
-            content = getattr(out, "content", out)
+                return await toolguard.checked(self.resources, f"Error: {type(exc).__name__}: {exc}")
+            content = await toolguard.checked(self.resources, getattr(out, "content", out))
             return content if isinstance(content, str) else json.dumps(content, default=str)
         if op == "search":
             return await self.resources.search_knowledge(
@@ -277,7 +291,10 @@ class ServerHost:
                 min_score=args["min_score"],
             )  # fmt: skip
         if op == "script":
-            return await self.adapter.script(self.resources, args["import_path"])(args["state"])
+            language = "javascript" if args.get("language") == "javascript" else "python"
+            return await self.adapter.script(self.resources, args["import_path"], language)(args["state"])
+        if op == "action":  # a step that acts: the worker names the step, its settings are the server's own
+            return await self.actions.run(args["node"], args["task"], args["state"])
         raise ValueError(f"unknown request '{op}'")
 
 
@@ -338,7 +355,7 @@ class CrewWorker:
         self.proc = subprocess.Popen(
             command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=self._dir, env=env
         )
-        self._lock = threading.Lock()
+        self._writer = PipeWriter(self.proc.stdin, name=f"{self.package}-worker-in")
         self._runs: dict[str, tuple[asyncio.AbstractEventLoop, asyncio.Queue[dict[str, Any]]]] = {}
         self.version: str | None = None
         self.stderr: list[str] = []
@@ -400,6 +417,7 @@ class CrewWorker:
                 self.version = msg.get("crewai") or msg.get("version")
             elif "run" in msg:
                 self._deliver(msg["run"], msg)
+        self._writer.close()
         tail = "; ".join(self.stderr[-3:])
         for run_id in list(self._runs):  # the worker died
             self._deliver(run_id, {"dead": True, "message": f"the {self.label} worker stopped: {tail}"[:600]})
@@ -413,15 +431,14 @@ class CrewWorker:
                 log.debug("%s worker: %s", self.package, line)
 
     def send(self, msg: dict[str, Any]) -> None:
-        assert self.proc.stdin is not None
-        data = (json.dumps(msg, default=str) + "\n").encode()
-        with self._lock:
-            self.proc.stdin.write(data)
-            self.proc.stdin.flush()
+        """Queue `msg` for the worker: written on the worker's own thread (`PipeWriter`), so a large message to a busy
+        worker never blocks the event loop; OSError once the worker stopped."""
+        if not self.alive:
+            raise BrokenPipeError(32, f"the {self.label} worker stopped")
+        self._writer.put((json.dumps(msg, default=str) + "\n").encode())
 
     async def asend(self, msg: dict[str, Any]) -> None:
-        """`send` from async code: a large message to a busy worker fills the pipe and would block the event loop."""
-        await asyncio.to_thread(self.send, msg)
+        self.send(msg)
 
     async def run(
         self, run_id: str, request: dict[str, Any], handle: Callable[[str, dict[str, Any]], Any]

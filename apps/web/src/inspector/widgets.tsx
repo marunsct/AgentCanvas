@@ -1,15 +1,27 @@
 /** Custom RJSF widgets for AgentCanvas config formats (M2-T7). */
 import type { WidgetProps } from "@rjsf/utils";
-import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useShallow } from "zustand/react/shallow";
 import { apiFetch } from "../api/client";
-import { PROJECT_ID, useModelProviders, useModels } from "../api/queries";
+import { PROJECT_ID, useModelHealth, useModelProviders, useSetup } from "../api/queries";
+import type { TestOut, UsedProjectModel } from "../api/generated";
+import { toast } from "../ui/dialog";
+import { innerWorkflow } from "../ir/model";
+import { ModelPicker } from "../ui/ModelPicker";
+import { ModelStatus } from "../ui/ModelStatus";
+import { useDebounced } from "../ui/useDebounced";
 import type { ProviderInfo } from "../api/types";
 import { useEditor } from "../editor/store";
+import { ConnectorActionWidget, ConnectorWidget } from "./ConnectorFields";
+import { ConnectorConnectionWidget } from "../settings/ConnectionPicker";
 import { estimateTokens } from "./schema";
 import { describeDuration, describeTime } from "./wait";
+import { ActionConnectionWidget, DataTableWidget } from "./ActionFields";
+import { GuardConnectionWidget } from "./GuardConnectionWidget";
+import { type DataField, PromptText } from "./PromptText";
+import { SavedPrompt, useLinkedPrompt } from "./SavedPrompt";
 
 function useChannels(): string[] {
   return useEditor(useShallow((s) => s.wf?.state.channels.map((c) => c.name) ?? NONE));
@@ -18,28 +30,27 @@ function useChannels(): string[] {
 const NONE: string[] = [];
 
 export function PromptWidget(props: WidgetProps) {
-  const { id, value, onChange, readonly, disabled } = props;
-  const channels = useChannels();
-  const ref = useRef<HTMLTextAreaElement>(null);
+  const { id, value, onChange, readonly, disabled, name, schema } = props;
+  const fields = useDataFields();
   const text = typeof value === "string" ? value : "";
-  const insert = (ch: string) => {
-    const el = ref.current;
-    const token = `{{ state.${ch} }}`;
-    const at = el?.selectionStart ?? text.length;
-    onChange(text.slice(0, at) + token + text.slice(el?.selectionEnd ?? at));
-  };
+  // a block's prompt setting (not a template's) can follow one of the project's saved prompts (AIQ-10)
+  const nodeId = schema.format === "prompt" ? (props.registry.formContext as { elementId?: string } | undefined)?.elementId : undefined;
+  const linked = useLinkedPrompt(nodeId, name);
+  const saved = nodeId ? <SavedPrompt nodeId={nodeId} field={name} disabled={disabled || readonly} /> : null;
+  if (linked) return saved;
   return (
-    <div className="prompt-widget">
-      <textarea id={id} ref={ref} value={text} rows={5} disabled={disabled || readonly}
-        onChange={(e) => onChange(e.target.value)} spellCheck={false} />
-      <div className="chips">
-        {channels.map((c) => (
-          <button type="button" key={c} className="chip" onClick={() => insert(c)} title={`insert {{ state.${c} }}`}>{c}</button>
-        ))}
-        <span className="muted">≈ {estimateTokens(text)} tokens</span>
-      </div>
-    </div>
+    <>
+      <PromptText id={id} value={text} onChange={onChange} fields={fields} disabled={disabled || readonly}
+        after={<span className="muted">≈ {estimateTokens(text)} tokens</span>} />
+      {saved}
+    </>
   );
+}
+
+/** The workflow's data fields with what each holds, for the Insert data menu. */
+function useDataFields(): DataField[] {
+  const channels = useEditor((s) => s.wf?.state.channels);
+  return useMemo(() => channels?.map((c) => ({ name: c.name, description: c.description ?? undefined })) ?? [], [channels]);
 }
 
 export function ChannelWidget(props: WidgetProps) {
@@ -49,7 +60,7 @@ export function ChannelWidget(props: WidgetProps) {
   return (
     <select id={id} value={typeof value === "string" ? value : ""} disabled={disabled || readonly}
       onChange={(e) => onChange(e.target.value || undefined)} className={known ? "" : "invalid"}>
-      <option value="">— choose a state channel —</option>
+      <option value="">— choose a data field —</option>
       {!known && <option value={value as string}>{value as string} (not declared)</option>}
       {channels.map((c) => <option key={c} value={c}>{c}</option>)}
     </select>
@@ -94,26 +105,100 @@ export function providerHint(p: ProviderInfo): string {
   return parts.join(" · ");
 }
 
+/** The selected model block (its address and key, for Test connection; whether it follows the project's model). */
+function useSelectedModelBlock(): { id: string; config: Record<string, unknown> } | undefined {
+  return useEditor(useShallow((s) => {
+    const wf = s.wf && s.drill.length ? innerWorkflow(s.wf, s.drill) : s.wf;
+    const r = wf?.resources.find((x) => x.id === s.selected);
+    return r ? { id: r.id, config: (r.config ?? {}) as Record<string, unknown> } : undefined;
+  }));
+}
+
 export function ModelWidget(props: WidgetProps) {
   const { id, value, onChange, disabled, readonly } = props;
-  const { data } = useModels();
   const providers = useModelProviders().data ?? [];
   const text = typeof value === "string" ? value : "";
-  const provider = providers.find((p) => p.id === text.split(":")[0]);
+  const block = useSelectedModelBlock();
+  const config = block?.config;
+  const project = useSetup().data?.default_model;
+  const follows = Boolean(config?.use_project_model);
+  // a block that follows the project's model runs with it, not with the copy it was saved with: show and test that
+  const following = follows && project ? project : null;
+  const model = following ? following.model : text;
+  const provider = providers.find((p) => p.id === model.split(":")[0]);
+  const settled = useDebounced(model, 400); // typed under Other…: asked when the typing pauses, not per key
+  const health = useModelHealth(following ? null : settled, settled.includes(":"));
+  const test = useMutation({
+    mutationFn: () => apiFetch<TestOut>(`/projects/${PROJECT_ID}/model-health/test`, {
+      method: "POST",
+      json: following
+        ? { model: following.model, base_url: following.base_url || null, api_key: following.api_key || null }
+        : { model: text, base_url: config?.base_url || null, api_key: config?.api_key || null },
+    }),
+  });
+  const pick = (m: string) => {
+    test.reset();
+    const dispatch = useEditor.getState().dispatch;
+    if (block && m === "" && project) { // follow the project's model: its model, address and key, and the flag
+      dispatch([{ op: "UpdateResource", id: block.id, patch: { config: {
+        model: project.model, base_url: project.base_url ?? null, api_key: project.api_key ?? null, use_project_model: true,
+      } } }]);
+    } else if (block && follows) { // a model of its own: it stops following
+      dispatch([{ op: "UpdateResource", id: block.id, patch: { config: { model: m || null, use_project_model: null } } }]);
+    } else onChange(m || undefined);
+  };
   return (
     <>
-      <input id={id} list={`${id}-models`} value={text} disabled={disabled || readonly}
-        placeholder="provider:model" onChange={(e) => onChange(e.target.value)} />
-      <datalist id={`${id}-models`}>
-        {(data ?? []).filter((m) => m.provider !== "fake").map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-        {providers.map((p) => <option key={p.id} value={`${p.id}:`}>{p.label}: {p.example}</option>)}
-      </datalist>
-      {text.includes(":") && (
+      <ModelPicker id={id} label="model" value={follows && project ? "" : text} disabled={disabled || readonly} onChange={pick}
+        project={project ? `The project's model (${project.model})` : undefined} />
+      {follows && <p className="small muted" data-testid="model-follows">Follows the project's model: when it changes in{" "}
+        <Link to="/settings/models">Settings › Models</Link>, this block changes with it.</p>}
+      {model.includes(":") && (
         <p className="small muted" data-testid="model-provider-hint">
-          {provider ? providerHint(provider) : `Unknown provider "${text.split(":")[0]}": AgentCanvas passes it to LangChain's init_chat_model as is.`}
+          {provider ? providerHint(provider) : `Unknown provider "${model.split(":")[0]}": AgentCanvas passes it to LangChain's init_chat_model as is.`}
         </p>
       )}
+      {model.includes(":") && (
+        <div className="row gap wrap small" data-testid="model-block-status">
+          <ModelStatus health={health.data} />
+          {!readonly && <button type="button" className="small" disabled={test.isPending} onClick={() => test.mutate()}>
+            {test.isPending ? "Testing…" : "Test connection"}
+          </button>}
+        </div>
+      )}
+      {test.data?.ok && <p className="ok-text small" data-testid="model-test">Connected. The model replied: “{test.data.reply}”</p>}
+      {test.data && !test.data.ok && <p className="error-text small" data-testid="model-test">{test.data.error}</p>}
+      {test.error && <p className="error-text small">{(test.error as Error).message}</p>}
+      {project && !readonly && !disabled && block && <UseProjectModelEverywhere />}
     </>
+  );
+}
+
+/** "Use the project's model in every model block" of this workflow: saved as one edit on the server (a new version,
+ * validated), then the editor loads it. */
+function UseProjectModelEverywhere() {
+  const qc = useQueryClient();
+  const all = useMutation({
+    mutationFn: async () => {
+      const { flush, workflowId } = useEditor.getState();
+      await flush(); // the edits made so far first: the action is an edit on top of them
+      const { version } = useEditor.getState();
+      const out = await apiFetch<UsedProjectModel>(`/workflows/${workflowId}/use-project-model`, { method: "POST", version });
+      if (workflowId) await useEditor.getState().load(workflowId);
+      return out;
+    },
+    onSuccess: (out) => {
+      void qc.invalidateQueries({ queryKey: ["workflows"] });
+      toast(out.blocks ? `${out.blocks} model block(s) now follow the project's model` : "Every model block follows the project's model already");
+    },
+  });
+  return (
+    <p className="small">
+      <button type="button" className="link small" disabled={all.isPending} onClick={() => all.mutate()} data-testid="use-project-model-everywhere">
+        Use the project's model in every model block of this workflow
+      </button>
+      {all.error && <span className="error-text"> {(all.error as Error).message}</span>}
+    </p>
   );
 }
 
@@ -199,4 +284,6 @@ export const WIDGETS = {
   prompt: PromptWidget, template: PromptWidget, channel: ChannelWidget, cel: CelWidget, model: ModelWidget,
   import_path: MonoWidget, regex: MonoWidget, url_template: MonoWidget, knowledge_base: KnowledgeBaseWidget,
   member_email: MemberEmailWidget, wait_duration: WaitDurationWidget, wait_time: WaitTimeWidget,
+  connector: ConnectorWidget, connector_action: ConnectorActionWidget, connector_connection: ConnectorConnectionWidget, action_connection: ActionConnectionWidget,
+  data_table: DataTableWidget, guard_connection: GuardConnectionWidget,
 };

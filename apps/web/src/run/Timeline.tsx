@@ -7,9 +7,11 @@ import { lineageAt } from "./lineage";
 import { useRun } from "./runStore";
 import { editState, forkRun } from "./session";
 import { QueryStatus } from "../ui/QueryStatus";
+import { toast } from "../ui/dialog";
 import type { ScoreOut } from "../api/generated";
 import { ScoreBadge } from "../evaluation/ScoreBadge";
 import { TrajectoryView } from "./TrajectoryView";
+import { RunError } from "./RunError";
 
 export interface Checkpoint {
   checkpoint_id: string;
@@ -90,6 +92,7 @@ export function Timeline() {
     return (
       <div className="timeline" data-testid="timeline">
         <div className="row gap"><ThreadScores threadId={threadId} runSeq={runSeq} /><span className="spacer" />{views}</div>
+        <RunError compact />
         <TrajectoryView threadId={threadId} runSeq={runSeq} onPick={(id) => setHighlight([id])} />
       </div>
     );
@@ -98,6 +101,7 @@ export function Timeline() {
   return (
     <div className="timeline" data-testid="timeline">
       <div className="row gap"><ThreadScores threadId={threadId} runSeq={runSeq} /><span className="spacer" />{views}</div>
+      <RunError compact />
       <div className="ticks" role="listbox" aria-label="checkpoints">
         {history.data?.length === HISTORY_LIMIT && <small className="muted" title="Older checkpoints are kept but not listed here">Showing the last {HISTORY_LIMIT} checkpoints</small>}
         {ticks.map((t, i) => (
@@ -117,8 +121,7 @@ export function Timeline() {
           <div className="row gap">
             <small className="muted">checkpoint {cp.checkpoint_id.slice(0, 13)}… · step {cp.step} · {cp.source}</small>
             <span className="spacer" />
-            <button type="button" disabled={running || !parsed || !changed()}
-              onClick={() => void editState(cp.checkpoint_id, changed() ?? {}, producer)}>Save edit</button>
+            <SaveEdit disabled={running || !parsed || !changed()} onSave={() => editState(cp.checkpoint_id, changed() ?? {}, producer)} />
             <button type="button" className="primary" disabled={running || (draft !== "" && !parsed)}
               onClick={() => void forkRun(cp.checkpoint_id, { values: changed(), asNode: changed() ? producer : undefined })}>
               ⑂ Fork from here
@@ -147,7 +150,7 @@ function Lineage({ ticks, index, name, onPick }: {
   const channels = Object.keys(lineage).sort();
   if (!channels.length) return null;
   return (
-    <div className="lineage" aria-label="channel lineage">
+    <div className="lineage" aria-label="data field lineage">
       <small className="muted">Written by</small>
       <ul>
         {channels.map((ch) => {
@@ -176,5 +179,30 @@ function ThreadScores({ threadId, runSeq }: { threadId: string; runSeq: number }
       <span className="muted">Scores</span>
       {scores.data.map((s) => <ScoreBadge key={s.id} s={s} />)}
     </div>
+  );
+}
+
+/** "Save edit" on a checkpoint: busy while it saves, a notice when it is saved, the reason when it is not (it used to
+ * say nothing either way). */
+export function SaveEdit({ disabled, onSave }: { disabled: boolean; onSave: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await onSave();
+      toast("Saved the edit to this checkpoint.");
+    } catch (e) {
+      setError(`Not saved: ${(e as Error).message}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      {error && <span className="error-text small" role="alert">{error}</span>}
+      <button type="button" disabled={disabled || busy} onClick={() => void save()}>{busy ? "Saving…" : "Save edit"}</button>
+    </>
   );
 }

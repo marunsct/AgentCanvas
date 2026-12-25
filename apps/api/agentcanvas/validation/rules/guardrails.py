@@ -7,7 +7,7 @@ from collections.abc import Iterator
 
 from agentcanvas.validation.engine import Diagnostic, ValidationContext, error, rule, warning
 
-GUARDS = ("guard.pii", "guard.injection", "guard.moderation", "guard.schema")
+GUARDS = ("guard.pii", "guard.injection", "guard.moderation", "guard.schema", "guard.external")
 
 
 @rule

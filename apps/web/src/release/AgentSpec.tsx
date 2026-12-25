@@ -3,6 +3,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { apiFetch } from "../api/client";
 import type { AgentSpecExport as ExportOut } from "../api/generated";
+import { useT } from "../i18n";
 
 
 function save(doc: unknown, name: string) {
@@ -21,6 +22,7 @@ export function specFileName(name: string): string {
 }
 
 export function AgentSpecExport({ wfId, name }: { wfId: string; name: string }) {
+  const t = useT();
   const [report, setReport] = useState<string[] | null>(null);
   const run = useMutation({
     mutationFn: () => apiFetch<ExportOut>(`/workflows/${wfId}/agent-spec`),
@@ -29,14 +31,14 @@ export function AgentSpecExport({ wfId, name }: { wfId: string; name: string }) 
   return (
     <div className="small" data-testid="agentspec-export">
       <button type="button" className="link" onClick={() => run.mutate()} disabled={run.isPending}
-        title="Open Agent Spec: a framework-neutral file other agent runtimes can load">
-        ⬇ Download as an Agent Spec file…</button>
+        title={t("agentspec.hint")}>
+        {t("agentspec.download")}</button>
       {run.error && <p className="error-text" role="alert">{(run.error as Error).message}</p>}
       {report && (
         <div className="notes" data-testid="agentspec-report">
           {report.length === 0
-            ? <p className="muted">Everything in this workflow is in the file.</p>
-            : <><p className="muted">Downloaded. Agent Spec cannot say everything; AgentCanvas reads the file back exactly, other tools will see:</p>
+            ? <p className="muted">{t("agentspec.complete")}</p>
+            : <><p className="muted">{t("agentspec.report")}</p>
               <ul>{report.map((r) => <li key={r}>{r}</li>)}</ul></>}
         </div>
       )}

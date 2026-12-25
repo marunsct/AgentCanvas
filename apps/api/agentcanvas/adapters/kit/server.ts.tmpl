@@ -1,0 +1,269 @@
+/**
+ * HTTP service for this Mastra flow, with the same API as an AgentCanvas deployment (Node.js only, no packages):
+ *
+ *   POST /v1/deployments/{deployment}/runs/wait                    run; the final state or the pending question
+ *   POST /v1/deployments/{deployment}/runs/stream                  the same run as Server-Sent Events
+ *   POST /v1/deployments/{deployment}/threads/{thread_id}/resume   answer an approval or a question
+ *   POST /v1/deployments/{deployment}/runs/{run_id}/feedback       your end user's thumbs up or down
+ *   GET  /healthz
+ *
+ * `{deployment}` can be any name: it is kept so a client moves from AgentCanvas by changing only the base URL and the
+ * key. Every call except /healthz needs `Authorization: Bearer <one of API_KEYS>`.
+ *
+ * Each run starts afresh: a thread is one run and its pauses. A paused run is kept as a file in RUNS_DIR (default
+ * data/runs), so run one copy of the service (the deploy files do). `node src/server.ts` starts it on PORT (or --port).
+ */
+
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { IncomingMessage, Server, ServerResponse } from "node:http";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { Host } from "./host.ts";
+import * as rt from "./runtime.ts";
+import { FLOW } from "./workflow.ts";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+export const KIT = JSON.parse(readFileSync(join(ROOT, "kit", "kit.json"), "utf8"));
+const NAME = /^[A-Za-z0-9_.:-]{1,200}$/; // a thread or run id: it names a file, never a path
+const PLACEHOLDERS = new Set(["unset", "none", "changeme"]); // never accepted as an API key
+const MAX_BODY = 4 * 1024 * 1024;
+const running = new Set<string>(); // threads with a run in this process
+
+class HttpError extends Error {
+  status: number;
+  constructor(status: number, detail: string) {
+    super(detail);
+    this.status = status;
+  }
+}
+
+const runsDir = () => process.env.RUNS_DIR || join("data", "runs");
+const demo = () => ["1", "true", "yes"].includes((process.env.DEMO_MODE || "").toLowerCase());
+const timeoutMs = () => Number(process.env.RUN_TIMEOUT_SECONDS || "300") * 1000;
+
+function file(kind: "paused" | "runs" | "threads", name: string): string {
+  if (!NAME.test(name)) throw new HttpError(404, `'${name}' not found`);
+  mkdirSync(join(runsDir(), kind), { recursive: true });
+  return join(runsDir(), kind, `${name}.json`);
+}
+
+function apiKeys(): string[] {
+  return (process.env.API_KEYS || "").split(",").map((k) => k.trim())
+    .filter((k) => k && !PLACEHOLDERS.has(k.toLowerCase()));
+}
+
+/** What stops the service from starting: missing settings (as `make doctor` says them). */
+export function startupProblems(): string[] {
+  const out: string[] = [];
+  if (!apiKeys().length) out.push("API_KEYS: missing: the key callers send (run `make setup`)");
+  for (const v of KIT.env) {
+    if (v.kind === "deploy" || !v.required || (["model_key", "connection"].includes(v.kind) && demo())) continue;
+    if (!process.env[v.name]) out.push(`${v.name}: missing: ${v.where}`);
+  }
+  return out;
+}
+
+function authorised(req: IncomingMessage): boolean {
+  const header = req.headers.authorization || "";
+  const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
+  if (!token) return false;
+  const digest = (s: string) => createHash("sha256").update(s).digest(); // same length: a constant-time compare
+  return apiKeys().some((k) => timingSafeEqual(digest(k), digest(token)));
+}
+
+/** Run (or continue) the flow on `threadId`: canonical run events, the last one RUN_FINISHED or RUN_ERROR. */
+async function* execute(threadId: string, input: Record<string, any> | null,
+  resume: [rt.Paused, any] | null = null): AsyncGenerator<rt.Event> {
+  if (running.has(threadId)) throw new HttpError(409, `thread '${threadId}' is already running; wait for it to finish`);
+  running.add(threadId);
+  const runId = `run_${randomUUID().replaceAll("-", "")}`;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let host: Host | null = null;
+  try {
+    writeFileSync(file("runs", runId), JSON.stringify({ thread_id: threadId }));
+    writeFileSync(file("threads", threadId), "{}");
+    yield { type: "RUN_STARTED", runId, threadId };
+    const started = performance.now();
+    let last: rt.Event | null = null;
+    try {
+      host = await Host.create(demo() ? KIT.demo_mocks : undefined); // DEMO_MODE: scripted replies, no keys
+      const events = rt.run(FLOW, host, { input, resume, runId: threadId })[Symbol.asyncIterator]();
+      const late = new Promise<"timeout">((done) => { timer = setTimeout(() => done("timeout"), timeoutMs()); });
+      for (;;) {
+        const next = await Promise.race([events.next(), late]);
+        if (next === "timeout") {
+          last = { type: "RUN_ERROR", code: "timeout",
+            message: `the run took longer than ${timeoutMs() / 1000} s (RUN_TIMEOUT_SECONDS)` };
+          void events.return?.(undefined);
+          break;
+        }
+        if (next.done) break;
+        const ev = next.value;
+        if (ev.paused !== undefined) writeFileSync(file("paused", threadId), JSON.stringify(ev.paused));
+        delete ev.paused;
+        if (ev.type === "RUN_FINISHED" || ev.type === "RUN_ERROR") last = ev; // told below, with this run's id
+        else yield ev;
+      }
+    } catch (err: any) {
+      last = { type: "RUN_ERROR", code: "error", message: `${err?.name ?? "Error"}: ${err?.message ?? err}` };
+    }
+    last ??= { type: "RUN_ERROR", code: "error", message: "the flow ended without an answer" };
+    if (last.type === "RUN_FINISHED") {
+      if (last.outcome !== "interrupt") rmSync(file("paused", threadId), { force: true });
+      yield { type: "RUN_FINISHED", runId, threadId, status: last.outcome === "interrupt" ? "interrupted" : "success",
+        output: last.output ?? {}, interrupts: last.interrupts ?? [],
+        duration_ms: Math.round(performance.now() - started) };
+      return;
+    }
+    if (!resume) rmSync(file("paused", threadId), { force: true }); // a failed continuation keeps the paused run
+    console.error(JSON.stringify({ level: "error", msg: "run failed", run_id: runId, thread_id: threadId,
+      error: last.message }));
+    yield { type: "RUN_ERROR", code: last.code ?? "error", runId, threadId, message: last.message ?? "" };
+  } finally {
+    clearTimeout(timer);
+    host?.close();
+    running.delete(threadId);
+  }
+}
+
+async function result(events: AsyncGenerator<rt.Event>): Promise<Record<string, any>> {
+  let res: Record<string, any> | null = null;
+  for await (const ev of events) {
+    if (ev.type === "RUN_STARTED") {
+      res = { run_id: ev.runId, thread_id: ev.threadId, status: "error", output: null, interrupts: [], error: null };
+    } else if (ev.type === "RUN_FINISHED" && res) {
+      Object.assign(res, { status: ev.status, output: ev.output, interrupts: ev.interrupts });
+    } else if (ev.type === "RUN_ERROR" && res) {
+      Object.assign(res, { status: "error", error: ev.message });
+    }
+  }
+  return res!;
+}
+
+async function readJson(req: IncomingMessage): Promise<Record<string, any>> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > MAX_BODY) throw new HttpError(413, "the request body is too large");
+    chunks.push(chunk);
+  }
+  const text = Buffer.concat(chunks).toString("utf8");
+  let body: any;
+  try {
+    body = text ? JSON.parse(text) : {};
+  } catch {
+    throw new HttpError(422, "the body is not JSON");
+  }
+  if (body === null || typeof body !== "object" || Array.isArray(body)) throw new HttpError(422, "the body is not an object");
+  return body;
+}
+
+function threadOf(body: Record<string, any>): string {
+  const input = body.input ?? {};
+  if (input === null || typeof input !== "object" || Array.isArray(input)) throw new HttpError(422, "input is an object");
+  if (body.thread_id === undefined || body.thread_id === null) return `th_${randomUUID().replaceAll("-", "")}`;
+  if (typeof body.thread_id !== "string" || !NAME.test(body.thread_id)) {
+    throw new HttpError(422, "thread_id: letters, digits and _ . : - only");
+  }
+  if (!existsSync(file("threads", body.thread_id))) throw new HttpError(404, `thread '${body.thread_id}' not found`);
+  if (existsSync(file("paused", body.thread_id))) {
+    throw new HttpError(409, `thread '${body.thread_id}' waits for an answer; answer it with /resume`);
+  }
+  return body.thread_id;
+}
+
+function send(res: ServerResponse, status: number, body?: unknown): void {
+  if (body === undefined) {
+    res.writeHead(status).end();
+    return;
+  }
+  res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
+}
+
+const ROUTES: [RegExp, string][] = [
+  [/^\/v1\/deployments\/[^/]+\/runs\/wait$/, "wait"],
+  [/^\/v1\/deployments\/[^/]+\/runs\/stream$/, "stream"],
+  [/^\/v1\/deployments\/[^/]+\/threads\/([^/]+)\/resume$/, "resume"],
+  [/^\/v1\/deployments\/[^/]+\/runs\/([^/]+)\/feedback$/, "feedback"],
+];
+
+async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const path = new URL(req.url || "/", "http://localhost").pathname;
+  if (req.method === "GET" && path === "/healthz") {
+    send(res, 200, { ok: true, workflow: KIT.name, version: KIT.version });
+    return;
+  }
+  const route = ROUTES.map(([re, name]) => [path.match(re), name] as const).find(([m]) => m);
+  if (!route || req.method !== "POST") throw new HttpError(404, "not found");
+  if (!authorised(req)) throw new HttpError(401, "a valid API key is required (Authorization: Bearer <key>)");
+  const [match, name] = route;
+  const body = await readJson(req);
+  if (name === "wait") {
+    send(res, 200, await result(execute(threadOf(body), body.input ?? {})));
+  } else if (name === "stream") {
+    const threadId = threadOf(body);
+    const events = execute(threadId, body.input ?? {});
+    const first = await events.next(); // a 409 before the response starts
+    res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache",
+      "x-run-id": first.value?.runId ?? "", "x-thread-id": threadId });
+    let seq = 0;
+    for (let ev = first; !ev.done; ev = await events.next()) {
+      seq += 1;
+      res.write(`id: ${seq}\ndata: ${JSON.stringify({ ...ev.value, seq })}\n\n`);
+    }
+    res.end();
+  } else if (name === "resume") {
+    const threadId = decodeURIComponent(match![1]);
+    if (!NAME.test(threadId)) throw new HttpError(404, "thread not found");
+    if (!existsSync(file("paused", threadId))) {
+      const known = existsSync(file("threads", threadId));
+      throw new HttpError(known ? 409 : 404, `thread '${threadId}' has no pending question`);
+    }
+    const paused: rt.Paused = JSON.parse(readFileSync(file("paused", threadId), "utf8"));
+    if (body.interrupt_id && body.interrupt_id !== paused.interrupt_id) {
+      throw new HttpError(409, `interrupt '${body.interrupt_id}' was already answered`);
+    }
+    send(res, 200, await result(execute(threadId, null, [paused, body.value ?? null])));
+  } else {
+    const runId = decodeURIComponent(match![1]);
+    if (!NAME.test(runId) || !existsSync(file("runs", runId))) throw new HttpError(404, `run '${runId}' not found`);
+    if (body.rating !== "up" && body.rating !== "down") throw new HttpError(422, "rating: up or down");
+    const comment = typeof body.comment === "string" ? body.comment : "";
+    if (comment.length > 2000) throw new HttpError(422, "comment: at most 2000 characters");
+    const { thread_id } = JSON.parse(readFileSync(file("runs", runId), "utf8"));
+    const record = { run_id: runId, thread_id, rating: body.rating, comment, at: new Date().toISOString() };
+    console.log(JSON.stringify({ level: "info", msg: "feedback", ...record }));
+    if (process.env.FEEDBACK_FILE) appendFileSync(process.env.FEEDBACK_FILE, JSON.stringify(record) + "\n");
+    send(res, 204);
+  }
+}
+
+/** The service, listening on `port` (0: any free port). */
+export function start(port: number, host = "0.0.0.0"): Promise<Server> {
+  const server = createServer((req, res) => {
+    handle(req, res).catch((err: any) => {
+      const status = err instanceof HttpError ? err.status : 500;
+      if (status === 500) console.error(JSON.stringify({ level: "error", msg: String(err?.stack ?? err) }));
+      if (res.headersSent) res.end();
+      else send(res, status, { detail: status === 500 ? "internal error" : err.message });
+    });
+  });
+  return new Promise((done) => server.listen(port, host, () => done(server)));
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const problems = startupProblems();
+  if (problems.length) {
+    process.stderr.write(`\nThe service cannot start yet:\n\n${problems.map((p) => `  - ${p}`).join("\n")}\n\n`);
+    process.exit(3); // a plain message; the platform restarts it once the settings are fixed
+  }
+  // the image says --port 8000: PORT in .env is the port on your machine (Docker Compose maps it to 8000)
+  const flag = process.argv.indexOf("--port");
+  const port = Number(flag > 0 ? process.argv[flag + 1] : process.env.PORT || "8000");
+  await start(port);
+  console.log(JSON.stringify({ level: "info", msg: `${KIT.name} ${KIT.version} (Mastra) is ready on port ${port}` }));
+}

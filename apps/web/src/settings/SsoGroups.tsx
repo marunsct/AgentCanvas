@@ -1,13 +1,13 @@
 /** Settings › Organisation › General › Single sign-on groups (G-13): which role each group of the identity provider
- * gives, applied at every sign-in. Shown only where people sign in with OpenID Connect. */
+ * gives, applied at every sign-in. Shown only where people sign in with OpenID Connect or SAML. */
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { apiFetch } from "../api/client";
 import type { GroupMapping, OrgSettingsOut } from "../api/generated";
 import { toast } from "../ui/dialog";
 
-type Role = "viewer" | "reviewer" | "builder" | "admin";
-const ROLES: Role[] = ["viewer", "reviewer", "builder", "admin"];
+type Role = "user" | "viewer" | "reviewer" | "builder" | "admin";
+const ROLES: Role[] = ["user", "viewer", "reviewer", "builder", "admin"];
 export type Row = { group: string; role: Role };
 
 /** The table the API stores: blank group names dropped, a repeated group keeps its last role. */

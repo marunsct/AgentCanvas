@@ -4,6 +4,7 @@ feed keep organisations, members and roles current; nothing crosses between orga
 import itertools
 import json
 import pathlib
+import time
 import uuid
 from datetime import UTC, datetime
 
@@ -146,6 +147,11 @@ async def test_token_gives_organisation_and_role_and_data_stays_in_its_organisat
     assert me["memberships"] == {ACME: "builder", GLOBEX: "viewer"}
 
 
+async def test_a_new_organisations_approvers_are_told_by_email_from_the_start(client):
+    notices = await client.get("/v1/org/notifications", headers=as_user(ANA, ACME, "admin"))
+    assert notices.status_code == 200 and notices.json()["email"]["enabled"] is True  # N5
+
+
 async def test_personal_tokens_work_in_matura_mode_within_the_token_organisation(client):
     """G-13: a token made by a Matura user acts in the organisation it was made in, with the role mirrored there."""
     ana = as_user(ANA, ACME, "builder")
@@ -211,6 +217,9 @@ async def test_webhooks_need_a_valid_signature(client):
     assert (await send(client, ev, secret="wrong")).status_code == 401
     r = await client.post("/v1/matura/events", content=b"{}", headers={"Matura-Signature": "t=1,v1=00"})
     assert r.status_code == 401
+    for odd in (f"t={int(time.time())},v1=é", "t=²,v1=00"):  # text `compare_digest` and `int` refuse: was a 500
+        r = await client.post("/v1/matura/events", content=b"{}", headers={"Matura-Signature": odd.encode("latin-1")})
+        assert r.status_code == 401, odd
     assert (await send(client, ev)).status_code == 204
 
 

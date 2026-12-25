@@ -30,6 +30,19 @@ async def test_setup_saves_the_model_and_key(api_client, app):
     assert models and all(c["model"] == "mistralai:mistral-small-latest" for c in models)
 
 
+async def test_a_hosted_default_without_its_key_says_runs_will_fail(api_client, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    out = (await api_client.put(URL, json={"model": "anthropic:claude-haiku-5-5"})).json()
+    assert not out["key_set"] and out["warning"] == (
+        "ANTHROPIC_API_KEY is not set, so runs with anthropic:claude-haiku-5-5 fail until it is added in "
+        "Settings > Secrets"
+    )
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "on-the-server")
+    assert (await api_client.get(URL)).json()["warning"] is None
+    out = (await api_client.put(URL, json={"model": "ollama:llama3.3"})).json()
+    assert out["warning"] is None  # a local server needs no key
+
+
 async def test_local_and_compatible_servers(api_client):
     r = await api_client.put(URL, json={"model": "ollama:llama3.3", "base_url": "http://localhost:11434"})
     assert r.json()["default_model"]["base_url"] is None  # the provider's default is not stored
@@ -47,7 +60,7 @@ async def test_local_and_compatible_servers(api_client):
 
 async def test_skip_and_connection_test(api_client, app):
     assert (await api_client.post(f"{URL}/skip")).json() == {
-        "done": True, "default_model": None, "key_secret": None, "key_set": False,
+        "done": True, "default_model": None, "key_secret": None, "key_set": False, "warning": None,
     }  # fmt: skip
     app.state.projects.resources_class = DemoResources
     r = await api_client.post(f"{URL}/test", json={"model": "groq:llama-3.3-70b-versatile", "api_key": "g-key-123"})
@@ -61,19 +74,25 @@ def test_with_default_model_keeps_other_settings():
            "nodes": [{"type": "core.subgraph", "config": {"workflow": {"resources": [
                {"type": "model.chat", "config": {"model": "a:c"}}]}}}]}  # fmt: skip
     out = with_default_model(doc, {"model": "ollama:qwen3"})
-    assert out["resources"][0]["config"] == {"temperature": 0, "model": "ollama:qwen3"}
-    assert out["nodes"][0]["config"]["workflow"]["resources"][0]["config"] == {"model": "ollama:qwen3"}
+    # they follow the project's model from now on, keeping a copy of it
+    assert out["resources"][0]["config"] == {"temperature": 0, "model": "ollama:qwen3", "use_project_model": True}
+    inner = out["nodes"][0]["config"]["workflow"]["resources"][0]["config"]
+    assert inner == {"model": "ollama:qwen3", "use_project_model": True}
 
 
 async def test_connection_errors_never_show_the_key(api_client, app):
+    class Refused(RuntimeError):
+        status_code = 401
+
     class Leaky(DemoResources):
         def model(self, name, config):
-            raise RuntimeError(f"401 Unauthorized: bad key {config['api_key']}")
+            raise Refused(f"401 Unauthorized: bad key {config['api_key']}; <html>internal admin page</html>")
 
     app.state.projects.resources_class = Leaky
     body = {"model": "openai_compatible:m", "base_url": "https://llm.example.com/v1", "api_key": "sk-very-secret-1"}
     r = (await api_client.post(f"{URL}/test", json=body)).json()
-    assert not r["ok"] and "401 Unauthorized" in r["error"] and "sk-very-secret-1" not in r["error"]
+    assert not r["ok"] and r["error"] == "Refused (401): the key was refused: check it"
+    assert "sk-very-secret-1" not in r["error"] and "internal" not in r["error"]  # SEC-10: no echo of the answer
 
 
 async def test_local_server_with_a_key(api_client, app):
@@ -167,7 +186,8 @@ def test_openai_client_models_ask_for_their_streamed_usage():
         assert chat_model_args(model, params, {"OPENAI_API_KEY": "sk-1234567"})[1]["stream_usage"] is True, model
     off = chat_model_args("lmstudio:m", {"stream_usage": False}, {})[1]
     assert off["stream_usage"] is False  # a workflow that turns it off keeps it off
-    assert "stream_usage" not in chat_model_args("anthropic:claude-haiku-5-5", {}, {})[1]  # reports usage anyway
+    anthropic = chat_model_args("anthropic:claude-haiku-5-5", {}, {"ANTHROPIC_API_KEY": "k"})[1]
+    assert "stream_usage" not in anthropic  # reports usage anyway
 
 
 async def test_the_hosted_edition_lists_models_from_public_addresses_only(api_client, app, monkeypatch):
@@ -205,5 +225,41 @@ async def test_the_hosted_edition_lists_models_from_public_addresses_only(api_cl
         monkeypatch.setattr(app.state.settings, "edition", "dev")  # the self-hosted editions: as before
         r = (await api_client.post(url, json={"provider": "openai_compatible", "base_url": base})).json()
         assert r["models"] == ["internal-secret"] and hits
+    finally:
+        server.shutdown()
+
+
+async def test_elsewhere_the_model_list_refuses_the_metadata_address_and_says_little(api_client, app, monkeypatch):
+    """M2: in the dev edition (the shipped default) a base URL could make the API server read the cloud metadata
+    address, and a failure came back with up to 300 characters of the error: an address book of what the server
+    reaches. A private address still works (a local model server); the errors say what went wrong, not what was
+    seen."""
+    import http.server
+    import threading
+
+    class Missing(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(404)
+            self.end_headers()
+            self.wfile.write(b"internal-page-body")
+
+        def log_message(self, *a):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Missing)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setattr(app.state.settings, "edition", "dev")
+    url = f"{URL}/server-models"
+    try:
+        metadata = "http://169.254.169.254/latest/meta-data/?x="
+        r = (await api_client.post(url, json={"provider": "openai_compatible", "base_url": metadata})).json()
+        assert r["ok"] is False and "link-local or cloud metadata address; refused" in r["error"]
+        base = f"http://127.0.0.1:{server.server_port}/internal/v1"
+        r = (await api_client.post(url, json={"provider": "openai_compatible", "base_url": base})).json()
+        assert r["ok"] is False and r["error"].startswith("the server answered 404")
+        assert "127.0.0.1" not in r["error"] and "internal" not in r["error"]
+        closed = "http://127.0.0.1:9/v1"
+        r = (await api_client.post(url, json={"provider": "openai_compatible", "base_url": closed})).json()
+        assert r["error"] == "could not connect: is the server running, and is this its address?"
     finally:
         server.shutdown()

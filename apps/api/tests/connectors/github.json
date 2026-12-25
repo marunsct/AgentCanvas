@@ -1,0 +1,94 @@
+{
+  "connector": "github",
+  "params": {},
+  "actions": [
+    {
+      "name": "who am I",
+      "action": "who_am_i",
+      "args": {},
+      "exchanges": [
+        {"request": {"method": "GET", "url": "https://api.github.com/user", "query": {}},
+         "response": {"json": {"login": "octocat", "id": 1, "name": "The Octocat", "site_admin": false}}}
+      ],
+      "expect": {"login": "octocat", "id": 1, "name": "The Octocat"}
+    },
+    {
+      "name": "open an issue with labels",
+      "action": "create_issue",
+      "args": {"owner": "acme", "repo": "app", "title": "Checkout fails", "body": "Steps...", "labels": ["bug"]},
+      "exchanges": [
+        {"request": {"method": "POST", "url": "https://api.github.com/repos/acme/app/issues", "json": {"title": "Checkout fails", "body": "Steps...", "labels": ["bug"]}},
+         "response": {"status": 201, "json": {"number": 42, "html_url": "https://github.com/acme/app/issues/42", "title": "Checkout fails", "state": "open", "user": {"login": "octocat"}}}}
+      ],
+      "expect": {"number": 42, "html_url": "https://github.com/acme/app/issues/42", "state": "open"}
+    },
+    {
+      "name": "an issue with only a title sends only a title",
+      "action": "create_issue",
+      "args": {"owner": "acme", "repo": "app", "title": "Short"},
+      "exchanges": [
+        {"request": {"method": "POST", "url": "https://api.github.com/repos/acme/app/issues", "json": {"title": "Short"}},
+         "response": {"status": 201, "json": {"number": 43, "html_url": "https://github.com/acme/app/issues/43", "title": "Short", "state": "open"}}}
+      ],
+      "expect": {"number": 43}
+    },
+    {
+      "name": "a refused call says why",
+      "action": "create_issue",
+      "args": {"owner": "acme", "repo": "gone", "title": "x"},
+      "exchanges": [
+        {"request": {"method": "POST", "url": "https://api.github.com/repos/acme/gone/issues", "json": {"title": "x"}},
+         "response": {"status": 404, "json": {"message": "Not Found", "documentation_url": "https://docs.github.com/rest"}}}
+      ],
+      "error": "404: Not Found"
+    },
+    {
+      "name": "list issues follows the Link header",
+      "action": "list_issues",
+      "args": {"owner": "acme", "repo": "app", "state": "open"},
+      "exchanges": [
+        {"request": {"method": "GET", "url": "https://api.github.com/repos/acme/app/issues", "query": {"state": "open", "per_page": 100}},
+         "response": {"json": [{"number": 2, "title": "b", "state": "open", "html_url": "https://github.com/acme/app/issues/2", "created_at": "2026-12-02T00:00:00Z", "body": "long"}],
+                      "headers": {"Link": "<https://api.github.com/repositories/1/issues?state=open&per_page=100&page=2>; rel=\"next\", <https://api.github.com/repositories/1/issues?state=open&per_page=100&page=2>; rel=\"last\""}}},
+        {"request": {"method": "GET", "url": "https://api.github.com/repositories/1/issues", "query": {"state": "open", "per_page": 100, "page": 2}},
+         "response": {"json": [{"number": 1, "title": "a", "state": "open", "html_url": "https://github.com/acme/app/issues/1", "created_at": "2026-12-01T00:00:00Z"}]}}
+      ],
+      "expect": {"items": [{"number": 2, "title": "b", "state": "open", "html_url": "https://github.com/acme/app/issues/2", "created_at": "2026-12-02T00:00:00Z"}, {"number": 1, "title": "a", "state": "open", "html_url": "https://github.com/acme/app/issues/1", "created_at": "2026-12-01T00:00:00Z"}], "more": false}
+    },
+    {
+      "name": "comment on an issue",
+      "action": "comment_on_issue",
+      "args": {"owner": "acme", "repo": "app", "number": 42, "body": "Fixed in #44"},
+      "exchanges": [
+        {"request": {"method": "POST", "url": "https://api.github.com/repos/acme/app/issues/42/comments", "json": {"body": "Fixed in #44"}},
+         "response": {"status": 201, "json": {"id": 900, "html_url": "https://github.com/acme/app/issues/42#issuecomment-900"}}}
+      ],
+      "expect": {"id": 900}
+    },
+    {"name": "read an issue", "action": "get_issue", "args": {"owner": "acme", "repo": "app", "number": 42}, "exchanges": [{"request": {"method": "GET", "url": "https://api.github.com/repos/acme/app/issues/42", "query": {}}, "response": {"json": {"number": 42, "title": "Crash", "state": "open", "html_url": "https://github.com/acme/app/issues/42", "body": "Steps", "labels": [{"name": "bug"}], "node_id": "I_1"}}}], "expect": {"number": 42, "body": "Steps", "labels": [{"name": "bug"}]}},
+    {"name": "close an issue: only what is given is sent", "action": "update_issue", "args": {"owner": "acme", "repo": "app", "number": 42, "state": "closed", "state_reason": "completed", "labels": []}, "exchanges": [{"request": {"method": "PATCH", "url": "https://api.github.com/repos/acme/app/issues/42", "json": {"state": "closed", "state_reason": "completed", "labels": []}}, "response": {"json": {"number": 42, "title": "Crash", "state": "closed", "html_url": "https://github.com/acme/app/issues/42", "body": "Steps", "labels": [{"name": "bug"}], "node_id": "I_1"}}}], "expect": {"number": 42, "state": "closed"}},
+    {"name": "search issues over pages", "action": "search_issues", "args": {"query": "repo:acme/app is:issue is:open"}, "exchanges": [{"request": {"method": "GET", "url": "https://api.github.com/search/issues", "query": {"q": "repo:acme/app is:issue is:open", "per_page": 100}}, "response": {"json": {"total_count": 2, "items": [{"number": 42, "title": "Crash", "state": "open", "html_url": "https://github.com/acme/app/issues/42", "body": "Steps", "labels": [{"name": "bug"}], "node_id": "I_1"}]}, "headers": {"Link": "<https://api.github.com/search/issues?q=repo%3Aacme%2Fapp+is%3Aissue+is%3Aopen&per_page=100&page=2>; rel=\"next\""}}}, {"request": {"method": "GET", "url": "https://api.github.com/search/issues", "query": {"q": "repo:acme/app is:issue is:open", "per_page": 100, "page": 2}}, "response": {"json": {"total_count": 2, "items": [{"number": 41, "title": "Crash", "state": "open", "html_url": "https://github.com/acme/app/issues/42", "body": "Steps", "labels": [{"name": "bug"}], "node_id": "I_1"}]}}}], "expect": {"items": [{"number": 42, "title": "Crash", "state": "open", "html_url": "https://github.com/acme/app/issues/42"}, {"number": 41}], "more": false}},
+    {"name": "list pull requests into a branch", "action": "list_pull_requests", "args": {"owner": "acme", "repo": "app", "state": "open", "base": "main"}, "exchanges": [{"request": {"method": "GET", "url": "https://api.github.com/repos/acme/app/pulls", "query": {"state": "open", "base": "main", "per_page": 100}}, "response": {"json": [{"number": 44, "title": "Fix", "state": "open", "draft": false, "html_url": "https://github.com/acme/app/pull/44", "node_id": "PR_1", "created_at": "2026-12-02T00:00:00Z"}]}}], "expect": {"items": [{"number": 44, "title": "Fix", "state": "open", "draft": false, "html_url": "https://github.com/acme/app/pull/44", "created_at": "2026-12-02T00:00:00Z"}], "more": false}},
+    {"name": "read a pull request", "action": "get_pull_request", "args": {"owner": "acme", "repo": "app", "pull_number": 44}, "exchanges": [{"request": {"method": "GET", "url": "https://api.github.com/repos/acme/app/pulls/44", "query": {}}, "response": {"json": {"number": 44, "title": "Fix", "state": "open", "draft": false, "html_url": "https://github.com/acme/app/pull/44", "node_id": "PR_1", "created_at": "2026-12-02T00:00:00Z", "mergeable": true, "changed_files": 3, "head": {"ref": "fix"}, "base": {"ref": "main"}}}}], "expect": {"number": 44, "mergeable": true, "changed_files": 3, "head": {"ref": "fix"}}},
+    {"name": "open a pull request as a draft", "action": "create_pull_request", "args": {"owner": "acme", "repo": "app", "title": "Fix", "head": "fix", "base": "main", "draft": true}, "exchanges": [{"request": {"method": "POST", "url": "https://api.github.com/repos/acme/app/pulls", "json": {"title": "Fix", "head": "fix", "base": "main", "draft": true}}, "response": {"status": 201, "json": {"number": 44, "title": "Fix", "state": "open", "draft": true, "html_url": "https://github.com/acme/app/pull/44", "node_id": "PR_1", "created_at": "2026-12-02T00:00:00Z"}}}], "expect": {"number": 44, "draft": true}},
+    {"name": "merge a pull request", "action": "merge_pull_request", "args": {"owner": "acme", "repo": "app", "pull_number": 44, "merge_method": "squash"}, "exchanges": [{"request": {"method": "PUT", "url": "https://api.github.com/repos/acme/app/pulls/44/merge", "json": {"merge_method": "squash"}}, "response": {"json": {"sha": "abc", "merged": true, "message": "Pull Request successfully merged"}}}], "expect": {"merged": true, "sha": "abc"}},
+    {"name": "a merge the rules refuse says why", "action": "merge_pull_request", "args": {"owner": "acme", "repo": "app", "pull_number": 44}, "exchanges": [{"request": {"method": "PUT", "url": "https://api.github.com/repos/acme/app/pulls/44/merge", "json": {}}, "response": {"status": 405, "json": {"message": "At least 1 approving review is required"}}}], "error": "405: At least 1 approving review"}
+  ],
+  "triggers": [
+    {
+      "name": "the first poll asks for the newest issues; later polls for those after the cursor, oldest first",
+      "trigger": "new_issue",
+      "inputs": {"owner": "acme", "repo": "app"},
+      "polls": [
+        {"cursor": null,
+         "exchanges": [{"request": {"method": "GET", "url": "https://api.github.com/repos/acme/app/issues", "query": {"state": "all", "sort": "created", "direction": "desc", "per_page": 100}},
+                        "response": {"json": [{"id": 12, "created_at": "2026-12-02T00:00:00Z"}, {"id": 11, "created_at": "2026-12-01T00:00:00Z"}]}}],
+         "ids": ["11", "12"], "next_cursor": "2026-12-02T00:00:00Z"},
+        {"cursor": "2026-12-02T00:00:00Z",
+         "exchanges": [{"request": {"method": "GET", "url": "https://api.github.com/repos/acme/app/issues", "query": {"state": "all", "since": "2026-12-02T00:00:00Z", "sort": "created", "direction": "desc", "per_page": 100}},
+                        "response": {"json": [{"id": 12, "created_at": "2026-12-02T00:00:00Z"}, {"id": 13, "created_at": "2026-12-03T00:00:00Z"}]}}],
+         "ids": ["13"], "next_cursor": "2026-12-03T00:00:00Z"}
+      ]
+    }
+  ]
+}

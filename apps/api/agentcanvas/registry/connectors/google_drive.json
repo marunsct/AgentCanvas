@@ -1,0 +1,419 @@
+{
+  "id": "google_drive",
+  "title": "Google Drive",
+  "description": "Search for files, read their text, upload files, react to new files in a folder, and keep a knowledge base in step with a folder.",
+  "category": "Files",
+  "icon": "folder",
+  "docs": "https://developers.google.com/workspace/drive/api/reference/rest/v3",
+  "auth": {
+    "type": "oauth2",
+    "issuer": "https://accounts.google.com",
+    "authorize_url": "https://accounts.google.com/o/oauth2/v2/auth",
+    "token_url": "https://oauth2.googleapis.com/token",
+    "revoke_url": "https://oauth2.googleapis.com/revoke",
+    "authorize_params": {
+      "access_type": "offline",
+      "prompt": "consent"
+    },
+    "help": "Create an OAuth client (type: Web application) in the Google Cloud console under APIs & Services > Credentials, switch on the Google Drive API, add the scopes listed here to the consent screen, and register the redirect address shown."
+  },
+  "base_url": "https://www.googleapis.com/drive/v3",
+  "allowed_hosts": [
+    "www.googleapis.com"
+  ],
+  "hooks": [
+    "build_body",
+    "shape"
+  ],
+  "test": "who_am_i",
+  "actions": [
+    {
+      "name": "who_am_i",
+      "title": "Check the connection",
+      "description": "The Google account the connection signs in as.",
+      "effect": "read",
+      "request": {
+        "method": "GET",
+        "path": "/about",
+        "query": {
+          "fields": "user(displayName,emailAddress)"
+        }
+      },
+      "output": {
+        "path": "user",
+        "fields": [
+          "displayName",
+          "emailAddress"
+        ]
+      }
+    },
+    {
+      "name": "search_files",
+      "title": "Search for files",
+      "description": "Files the account can see (not in the bin), by words in their text or name, a folder, or a type. Give at least one; all that are given must match.",
+      "effect": "read",
+      "scopes": [
+        "https://www.googleapis.com/auth/drive.readonly"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[^\\r\\n]+$",
+            "description": "words in the file's text or name"
+          },
+          "name_contains": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[^\\r\\n]+$"
+          },
+          "folder_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,200}$",
+            "description": "a folder's id (the end of its address), or root for My Drive"
+          },
+          "mime_type": {
+            "type": "string",
+            "pattern": "^[a-z]+/[A-Za-z0-9.+-]{1,100}$",
+            "description": "e.g. application/vnd.google-apps.document, application/pdf"
+          }
+        },
+        "minProperties": 1,
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "GET",
+        "path": "/files",
+        "query": {
+          "q": "{% if args.text is defined %}fullText contains '{{ args.text|replace('\\\\', '\\\\\\\\')|replace(\"'\", \"\\\\'\") }}' and {% endif %}{% if args.name_contains is defined %}name contains '{{ args.name_contains|replace('\\\\', '\\\\\\\\')|replace(\"'\", \"\\\\'\") }}' and {% endif %}{% if args.folder_id is defined %}'{{ args.folder_id }}' in parents and {% endif %}{% if args.mime_type is defined %}mimeType = '{{ args.mime_type }}' and {% endif %}trashed = false",
+          "pageSize": 100,
+          "fields": "nextPageToken,files(id,name,mimeType,modifiedTime,size,webViewLink)",
+          "supportsAllDrives": "true",
+          "includeItemsFromAllDrives": "true"
+        }
+      },
+      "items_path": "files",
+      "paginate": {
+        "style": "cursor",
+        "cursor_path": "nextPageToken",
+        "cursor_param": "pageToken",
+        "max_pages": 5
+      }
+    },
+    {
+      "name": "get_file",
+      "title": "Describe a file",
+      "description": "A file's name, type, size, dates, folder and address.",
+      "effect": "read",
+      "scopes": [
+        "https://www.googleapis.com/auth/drive.readonly"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "file_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,200}$"
+          }
+        },
+        "required": [
+          "file_id"
+        ],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "GET",
+        "path": "/files/{{ args.file_id }}",
+        "query": {
+          "fields": "id,name,mimeType,size,createdTime,modifiedTime,webViewLink,parents,owners(displayName,emailAddress)",
+          "supportsAllDrives": "true"
+        }
+      }
+    },
+    {
+      "name": "export_document",
+      "title": "Read a Google Doc, Sheet or Slides as text",
+      "description": "The text of a Google Docs, Sheets (first sheet, as CSV) or Slides file, up to 10 MB. Comes back as value.",
+      "effect": "read",
+      "scopes": [
+        "https://www.googleapis.com/auth/drive.readonly"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "file_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,200}$"
+          },
+          "format": {
+            "enum": [
+              "text/plain",
+              "text/csv",
+              "text/markdown",
+              "text/html"
+            ],
+            "description": "text/plain when left out; text/csv for a Sheet"
+          }
+        },
+        "required": [
+          "file_id"
+        ],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "GET",
+        "path": "/files/{{ args.file_id }}/export",
+        "query": {
+          "mimeType": "{{ args.format | default('text/plain') }}"
+        }
+      }
+    },
+    {
+      "name": "read_file_text",
+      "title": "Read a text file",
+      "description": "The content of a file stored in Drive as text (a .txt, .csv, .md or .json file, up to 5 MB). Comes back as value. For Google Docs use Read a Google Doc.",
+      "effect": "read",
+      "scopes": [
+        "https://www.googleapis.com/auth/drive.readonly"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "file_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,200}$"
+          }
+        },
+        "required": [
+          "file_id"
+        ],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "GET",
+        "path": "/files/{{ args.file_id }}",
+        "query": {
+          "alt": "media",
+          "supportsAllDrives": "true"
+        }
+      }
+    },
+    {
+      "name": "upload_file",
+      "title": "Upload a file",
+      "description": "Create a file from text, in a folder or in My Drive. With convert, a text file becomes a Google Doc and a CSV a Google Sheet.",
+      "effect": "write",
+      "scopes": [
+        "https://www.googleapis.com/auth/drive.file"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "^[^\\r\\n]+$"
+          },
+          "content": {
+            "type": "string",
+            "maxLength": 4000000
+          },
+          "mime_type": {
+            "enum": [
+              "text/plain",
+              "text/csv",
+              "text/markdown",
+              "text/html",
+              "application/json"
+            ],
+            "description": "text/plain when left out"
+          },
+          "folder_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,200}$",
+            "description": "a folder's id (the end of its address), or root for My Drive"
+          },
+          "convert": {
+            "type": "boolean",
+            "description": "make it a Google Doc (or Sheet, for CSV)"
+          }
+        },
+        "required": [
+          "name",
+          "content"
+        ],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "POST",
+        "url": "https://www.googleapis.com/upload/drive/v3/files",
+        "query": {
+          "uploadType": "multipart",
+          "fields": "id,name,mimeType,webViewLink",
+          "supportsAllDrives": "true"
+        }
+      },
+      "output": {
+        "fields": [
+          "id",
+          "name",
+          "mimeType",
+          "webViewLink"
+        ]
+      }
+    }
+  ],
+  "triggers": [
+    {
+      "name": "new_file",
+      "title": "New file in a folder",
+      "description": "A file is created in a folder (one moved in from elsewhere keeps its first creation time and is not seen).",
+      "scopes": [
+        "https://www.googleapis.com/auth/drive.readonly"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "folder_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,200}$",
+            "description": "a folder's id (the end of its address), or root for My Drive"
+          }
+        },
+        "required": [
+          "folder_id"
+        ],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "GET",
+        "path": "/files",
+        "query": {
+          "q": "'{{ args.folder_id }}' in parents and trashed = false{% if cursor %} and createdTime >= '{{ cursor|replace(\"'\", \"\") }}'{% endif %}",
+          "orderBy": "{{ 'createdTime' if cursor else 'createdTime desc' }}",
+          "pageSize": 100,
+          "fields": "nextPageToken,files(id,name,mimeType,createdTime,modifiedTime,webViewLink)",
+          "supportsAllDrives": "true",
+          "includeItemsFromAllDrives": "true"
+        }
+      },
+      "items_path": "files",
+      "id_path": "id",
+      "cursor": {
+        "field": "createdTime",
+        "param": "createdTime"
+      },
+      "paginate": {
+        "style": "cursor",
+        "cursor_path": "nextPageToken",
+        "cursor_param": "pageToken",
+        "max_pages": 10
+      },
+      "order": "oldest_first",
+      "sample": {
+        "id": "1x2y3z",
+        "name": "Q4 report.pdf",
+        "mimeType": "application/pdf",
+        "createdTime": "2026-12-24T09:00:00.000Z",
+        "modifiedTime": "2026-12-24T09:00:00.000Z",
+        "webViewLink": "https://drive.google.com/file/d/1x2y3z/view"
+      }
+    }
+  ],
+  "knowledge": {
+    "config_schema": {
+      "type": "object",
+      "properties": {
+        "folder_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,200}$",
+          "description": "a folder's id (the end of its address), or root for My Drive"
+        }
+      },
+      "required": [
+        "folder_id"
+      ],
+      "additionalProperties": false
+    },
+    "browse": {
+      "method": "GET",
+      "path": "/files",
+      "query": {
+        "q": "'{{ args.path | default('root') }}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false",
+        "fields": "files(id,name)",
+        "pageSize": 200,
+        "orderBy": "name",
+        "supportsAllDrives": "true",
+        "includeItemsFromAllDrives": "true"
+      }
+    },
+    "browse_items_path": "files",
+    "changes": {
+      "request": {
+        "method": "GET",
+        "path": "/files",
+        "query": {
+          "q": "'{{ args.folder_id }}' in parents and trashed = false",
+          "pageSize": 1000,
+          "pageToken": "{{ cursor }}",
+          "fields": "nextPageToken,files(id,name,mimeType,version,modifiedTime,size,webViewLink)",
+          "supportsAllDrives": "true",
+          "includeItemsFromAllDrives": "true"
+        }
+      },
+      "items_path": "files",
+      "id_path": "id",
+      "rev_path": "version",
+      "title_path": "name",
+      "next_cursor_path": "nextPageToken",
+      "size_path": "size",
+      "mime_path": "mimeType",
+      "url_path": "webViewLink"
+    },
+    "fetch": {
+      "request": {
+        "method": "GET",
+        "path": "/files/{{ item.id }}{% if item.data.get('export') %}/export{% endif %}",
+        "query": {
+          "alt": "{{ '' if item.data.get('export') else 'media' }}",
+          "mimeType": "{{ item.data.export }}",
+          "supportsAllDrives": "{{ '' if item.data.get('export') else 'true' }}"
+        }
+      },
+      "kind": "bytes"
+    },
+    "permissions": {
+      "request": {
+        "method": "GET",
+        "path": "/files/{{ item.id }}/permissions",
+        "query": {
+          "pageSize": 100,
+          "supportsAllDrives": "true",
+          "fields": "permissions(type,emailAddress,domain,allowFileDiscovery,deleted)"
+        }
+      },
+      "principals_path": "principals"
+    },
+    "folders": {
+      "path": "mimeType",
+      "equals": "application/vnd.google-apps.folder",
+      "arg": "folder_id"
+    },
+    "scopes": [
+      "https://www.googleapis.com/auth/drive.readonly"
+    ]
+  },
+  "pickers": {
+    "folder": {"title": "a folder", "action": "search_files", "value": "id", "label": "name", "args": {"mime_type": "application/vnd.google-apps.folder"}, "search": "name_contains", "browse": {"arg": "folder_id", "start": "root", "path": "mimeType", "equals": "application/vnd.google-apps.folder", "folders_only": true}, "address": "(?:/folders/|/d/|[?&]id=)([A-Za-z0-9_-]{10,})"},
+    "file": {"title": "a file", "action": "search_files", "value": "id", "label": "name", "detail": "modifiedTime", "search": "name_contains", "browse": {"arg": "folder_id", "start": "root", "path": "mimeType", "equals": "application/vnd.google-apps.folder"}, "address": "(?:/folders/|/d/|[?&]id=)([A-Za-z0-9_-]{10,})"}
+  },
+  "options_from": {
+    "folder_id": "folder",
+    "file_id": "file"
+  }
+}

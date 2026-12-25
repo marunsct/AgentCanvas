@@ -4,7 +4,8 @@
   "framework": "@mastra/core 1.82.0",
   "version": "0.1.0",
   "tier": "T2",
-  "description": "The workflow becomes a TypeScript Mastra flow: an async function for each block, Mastra Agents (an AI SDK model, createTool tools, a Zod schema for typed answers) for the AI blocks, and a FLOW that AgentCanvas's flow engine (in TypeScript) runs as the canvas draws it. Any catalog model works, and tool calls can wait for a person's approval (Mastra's own requireApproval, which suspends the agent's run). Runs need Node.js 22.18+ and Mastra on the server (`make mastra`); designing and exporting do not. Exports are TypeScript projects that Node.js runs as they are. No saved history, state editing or breakpoints; a paused run lives in memory.",
+  "orchestration": "agentcanvas",
+  "description": "Native Mastra agents; AgentCanvas's own flow engine runs the steps between them, here and in exports (it ships inside the exported project). The workflow becomes a TypeScript Mastra flow: an async function for each block, Mastra Agents (an AI SDK model, createTool tools, a Zod schema for typed answers) for the AI blocks, and a FLOW that AgentCanvas's flow engine (in TypeScript) runs as the canvas draws it. Any catalog model works, and tool calls can wait for a person's approval (Mastra's own requireApproval, which suspends the agent's run). Runs need Node.js 22.18+ and Mastra on the server (`make mastra`); designing and exporting do not. Exports are TypeScript projects that Node.js runs as they are. No saved history, state editing or breakpoints; a paused run lives in memory.",
   "languages": [
     "typescript"
   ],
@@ -24,6 +25,11 @@
     "mw.model_call_limit": "emulated",
     "core.decide": "emulated",
     "core.wait": "unsupported",
+    "action.http": "emulated",
+    "action.email": "emulated",
+    "action.message": "emulated",
+    "action.read_rows": "emulated",
+    "action.add_row": "emulated",
     "*": "unsupported"
   },
   "notes": {
@@ -33,12 +39,19 @@
     "core.join": "the flow engine waits for every branch before the block runs",
     "core.approval": "the run pauses and is saved as JSON; it continues from that step when a person answers",
     "core.human_input": "the run pauses and asks again when an answer does not fit",
-    "core.script": "your workspace function (Python) is called from the flow: on the server inside AgentCanvas, with python3 in exports",
-    "knowledge.search": "the flow searches the knowledge base; exports search its file with the built-in embedder (with python3)",
+    "core.script": "your workspace function is called from the flow: Python on the server inside AgentCanvas and with python3 in exports; JavaScript (.mjs) in the sandbox on the server and natively in exports",
+    "knowledge.search": "the flow searches the knowledge base; exports search its file with the built-in embedder (with python3); its metadata filter and the reranker apply on LangGraph only",
     "core.llm": "a Mastra Agent with the block's model, asked once with agent.generate",
     "core.agent": "a Mastra Agent (instructions, an AI SDK model, createTool tools, structuredOutput with a Zod schema); tools named in 'Ask before using' get requireApproval: the agent's run suspends, its snapshot is saved with the pause, and it continues with approveToolCallGenerate or declineToolCallGenerate once a person approves, edits or rejects the call (one call per pause)",
     "mw.model_call_limit": "Mastra's own maxSteps: past the limit the agent stops with a note, or the run fails when the block says so",
     "tool.python": "your workspace tool (Python) runs on the server inside AgentCanvas, and with python3 in exports",
-    "core.decide": "a Mastra Agent with the block's model is asked once to pick a path and say how sure it is; the decision {choice, confidence, reason} is saved and the TypeScript flow engine follows the choice (the default path when there is none or it is below the minimum confidence)"
+    "core.decide": "a Mastra Agent with the block's model is asked once to pick a path and say how sure it is; the decision {choice, confidence, reason} is saved and the TypeScript flow engine follows the choice (the default path when there is none or it is below the minimum confidence)",
+    "connector.app": "business app blocks run on LangGraph flows: run this workflow on LangGraph (Framework in the workflow settings); an Agent block designed for this framework there can still use the app's actions",
+    "connector.action": "business app steps run on LangGraph flows: run this workflow on LangGraph (Framework in the workflow settings)",
+    "action.http": "the step runs on the AgentCanvas server with the same code as on LangGraph (preview in tests, at most once, limits, stop button, audit); an export runs it in the project's Python helper, so it needs Python 3.12 next to Node.js, with connections from its environment",
+    "action.email": "the step runs on the AgentCanvas server with the same code as on LangGraph (preview in tests, at most once, limits, stop button, audit); an export runs it in the project's Python helper, so it needs Python 3.12 next to Node.js, with connections from its environment",
+    "action.message": "the step runs on the AgentCanvas server with the same code as on LangGraph (preview in tests, at most once, limits, stop button, audit); an export runs it in the project's Python helper, so it needs Python 3.12 next to Node.js, with connections from its environment",
+    "action.read_rows": "the step runs on the AgentCanvas server with the same code as on LangGraph; an export has no project table: it reads the CSV file its Add row steps write, or one you put there (AGENTCANVAS_TABLES_DIR)",
+    "action.add_row": "the step runs on the AgentCanvas server with the same code as on LangGraph (preview in tests, at most once, limits, stop button, audit); an export has no project table: it adds the row to a CSV file on its own disk (AGENTCANVAS_TABLES_DIR); it runs in the project's Python helper, so it needs Python 3.12 next to Node.js"
   }
 }

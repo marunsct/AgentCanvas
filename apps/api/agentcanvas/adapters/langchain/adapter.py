@@ -20,6 +20,7 @@ from langgraph.errors import GraphRecursionError, UnknownInterruptError
 from langgraph.types import Command
 
 from agentcanvas.adapters.langchain import nodes as ac
+from agentcanvas.adapters.langchain.actions import PREVIEW_KEY
 from agentcanvas.adapters.langchain.codegen import generate
 from agentcanvas.adapters.langchain.events import UsageTracker, jsonable, nested_index, node_index, translate
 from agentcanvas.adapters.langchain.interpreter import build_from_plan, prepare
@@ -29,11 +30,11 @@ from agentcanvas.ir.canonical import ir_hash
 from agentcanvas.ir.contract import output_names
 from agentcanvas.ir.models import Workflow
 from agentcanvas.registry.adapters import all_manifests
-from agentcanvas.runtime import masking
+from agentcanvas.runtime import masking, previews
 from agentcanvas.runtime.tracing import trace_id
 from agentcanvas.runtime.types import CheckpointInfo, InterruptInfo, RunSpec, ThreadState, interrupt_kind
 from agentcanvas.sdk import _SECRETS
-from agentcanvas.services.secrets import hide_values
+from agentcanvas.services.secrets import hide_values, to_hide
 from agentcanvas.settings import get_settings
 from agentcanvas.validation.blast import dry_run_tools
 
@@ -54,7 +55,7 @@ class LangChainAdapter:
             None  # set before `persistence`: long-term memory's semantic index
         )
         # (IR, resources, workspace, secrets) -> (resources, graph, run warnings from building it: MCP tool drift)
-        self._graphs: OrderedDict[tuple[str, int, str, str], tuple[Any, Any, list[dict[str, Any]]]] = OrderedDict()
+        self._graphs: OrderedDict[tuple[str, int, str, str, str], tuple[Any, Any, list[dict[str, Any]]]] = OrderedDict()
         self._cache_size = graph_cache_size
         self._shared = self.new_resources()
 
@@ -69,11 +70,12 @@ class LangChainAdapter:
         """A resolver for one project: its workspace (scripts/tools/nodes), secrets and script sandbox."""
         resources = (resources_class or ac.Resources)(**kw)
         resources.public_only = get_settings().edition == "hosted"
+        resources.guard_metadata = True  # elsewhere: never a cloud metadata address (M2)
         return resources
 
     def embedder(self, spec: dict[str, Any], secrets: dict[str, str]) -> Any:
         """A knowledge base's embedding function (S24)."""
-        return ac.knowledge_embedder(spec, secrets, public_only=get_settings().edition == "hosted")
+        return ac.knowledge_embedder(spec, secrets, public_only=get_settings().edition == "hosted", guard_metadata=True)
 
     @asynccontextmanager
     async def persistence(self, database_url: str | None) -> AsyncIterator[None]:
@@ -121,15 +123,16 @@ class LangChainAdapter:
 
     async def _read_graph(self, wf: Workflow, resources: ac.Resources) -> Any:
         """A graph to read or edit a conversation's state with: the run's own when it can be built, else one whose
-        unreachable MCP servers have no tools (reading state needs only the checkpointer). Opening a conversation
-        no longer fails because a tool server is down (R-5). The fallback is never cached, so runs never see it."""
+        unreachable MCP servers, and the organisation's own connectors switched off or removed since, have no tools
+        (reading state needs only the checkpointer). Opening a conversation no longer fails because a tool server is
+        down (R-5). The fallback is never cached, so runs never see it."""
         try:
             return await self.graph(wf, resources)
-        except Exception:  # noqa: BLE001 - an MCP server down, or its address refused: read without its tools
-            logging.getLogger(__name__).warning("reading %s without the tools of an MCP server that failed", wf.id)
+        except Exception:  # noqa: BLE001 - an MCP server down, its address refused, a connector gone: without its tools
+            logging.getLogger(__name__).warning("reading %s without the tools that could not be loaded", wf.id)
         plan = lower(wf, _registry(resources))
         reader = copy.copy(resources)
-        reader._mcp = dict(resources._mcp)
+        reader.reading, reader._mcp = True, dict(resources._mcp)
         for pr in plan.mcp:
             try:
                 await reader.load_mcp(pr.resource.name, pr.resource.config)
@@ -262,7 +265,10 @@ class LangChainAdapter:
         target: str = "local",
     ) -> tuple[str, bytes]:
         from agentcanvas.adapters.langchain.packager import package
+        from agentcanvas.connectors import lower as lowering
 
+        if lowering.has_blocks(wf):  # business app blocks as web API tools (the API lowers with the org's settings)
+            wf = lowering.lower(wf)
         source = generate(wf, registry=registry)
         return package(wf, source, workspace=workspace, test_cases=test_cases, version=version, target=target)
 
@@ -270,14 +276,26 @@ class LangChainAdapter:
     async def execute(self, spec: RunSpec, resources: ac.Resources) -> AsyncIterator[dict[str, Any]]:
         """The run's events, each with the project's secret values masked: one place, so no event kind (usage
         records carry a backup model's error text) can skip it (RT-13)."""
-        secrets = getattr(resources, "_secrets", None) or {}
-        hidden = sorted((v for v in secrets.values() if len(v) >= 6), key=len, reverse=True)
+        secrets = to_hide(resources)  # the run's own values, and every other environment's of the project
+        hidden = sorted({v for v in secrets.values() if len(v) >= 6}, key=len, reverse=True)
         events = self._events(spec, resources, hidden)
         try:
             async for ev in events:
                 yield _redacted(ev, hidden)
         finally:  # closed early (a budget reached, a cancel): the run's own clean-up runs now
             await events.aclose()
+
+    @staticmethod
+    async def _with_defaults(graph: Any, wf: Workflow, cfg: Any, spec: RunSpec) -> dict[str, Any] | None:
+        """The run's input; what begins a conversation also has the defaults of the fields it leaves out (LangGraph's
+        state has none of its own: a block reading such a field failed). A later message keeps what they became."""
+        defaults = {c.name: c.default for c in wf.state.channels if c.default is not None and c.io in ("in", "inout")}
+        missing = {k: v for k, v in defaults.items() if spec.input is not None and k not in spec.input}
+        if not missing or spec.checkpoint_id:
+            return spec.input
+        if graph.checkpointer and (await graph.aget_state(cfg)).values:
+            return spec.input
+        return copy.deepcopy(missing) | (spec.input or {})
 
     async def _events(
         self, spec: RunSpec, resources: ac.Resources, hidden: list[str]
@@ -308,8 +326,10 @@ class LangChainAdapter:
         cfg = self._config(wf, spec.thread_id, spec.checkpoint_id, spec.run_id, spec.labels)
         if spec.org_id:  # memory nodes, memory tools and Deep Agent folders prefix their namespaces with it
             cfg.setdefault("configurable", {})[ac.ORG_KEY] = spec.org_id
-        if spec.dry_run or spec.labels.get("origin") == "test":  # test cases and experiments never wait for days
+        if spec.dry_run or spec.labels.get("origin") in previews.ORIGINS:  # tests and shadow runs never wait for days
             cfg.setdefault("configurable", {})[ac.SKIP_WAITS] = True
+            # and never act: steps that send say what they would send (HELP-1a)
+            cfg.setdefault("configurable", {})[PREVIEW_KEY] = True
         if spec.resume is not None:
             iid = spec.resume.interrupt_id  # the runner names the pause it answers whenever one waits
             graph_input: Any = Command(resume={iid: spec.resume.value} if iid else spec.resume.value)
@@ -317,7 +337,7 @@ class LangChainAdapter:
             # unnamed) fails before anything is written, instead of being dropped while the run goes on
             cfg.setdefault("configurable", {})[CONFIG_KEY_STRICT_RESUME] = True
         else:
-            graph_input = spec.input
+            graph_input = await self._with_defaults(graph, wf, cfg, spec)
         kwargs: dict[str, Any] = {
             "stream_mode": STREAM_MODES,
             "subgraphs": True,
@@ -427,11 +447,13 @@ class LangChainAdapter:
         return await self._state(await self._read_graph(wf, resources), cfg, node_index(wf))
 
     async def history(
-        self, wf: Workflow, thread_id: str, resources: ac.Resources, limit: int = 100, include_values: bool = False
-    ) -> list[CheckpointInfo]:
+        self, wf: Workflow, thread_id: str, resources: ac.Resources, limit: int = 100, include_values: bool = False,
+        before: str | None = None,
+    ) -> list[CheckpointInfo]:  # fmt: skip
         graph, names = await self._read_graph(wf, resources), node_index(wf)
         out = []
-        async for snap in graph.aget_state_history(self._config(wf, thread_id), limit=limit):
+        older = self._config(wf, thread_id, before) if before else None
+        async for snap in graph.aget_state_history(self._config(wf, thread_id), before=older, limit=limit):
             meta = snap.metadata or {}
             writes = {names.get(t.name) or t.name: jsonable(t.result) for t in snap.tasks if t.result is not None}
             out.append(
@@ -474,6 +496,20 @@ class LangChainAdapter:
     async def delete_thread(self, thread_id: str) -> None:
         await self._persist().checkpointer.adelete_thread(thread_id)
 
+    async def prune_threads(self, thread_ids: list[str]) -> list[str]:
+        """Keep only the latest checkpoint of each conversation (and namespace), with the writes and channel values it
+        needs (OPS-12, `checkpointer.aprune`); the conversations pruned. One the saver cannot prune that way (a delta
+        channel; SQLite's and the in-memory saver prune nothing) is left whole."""
+        checkpointer = self._persist().checkpointer
+        pruned = []
+        for thread_id in thread_ids:
+            try:
+                await checkpointer.aprune([thread_id], strategy="keep_latest")
+            except NotImplementedError:
+                continue
+            pruned.append(thread_id)
+        return pruned
+
 
 def _unplaced(exc: UnknownInterruptError) -> str:
     """Why LangGraph refused an answer (strict resume), in the words the Inbox uses."""
@@ -491,10 +527,12 @@ def _redacted(event: dict[str, Any], hidden: list[str]) -> dict[str, Any]:
     return hide_values(event, hidden)
 
 
-def _graph_key(wf: Workflow, resources: ac.Resources) -> tuple[str, int, str, str]:
+def _graph_key(wf: Workflow, resources: ac.Resources) -> tuple[str, int, str, str, str]:
+    from agentcanvas.connectors import own  # a graph holds the actions of the organisation's own connectors
+
     # the entry keeps `resources` alive, so its id cannot be reused; the revision changes when workspace code does,
     # the fingerprint when a secret value does (a rotated key must reach the graph's model clients and MCP tools)
-    return (ir_hash(wf), id(resources), resources.revision(), resources.secrets_fingerprint())
+    return (ir_hash(wf), id(resources), resources.revision(), resources.secrets_fingerprint(), own.stamp(wf))
 
 
 def _mcp_warnings(plan: Any, resources: ac.Resources) -> list[dict[str, Any]]:

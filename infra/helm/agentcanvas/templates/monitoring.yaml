@@ -1,0 +1,52 @@
+{{- /* Prometheus Operator objects (kube-prometheus-stack): a ServiceMonitor for the API's /metrics and a PrometheusRule
+with the alerts of infra/observability/alerts.yaml (files/alerts.yaml is a copy a test keeps equal), plus one with the
+service level objectives of infra/observability/slo-rules.yaml (files/slo-rules.yaml, likewise). Off by default: they
+need the operator's CRDs. */}}
+{{- $name := include "agentcanvas.fullname" . }}
+{{- with .Values.observability.serviceMonitor }}
+{{- if .enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ $name }}-api
+  labels:
+    {{- include "agentcanvas.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: api
+    {{- with .labels }}{{ toYaml . | nindent 4 }}{{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "agentcanvas.selector" (dict "root" $ "component" "api") | nindent 6 }}
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: {{ .interval }}
+      scrapeTimeout: {{ .scrapeTimeout }}
+{{- end }}
+{{- end }}
+{{- with .Values.observability.prometheusRule }}
+{{- if .enabled }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "agentcanvas.labels" $ | nindent 4 }}
+    {{- with .labels }}{{ toYaml . | nindent 4 }}{{- end }}
+spec:
+  {{- toYaml (fromYaml ($.Files.Get "files/alerts.yaml")) | nindent 2 }}
+{{- if .slo }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ $name }}-slo
+  labels:
+    {{- include "agentcanvas.labels" $ | nindent 4 }}
+    {{- with .labels }}{{ toYaml . | nindent 4 }}{{- end }}
+spec:
+  {{- toYaml (fromYaml ($.Files.Get "files/slo-rules.yaml")) | nindent 2 }}
+{{- end }}
+{{- end }}
+{{- end }}

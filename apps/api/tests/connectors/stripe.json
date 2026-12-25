@@ -1,0 +1,504 @@
+{
+ "connector": "stripe",
+ "params": {},
+ "actions": [
+  {
+   "name": "the balance checks the key",
+   "action": "get_balance",
+   "args": {},
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://api.stripe.com/v1/balance",
+      "query": {}
+     },
+     "response": {
+      "json": {
+       "object": "balance",
+       "available": [
+        {
+         "amount": 1000,
+         "currency": "eur"
+        }
+       ],
+       "pending": [],
+       "livemode": false
+      }
+     }
+    }
+   ],
+   "expect": {
+    "available": [
+     {
+      "amount": 1000,
+      "currency": "eur"
+     }
+    ],
+    "livemode": false
+   }
+  },
+  {
+   "name": "list customers by e-mail",
+   "action": "list_customers",
+   "args": {
+    "email": "ana@example.com",
+    "limit": 3
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://api.stripe.com/v1/customers",
+      "query": {
+       "email": "ana@example.com",
+       "limit": 3
+      }
+     },
+     "response": {
+      "json": {
+       "object": "list",
+       "data": [
+        {
+         "id": "cus_Q1",
+         "object": "customer",
+         "email": "ana@example.com",
+         "name": "Ana Lima",
+         "phone": null,
+         "description": null,
+         "created": 1766566800,
+         "metadata": {},
+         "balance": 0
+        }
+       ],
+       "has_more": false
+      }
+     }
+    }
+   ],
+   "expect": {
+    "items": [
+     {
+      "id": "cus_Q1",
+      "email": "ana@example.com",
+      "name": "Ana Lima"
+     }
+    ]
+   }
+  },
+  {
+   "name": "search customers",
+   "action": "search_customers",
+   "args": {
+    "query": "name~\"Ana\""
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://api.stripe.com/v1/customers/search",
+      "query": {
+       "query": "name~\"Ana\""
+      }
+     },
+     "response": {
+      "json": {
+       "object": "search_result",
+       "data": [
+        {
+         "id": "cus_Q1",
+         "object": "customer",
+         "email": "ana@example.com",
+         "name": "Ana Lima",
+         "phone": null,
+         "description": null,
+         "created": 1766566800,
+         "metadata": {},
+         "balance": 0
+        }
+       ],
+       "has_more": false
+      }
+     }
+    }
+   ],
+   "expect": {
+    "items": [
+     {
+      "id": "cus_Q1"
+     }
+    ]
+   }
+  },
+  {
+   "name": "read a customer",
+   "action": "get_customer",
+   "args": {
+    "customer": "cus_Q1"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://api.stripe.com/v1/customers/cus_Q1"
+     },
+     "response": {
+      "json": {
+       "id": "cus_Q1",
+       "object": "customer",
+       "email": "ana@example.com",
+       "name": "Ana Lima",
+       "phone": null,
+       "description": null,
+       "created": 1766566800,
+       "metadata": {},
+       "balance": 0
+      }
+     }
+    }
+   ],
+   "expect": {
+    "id": "cus_Q1",
+    "balance": 0
+   }
+  },
+  {
+   "name": "create a customer sends a form of what was given",
+   "action": "create_customer",
+   "args": {
+    "email": "bo@example.com",
+    "name": "Bo"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://api.stripe.com/v1/customers",
+      "form": {
+       "email": "bo@example.com",
+       "name": "Bo"
+      }
+     },
+     "response": {
+      "json": {
+       "id": "cus_Q2",
+       "object": "customer",
+       "email": "bo@example.com",
+       "name": "Bo",
+       "phone": null,
+       "description": null,
+       "created": 1766566800,
+       "metadata": {},
+       "balance": 0
+      }
+     }
+    }
+   ],
+   "expect": {
+    "id": "cus_Q2",
+    "email": "bo@example.com"
+   }
+  },
+  {
+   "name": "a refused call gives Stripe's message",
+   "action": "create_customer",
+   "args": {
+    "email": "not an address"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://api.stripe.com/v1/customers",
+      "form": {
+       "email": "not an address"
+      }
+     },
+     "response": {
+      "json": {
+       "error": {
+        "type": "invalid_request_error",
+        "message": "Invalid email address: not an address",
+        "param": "email"
+       }
+      },
+      "status": 400
+     }
+    }
+   ],
+   "error": "400: Invalid email address: not an address"
+  },
+  {
+   "name": "update a customer",
+   "action": "update_customer",
+   "args": {
+    "customer": "cus_Q2",
+    "description": "VIP"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://api.stripe.com/v1/customers/cus_Q2",
+      "form": {
+       "description": "VIP"
+      }
+     },
+     "response": {
+      "json": {
+       "id": "cus_Q2",
+       "object": "customer",
+       "email": "ana@example.com",
+       "name": "Ana Lima",
+       "phone": null,
+       "description": "VIP",
+       "created": 1766566800,
+       "metadata": {},
+       "balance": 0
+      }
+     }
+    }
+   ],
+   "expect": {
+    "id": "cus_Q2",
+    "description": "VIP"
+   }
+  },
+  {
+   "name": "list a customer's payments",
+   "action": "list_payments",
+   "args": {
+    "customer": "cus_Q1"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://api.stripe.com/v1/payment_intents",
+      "query": {
+       "customer": "cus_Q1"
+      }
+     },
+     "response": {
+      "json": {
+       "object": "list",
+       "data": [
+        {
+         "id": "pi_1",
+         "amount": 4900,
+         "amount_received": 4900,
+         "currency": "eur",
+         "status": "succeeded",
+         "customer": "cus_Q1",
+         "created": 1766566790,
+         "client_secret": "pi_1_secret_x"
+        }
+       ],
+       "has_more": false
+      }
+     }
+    }
+   ],
+   "expect": {
+    "items": [
+     {
+      "id": "pi_1",
+      "amount": 4900,
+      "status": "succeeded"
+     }
+    ]
+   }
+  },
+  {
+   "name": "list open invoices",
+   "action": "list_invoices",
+   "args": {
+    "status": "open"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://api.stripe.com/v1/invoices",
+      "query": {
+       "status": "open"
+      }
+     },
+     "response": {
+      "json": {
+       "object": "list",
+       "data": [
+        {
+         "id": "in_1",
+         "number": "A-1",
+         "customer": "cus_Q1",
+         "status": "open",
+         "amount_due": 4900,
+         "currency": "eur"
+        }
+       ],
+       "has_more": false
+      }
+     }
+    }
+   ],
+   "expect": {
+    "items": [
+     {
+      "id": "in_1",
+      "status": "open"
+     }
+    ]
+   }
+  }
+ ],
+ "triggers": [
+  {
+   "name": "new customers after the newest one seen",
+   "trigger": "new_customer",
+   "inputs": {},
+   "polls": [
+    {
+     "cursor": null,
+     "exchanges": [
+      {
+       "request": {
+        "method": "GET",
+        "url": "https://api.stripe.com/v1/customers",
+        "query": {
+         "limit": 100
+        }
+       },
+       "response": {
+        "json": {
+         "data": [
+          {
+           "id": "cus_Q2",
+           "created": 1766566900
+          },
+          {
+           "id": "cus_Q1",
+           "created": 1766566800
+          }
+         ]
+        }
+       }
+      }
+     ],
+     "ids": [
+      "cus_Q1",
+      "cus_Q2"
+     ],
+     "next_cursor": 1766566900
+    },
+    {
+     "cursor": 1766566900,
+     "exchanges": [
+      {
+       "request": {
+        "method": "GET",
+        "url": "https://api.stripe.com/v1/customers",
+        "query": {
+         "created[gte]": 1766566900,
+         "limit": 100
+        }
+       },
+       "response": {
+        "json": {
+         "data": [
+          {
+           "id": "cus_Q3",
+           "created": 1766567000
+          }
+         ]
+        }
+       }
+      }
+     ],
+     "ids": [
+      "cus_Q3"
+     ],
+     "next_cursor": 1766567000
+    }
+   ]
+  },
+  {
+   "name": "successful payments are payment_intent.succeeded events",
+   "trigger": "new_payment",
+   "inputs": {},
+   "polls": [
+    {
+     "cursor": null,
+     "exchanges": [
+      {
+       "request": {
+        "method": "GET",
+        "url": "https://api.stripe.com/v1/events",
+        "query": {
+         "type": "payment_intent.succeeded",
+         "limit": 100
+        }
+       },
+       "response": {
+        "json": {
+         "data": [
+          {
+           "id": "evt_1",
+           "created": 1766566800,
+           "type": "payment_intent.succeeded",
+           "data": {
+            "object": {
+             "id": "pi_1"
+            }
+           }
+          }
+         ]
+        }
+       }
+      }
+     ],
+     "ids": [
+      "evt_1"
+     ],
+     "next_cursor": 1766566800
+    },
+    {
+     "cursor": 1766566800,
+     "exchanges": [
+      {
+       "request": {
+        "method": "GET",
+        "url": "https://api.stripe.com/v1/events",
+        "query": {
+         "type": "payment_intent.succeeded",
+         "created[gte]": 1766566800,
+         "limit": 100
+        }
+       },
+       "response": {
+        "json": {
+         "data": [
+          {
+           "id": "evt_2",
+           "created": 1766566999,
+           "type": "payment_intent.succeeded",
+           "data": {
+            "object": {
+             "id": "pi_2"
+            }
+           }
+          }
+         ]
+        }
+       }
+      }
+     ],
+     "ids": [
+      "evt_2"
+     ],
+     "next_cursor": 1766566999
+    }
+   ]
+  }
+ ]
+}

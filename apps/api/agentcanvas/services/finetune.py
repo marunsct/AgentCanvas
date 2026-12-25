@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agentcanvas.db.models import Run, RunScore, Thread
 from agentcanvas.ir.models import Workflow
 from agentcanvas.runtime.trajectory import was_clipped
+from agentcanvas.services import run_archive
 from agentcanvas.services.run_search import strings
 
 Format = Literal["openai", "messages"]
@@ -213,6 +214,7 @@ class FinetuneService:
         if run_ids is not None:
             q = q.where(Run.id.in_(run_ids))
         runs = list((await self.s.scalars(q)).all())
+        await run_archive.hydrate(runs)  # OPS-12: old runs are good training data too
         scores: dict[str, list[RunScore]] = {}
         if runs:
             found = await self.s.scalars(select(RunScore).where(RunScore.run_id.in_([r.id for r in runs])))

@@ -172,3 +172,31 @@ async def test_a_tabs_first_heartbeats_arriving_together_make_one_row(app, api_c
     async with app.state.db.sessionmaker() as s:
         rows = (await s.execute(select(Presence).where(Presence.session_id == S3))).scalars().all()
     assert [r.selected for r in rows] == ["n_second"]
+
+
+async def test_one_reader_per_workflow_serves_all_its_streams_and_stops_with_the_last(app, api_client):
+    """Every open editor read the database every two seconds on its own: ten tabs of a workflow, ten readers."""
+    wf = await make_greeter(api_client)
+    hub = PresenceHub(app.state.db, poll_s=0.05)
+    reads = []
+    real = hub.peers
+
+    async def peers(wf_id, now=None):
+        reads.append(wf_id)
+        return await real(wf_id, now)
+
+    hub.peers = peers  # type: ignore[method-assign]
+    streams = [hub.stream(wf) for _ in range(5)]
+    for stream in streams:
+        assert (await frames(stream, 1))[0] == {"peers": []}
+    await hub.beat(wf, "usr_dev", Beat(session=S1, selected="n_greet", version=2))  # its own read of the list
+    for stream in streams:  # each stream hears the change
+        assert [p["selected"] for p in (await frames(stream, 1))[0]["peers"]] == ["n_greet"]
+    reads.clear()
+    await asyncio.sleep(0.5)  # ten polls' time
+    assert 5 <= len(reads) <= 12, len(reads)  # one reader, not five
+    [feed] = hub._feeds.values()
+    for stream in streams:
+        await stream.aclose()
+    await asyncio.sleep(0)
+    assert hub._feeds == {} and feed.task is not None and (feed.task.cancelled() or feed.task.done())

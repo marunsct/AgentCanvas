@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
@@ -21,6 +21,7 @@ from agentcanvas.db.models import (
     AppUser,
     AuditLog,
     AuditOutbox,
+    BatchRun,
     Dataset,
     Deployment,
     Evaluator,
@@ -35,6 +36,7 @@ from agentcanvas.db.models import (
     PersonalToken,
     Project,
     ProjectMember,
+    ReleaseRequest,
     Run,
     RunSearch,
     ScimGroup,
@@ -42,6 +44,7 @@ from agentcanvas.db.models import (
     Thread,
     Trigger,
     WorkflowRow,
+    new_org_notifier,
 )
 from agentcanvas.errors import Conflict, NotFound
 from agentcanvas.ids import new_id
@@ -52,14 +55,22 @@ USED_EVERY = timedelta(minutes=1)  # how often choosing an organisation is writt
 
 
 async def seed_dev(session: AsyncSession) -> None:
-    """Create the default organisation, user and project used before authentication exists (M7)."""
-    if await session.get(Organization, DEV_ORG) is None:
+    """Create the default organisation, user and project used before authentication exists (M7). Servers that start
+    together on a new database all try: the ones that come second find it done."""
+    if await session.get(Organization, DEV_ORG) is not None:
+        return
+    try:
         session.add(Organization(id=DEV_ORG, name="Default organisation"))
         session.add(AppUser(id=DEV_USER, oidc_subject="dev", email="dev@localhost", display_name="Developer"))
         await session.flush()
         session.add(Membership(org_id=DEV_ORG, user_id=DEV_USER, role="admin"))
         session.add(Project(id=DEV_PROJECT, org_id=DEV_ORG, name="Default project"))
+        session.add(new_org_notifier(DEV_ORG))
         await session.commit()
+    except IntegrityError:
+        await session.rollback()
+        if await session.get(Organization, DEV_ORG) is None:
+            raise
 
 
 class UserRepo:
@@ -70,33 +81,35 @@ class UserRepo:
         return await self.s.scalar(select(AppUser).where(AppUser.oidc_subject == subject))
 
     async def provision(
-        self, subject: str, email: str, name: str | None, email_verified: bool = False
+        self, subject: str, email: str, name: str | None, email_verified: bool = False, kind: str = "oidc"
     ) -> tuple[AppUser, bool]:
-        """The user of an OIDC subject and whether this sign-in is its first with a verified email (it created the
-        user, or the user had none stored: only verified emails are). Email and name follow the latest token.
+        """The user of an identity provider's subject and whether this sign-in is its first with a verified email (it
+        created the user, or the user had none stored: only verified emails are). Email and name follow the latest
+        token.
 
-        Provider subjects are stored as `oidc:<sub>`, apart from the seeded `dev` user and `pending:<email>`
-        invitations, so no token can take over either. A verified email claims the invitation an admin made for
-        it (see `MemberRepo.set_role`): a first sign-in takes over the placeholder, a returning user (who signed
-        in before being invited) gets its memberships moved over.
+        Provider subjects are stored as `oidc:<sub>` (SAML: `saml:<NameID>`, `kind`), apart from the seeded `dev`
+        user and `pending:<email>` invitations, so no token can take over either, nor a SAML NameID an OIDC subject.
+        A verified email claims the invitation an admin made for it (see `MemberRepo.set_role`): a first sign-in takes
+        over the placeholder, a returning user (who signed in before being invited) gets its memberships moved over.
         """
-        user = await self.by_subject(oidc_subject(subject))
+        stored = provider_subject(kind, subject)
+        user = await self.by_subject(stored)
         pending = await self.by_subject(pending_subject(email)) if email and email_verified else None
         created = False
         if user is None and pending is not None:
-            pending.oidc_subject, user, created = oidc_subject(subject), pending, True
+            pending.oidc_subject, user, created = stored, pending, True
             await self.s.commit()
         elif user is not None and pending is not None:
             await self._merge_invitation(pending, user)
         if user is None:
-            user = AppUser(id=new_id("usr"), oidc_subject=oidc_subject(subject), email=email, display_name=name)
+            user = AppUser(id=new_id("usr"), oidc_subject=stored, email=email, display_name=name)
             self.s.add(user)
             try:
                 await self.s.commit()
                 created = True
             except IntegrityError:  # a parallel first request created it
                 await self.s.rollback()
-                user = await self.by_subject(oidc_subject(subject))
+                user = await self.by_subject(stored)
                 assert user is not None
         first_verified = created or (not user.email and bool(email) and email_verified)
         if (email and user.email != email) or (name and user.display_name != name):
@@ -130,10 +143,18 @@ class UserRepo:
         """org id -> role; the default organisation (the one used last) first."""
         q = select(Membership.org_id, Membership.role).where(Membership.user_id == user_id)
         q = q.where(Membership.suspended.is_(False))  # SCIM `active: false`: not there until reactivated
+        # the operator's support access (OPS-7a) ends at its time, whether or not the retention job deleted it yet
+        q = q.where(or_(Membership.support_until.is_(None), Membership.support_until > datetime.now(UTC)))
         if accepted_only:
             q = q.where(Membership.accepted.is_(True))
         q = q.order_by(Membership.last_used_at.desc().nulls_last(), Membership.org_id)
         return {org: role for org, role in (await self.s.execute(q)).all()}
+
+    async def custom_role(self, user_id: str, org_id: str) -> str | None:
+        """The custom (or ready-made) role a member has in the organisation on top of their built-in one (SEC-4)."""
+        return await self.s.scalar(
+            select(Membership.custom_role).where(Membership.user_id == user_id, Membership.org_id == org_id)
+        )
 
     async def used(self, user_id: str, org_id: str) -> None:
         """Remember the organisation a user just chose: it is their default from now on. At most once a minute
@@ -177,6 +198,7 @@ class UserRepo:
             if await self.s.get(Organization, org_id) is None:
                 self.s.add(Organization(id=org_id, name="Default organisation"))
                 await self.s.flush()
+                self.s.add(new_org_notifier(org_id))
             self.s.add(Membership(org_id=org_id, user_id=user_id, role="admin"))
             await self.s.commit()
         except IntegrityError:
@@ -184,9 +206,20 @@ class UserRepo:
         return await self.memberships(user_id)
 
 
+PROVIDER_KINDS = ("oidc", "saml")
+
+
+def provider_subject(kind: str, sub: str) -> str:
+    """How an identity provider's subject is stored: `oidc:<sub>`, or `saml:<NameID>` for a SAML sign-in (apart from
+    `dev` and `pending:` placeholders). Each kind has its own prefix, so one cannot name a person of the other."""
+    if kind not in PROVIDER_KINDS:
+        raise ValueError(f"unknown kind of identity provider {kind!r}")
+    return f"{kind}:{sub}"
+
+
 def oidc_subject(sub: str) -> str:
-    """How an identity provider's subject is stored (apart from `dev` and `pending:` placeholders)."""
-    return f"oidc:{sub}"
+    """How an OpenID Connect provider's subject is stored."""
+    return provider_subject("oidc", sub)
 
 
 async def retire_dev_user(session: AsyncSession) -> None:
@@ -216,9 +249,12 @@ class MemberRepo:
         )
         return [(u, m) for u, m in (await self.s.execute(q)).all()]
 
-    async def set_role(self, org_id: str, email: str, role: str, *, retry: bool = True) -> tuple[AppUser, str]:
-        """Add the person with this email to the organisation, or change their role. Someone who has never
-        signed in gets a placeholder user that their first verified sign-in claims."""
+    async def set_role(
+        self, org_id: str, email: str, role: str, *, custom_role: str | None = None, retry: bool = True
+    ) -> tuple[AppUser, str]:
+        """Add the person with this email to the organisation, or change their role (`role` the built-in one,
+        `custom_role` a custom or ready-made role on it, SEC-4). Someone who has never signed in gets a placeholder
+        user that their first verified sign-in claims."""
         email = email.strip().lower()
         await self._lock(org_id)
         user = await self.s.scalar(select(AppUser).where(func.lower(AppUser.email) == email).order_by(AppUser.id))
@@ -231,7 +267,7 @@ class MemberRepo:
                 await self.s.rollback()
                 if not retry:
                     raise
-                return await self.set_role(org_id, email, role, retry=False)
+                return await self.set_role(org_id, email, role, custom_role=custom_role, retry=False)
         m = await self.s.get(Membership, (org_id, user.id))
         if m is None:
             elsewhere = await self.s.scalar(
@@ -240,9 +276,11 @@ class MemberRepo:
                 .where(Membership.user_id == user.id, Membership.org_id != org_id, Membership.accepted.is_(True))
             )
             # someone who already belongs to another organisation decides whether to join (S11)
-            self.s.add(Membership(org_id=org_id, user_id=user.id, role=role, accepted=not elsewhere))
+            self.s.add(
+                Membership(org_id=org_id, user_id=user.id, role=role, custom_role=custom_role, accepted=not elsewhere)
+            )
         else:
-            m.role = role
+            m.role, m.custom_role = role, custom_role
             await self._keep_an_admin(org_id)
         await self.s.commit()
         return user, role
@@ -257,6 +295,8 @@ class MemberRepo:
         if m is None:
             self.s.add(Membership(org_id=org_id, user_id=user_id, role=role, accepted=True))
         elif m.role != role or not m.accepted:
+            if m.role != role:  # a custom role on another base no longer applies (SEC-4)
+                m.custom_role = None
             m.role, m.accepted = role, True
         else:
             await self.s.commit()  # nothing to change: release the lock
@@ -272,6 +312,8 @@ class MemberRepo:
         m = await self.s.get(Membership, (org_id, user_id))
         if m is None:
             raise NotFound(f"user '{user_id}' is not a member")
+        if m.role != role:  # a custom role on another base no longer applies (SEC-4)
+            m.custom_role = None
         m.role = role
         await self._keep_an_admin(org_id)
         await self.s.commit()
@@ -353,20 +395,28 @@ class ProjectMemberRepo:
         return [(b, u, g) for b, u, g in (await self.s.execute(q)).all()]
 
     async def bind(
-        self, project_id: str, role: str, *, user_id: str | None = None, group_id: str | None = None, by: str | None
+        self,
+        project_id: str,
+        role: str,
+        *,
+        user_id: str | None = None,
+        group_id: str | None = None,
+        by: str | None,
+        custom_role: str | None = None,
     ) -> tuple[ProjectMember, str | None]:
-        """Give one person or one group this role in the project (the binding, and the role it had before)."""
+        """Give one person or one group this role in the project (the binding, and the role it had before; with a
+        custom role, `role` is its base)."""
         assert (user_id is None) != (group_id is None)
         q = select(ProjectMember).where(ProjectMember.project_id == project_id)
         q = q.where(ProjectMember.user_id == user_id if user_id else ProjectMember.group_id == group_id)
         row = await self.s.scalar(q.with_for_update())
-        before = row.role if row is not None else None
+        before = (row.custom_role or row.role) if row is not None else None
         if row is None:
             row = ProjectMember(
                 id=new_id("pmb"), project_id=project_id, user_id=user_id, group_id=group_id, role=role, created_by=by
             )
             self.s.add(row)
-        row.role = role
+        row.role, row.custom_role = role, custom_role
         try:
             await self.s.commit()
         except IntegrityError:  # the same binding made at the same moment: theirs stands, with this role
@@ -374,7 +424,7 @@ class ProjectMemberRepo:
             row = await self.s.scalar(q)
             if row is None:
                 raise
-            before, row.role = row.role, role
+            before, row.role, row.custom_role = row.custom_role or row.role, role, custom_role
             await self.s.commit()
         await self.s.refresh(row)
         return row, before
@@ -502,6 +552,12 @@ class ScopeRepo:
             "interrupt": via_thread.join(InterruptTask, InterruptTask.thread_id == Thread.id).where(
                 InterruptTask.id == rid
             ),
+            "release_request": via_workflow.join(ReleaseRequest, ReleaseRequest.workflow_id == WorkflowRow.id).where(
+                ReleaseRequest.id == rid
+            ),
+            "batch": via_workflow.join(Deployment, Deployment.workflow_id == WorkflowRow.id)
+            .join(BatchRun, BatchRun.deployment_id == Deployment.id)
+            .where(BatchRun.id == rid),
         }[kind]
         found = (await self.s.execute(q)).first()
         return (found[0], found[1]) if found else None
@@ -543,7 +599,7 @@ class ProjectRepo:
 class PolicyRepo:
     """An organisation's workflow policies (FR-X-19)."""
 
-    FIELDS = ("name", "description", "scope", "match", "require", "severity", "environments", "enabled")
+    FIELDS = ("name", "description", "scope", "match", "require", "severity", "environments", "enabled", "runtime")
 
     def __init__(self, s: AsyncSession):
         self.s = s
@@ -572,6 +628,8 @@ class PolicyRepo:
             self.s.add(p)
         else:
             p = await self.require(org_id, policy_id)
+        if p.runtime != data["runtime"]:
+            p.runtime_since = datetime.now(UTC)
         for k in self.FIELDS:
             setattr(p, k, data[k])
         try:
@@ -598,7 +656,9 @@ class WorkflowRepo:
         return row
 
     async def list(self, project_id: str, limit: int, cursor: str | None) -> list[WorkflowRow]:
-        q = select(WorkflowRow).where(WorkflowRow.project_id == project_id)
+        """A page of the project's workflows, without their documents and layouts (the list shows neither)."""
+        q = select(WorkflowRow).options(defer(WorkflowRow.draft_ir), defer(WorkflowRow.layout))
+        q = q.where(WorkflowRow.project_id == project_id)
         if cursor:
             q = q.where(WorkflowRow.id < cursor)
         q = q.order_by(WorkflowRow.id.desc()).limit(limit)
@@ -650,6 +710,8 @@ class WorkflowRepo:
 
 # a run as lists show it: without its recording (every model reply and tool output), context and events (F-2)
 LIGHT_RUN = (defer(Run.recording), defer(Run.context), defer(Run.events))
+# a run as replays and reviews read it: its recording and context, without its events (the Run panel's stream)
+RECORDED_RUN = (defer(Run.events),)
 
 
 async def delete_thread_rows(session: AsyncSession, thread_id: str) -> None:
@@ -661,6 +723,11 @@ async def delete_thread_rows(session: AsyncSession, thread_id: str) -> None:
     await session.execute(delete(ApprovalNotice).where(ApprovalNotice.interrupt_id.in_(asked)))
     await session.execute(delete(InterruptTask).where(InterruptTask.thread_id == thread_id))
     await session.execute(delete(RunSearch).where(RunSearch.thread_id == thread_id))
+    archived = select(Run.archive_key).where(Run.thread_id == thread_id, Run.archive_key.is_not(None))
+    if keys := [k for k in (await session.scalars(archived)).all() if k]:  # OPS-12: deleted after the commit
+        from agentcanvas.services.files import DELETED_BLOBS
+
+        session.info.setdefault(DELETED_BLOBS, []).extend(keys)
     await session.execute(delete(Run).where(Run.thread_id == thread_id))
     await session.execute(delete(Thread).where(Thread.id == thread_id))
 

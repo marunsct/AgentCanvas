@@ -11,12 +11,13 @@ import contextlib
 import hashlib
 import json
 import re
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas.api import paging
 from agentcanvas.api.deps import get_session
 from agentcanvas.db.repositories import ProjectRepo, WorkflowRepo
 from agentcanvas.errors import Conflict, InvalidInput, NotFound
@@ -28,7 +29,7 @@ from agentcanvas.sandbox.policy import (
     load_policy,
     parse_policy,
 )
-from agentcanvas.workspace import Workspace, WorkspaceError
+from agentcanvas.workspace import Workspace, WorkspaceError, locks, remote
 from agentcanvas.workspace.store import workflow_key
 
 router = APIRouter(prefix="/projects/{project_id}", tags=["workspace"])
@@ -72,6 +73,7 @@ def _version(text: str) -> str:
 
 class NewScript(BaseModel):
     name: str = Field(pattern=r"^[a-z][a-z0-9_]{0,62}$")
+    language: Literal["python", "javascript"] = Field("python", description="javascript: a .mjs file (Node.js)")
     writes: list[str] = Field(default_factory=list)  # channels the scaffold returns
     workflow_id: str | None = Field(None, description="create it in this workflow's own folder (S17)")
 
@@ -83,17 +85,20 @@ class FilesOut(BaseModel):
 
 async def workspace(project_id: str, request: Request, session: AsyncSession = Depends(get_session)) -> Workspace:
     await ProjectRepo(session).require(project_id)
+    await remote.fresh(project_id)  # AGENTCANVAS_WORKSPACE_STORAGE=object: this server's copy is the newest
     return request.app.state.projects.workspace(project_id)
 
 
-_LOCKS: dict[str, asyncio.Lock] = {}
+async def _off_loop(ws: Workspace, fn: Any, *, first: bool = False) -> Any:
+    """A workspace change (git add and commit) in a worker thread, one at a time per workspace, across replicas
+    too (`workspace.locks`): it used to run on the event loop and stall every stream and request of this server
+    while git and ruff ran. With AGENTCANVAS_WORKSPACE_STORAGE=object the change is made on the newest commit and
+    published to the blob store before the lock is let go (`workspace.remote`; `first`: `WorkspaceSync.change`)."""
+    from agentcanvas.services import projects
 
-
-async def _off_loop(ws: Workspace, fn: Any) -> Any:
-    """A workspace change (git add and commit) in a worker thread, one at a time per workspace: it used to run on
-    the event loop and stall every stream and request of this server while git and ruff ran."""
-    lock = _LOCKS.setdefault(str(ws.root), asyncio.Lock())
-    async with lock:
+    async with locks.held(ws.root, getattr(projects.CURRENT, "db", None)):
+        if (sync := remote.current()) is not None:
+            return await sync.change(ws.root.name, lambda: _guard(fn), first=first)
         return await asyncio.to_thread(_guard, fn)
 
 
@@ -114,9 +119,17 @@ async def _own_folder(session: AsyncSession, project_id: str, ws: Workspace, wf_
     return await _off_loop(ws, lambda: ws.ensure_workflow(wf_id))  # a first use commits the new folder
 
 
+def _path_key(path: str) -> str:
+    """A file's place in the listing as a cursor: a path can be longer than one."""
+    return hashlib.sha256(path.encode()).hexdigest()[:32]
+
+
 @router.get("/files", response_model=list[FileOut])
-async def list_files(ws: Workspace = Depends(workspace)) -> list[FileOut]:
-    return [FileOut(path=f.path, size=f.size, modified=f.modified) for f in ws.list()]
+async def list_files(ws: Workspace = Depends(workspace), pages: paging.Pager = paging.pager()) -> list[FileOut]:
+    return [
+        FileOut(path=f.path, size=f.size, modified=f.modified)
+        for f in pages.window(ws.list(), lambda f: _path_key(f.path))
+    ]
 
 
 @router.get("/workflow-files/{wf_id}", response_model=FilesOut)
@@ -134,9 +147,25 @@ async def list_workflow_files(
     return FilesOut(files=files, folder=folder)
 
 
+def _deps_problems(projects: Any, root: Any, allowed: list[str] | None = None) -> list[dict[str, str]]:
+    from agentcanvas.sandbox import deps
+
+    s = projects.settings
+    return deps.check(
+        root, setting=s.sandbox_dependencies, mode=s.script_execution, index=s.sandbox_package_index,
+        require_hashes=s.sandbox_deps_require_hashes, allowed=allowed,
+    )  # fmt: skip
+
+
 def _lint(ws: Workspace, path: str, request: Request, project_id: str) -> list[LintItem]:
-    """ruff for Python files; the sandbox policy checks (E082-E085, W082, W083, W074) for `sandbox.json`."""
+    """ruff for Python files; the sandbox policy checks (E082-E085, W082, W083, W074) for `sandbox.json`; what the
+    sandbox will not install of `requirements.txt` (E087, E088)."""
     items = [LintItem(**d) for d in ws.lint(path)]
+    if path.strip("/") == "requirements.txt":
+        items += [
+            LintItem(line=1, column=1, end_line=1, end_column=1, code=p["code"], message=p["message"])
+            for p in _deps_problems(request.app.state.projects, ws.root)
+        ]
     if path.strip("/") == POLICY_FILE:
         projects = request.app.state.projects
         mode, secrets = projects.settings.script_execution, set(projects.secrets.get(project_id, {}))
@@ -210,6 +239,15 @@ def run(state: dict) -> dict:
 '''
 
 
+JS_SCRIPT_TEMPLATE = """// Script step `{name}`: return the fields to update. Runs with Node.js in the sandbox:
+// it reads the workspace, and cannot write files, start programs or reach the network.
+
+export default async function run(state) {{
+{body}
+}}
+"""
+
+
 @router.post("/scripts", status_code=201)
 async def new_script(
     project_id: str, body: NewScript, session: AsyncSession = Depends(get_session), ws: Workspace = Depends(workspace)
@@ -217,16 +255,24 @@ async def new_script(
     """Scaffold `scripts/<name>.py` for a Script node (FR-SCR-01), or `flows/<workflow>/scripts/<name>.py`
     with `workflow_id` (S17); returns its import path."""
     folder = await _own_folder(session, project_id, ws, body.workflow_id) if body.workflow_id else ""
-    path = f"{folder}/scripts/{body.name}.py" if folder else f"scripts/{body.name}.py"
-    module = path.removesuffix(".py").replace("/", ".")
+    suffix = ".mjs" if body.language == "javascript" else ".py"
+    path = f"{folder}/scripts/{body.name}{suffix}" if folder else f"scripts/{body.name}{suffix}"
+    module = path.removesuffix(suffix).replace("/", ".")
     if (ws.root / path).exists():
         raise Conflict(f"'{path}' already exists", import_path=f"{module}:run")
     writes = [w for w in body.writes if re.fullmatch(r"[a-z][a-z0-9_]*", w)]
-    lines = ["    # read inputs with state.get(...)"] + (
-        ["    return {" + ", ".join(f'"{w}": None' for w in writes) + "}"] if writes else ["    return {}"]
-    )
-    await _off_loop(ws, lambda: ws.write(path, SCRIPT_TEMPLATE.format(name=body.name, body="\n".join(lines))))
-    return {"path": path, "import_path": f"{module}:run"}
+    if body.language == "javascript":
+        lines = ["  // read inputs from state, e.g. state.question"] + (
+            ["  return { " + ", ".join(f"{w}: null" for w in writes) + " };"] if writes else ["  return {};"]
+        )
+        text = JS_SCRIPT_TEMPLATE.format(name=body.name, body="\n".join(lines))
+    else:
+        lines = ["    # read inputs with state.get(...)"] + (
+            ["    return {" + ", ".join(f'"{w}": None' for w in writes) + "}"] if writes else ["    return {}"]
+        )
+        text = SCRIPT_TEMPLATE.format(name=body.name, body="\n".join(lines))
+    await _off_loop(ws, lambda: ws.write(path, text))
+    return {"path": path, "import_path": f"{module}:run", "language": body.language}
 
 
 class CatalogOut(BaseModel):
@@ -259,12 +305,15 @@ async def workspace_catalog(
         set(projects.secrets.get(project_id, {})),
         projects.settings.env,
     )
+    allowlist = projects.settings.sandbox_dependencies == "allowlist"
+    allowed = await projects.python_packages(project_id) if allowlist else None
+    packages = await asyncio.to_thread(_deps_problems, projects, projects.workspace(project_id).root, allowed)
     return CatalogOut(
         tools=[t for t in cat.tools if visible(t)],
         nodes=[m.type for m in cat.nodes],
         scripts=[x for x in cat.scripts if visible(x)],
         handlers=cat.handlers,
-        problems=[*cat.problems, *policy],
+        problems=[*cat.problems, *policy, *packages],
         schemas=sorted(
             p.stem
             for p in (request.app.state.projects.workspace(project_id).root / "events" / "schemas").glob("*.json")

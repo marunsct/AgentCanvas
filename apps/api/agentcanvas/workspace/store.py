@@ -3,6 +3,9 @@
 S17: each workflow also has its own code folder, `flows/<workflow>/` with `scripts/`, `tools/` and `nodes/`
 (imported as `flows.<workflow>.scripts.<module>:<name>`); the folders at the root are the project's shared
 library, used by any workflow. Event handlers stay at the root: they start workflows, so they belong to the project.
+
+DEV-9b: `org/` holds the version of the organisation's library the project pins (`workspace/library.py`), copied in
+by the pin and imported as `org.tools.<module>:<name>`. Nobody edits it here: the next pin replaces it.
 """
 
 from __future__ import annotations
@@ -20,12 +23,15 @@ MAX_FILE_BYTES = 1_000_000
 CODE_DIRS = ("scripts", "tools", "nodes", "events")
 WORKFLOWS_DIR = "flows"
 WORKFLOW_CODE_DIRS = ("scripts", "tools", "nodes")
+LIBRARY_DIR = "org"  # the organisation library's pinned copy (DEV-9b)
+LIBRARY_FILE = "block.yaml"  # in LIBRARY_DIR: which version it is
 _KEY = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
 HIDDEN = {".git", "__pycache__", ".venv", ".agentcanvas", ".ruff_cache"}
-TEXT_SUFFIXES = {".py", ".json", ".md", ".txt", ".toml", ".yaml", ".yml", ".jinja", ".j2", ".gitignore"}
+TEXT_SUFFIXES = {".py", ".mjs", ".json", ".md", ".txt", ".toml", ".yaml", ".yml", ".jinja", ".j2", ".gitignore"}
 
 
 REVISION_TTL_S = 1.0
+GIT_TIMEOUT_S = 60.0  # a git that hangs (a full disk, a stuck network volume) is stopped, not waited for forever
 _REVISIONS: dict[Path, tuple[float, str]] = {}  # workspace root -> (when, revision), see `Workspace.revision`
 
 
@@ -142,6 +148,7 @@ class Workspace:
     def check(self, rel: str, text: str) -> Path:
         """The file's path, when `text` may be saved there: an editable text file of an allowed size."""
         p = self.resolve(rel)
+        self._not_library(p, always=True)
         if p.suffix not in TEXT_SUFFIXES and p.name not in TEXT_SUFFIXES:
             raise WorkspaceError(f"'{p.suffix or p.name}' files cannot be edited here")
         if len(text.encode()) > MAX_FILE_BYTES:
@@ -157,10 +164,32 @@ class Workspace:
         st = p.stat()
         return FileInfo(p.relative_to(self.root).as_posix(), st.st_size, st.st_mtime)
 
+    def write_many(self, files: dict[str, str | None], message: str) -> None:
+        """Save (or, with None, delete) several files as one commit. Every one is checked before any is written."""
+        checked: list[tuple[Path, str | None]] = []
+        for rel, text in files.items():
+            if text is None:
+                p = self.resolve(rel)
+                self._not_library(p)
+            else:
+                p = self.check(rel, text)
+                if p.is_dir():
+                    raise WorkspaceError(f"'{rel}' is a folder")
+            checked.append((p, text))
+        for p, text in checked:
+            if text is None:
+                p.unlink(missing_ok=True)
+        for p, text in checked:
+            if text is not None:
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(text)
+        self._commit(message)
+
     def delete(self, rel: str) -> None:
         p = self.resolve(rel)
         if not p.is_file():
             raise FileNotFoundError(rel)
+        self._not_library(p)
         p.unlink()
         self._commit(f"delete {p.relative_to(self.root).as_posix()}", p)
 
@@ -169,6 +198,8 @@ class Workspace:
         src, dst = self.resolve(rel), self.resolve(to)
         if not src.is_file():
             raise FileNotFoundError(rel)
+        self._not_library(src)
+        self._not_library(dst, always=True)
         if dst.exists():
             raise WorkspaceError(f"'{to}' already exists")
         if dst.suffix not in TEXT_SUFFIXES and dst.name not in TEXT_SUFFIXES:
@@ -178,6 +209,44 @@ class Workspace:
         self._commit(f"move {src.relative_to(self.root).as_posix()} to {dst.relative_to(self.root).as_posix()}")
         st = dst.stat()
         return FileInfo(dst.relative_to(self.root).as_posix(), st.st_size, st.st_mtime)
+
+    def _not_library(self, p: Path, *, always: bool = False) -> None:
+        """Refuse a change under `org/`: the organisation library's copy changes only by pinning a version. A file
+        there is only written by the pin (`always`); one of an `org/` folder the project had before the library (no
+        `org/block.yaml`) may still be deleted or moved out."""
+        parts = p.relative_to(self.root).parts
+        if not parts or parts[0] != LIBRARY_DIR or (len(parts) == 1 and p.is_dir()):
+            return
+        if always or (self.root / LIBRARY_DIR / LIBRARY_FILE).is_file():
+            raise WorkspaceError(
+                f"'{LIBRARY_DIR}/' holds the organisation library this project pins: it changes when you pin another "
+                "version (Workspace > Organisation library), not by editing it here"
+            )
+
+    def replace_library(self, files: dict[str, str] | None, message: str) -> None:
+        """Make `org/` hold exactly `files` (paths inside it; None: no `org/` at all) as one commit: the only way its
+        files change. An `org/` folder the project had before the library is refused, not overwritten."""
+        import shutil
+
+        base = self.root / LIBRARY_DIR
+        if base.is_symlink() or (base.exists() and not base.is_dir()):
+            raise WorkspaceError(f"'{LIBRARY_DIR}' is not a folder: rename it before pinning the organisation library")
+        if base.is_dir() and not (base / LIBRARY_FILE).is_file() and any(base.rglob("*")):
+            raise WorkspaceError(
+                f"the workspace has its own '{LIBRARY_DIR}/' folder: move its files elsewhere, then pin the "
+                "organisation library"
+            )
+        targets = {}
+        for rel, text in (files or {}).items():
+            p = (base / rel).resolve()
+            if not p.is_relative_to(base.resolve()) or any(part in HIDDEN for part in p.relative_to(self.root).parts):
+                raise WorkspaceError(f"'{rel}' is outside the library folder")
+            targets[p] = text
+        shutil.rmtree(base, ignore_errors=True)
+        for p, text in sorted(targets.items()):
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(text)
+        self._commit(message)
 
     def revision(self) -> str:
         """Changes whenever workspace code changes (graphs built from old code are rebuilt). Walking the folders
@@ -193,11 +262,11 @@ class Workspace:
 
     def _walk(self) -> str:
         h = hashlib.sha256()
-        for d in (*CODE_DIRS, WORKFLOWS_DIR):
+        for d in (*CODE_DIRS, WORKFLOWS_DIR, LIBRARY_DIR):
             base = self.root / d
             if base.is_dir():
                 for p in sorted(base.rglob("*")):
-                    if p.suffix in (".py", ".json") and "__pycache__" not in p.parts:
+                    if p.suffix in (".py", ".mjs", ".json", ".yaml") and "__pycache__" not in p.parts:
                         st = p.stat()
                         h.update(f"{p}:{st.st_mtime_ns}:{st.st_size}".encode())
         return h.hexdigest()[:16]
@@ -239,14 +308,37 @@ class Workspace:
         proc = self._git("rev-parse", "HEAD")
         return proc.stdout.strip() or None if proc.returncode == 0 else None
 
+    def snapshot(self) -> str | None:
+        """The commit that holds the workspace as it is now, for a version to keep: files changed outside the app
+        (on the volume, by a script) are committed first, so the version runs what is here and not what was here
+        before. Files `.gitignore` names are not part of it. None: no repository could be read (no git)."""
+        changed = self._git("status", "--porcelain", "-z")
+        if changed.returncode == 0 and changed.stdout:
+            self._commit("keep files changed outside the editor")
+            left = self._git("status", "--porcelain", "-z")
+            if left.returncode != 0 or left.stdout:
+                raise WorkspaceError(
+                    "the workspace has changed files that could not be saved with this version: check the disk space "
+                    "and the files' permissions, then try again"
+                )
+        return self.head()
+
     def _git(self, *args: str) -> subprocess.CompletedProcess[str]:
         env = {"GIT_AUTHOR_NAME": "AgentCanvas", "GIT_AUTHOR_EMAIL": "workspace@agentcanvas.local"}
         env |= {"GIT_COMMITTER_NAME": "AgentCanvas", "GIT_COMMITTER_EMAIL": "workspace@agentcanvas.local"}
         import os
 
-        return subprocess.run(
-            ["git", *args], cwd=self.root, capture_output=True, text=True, check=False, env={**os.environ, **env}
-        )
+        try:
+            return subprocess.run(
+                ["git", *args], cwd=self.root, capture_output=True, text=True, check=False, env={**os.environ, **env},
+                timeout=GIT_TIMEOUT_S,
+            )  # fmt: skip
+        except subprocess.TimeoutExpired:
+            from agentcanvas.log import get_logger
+
+            log = get_logger(__name__)
+            log.warning("workspace.git_timeout", command=args[0], seconds=GIT_TIMEOUT_S, root=str(self.root))
+            return subprocess.CompletedProcess(["git", *args], 124, "", f"git {args[0]} timed out")
 
     def _commit(self, message: str, path: Path | None = None) -> None:
         """Best effort: every save is a commit (history, diffs and restore come in Sprint 8)."""

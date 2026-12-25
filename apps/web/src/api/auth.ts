@@ -1,5 +1,11 @@
 /** Sign-in (M7-T1): OIDC authorization code + PKCE with oidc-client-ts, or nothing in the API's dev mode.
  *
+ * Cookie sessions (`session: "cookie"` in the configuration): the API signs the browser in itself and keeps the
+ * session behind an HttpOnly cookie, so this page holds no token. Signing in is a visit to `/api/v1/auth/login`; every
+ * call sends the session cookie (same origin) and the readable CSRF cookie's value in `X-CSRF-Token`.
+ *
+ * `saml` (SAML 2.0) always uses cookie sessions: `/api/v1/auth/login` starts a SAML sign-in instead.
+ *
  * The API says which at `GET /v1/auth/config`. `matura` is OIDC against Matura (TS9a): the token names one
  * organisation, so switching organisation signs in again with Matura's tenant parameter (from the app's own switcher,
  * or an address that names one: Matura's launch page), and members and roles are managed in Matura's portal.
@@ -8,7 +14,8 @@
 import type { User, UserManager } from "oidc-client-ts";
 
 export interface AuthConfig {
-  mode: "dev" | "oidc" | "matura";
+  mode: "dev" | "oidc" | "matura" | "saml";
+  session?: "token" | "cookie";
   issuer?: string | null;
   client_id?: string | null;
   scopes?: string | null;
@@ -22,6 +29,54 @@ export const CALLBACK_PATH = "/auth/callback";
 let manager: UserManager | null = null;
 let user: User | null = null;
 let config: AuthConfig = { mode: "dev" };
+/** The API keeps the session (an HttpOnly cookie): no token here. */
+let cookieMode = false;
+
+export const LOGIN_PATH = "/api/v1/auth/login";
+export const CSRF_HEADER = "X-CSRF-Token";
+
+/** Whether the API keeps the session behind a cookie (cookie sessions). */
+export function cookieSessions(): boolean {
+  return cookieMode;
+}
+
+/** The CSRF value of the session cookie (cookie sessions), sent with every call; null otherwise. */
+export function csrfToken(): string | null {
+  if (!cookieMode) return null;
+  try {
+    for (const part of document.cookie.split(";")) {
+      const [name, ...value] = part.trim().split("=");
+      if (name === "__Host-ac_csrf" || name === "ac_csrf") return decodeURIComponent(value.join("="));
+    }
+  } catch { /* cookies blocked */ }
+  return null;
+}
+
+/** The API's sign-in address, coming back to `returnTo` (a path of this app). */
+export function loginUrl(returnTo: string, extra: Record<string, string> = {}): string {
+  return `${LOGIN_PATH}?${new URLSearchParams({ return_to: returnTo, ...extra }).toString()}`;
+}
+
+/** Whether a sign-in redirect happened moments ago (a loop guard); otherwise remember that one happens now. */
+function redirectedMomentsAgo(): boolean {
+  let last = 0;
+  try { last = Number(sessionStorage.getItem(LAST_REDIRECT) ?? 0); } catch { /* storage blocked */ }
+  if (Date.now() - last < 60_000) return true;
+  try { sessionStorage.setItem(LAST_REDIRECT, String(Date.now())); } catch { /* storage blocked */ }
+  return false;
+}
+
+/** Cookie sessions: end this session at the API; returns where the browser goes next (the provider's sign-out). */
+async function endCookieSession(): Promise<string> {
+  try {
+    const token = csrfToken();
+    const res = await fetch("/api/v1/auth/logout", { method: "POST", headers: token ? { [CSRF_HEADER]: token } : {} });
+    const body = (await res.json().catch(() => ({}))) as { redirect?: unknown };
+    return typeof body.redirect === "string" ? body.redirect : "/";
+  } catch {
+    return "/";
+  }
+}
 
 /** Whether organisations, members and roles come from Matura. */
 export function maturaMode(): boolean {
@@ -116,13 +171,17 @@ export function accessToken(): string | null {
 
 /** Send the browser to the identity provider, coming back to the current page afterwards. */
 export async function signIn(): Promise<void> {
+  if (cookieMode) {
+    location.assign(loginUrl(location.pathname + location.search));
+    return;
+  }
   if (!manager) return;
   await manager.signinRedirect({ state: location.pathname + location.search });
 }
 
 /** Whether this page signs in with an identity provider (false in the API's dev mode). */
 export function signInEnabled(): boolean {
-  return manager !== null;
+  return manager !== null || cookieMode;
 }
 
 /** Whether the token we hold has expired, so a call would only earn a 401 (false in dev mode / before sign-in). */
@@ -155,11 +214,8 @@ export function renew(): Promise<boolean> {
  * identity provider just issued being refused means a configuration problem (audience, issuer, clock, keys), and
  * redirecting again would loop forever; the caller shows the error instead. Returns whether it redirected. */
 export function signInAgain(): boolean {
-  if (!manager) return false;
-  let last = 0;
-  try { last = Number(sessionStorage.getItem(LAST_REDIRECT) ?? 0); } catch { /* storage blocked */ }
-  if (Date.now() - last < 60_000) return false;
-  try { sessionStorage.setItem(LAST_REDIRECT, String(Date.now())); } catch { /* storage blocked */ }
+  if (!manager && !cookieMode) return false;
+  if (redirectedMomentsAgo()) return false;
   void signIn();
   return true;
 }
@@ -169,11 +225,15 @@ export function signInAgain(): boolean {
  * them, at the level it needs (`acr_values`). Same guard as `signInAgain`: a provider that still does not do it gets
  * the API's explanation shown instead of a redirect loop. Returns whether it redirected. */
 export function stepUp(acrValues?: string | null): boolean {
+  if (!manager && !cookieMode) return false;
+  if (redirectedMomentsAgo()) return false;
+  if (cookieMode) {  // `step`: the API shows the provider's refusal rather than asking it a second time
+    location.assign(loginUrl(location.pathname + location.search, {
+      prompt: "login", step: "true", ...(acrValues ? { acr_values: acrValues } : {}),
+    }));
+    return true;
+  }
   if (!manager) return false;
-  let last = 0;
-  try { last = Number(sessionStorage.getItem(LAST_REDIRECT) ?? 0); } catch { /* storage blocked */ }
-  if (Date.now() - last < 60_000) return false;
-  try { sessionStorage.setItem(LAST_REDIRECT, String(Date.now())); } catch { /* storage blocked */ }
   void manager.signinRedirect({
     state: location.pathname + location.search,
     prompt: "login",
@@ -184,6 +244,11 @@ export function stepUp(acrValues?: string | null): boolean {
 
 /** Sign out at the identity provider; providers without an end-session endpoint just forget the local session. */
 export async function signOut(): Promise<void> {
+  if (cookieMode) {
+    forgetSessionData();
+    location.assign(await endCookieSession());
+    return;
+  }
   if (!manager) return;
   forgetSessionData();
   try {
@@ -196,6 +261,12 @@ export async function signOut(): Promise<void> {
 
 /** Forget this account and let the user pick another at the identity provider. */
 export async function switchAccount(): Promise<void> {
+  if (cookieMode) {
+    forgetSessionData();
+    await endCookieSession();
+    location.assign(loginUrl("/", { prompt: "select_account" }));
+    return;
+  }
   if (!manager) return;
   forgetSessionData();
   await manager.removeUser();
@@ -212,8 +283,31 @@ export async function fetchAuthConfig(): Promise<AuthConfig> {
  * user was on); never resolves while the browser is being redirected to the identity provider. In Matura mode an
  * address naming another organisation than the session's signs in for that one. */
 export async function initAuth(cfg: AuthConfig): Promise<string | null> {
+  try {
+    return await settle(cfg);
+  } catch (e) {
+    // the browser says only "Failed to fetch" (in its own words) when the identity provider is down or unreachable
+    if (!cfg.issuer || !(e instanceof TypeError) || !/fetch|network|load failed/i.test(e.message)) throw e;
+    throw new Error(
+      `The sign-in server (${new URL(cfg.issuer).host}) does not answer. Try again in a minute; if it stays like this, ` +
+      "tell the person who runs it. Your work in AgentCanvas is not affected.", { cause: e },
+    );
+  }
+}
+
+async function settle(cfg: AuthConfig): Promise<string | null> {
   config = cfg;
   if (config.mode === "dev") return null;
+  if (config.session === "cookie") {
+    cookieMode = true;
+    // no CSRF cookie: no session here yet, so sign in now rather than after a refused call (unless we just did:
+    // then the calls' errors say why instead of a loop)
+    if (csrfToken() === null && !redirectedMomentsAgo()) {
+      location.assign(loginUrl(location.pathname + location.search + location.hash));
+      return new Promise<never>(() => {}); // the page is navigating away
+    }
+    return null;
+  }
   if (!config.issuer || !config.client_id) throw new Error("sign-in is on but the API has no OIDC client configured");
   const { UserManager, WebStorageStateStore } = await import("oidc-client-ts");
   manager = new UserManager({

@@ -93,6 +93,24 @@ def expressions_compile(ctx: ValidationContext) -> Iterator[Diagnostic]:
 
 
 @rule
+def saved_prompts_fill_prompt_settings(ctx: ValidationContext) -> Iterator[Diagnostic]:
+    """E133: a block names a saved prompt (AIQ-10) for a setting that is not one of its prompts."""
+    from agentcanvas.services.prompts import prompt_fields
+
+    for n in ctx.wf.nodes:
+        if not n.prompts:
+            continue
+        m = ctx.manifest(n)
+        if m is None:
+            continue
+        allowed = prompt_fields(m.config_schema)
+        for field in sorted(set(n.prompts) - allowed):
+            where = f"; it can for {', '.join(sorted(allowed))}" if allowed else ""
+            message = f"'{n.name}': a saved prompt cannot fill '{field}'{where}"
+            yield error("E133", message, node_id=n.id, path=f"prompts.{field}")
+
+
+@rule
 def no_secret_literals(ctx: ValidationContext) -> Iterator[Diagnostic]:
     for el in [*ctx.wf.nodes, *ctx.wf.resources]:
         for path, s in iter_strings(el.config):

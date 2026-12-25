@@ -1,0 +1,33 @@
+# Chart values every reference architecture shares (infra/helm/agentcanvas/values.yaml says what each does). Every
+# placeholder is JSON, which is YAML too; the cloud module's values and yours are merged over these.
+config:
+  env: prod
+  edition: ${jsonencode(edition)}
+  authMode: oidc
+  oidc:
+    issuer: ${jsonencode(oidc_issuer)}
+    audience: ${jsonencode(oidc_audience)}
+    clientId: ${jsonencode(oidc_client_id)}
+  bootstrapAdminEmails: ${jsonencode(bootstrap_admin_emails)}
+secrets:
+  existingSecret: ${jsonencode(secret_name)}
+  migrateExistingSecret: ${jsonencode(migrate_secret_name)}
+api:
+  replicas: ${jsonencode(api_replicas)}
+worker:
+  enabled: ${jsonencode(worker_enabled)}
+ingress:
+  enabled: ${jsonencode(ingress_enabled)}
+  className: ${jsonencode(ingress_class_name)}
+  host: ${jsonencode(hostname)}
+  tls: ${jsonencode(ingress_tls)}
+# each component's pods in different zones where the cluster has them (a zone outage leaves the others serving)
+topologySpread:
+  enabled: true
+  topologyKey: topology.kubernetes.io/zone
+  whenUnsatisfiable: ScheduleAnyway
+# a backup before every upgrade's migrations: restore it if one went wrong (disaster-recovery.md)
+migrations:
+  preDump: true
+backup:
+  enabled: true

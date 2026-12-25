@@ -7,7 +7,7 @@
  *
  * Server -> worker: `{"op": "run", "run": id, "source": <generated module>, "input"|"resume": ..., "models": {...},
  * "tools": {...}}`, `{"op": "cancel", "run": id}` and `{"reply": n, "value"|"error": ...}`.
- * Worker -> server: `{"run": id, "event": {...}}`, `{"run": id, "call": n, "op": "tool"|"search"|"script", "args":
+ * Worker -> server: `{"run": id, "event": {...}}`, `{"run": id, "call": n, "op": "tool"|"search"|"script"|"action", "args":
  * {...}}` (the server answers with a reply) and `{"run": id, "end": true}`.
  *
  * The canvas models are served by the server's model bridge (an OpenAI-compatible address with a key per step), so
@@ -196,8 +196,14 @@ class RemoteHost implements Host {
     return this.worker.call(this.runId, "search", { knowledge_base: knowledgeBase, query, ...opts });
   }
 
-  script(importPath: string, state: Record<string, any>) {
-    return this.worker.call(this.runId, "script", { import_path: importPath, state });
+  script(importPath: string, state: Record<string, any>, language: string = "python") {
+    // JavaScript too goes back to the server, which runs it in its sandbox (never in this worker)
+    return this.worker.call(this.runId, "script", { import_path: importPath, state, language });
+  }
+
+  action(nodeId: string, _name: string, _type: string, _config: Record<string, any>, state: Record<string, any>,
+    task: string) {
+    return this.worker.call(this.runId, "action", { node: nodeId, task, state });
   }
 }
 

@@ -1,0 +1,54 @@
+{
+  "connector": "airtable",
+  "params": {},
+  "actions": [
+    {
+      "name": "who am I",
+      "action": "who_am_i",
+      "args": {},
+      "exchanges": [
+        {"request": {"method": "GET", "url": "https://api.airtable.com/v0/meta/whoami", "query": {}},
+         "response": {"json": {"id": "usr1", "email": "ops@example.com", "scopes": ["data.records:read"]}}}
+      ],
+      "expect": {"id": "usr1", "email": "ops@example.com"}
+    },
+    {
+      "name": "list records over pages, a table name with a space",
+      "action": "list_records",
+      "args": {"base_id": "appABCDEFGHIJKLMN", "table": "Open tickets", "filter": "{Status}='Open'"},
+      "exchanges": [
+        {"request": {"method": "GET", "url": "https://api.airtable.com/v0/appABCDEFGHIJKLMN/Open tickets", "query": {"filterByFormula": "{Status}='Open'", "pageSize": 100}},
+         "response": {"json": {"records": [{"id": "rec1", "fields": {"Name": "A"}, "createdTime": "2026-12-01T00:00:00.000Z"}], "offset": "itr1/rec1"}}},
+        {"request": {"method": "GET", "url": "https://api.airtable.com/v0/appABCDEFGHIJKLMN/Open tickets", "query": {"filterByFormula": "{Status}='Open'", "pageSize": 100, "offset": "itr1/rec1"}},
+         "response": {"json": {"records": [{"id": "rec2", "fields": {"Name": "B"}, "createdTime": "2026-12-02T00:00:00.000Z"}]}}}
+      ],
+      "expect": {"items": [{"id": "rec1", "fields": {"Name": "A"}, "createdTime": "2026-12-01T00:00:00.000Z"}, {"id": "rec2", "fields": {"Name": "B"}, "createdTime": "2026-12-02T00:00:00.000Z"}], "more": false}
+    },
+    {
+      "name": "a table name cannot climb out of its path segment",
+      "action": "list_records",
+      "args": {"base_id": "appABCDEFGHIJKLMN", "table": "../../meta/whoami"},
+      "exchanges": [
+        {"request": {"method": "GET", "url": "https://api.airtable.com/v0/appABCDEFGHIJKLMN/..%2F..%2Fmeta%2Fwhoami", "query": {"pageSize": 100}},
+         "response": {"status": 404, "json": {"error": {"type": "TABLE_NOT_FOUND", "message": "Could not find table"}}}}
+      ],
+      "error": "404"
+    },
+    {
+      "name": "add a record keeps the fields' types",
+      "action": "create_record",
+      "args": {"base_id": "appABCDEFGHIJKLMN", "table": "Leads", "fields": {"Name": "Ana", "Score": 7, "Tags": ["vip"]}},
+      "exchanges": [
+        {"request": {"method": "POST", "url": "https://api.airtable.com/v0/appABCDEFGHIJKLMN/Leads", "json": {"fields": {"Name": "Ana", "Score": 7, "Tags": ["vip"]}, "typecast": true}},
+         "response": {"json": {"id": "rec9", "fields": {"Name": "Ana", "Score": 7, "Tags": ["vip"]}, "createdTime": "2026-12-24T00:00:00.000Z"}}}
+      ],
+      "expect": {"id": "rec9", "fields": {"Name": "Ana", "Score": 7, "Tags": ["vip"]}}
+    },
+    {"name": "read one record", "action": "get_record", "args": {"base_id": "appABCDEFGHIJKLMN", "table": "Leads", "record_id": "recABCDEFGHIJKLMN"}, "exchanges": [{"request": {"method": "GET", "url": "https://api.airtable.com/v0/appABCDEFGHIJKLMN/Leads/recABCDEFGHIJKLMN", "query": {}}, "response": {"json": {"id": "recABCDEFGHIJKLMN", "fields": {"Name": "Ana"}, "createdTime": "2026-12-01T00:00:00.000Z"}}}], "expect": {"id": "recABCDEFGHIJKLMN", "fields": {"Name": "Ana"}, "createdTime": "2026-12-01T00:00:00.000Z"}},
+    {"name": "find records: a value cannot end the formula", "action": "find_records", "args": {"base_id": "appABCDEFGHIJKLMN", "table": "Leads", "field": "Name", "value": "O'Hara\\"}, "exchanges": [{"request": {"method": "GET", "url": "https://api.airtable.com/v0/appABCDEFGHIJKLMN/Leads", "query": {"filterByFormula": "{Name} & '' = 'O\\'Hara\\\\'", "pageSize": 100}}, "response": {"json": {"records": [{"id": "recABCDEFGHIJKLMN", "fields": {"Name": "Ana"}, "createdTime": "2026-12-01T00:00:00.000Z"}]}}}], "expect": {"items": [{"id": "recABCDEFGHIJKLMN", "fields": {"Name": "Ana"}, "createdTime": "2026-12-01T00:00:00.000Z"}], "more": false}},
+    {"name": "change some fields of a record", "action": "update_record", "args": {"base_id": "appABCDEFGHIJKLMN", "table": "Leads", "record_id": "recABCDEFGHIJKLMN", "fields": {"Score": 9}}, "exchanges": [{"request": {"method": "PATCH", "url": "https://api.airtable.com/v0/appABCDEFGHIJKLMN/Leads/recABCDEFGHIJKLMN", "json": {"fields": {"Score": 9}, "typecast": true}}, "response": {"json": {"id": "recABCDEFGHIJKLMN", "fields": {"Name": "Ana"}, "createdTime": "2026-12-01T00:00:00.000Z"}}}], "expect": {"id": "recABCDEFGHIJKLMN"}},
+    {"name": "add or change by a field", "action": "upsert_record", "args": {"base_id": "appABCDEFGHIJKLMN", "table": "Leads", "fields": {"Email": "ana@example.com", "Score": 9}, "match_on": ["Email"]}, "exchanges": [{"request": {"method": "PATCH", "url": "https://api.airtable.com/v0/appABCDEFGHIJKLMN/Leads", "json": {"performUpsert": {"fieldsToMergeOn": ["Email"]}, "records": [{"fields": {"Email": "ana@example.com", "Score": 9}}], "typecast": true}}, "response": {"json": {"records": [{"id": "recABCDEFGHIJKLMN", "fields": {"Name": "Ana"}, "createdTime": "2026-12-01T00:00:00.000Z"}], "createdRecords": [], "updatedRecords": ["recABCDEFGHIJKLMN"]}}}], "expect": {"updatedRecords": ["recABCDEFGHIJKLMN"], "createdRecords": []}},
+    {"name": "delete a record", "action": "delete_record", "args": {"base_id": "appABCDEFGHIJKLMN", "table": "Leads", "record_id": "recABCDEFGHIJKLMN"}, "exchanges": [{"request": {"method": "DELETE", "url": "https://api.airtable.com/v0/appABCDEFGHIJKLMN/Leads/recABCDEFGHIJKLMN", "query": {}}, "response": {"json": {"id": "recABCDEFGHIJKLMN", "deleted": true}}}], "expect": {"id": "recABCDEFGHIJKLMN", "deleted": true}}
+  ],
+  "triggers": []
+}

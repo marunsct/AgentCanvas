@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { answerDialog, expect, test } from "./fixtures";
+import { answerDialog, expect, runInput, test } from "./fixtures";
 
 // Sprint 7 acceptance (J3 part 1): a Script node backed by a workspace file, edited in the browser, runs.
 
@@ -28,18 +28,18 @@ test("script node: scaffold its file, edit it with ruff feedback, run the new co
   await page.goto("/");
   await page.getByLabel("workflow name").fill(`Script ${stamp}`);
   await page.getByRole("button", { name: "Create empty" }).click();
-  await page.getByRole("button", { name: "+ Channel" }).click();
-  await page.getByLabel("channel name").first().fill("text");
-  await page.getByLabel("channel name").first().blur();
+  await page.getByRole("button", { name: "+ Data field", exact: true }).click();
+  await page.getByLabel("data field name").first().fill("text");
+  await page.getByLabel("data field name").first().blur();
   await expect(page.locator(".save-state")).toHaveText("Saved");
 
   await page.getByTestId("palette-core.script").dragTo(page.locator(".react-flow__pane"), { targetPosition: { x: 330, y: 180 } });
-  await expect(page.getByTestId("node-run_python_code")).toBeVisible();
+  await expect(page.getByTestId("node-run_code")).toBeVisible();
   await page.locator("input[id$='_import_path']").fill("");
   await page.locator("input[id$='_import_path']").blur();
   // a unique node name keeps parallel runs of this journey apart (one shared workspace)
-  await page.getByLabel("node name").fill(`shout_${stamp}`);
-  await page.getByLabel("node name").blur();
+  await page.getByLabel("block name").fill(`shout_${stamp}`);
+  await page.getByLabel("block name").blur();
   await page.getByRole("button", { name: `+ Create the code file shout_${stamp}.py` }).click();
   await expect(page.getByTestId("open-script")).toBeVisible();
 
@@ -59,8 +59,8 @@ test("script node: scaffold its file, edit it with ruff feedback, run the new co
   await expect(page.getByTestId("lint")).toContainText("ruff: no problems");
 
   await page.goto(editorUrl);
-  await page.getByRole("tab", { name: "Run" }).click();
-  await page.getByLabel("run input").fill('{"text": "hello"}');
+  await page.getByRole("tab", { name: "Run", exact: true }).click();
+  await (await runInput(page)).fill('{"text": "hello"}');
   await page.getByRole("button", { name: "▶ Run" }).click();
   await expect(page.getByTestId("run-output")).toContainText("HELLO!", { timeout: 10_000 });
 });
@@ -84,9 +84,9 @@ test("custom node from the workspace appears in the palette and runs", async ({ 
   await page.goto("/");
   await page.getByLabel("workflow name").fill(`Custom ${stamp}`);
   await page.getByRole("button", { name: "Create empty" }).click();
-  await page.getByRole("button", { name: "+ Channel" }).click();
-  await page.getByLabel("channel name").first().fill("text");
-  await page.getByLabel("channel name").first().blur();
+  await page.getByRole("button", { name: "+ Data field", exact: true }).click();
+  await page.getByLabel("data field name").first().fill("text");
+  await page.getByLabel("data field name").first().blur();
   await expect(page.locator(".save-state")).toHaveText("Saved");
 
   const item = page.getByTestId(`palette-${type}`);
@@ -100,8 +100,8 @@ test("custom node from the workspace appears in the palette and runs", async ({ 
   await connect(page, handle(page, "START", "next"), handle(page, nodeName, "in"));
   await connect(page, handle(page, nodeName, "next"), handle(page, "END", "in"));
   await expect(page.getByText("No problems — the workflow can run.")).toBeVisible({ timeout: 10_000 });
-  await page.getByRole("tab", { name: "Run" }).click();
-  await page.getByLabel("run input").fill('{"text": "Ada"}');
+  await page.getByRole("tab", { name: "Run", exact: true }).click();
+  await (await runInput(page)).fill('{"text": "Ada"}');
   await page.getByRole("button", { name: "▶ Run" }).click();
   await expect(page.getByTestId("run-output")).toContainText("Hi, Ada!", { timeout: 10_000 });
 });

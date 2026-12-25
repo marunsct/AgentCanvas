@@ -1,0 +1,391 @@
+{
+ "connector": "salesforce",
+ "params": {},
+ "connect": [
+  {
+   "request": {
+    "method": "GET",
+    "url": "https://login.salesforce.com/services/oauth2/userinfo"
+   },
+   "response": {
+    "status": 200,
+    "json": {
+     "user_id": "0055g00000XyZaBCDE",
+     "organization_id": "00D5g000004AbCdEAA",
+     "preferred_username": "ana@acme.com",
+     "urls": {
+      "rest": "https://acme.my.salesforce.com/services/data/v{version}/",
+      "enterprise": "https://acme.my.salesforce.com/services/Soap/c/{version}/00D5g000004AbCd"
+     }
+    }
+   }
+  }
+ ],
+ "actions": [
+  {
+   "name": "who am I, on the instance found when connecting",
+   "action": "who_am_i",
+   "args": {},
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://acme.my.salesforce.com/services/oauth2/userinfo",
+      "query": {}
+     },
+     "response": {
+      "status": 200,
+      "json": {
+       "user_id": "0055g00000XyZaBCDE",
+       "organization_id": "00D5g000004AbCdEAA",
+       "preferred_username": "ana@acme.com",
+       "name": "Ana Silva",
+       "email": "ana@acme.com",
+       "zoneinfo": "x"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "preferred_username": "ana@acme.com",
+    "organization_id": "00D5g000004AbCdEAA"
+   }
+  },
+  {
+   "name": "run a SOQL query",
+   "action": "query",
+   "args": {
+    "soql": "SELECT Id, Name FROM Account LIMIT 2"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://acme.my.salesforce.com/services/data/v62.0/query",
+      "query": {
+       "q": "SELECT Id, Name FROM Account LIMIT 2"
+      }
+     },
+     "response": {
+      "status": 200,
+      "json": {
+       "totalSize": 1,
+       "done": true,
+       "records": [
+        {
+         "Id": "0015g00000AbCdEAAZ",
+         "Name": "Acme"
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "totalSize": 1,
+    "records": [
+     {
+      "Id": "0015g00000AbCdEAAZ",
+      "Name": "Acme"
+     }
+    ]
+   }
+  },
+  {
+   "name": "read some fields of a record",
+   "action": "get_record",
+   "args": {
+    "object": "Account",
+    "record_id": "0015g00000AbCdEAAZ",
+    "fields": [
+     "Name",
+     "Industry"
+    ]
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://acme.my.salesforce.com/services/data/v62.0/sobjects/Account/0015g00000AbCdEAAZ",
+      "query": {
+       "fields": "Name,Industry"
+      }
+     },
+     "response": {
+      "status": 200,
+      "json": {
+       "Id": "0015g00000AbCdEAAZ",
+       "Name": "Acme",
+       "Industry": "Retail"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "Name": "Acme",
+    "Industry": "Retail"
+   }
+  },
+  {
+   "name": "an object's fields, trimmed to what an agent needs",
+   "action": "describe_object",
+   "args": {
+    "object": "Lead"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://acme.my.salesforce.com/services/data/v62.0/sobjects/Lead/describe",
+      "query": {}
+     },
+     "response": {
+      "status": 200,
+      "json": {
+       "name": "Lead",
+       "label": "Lead",
+       "createable": true,
+       "updateable": true,
+       "urls": {},
+       "childRelationships": [],
+       "fields": [
+        {
+         "name": "Status",
+         "label": "Lead Status",
+         "type": "picklist",
+         "nillable": false,
+         "createable": true,
+         "updateable": true,
+         "calculatedFormula": null,
+         "byteLength": 120,
+         "picklistValues": [
+          {
+           "value": "Open",
+           "active": true
+          },
+          {
+           "value": "Old",
+           "active": false
+          }
+         ]
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "name": "Lead",
+    "fields": [
+     {
+      "name": "Status",
+      "label": "Lead Status",
+      "type": "picklist",
+      "nillable": false,
+      "createable": true,
+      "updateable": true,
+      "picklistValues": [
+       "Open"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "create a contact",
+   "action": "create_record",
+   "args": {
+    "object": "Contact",
+    "fields": {
+     "LastName": "Silva",
+     "Email": "ana@example.com",
+     "HasOptedOutOfEmail": false
+    }
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://acme.my.salesforce.com/services/data/v62.0/sobjects/Contact",
+      "json": {
+       "LastName": "Silva",
+       "Email": "ana@example.com",
+       "HasOptedOutOfEmail": false
+      }
+     },
+     "response": {
+      "status": 201,
+      "json": {
+       "id": "0035g00000AbCdEAAZ",
+       "success": true,
+       "errors": []
+      }
+     }
+    }
+   ],
+   "expect": {
+    "id": "0035g00000AbCdEAAZ",
+    "success": true
+   }
+  },
+  {
+   "name": "a missing required field says which",
+   "action": "create_record",
+   "args": {
+    "object": "Contact",
+    "fields": {
+     "Email": "a@b.c"
+    }
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://acme.my.salesforce.com/services/data/v62.0/sobjects/Contact",
+      "json": {
+       "Email": "a@b.c"
+      }
+     },
+     "response": {
+      "status": 400,
+      "json": [
+       {
+        "message": "Required fields are missing: [LastName]",
+        "errorCode": "REQUIRED_FIELD_MISSING",
+        "fields": [
+         "LastName"
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "error": "Required fields are missing: [LastName]"
+  },
+  {
+   "name": "update a record",
+   "action": "update_record",
+   "args": {
+    "object": "Opportunity",
+    "record_id": "0065g00000AbCdEAAZ",
+    "fields": {
+     "StageName": "Closed Won"
+    }
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "PATCH",
+      "url": "https://acme.my.salesforce.com/services/data/v62.0/sobjects/Opportunity/0065g00000AbCdEAAZ",
+      "json": {
+       "StageName": "Closed Won"
+      }
+     },
+     "response": {
+      "status": 204
+     }
+    }
+   ],
+   "expect": {}
+  }
+ ],
+ "triggers": [
+  {
+   "name": "the first poll reads the newest records; later ones those created since the cursor's second",
+   "trigger": "new_record",
+   "inputs": {
+    "object": "Lead",
+    "where": "LeadSource = 'Web'"
+   },
+   "polls": [
+    {
+     "cursor": null,
+     "exchanges": [
+      {
+       "request": {
+        "method": "GET",
+        "url": "https://acme.my.salesforce.com/services/data/v62.0/query",
+        "query": {
+         "q": "SELECT FIELDS(ALL) FROM Lead WHERE CreatedDate != null AND (LeadSource = 'Web') ORDER BY CreatedDate DESC LIMIT 100"
+        }
+       },
+       "response": {
+        "status": 200,
+        "json": {
+         "totalSize": 2,
+         "done": true,
+         "records": [
+          {
+           "attributes": {
+            "type": "Lead"
+           },
+           "Id": "00Q2",
+           "LastName": "00Q2",
+           "CreatedDate": "2026-12-24T09:05:00.000+0000"
+          },
+          {
+           "attributes": {
+            "type": "Lead"
+           },
+           "Id": "00Q1",
+           "LastName": "00Q1",
+           "CreatedDate": "2026-12-24T09:00:00.000+0000"
+          }
+         ]
+        }
+       }
+      }
+     ],
+     "ids": [
+      "00Q1",
+      "00Q2"
+     ],
+     "next_cursor": "2026-12-24T09:05:00.000+0000"
+    },
+    {
+     "cursor": "2026-12-24T09:05:00.000+0000",
+     "exchanges": [
+      {
+       "request": {
+        "method": "GET",
+        "url": "https://acme.my.salesforce.com/services/data/v62.0/query",
+        "query": {
+         "q": "SELECT FIELDS(ALL) FROM Lead WHERE CreatedDate != null AND (LeadSource = 'Web') AND CreatedDate >= 2026-12-24T09:05:00Z ORDER BY CreatedDate ASC, Id ASC LIMIT 100"
+        }
+       },
+       "response": {
+        "status": 200,
+        "json": {
+         "totalSize": 2,
+         "done": true,
+         "records": [
+          {
+           "attributes": {
+            "type": "Lead"
+           },
+           "Id": "00Q2",
+           "LastName": "00Q2",
+           "CreatedDate": "2026-12-24T09:05:00.000+0000"
+          },
+          {
+           "attributes": {
+            "type": "Lead"
+           },
+           "Id": "00Q3",
+           "LastName": "00Q3",
+           "CreatedDate": "2026-12-24T09:05:00.400+0000"
+          }
+         ]
+        }
+       }
+      }
+     ],
+     "ids": [
+      "00Q3"
+     ],
+     "next_cursor": "2026-12-24T09:05:00.400+0000"
+    }
+   ]
+  }
+ ]
+}

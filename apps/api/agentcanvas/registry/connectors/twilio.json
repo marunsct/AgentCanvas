@@ -1,0 +1,128 @@
+{
+  "id": "twilio",
+  "title": "Twilio",
+  "description": "Send SMS and WhatsApp messages, and read the messages an account sent and received.",
+  "category": "Communication",
+  "icon": "message-square",
+  "docs": "https://www.twilio.com/docs/messaging/api/message-resource",
+  "auth": {
+    "type": "basic",
+    "username_label": "API key SID (or the Account SID)",
+    "password_label": "API key secret (or the Auth token)",
+    "help": "In the Twilio Console, create an API key (Account › API keys & tokens, type Standard) and enter its SID and secret; the account's Account SID goes in the connector's settings. The Account SID and Auth token work too, but give the connection the whole account."
+  },
+  "params": [
+    {
+      "name": "account_sid",
+      "title": "Account SID",
+      "pattern": "^AC[0-9a-f]{32}$",
+      "example": "AC0123456789abcdef0123456789abcdef",
+      "description": "The Twilio account the messages are sent from (AC followed by 32 characters), from the Console's home page."
+    }
+  ],
+  "base_url": "https://api.twilio.com/2010-04-01/Accounts/{{ params.account_sid }}",
+  "allowed_hosts": ["api.twilio.com", "messaging.twilio.com", "content.twilio.com"],
+  "test": "who_am_i",
+  "actions": [
+    {
+      "name": "who_am_i",
+      "title": "Check the connection",
+      "description": "The Twilio account the connection reaches, and whether it is active.",
+      "effect": "read",
+      "request": {"method": "GET", "url": "https://api.twilio.com/2010-04-01/Accounts/{{ params.account_sid }}.json"},
+      "output": {"fields": ["sid", "friendly_name", "status", "type"]}
+    },
+    {
+      "name": "send_sms",
+      "title": "Send an SMS",
+      "description": "Send a text message to a phone number (E.164, e.g. +4915112345678), from one of the account's numbers or a messaging service.",
+      "effect": "write",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "to": {"type": "string", "pattern": "^\\+[1-9][0-9]{6,14}$"},
+          "from": {"type": "string", "pattern": "^(\\+[1-9][0-9]{6,14}|[A-Za-z0-9 ]{1,11})$", "description": "one of the account's numbers, or an alphanumeric sender id"},
+          "messaging_service_sid": {"type": "string", "pattern": "^MG[0-9a-f]{32}$"},
+          "body": {"type": "string", "minLength": 1, "maxLength": 1600}
+        },
+        "required": ["to", "body"],
+        "anyOf": [{"required": ["from"]}, {"required": ["messaging_service_sid"]}],
+        "additionalProperties": false
+      },
+      "request": {"method": "POST", "path": "/Messages.json", "body_type": "form", "body": {"To": "{{ args.to }}", "From": "{{ args.from }}", "MessagingServiceSid": "{{ args.messaging_service_sid }}", "Body": "{{ args.body }}"}},
+      "output": {"fields": ["sid", "status", "to", "from", "date_created", "num_segments", "error_code", "error_message"]}
+    },
+    {
+      "name": "send_whatsapp",
+      "title": "Send a WhatsApp message",
+      "description": "Send a WhatsApp message from the account's WhatsApp sender. Within 24 hours of the person's last message any text may go; otherwise WhatsApp takes only an approved template (content_sid, with content_variables as a JSON object in a string, e.g. {\"1\": \"Ana\"}).",
+      "effect": "write",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "to": {"type": "string", "pattern": "^\\+[1-9][0-9]{6,14}$"},
+          "from": {"type": "string", "pattern": "^\\+[1-9][0-9]{6,14}$", "description": "the account's WhatsApp sender number"},
+          "body": {"type": "string", "minLength": 1, "maxLength": 1600},
+          "content_sid": {"type": "string", "pattern": "^HX[0-9a-f]{32}$"},
+          "content_variables": {"type": "string", "maxLength": 5000}
+        },
+        "required": ["to", "from"],
+        "anyOf": [{"required": ["body"]}, {"required": ["content_sid"]}],
+        "additionalProperties": false
+      },
+      "request": {"method": "POST", "path": "/Messages.json", "body_type": "form", "body": {"To": "whatsapp:{{ args.to }}", "From": "whatsapp:{{ args.from }}", "Body": "{{ args.body }}", "ContentSid": "{{ args.content_sid }}", "ContentVariables": "{{ args.content_variables }}"}},
+      "output": {"fields": ["sid", "status", "to", "from", "date_created", "error_code", "error_message"]}
+    },
+    {
+      "name": "list_messages",
+      "title": "List messages",
+      "description": "Messages the account sent or received, newest first; with to or from, only those (a WhatsApp number as whatsapp:+4915112345678).",
+      "effect": "read",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "to": {"type": "string", "pattern": "^(whatsapp:)?\\+[1-9][0-9]{6,14}$"},
+          "from": {"type": "string", "pattern": "^(whatsapp:)?\\+[1-9][0-9]{6,14}$"},
+          "limit": {"type": "integer", "minimum": 1, "maximum": 1000}
+        },
+        "additionalProperties": false
+      },
+      "request": {"method": "GET", "path": "/Messages.json", "query": {"To": "{{ args.to }}", "From": "{{ args.from }}", "PageSize": "{{ args.limit }}"}},
+      "items_path": "messages",
+      "paginate": {"style": "next_url", "cursor_path": "next_page_uri", "max_pages": 5, "limit_arg": "limit"},
+      "output": {"fields": ["sid", "direction", "status", "to", "from", "body", "date_sent", "error_code"]}
+    },
+    {
+      "name": "get_message",
+      "title": "Read a message",
+      "description": "One message and its delivery status, by its SID (SM... or MM...).",
+      "effect": "read",
+      "input_schema": {
+        "type": "object",
+        "properties": {"sid": {"type": "string", "pattern": "^(SM|MM)[0-9a-f]{32}$"}},
+        "required": ["sid"],
+        "additionalProperties": false
+      },
+      "request": {"method": "GET", "path": "/Messages/{{ args.sid }}.json"},
+      "output": {"fields": ["sid", "direction", "status", "to", "from", "body", "date_sent", "price", "price_unit", "error_code", "error_message"]}
+    }
+  ],
+  "lists": [
+    {"name": "list_numbers", "title": "The account's phone numbers", "description": "The account's phone numbers, to pick one.", "effect": "read", "input_schema": {"type": "object", "properties": {}, "additionalProperties": false}, "request": {"method": "GET", "path": "/IncomingPhoneNumbers.json", "query": {"PageSize": 100}}, "items_path": "incoming_phone_numbers"},
+    {"name": "list_messaging_services", "title": "The messaging services", "description": "The messaging services, to pick one.", "effect": "read", "input_schema": {"type": "object", "properties": {}, "additionalProperties": false}, "request": {"method": "GET", "url": "https://messaging.twilio.com/v1/Services", "query": {"PageSize": 100}}, "items_path": "services"},
+    {"name": "list_templates", "title": "The message templates (Content)", "description": "The message templates (Content), to pick one.", "effect": "read", "input_schema": {"type": "object", "properties": {}, "additionalProperties": false}, "request": {"method": "GET", "url": "https://content.twilio.com/v1/Content", "query": {"PageSize": 100}}, "items_path": "contents"}
+  ],
+  "pickers": {
+    "number": {"title": "one of your numbers", "action": "list_numbers", "value": "phone_number", "label": "friendly_name", "detail": "phone_number"},
+    "messaging_service": {"title": "a messaging service", "action": "list_messaging_services", "value": "sid", "label": "friendly_name"},
+    "template": {"title": "a message template", "action": "list_templates", "value": "sid", "label": "friendly_name", "detail": "language"}
+  },
+  "options_from": {
+    "send_sms.from": "number",
+    "messaging_service_sid": "messaging_service",
+    "content_sid": "template"
+  },
+  "typed": {
+    "sid": "It comes from an earlier step or the trigger: the message's sid, as Send an SMS answers it"
+  }
+}

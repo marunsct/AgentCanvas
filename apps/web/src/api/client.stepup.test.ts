@@ -6,6 +6,8 @@ const auth = vi.hoisted(() => ({
   signInAgain: vi.fn(() => true),
   stepUp: vi.fn(() => true),
   tokenExpired: vi.fn(() => false),
+  csrfToken: vi.fn((): string | null => null),
+  CSRF_HEADER: "X-CSRF-Token",
 }));
 vi.mock("./auth", () => auth);
 
@@ -21,7 +23,7 @@ const mfa = (acr: string | null) => new Response(JSON.stringify({
   },
 });
 
-beforeEach(() => { for (const f of Object.values(auth)) f.mockClear(); });
+beforeEach(() => { for (const f of Object.values(auth)) if (typeof f === "function") f.mockClear(); });
 afterEach(() => vi.unstubAllGlobals());
 
 describe("a 401 that asks for multi-factor sign-in (E-8)", () => {

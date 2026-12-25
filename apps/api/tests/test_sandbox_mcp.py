@@ -23,6 +23,7 @@ from test_catalog import MESSAGES, workflow
 from agentcanvas.adapters.langchain.interpreter import abuild_graph
 from agentcanvas.adapters.langchain.nodes import Resources
 from agentcanvas.sandbox import mcp as sandbox_mcp
+from agentcanvas.sandbox import runners
 from agentcanvas.sandbox import service as sandbox_service
 from agentcanvas.sandbox.egress import EgressProxy
 from agentcanvas.sandbox.mcp import McpSandboxError, McpSessions, docker_mcp_command
@@ -151,14 +152,36 @@ async def test_a_connector_lives_no_longer_than_its_lifetime(service, ws):
 
 
 async def test_a_connector_takes_a_sandbox_slot(ws, monkeypatch):
-    """One call or connector at a time per sandbox: a second waits, then hears that every sandbox is busy."""
-    monkeypatch.setattr(sandbox_service, "QUEUE_WAIT_S", 0.3)
+    """One call or connector at a time per sandbox: a second is answered busy and tries again, then hears that
+    every sandbox is busy."""
+    monkeypatch.setattr(runners, "QUEUE_WAIT_S", 0.3)  # the API's wait for a free sandbox
     async with serving(sandbox_service.create_service(TOKEN)) as port:
         runner = SandboxRunner(remote(f"http://127.0.0.1:{port}"), ws, {})
         async with Client(tiny(runner)):
-            with pytest.raises(McpSandboxError, match="busy"):
+            with pytest.raises(McpSandboxError, match="every sandbox was busy"):
                 async with McpSessions().once(lambda: Client(tiny(runner))):
                     pass
+
+
+async def test_a_connector_that_found_the_sandbox_busy_starts_once_it_is_free(ws):
+    """OPS-9: the busy replica answers at once (it is not made to wait there), and the API tries again until a
+    replica is free: here the same one, once the first connector ends."""
+    async with serving(sandbox_service.create_service(TOKEN)) as port:
+        runner = SandboxRunner(remote(f"http://127.0.0.1:{port}"), ws, {})
+        first = Client(tiny(runner))
+        await first.__aenter__()
+        try:
+            second = asyncio.create_task(text_of_second(runner))
+            await asyncio.sleep(0.6)
+            assert not second.done()  # waiting for the slot
+        finally:
+            await first.__aexit__(None, None, None)
+        assert await asyncio.wait_for(second, 30) == "[]"
+
+
+async def text_of_second(runner: SandboxRunner) -> str:
+    async with Client(tiny(runner)) as client:
+        return await text(client, "recall")
 
 
 async def test_egress_goes_through_a_relay_that_holds_the_credential(service, ws, monkeypatch):
@@ -484,3 +507,26 @@ async def test_a_gallery_style_connector_starts_from_the_images_copy(service, ws
     transport = runner.mcp_transport("tiny", "npx", ["-y", "@ac-test/tiny@1.0.0"], {})
     async with McpSessions().once(lambda: Client(transport)) as client:
         assert await text(client, "recall") == "[]"
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="/proc and prctl are Linux's")
+def test_the_connectors_server_cannot_read_the_egress_credential_from_its_starter(tmp_path):
+    """H2: `mcp_child.py` keeps the egress credential (and the connector's secrets) in its environment, and the
+    server it starts is the same user: it read them from /proc/<parent>/environ. The starter is non-dumpable."""
+    import subprocess
+
+    from agentcanvas.sandbox.runners import MCP_CHILD
+
+    peek = tmp_path / "peek.py"
+    peek.write_text(
+        "import os\n"
+        "try:\n"
+        "    seen = open(f'/proc/{os.getppid()}/environ').read()\n"
+        "    print('READ' if 'AC_EGRESS_UPSTREAM' in seen else 'EMPTY')\n"
+        "except PermissionError:\n"
+        "    print('DENIED')\n"
+    )
+    env = {**os.environ, "AC_EGRESS_UPSTREAM": "http://run:signed-credential@127.0.0.1:9"}
+    done = subprocess.run([sys.executable, "-I", str(MCP_CHILD), sys.executable, str(peek)], env=env,
+                          capture_output=True, text=True, timeout=30, check=False)  # fmt: skip
+    assert done.stdout.strip() == "DENIED", (done.stdout, done.stderr[-500:])

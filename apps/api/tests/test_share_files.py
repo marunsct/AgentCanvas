@@ -104,3 +104,23 @@ async def test_a_list_of_files_and_a_workflow_without_files(api_client):
     no = await attach(api_client, plain, "a.png", PNG)
     assert no.status_code == 422 and "does not take files" in no.json()["detail"]
     assert json.loads(no.text)["detail"]
+
+
+async def test_made_up_visitor_ids_do_not_buy_more_room(api_client, app, monkeypatch):
+    """M4: the cap was per visitor id, which the visitor chooses: new ids filled the project's whole file quota in
+    minutes. A client network keeps at most so much on a link, and a link's visitors at most a part of the quota."""
+    from agentcanvas.api.v1 import share as share_api
+
+    token = await shared_looker(api_client)
+    monkeypatch.setattr(share_api, "CLIENT_FILES_MB", 2.5 * len(PNG) / (1024 * 1024))  # two files' worth
+    visitors = [f"visitor-{n}-0123456789abcdef" for n in range(3)]
+    assert (await attach(api_client, token, "a.png", PNG, visitors[0])).status_code == 201
+    assert (await attach(api_client, token, "b.png", PNG, visitors[1])).status_code == 201
+    refused = await attach(api_client, token, "c.png", PNG, visitors[2])
+    assert refused.status_code == 422 and "from one network" in refused.text
+
+    monkeypatch.setattr(share_api, "CLIENT_FILES_MB", 50)
+    monkeypatch.setattr(app.state.settings, "max_project_files_mb", 4 * 3.5 * len(PNG) / (1024 * 1024))
+    assert (await attach(api_client, token, "c.png", PNG, visitors[2])).status_code == 201  # the link's 3rd
+    full = await attach(api_client, token, "d.png", PNG, "visitor-another-0123456789")
+    assert full.status_code == 422 and "this link's visitors have attached as many files as it keeps" in full.text

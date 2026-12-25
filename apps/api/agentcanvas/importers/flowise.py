@@ -4,7 +4,9 @@ Flowise has two kinds of flow. A chatflow is a LangChain graph: a chain or agent
 Chain, Tool Agent...) with a chat model, a prompt and tools plugged into it. Each chain or agent becomes a step, the
 chat model its model block, the prompt its instructions (`{question}` reads the chat) and request tools HTTP tool
 blocks. An agentflow (Agentflow v2) is already a sequence of steps: LLM, Agent, Condition, Human Input and Direct
-Reply map onto AI steps, agents, paths, approvals and Set values; anything else becomes a placeholder.
+Reply map onto AI steps, agents, paths, approvals and Set values, HTTP onto an HTTP request step, and a Gmail tool that
+sends or drafts onto that step of the Gmail connector; anything else becomes a placeholder. A flow that a schedule or a
+webhook started gets that trigger, switched off.
 """
 
 from __future__ import annotations
@@ -26,7 +28,9 @@ from agentcanvas.importers import (
     obj,
     position,
     route_name,
+    steps,
 )
+from agentcanvas.importers.n8n_apps import APPS, STEP
 
 CHAT_MODELS = {
     "chatOpenAI": "openai", "chatOpenAICustom": "openai_compatible", "azureChatOpenAI": "azure",
@@ -214,18 +218,45 @@ _V2_VAR = re.compile(r"\{\{\s*([^{}]+?)\s*\}\}")
 def _agentflow(b: Builder, nodes: list[dict[str, Any]], edges: list[dict[str, Any]]) -> None:
     by_id = {str(n["id"]): n for n in nodes if n.get("id") and n.get("type") != "stickyNote"}
 
+    webhook: dict[str, str] = {}  # the webhook trigger's mapping: input field -> template over the delivery
+
+    def found(v: str) -> steps.Ref | str | None:
+        """What `{{ v }}` names: a value of the run, a finished template, or None."""
+        if v in ("question", "$flow.input"):
+            return b.use_chat()
+        if v.startswith("$flow.state."):
+            return steps.Ref(b.channel(v.removeprefix("$flow.state.")))
+        if v.startswith("$form."):
+            return steps.Ref(b.channel(v.removeprefix("$form."), io="in"))
+        if v.startswith(("$webhook.body.", "$webhook.headers.")):
+            _, root, *path = v.split(".")
+            if not steps.usable_path(path) or not all(path):
+                return None
+            path = [p.lower() for p in path] if root == "headers" else path
+            name = b.channel(path[-1], io="in")
+            webhook.setdefault(name, "{{ " + root + steps.steps_path(path) + " }}")
+            return steps.Ref(name)
+        node, _, way = v.partition(".output.")
+        st = b.steps.get(node)
+        if st is None:
+            return None
+        if st.type != "action.http":
+            return _answer(b, node) if way in ("", "content") else None
+        path = [int(p) if p.isdigit() and len(p) < 6 else p for p in way.split(".")] if way else ["http", "data"]
+        if path[:2] != ["http", "data"] or not steps.usable_path(path):
+            return None
+        out = st.config["output"]
+        return steps.Ref(out, ("body", *path[2:]), True, f'state.{out}.status == "sent"')
+
     def text(value: Any) -> str:
         """An agentflow text (`{{ question }}`, `{{ $flow.state.x }}`, `{{ llmAgentflow_0 }}`) as a template."""
 
         def sub(m: re.Match[str]) -> str:
             v = m.group(1).strip()
-            if v in ("question", "$flow.input"):
-                return b.use_chat()
-            if v.startswith("$flow.state."):
-                return "{{ state." + b.channel(v.removeprefix("$flow.state."), io="inout") + " }}"
-            if v in b.steps:
-                return _answer(b, v)
-            if v.startswith("$vars.") or v.startswith("$flow."):
+            got = found(v)
+            if got is not None:
+                return got.template() if isinstance(got, steps.Ref) else got
+            if v.startswith(("$vars.", "$flow.", "$webhook.")):
                 b.note(f"The variable '{v}' has no counterpart in AgentCanvas; it was left as text.")
             return v
 
@@ -236,11 +267,19 @@ def _agentflow(b: Builder, nodes: list[dict[str, Any]], edges: list[dict[str, An
         nid, kind, label = str(n["id"]), str(n["data"].get("name")), _label(n)
         inputs = _inputs(n)
         if kind == "startAgentflow":
-            if inputs.get("startInputType") == "formInput":
+            started = inputs.get("startInputType")
+            if started == "webhookTrigger":
+                if b.trigger("webhook", {"auth": "token", "input_mapping": webhook}, label):
+                    b.note("The webhook that started the flow became a webhook trigger with an address of its own, "
+                           "switched off: under Publish > Triggers press New secret address to see it, give it to the "
+                           "sending app, then switch it on.")  # fmt: skip
+            elif started == "scheduleInput":
+                _schedule(b, inputs, label)
+            if started == "formInput":
                 for f in inputs.get("formInputTypes") or []:
                     if isinstance(f, dict) and f.get("name"):
                         b.channel(str(f["name"]), io="in")
-            else:
+            elif started != "webhookTrigger":
                 b.use_chat()
             for s in inputs.get("startState") or []:
                 if isinstance(s, dict) and s.get("key"):
@@ -265,14 +304,32 @@ def _agentflow(b: Builder, nodes: list[dict[str, Any]], edges: list[dict[str, An
             out = b.channel(f"{label}_message", io="out")
             b.step(nid, "core.set", label, {"values": {out: ""}}, label=label, position=_pos(n))
             b.output(out)
-        else:
-            b.placeholder(nid, label, f"the Flowise node '{kind}'", position=_pos(n), label=label)
+        elif not _acts(b, nid, kind, label, inputs, _pos(n)):
+            tool = str(inputs.get("toolAgentflowSelectedTool") or "") if kind == "toolAgentflow" else ""
+            app = APPS.get(tool)
+            what = f"the Flowise node '{kind}'" + (f" (the tool '{tool[:60]}')" if tool else "")
+            b.placeholder(nid, label, what, position=_pos(n), label=label,
+                          instead=f"{STEP} ({app[1]})" if app else None)  # fmt: skip
     for n in order:
         nid, kind, label, inputs = str(n["id"]), str(n["data"].get("name")), _label(n), _inputs(n)
         st = b.steps.get(nid)
         if st is None:
             continue
-        if kind in ("llmAgentflow", "agentAgentflow"):
+        if st.type == "action.http":
+            got = steps.http_config(_request(inputs, text), st.config["output"],
+                                    lambda line, label=label: b.note(f"'{label}': {line}"))  # fmt: skip
+            if isinstance(got, str):
+                b.note(f"'{label}': {got}; write its address on the step.")
+            else:
+                st.config = got
+            if inputs.get("credential") or n["data"].get("credential"):
+                b.note(f"'{label}' signed in with a Flowise credential, which stayed behind: make a connection "
+                       "(Settings > Mailboxes and webhooks) and choose it under Sign in with.")  # fmt: skip
+            b.note(f"'{label}' became an HTTP request step: a test run only shows what it would send.")
+        elif st.type == "connector.action":
+            st.config["arguments"] = _mail(inputs, text)
+            b.note(f"'{label}' uses Gmail: an admin switches it on and connects it in Settings > Connectors.")
+        elif kind in ("llmAgentflow", "agentAgentflow"):
             prefix = "llm" if kind == "llmAgentflow" else "agent"
             conf = obj(inputs.get(f"{prefix}ModelConfig"))
             provider = CHAT_MODELS.get(str(inputs.get(f"{prefix}Model") or "chatOpenAI"), "openai_compatible")
@@ -299,8 +356,11 @@ def _agentflow(b: Builder, nodes: list[dict[str, Any]], edges: list[dict[str, An
             rows = cond if isinstance(cond, list) else []
             for i, c in enumerate(r for r in rows if isinstance(r, dict)):
                 left = text(c.get("value1"))
-                field = _state_field(left)
-                rule = compare(f"state.{field}", str(c.get("operation") or "equal"), _plain(c.get("value2")))
+                one = _V2_VAR.fullmatch(_plain(c.get("value1")))
+                got = found(one.group(1).strip()) if one else None
+                field, guard = got.rule() if isinstance(got, steps.Ref) else (_state_field(left), "")
+                rule = compare(field or "", str(c.get("operation") or "equal"), _plain(c.get("value2")))
+                rule = rule and guard + rule
                 if field is None or rule is None:
                     b.note(f"Condition '{label}', branch {i}: '{left} {c.get('operation')}' could not be imported; "
                            "write its rule on the path step.")  # fmt: skip
@@ -343,6 +403,8 @@ def _answer(b: Builder, key: str) -> str:
         return "{{ state." + st.config["output"] + " }}"
     if st.type == "core.set":
         return "{{ state." + next(iter(st.config["values"])) + " }}"
+    if st.type == "connector.action":
+        return "{{ state." + st.config["output"] + " }}"
     return AGENT_REPLY
 
 
@@ -350,8 +412,117 @@ def _state_field(text: str) -> str | None:
     t = text.strip()
     if t.startswith("{{ state.") and t.endswith(" }}") and t.count("{{") == 1:
         found = t[len("{{ state.") : -3].strip()
-        return None if found.startswith("messages[") else found
+        return None if found.startswith("messages[") else f"state.{found}"
     return None
+
+
+def _acts(b: Builder, nid: str, kind: str, label: str, inputs: dict[str, Any], pos: Any) -> bool:
+    """Declare an HTTP node, or a Tool node whose tool is Gmail's Send or Create draft, as the step it becomes."""
+    if kind == "httpAgentflow":
+        got = steps.http_config(_request(inputs, _plain), "response", lambda _: None)
+        out = b.channel(f"{label}_result", type_={"type": "object"})
+        if isinstance(got, str):
+            b.placeholder(nid, label, "the Flowise node 'httpAgentflow'", position=pos, label=label,
+                          instead="an HTTP request step", why=got)  # fmt: skip
+        else:
+            b.step(nid, "action.http", label, {**got, "output": out}, label=label, position=pos)
+        return True
+    if kind != "toolAgentflow" or inputs.get("toolAgentflowSelectedTool") != "gmail":
+        return False
+    conf = obj(inputs.get("toolAgentflowSelectedToolConfig"))
+    chosen = {(k, a) for k in ("messageActions", "draftActions") for a in _names(conf.get(k))}
+    action = {("messageActions", "sendMessage"): "send_email", ("draftActions", "createDraft"): "create_draft"}
+    if len(chosen) != 1 or not chosen <= action.keys() or not _mail(inputs, _plain).get("to"):
+        return False
+    b.step(nid, "connector.action", label, {
+        "connector": "gmail", "action": action[chosen.pop()], "arguments": {}, "identity": "auto",
+        "output": b.channel(f"{label}_result", type_={"type": "object"})}, label=label, position=pos)  # fmt: skip
+    return True
+
+
+def _names(value: Any) -> list[str]:
+    """A multi-select of Flowise: a list, or one written as JSON."""
+    if isinstance(value, str) and value.startswith("["):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return []
+    return [str(v) for v in value] if isinstance(value, list) else [value] if isinstance(value, str) and value else []
+
+
+def _mail(inputs: dict[str, Any], text: Any) -> dict[str, str]:
+    """A Gmail tool's arguments, typed on the node or in its settings, as Send an e-mail takes them."""
+    conf = obj(inputs.get("toolAgentflowSelectedToolConfig"))
+    draft = bool(_names(conf.get("draftActions")))
+    given = {
+        k: conf.get(("draft" if draft else "message") + k.capitalize()) for k in ("to", "cc", "bcc", "subject", "body")
+    }
+    for r in inputs.get("toolInputArgs") or [] if isinstance(inputs.get("toolInputArgs"), list) else []:
+        if isinstance(r, dict) and r.get("inputArgName") in given:
+            given[r["inputArgName"]] = r.get("inputArgValue")
+    out = {k: steps.json_list(steps.split_list(text(given[k]))) for k in ("to", "cc", "bcc") if text(given[k])}
+    return {**out, "subject": text(given["subject"]) or "(no subject)", "text": text(given["body"]) or " "}
+
+
+def _request(inputs: dict[str, Any], text: Any) -> steps.Request:
+    def pairs(value: Any) -> dict[str, str]:
+        rows = [r for r in value if isinstance(r, dict)] if isinstance(value, list) else []
+        return {text(r["key"]): text(r.get("value")) for r in rows if r.get("key")}
+
+    req = steps.Request(str(inputs.get("method") or "GET"), text(inputs.get("url")),
+                        pairs(inputs.get("queryParams")), pairs(inputs.get("headers")))  # fmt: skip
+    body, kind = inputs.get("body"), inputs.get("bodyType")
+    if not body:
+        return req
+    req.kind = {"json": "json", "raw": "text"}.get(str(kind), "form")
+    if isinstance(body, list):
+        req.body = pairs(body)
+    elif isinstance(body, dict):
+        req.raw = text(json.dumps(body, ensure_ascii=False))
+    elif kind in ("json", "raw"):
+        req.raw = text(body)
+    return req
+
+
+_DAYS = {"sun": 0, "mon": 1, "tue": 2, "wed": 3, "thu": 4, "fri": 5, "sat": 6}
+
+
+def _schedule(b: Builder, inputs: dict[str, Any], label: str) -> None:
+    """The Start node's schedule as a cron trigger, whose input is the text the flow started with."""
+    zone = str(inputs.get("scheduleTimezone") or "UTC")
+    cron = _cron(inputs)
+    if not cron:
+        b.note("The schedule that started the flow could not be read; add one under Publish > Triggers.")
+        return
+    said = _plain(inputs.get("scheduleDefaultInput"))
+    given = {"messages": [{"role": "user", "content": said}]} if said else {}
+    if b.trigger("cron", {"schedule": cron, "timezone": zone, "input": given}, label):
+        b.note(f"The schedule that started the flow ({cron}, {zone}) came along, switched off: switch it on under "
+               f"Publish > Triggers{'; its end date did not' if inputs.get('scheduleEndDate') else ''}.")  # fmt: skip
+
+
+def _cron(inputs: dict[str, Any]) -> str:
+    if inputs.get("scheduleType") == "cronExpression":
+        cron = str(inputs.get("scheduleCronExpression") or "").split()
+        return " ".join(cron) if len(cron) == 5 else ""
+    often = inputs.get("scheduleFrequency")
+    if often == "hourly":
+        minute = str(inputs.get("scheduleOnMinute") or 0)
+        return f"{minute} * * * *" if re.fullmatch(r"[0-5]?\d", minute) else ""
+    at = re.search(r"\b([01]?\d|2[0-3]):([0-5]\d)", str(inputs.get("scheduleOnTime") or ""))
+    if at is None:
+        return ""
+    when = f"{int(at.group(2))} {int(at.group(1))}"
+    if often == "daily":
+        return f"{when} * * *"
+    key = "scheduleOnDayOfWeek" if often == "weekly" else "scheduleOnDayOfMonth"
+    value = inputs.get(key)
+    picked = [p.strip().lower() for v in (value if isinstance(value, list) else [value]) for p in str(v).split(",")]
+    days = {_DAYS.get(p[:3], int(p) if p.isdigit() and len(p) < 3 else -1) for p in picked}
+    if not days or min(days) < (0 if often == "weekly" else 1) or max(days) > (7 if often == "weekly" else 31):
+        return ""
+    chosen = ",".join(map(str, sorted(days)))
+    return f"{when} * * {chosen}" if often == "weekly" else f"{when} {chosen} * *" if often == "monthly" else ""
 
 
 _TAGS = re.compile(r"<[^>]+>")

@@ -1,0 +1,197 @@
+{
+  "id": "notion",
+  "title": "Notion",
+  "description": "Search pages and databases, read a page and its content, query a database, create pages and database items, and add text to a page.",
+  "category": "Knowledge",
+  "icon": "file-text",
+  "docs": "https://developers.notion.com/reference/intro",
+  "auth": {
+    "type": "oauth2",
+    "issuer": "https://api.notion.com",
+    "authorize_url": "https://api.notion.com/v1/oauth/authorize",
+    "token_url": "https://api.notion.com/v1/oauth/token",
+    "pkce": false,
+    "token_auth": "basic",
+    "authorize_params": {"owner": "user"},
+    "help": "Create a public integration at notion.so/profile/integrations (type: Public), add the redirect address shown as a redirect URI, and copy its OAuth client id and client secret here. Notion has no scopes: each person picks the pages the connection may reach when they connect."
+  },
+  "base_url": "https://api.notion.com/v1",
+  "allowed_hosts": ["api.notion.com"],
+  "test": "who_am_i",
+  "actions": [
+    {
+      "name": "who_am_i",
+      "title": "Check the connection",
+      "description": "The Notion bot user the connection acts as, and the workspace it belongs to.",
+      "effect": "read",
+      "request": {"method": "GET", "path": "/users/me", "headers": {"Notion-Version": "2022-06-28"}},
+      "output": {"fields": ["id", "name", "type", "bot"]}
+    },
+    {
+      "name": "search",
+      "title": "Search",
+      "description": "Pages and databases shared with the connection whose title contains the words given (all of them, newest edit first, without words). For the next page, give start_cursor the answer's next_cursor.",
+      "effect": "read",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {"type": "string", "maxLength": 500},
+          "limit": {"type": "integer", "minimum": 1, "maximum": 100},
+          "start_cursor": {"type": "string", "maxLength": 200}
+        },
+        "additionalProperties": false
+      },
+      "request": {"method": "POST", "path": "/search", "headers": {"Notion-Version": "2022-06-28"}, "body": {"query": "{{ args.query }}", "page_size": "{{ args.limit }}", "start_cursor": "{{ args.start_cursor }}", "sort": {"direction": "descending", "timestamp": "last_edited_time"}}},
+      "items_path": "results",
+      "paginate": {"style": "cursor", "cursor_path": "next_cursor", "cursor_param": "start_cursor", "cursor_in": "body", "more_path": "has_more", "max_pages": 5, "limit_arg": "limit", "keep_body": true},
+      "output": {"fields": ["results", "has_more", "next_cursor"]}
+    },
+    {
+      "name": "get_page",
+      "title": "Read a page's properties",
+      "description": "A page's properties (its title, and a database item's fields) and address.",
+      "effect": "read",
+      "input_schema": {
+        "type": "object",
+        "properties": {"page_id": {"type": "string", "pattern": "^[0-9a-fA-F-]{32,36}$"}},
+        "required": ["page_id"],
+        "additionalProperties": false
+      },
+      "request": {"method": "GET", "path": "/pages/{{ args.page_id }}", "headers": {"Notion-Version": "2022-06-28"}},
+      "output": {"fields": ["id", "url", "created_time", "last_edited_time", "parent", "properties", "archived"]}
+    },
+    {
+      "name": "read_page_content",
+      "title": "Read a page's content",
+      "description": "The blocks (paragraphs, headings, lists...) of a page, in order. A block with has_children holds more blocks, read the same way with its id.",
+      "effect": "read",
+      "input_schema": {
+        "type": "object",
+        "properties": {"page_id": {"type": "string", "pattern": "^[0-9a-fA-F-]{32,36}$"}},
+        "required": ["page_id"],
+        "additionalProperties": false
+      },
+      "request": {"method": "GET", "path": "/blocks/{{ args.page_id }}/children", "headers": {"Notion-Version": "2022-06-28"}, "query": {"page_size": 100}},
+      "items_path": "results",
+      "paginate": {"style": "cursor", "cursor_path": "next_cursor", "cursor_param": "start_cursor", "max_pages": 5}
+    },
+    {
+      "name": "query_database",
+      "title": "Query a database",
+      "description": "A database's items, optionally filtered and sorted as Notion's API takes them (filter: {\"property\": \"Status\", \"status\": {\"equals\": \"Done\"}}). For the next page, give start_cursor the answer's next_cursor.",
+      "effect": "read",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "database_id": {"type": "string", "pattern": "^[0-9a-fA-F-]{32,36}$"},
+          "filter": {"type": "object"},
+          "sorts": {"type": "array", "maxItems": 10, "items": {"type": "object"}},
+          "limit": {"type": "integer", "minimum": 1, "maximum": 100},
+          "start_cursor": {"type": "string", "maxLength": 200}
+        },
+        "required": ["database_id"],
+        "additionalProperties": false
+      },
+      "request": {"method": "POST", "path": "/databases/{{ args.database_id }}/query", "headers": {"Notion-Version": "2022-06-28"}, "body": {"filter": "{{ args.filter }}", "sorts": "{{ args.sorts }}", "page_size": "{{ args.limit }}", "start_cursor": "{{ args.start_cursor }}"}},
+      "items_path": "results",
+      "paginate": {"style": "cursor", "cursor_path": "next_cursor", "cursor_param": "start_cursor", "cursor_in": "body", "more_path": "has_more", "max_pages": 5, "limit_arg": "limit", "keep_body": true},
+      "output": {"fields": ["results", "has_more", "next_cursor"]}
+    },
+    {
+      "name": "create_page",
+      "title": "Create a page",
+      "description": "Create a page with a title and a first paragraph of text under another page.",
+      "effect": "write",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "parent_page_id": {"type": "string", "pattern": "^[0-9a-fA-F-]{32,36}$"},
+          "title": {"type": "string", "minLength": 1, "maxLength": 2000},
+          "text": {"type": "string", "minLength": 1, "maxLength": 2000}
+        },
+        "required": ["parent_page_id", "title", "text"],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "POST",
+        "path": "/pages",
+        "headers": {"Notion-Version": "2022-06-28"},
+        "body": {
+          "parent": {"page_id": "{{ args.parent_page_id }}"},
+          "properties": {"title": {"title": [{"type": "text", "text": {"content": "{{ args.title }}"}}]}},
+          "children": [{"object": "block", "type": "paragraph", "paragraph": {"rich_text": [{"type": "text", "text": {"content": "{{ args.text }}"}}]}}]
+        }
+      },
+      "output": {"fields": ["id", "url", "created_time"]}
+    },
+    {
+      "name": "add_database_item",
+      "title": "Add a database item",
+      "description": "Add an item to a database, its properties as Notion's API takes them, e.g. {\"Name\": {\"title\": [{\"text\": {\"content\": \"Ana\"}}]}, \"Status\": {\"status\": {\"name\": \"New\"}}}.",
+      "effect": "write",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "database_id": {"type": "string", "pattern": "^[0-9a-fA-F-]{32,36}$"},
+          "properties": {"type": "object", "minProperties": 1, "maxProperties": 100}
+        },
+        "required": ["database_id", "properties"],
+        "additionalProperties": false
+      },
+      "request": {"method": "POST", "path": "/pages", "headers": {"Notion-Version": "2022-06-28"}, "body": {"parent": {"database_id": "{{ args.database_id }}"}, "properties": "{{ args.properties }}"}},
+      "output": {"fields": ["id", "url", "created_time", "properties"]}
+    },
+    {
+      "name": "update_database_item",
+      "title": "Update a database item",
+      "description": "Change some properties of a database item (a page), as Notion's API takes them.",
+      "effect": "write",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "page_id": {"type": "string", "pattern": "^[0-9a-fA-F-]{32,36}$"},
+          "properties": {"type": "object", "minProperties": 1, "maxProperties": 100}
+        },
+        "required": ["page_id", "properties"],
+        "additionalProperties": false
+      },
+      "request": {"method": "PATCH", "path": "/pages/{{ args.page_id }}", "headers": {"Notion-Version": "2022-06-28"}, "body": {"properties": "{{ args.properties }}"}},
+      "output": {"fields": ["id", "url", "last_edited_time", "properties"]}
+    },
+    {
+      "name": "append_text",
+      "title": "Add text to a page",
+      "description": "Add a paragraph of text at the end of a page.",
+      "effect": "write",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "page_id": {"type": "string", "pattern": "^[0-9a-fA-F-]{32,36}$"},
+          "text": {"type": "string", "minLength": 1, "maxLength": 2000}
+        },
+        "required": ["page_id", "text"],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "PATCH",
+        "path": "/blocks/{{ args.page_id }}/children",
+        "headers": {"Notion-Version": "2022-06-28"},
+        "body": {"children": [{"object": "block", "type": "paragraph", "paragraph": {"rich_text": [{"type": "text", "text": {"content": "{{ args.text }}"}}]}}]}
+      },
+      "output": {"path": "results", "fields": ["id", "type"]}
+    }
+  ],
+  "lists": [
+    {"name": "find_pages", "title": "Pages shared with the connection", "description": "Pages shared with the connection, to pick one.", "effect": "read", "input_schema": {"type": "object", "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^\\r\\n]+$"}}, "additionalProperties": false}, "request": {"method": "POST", "path": "/search", "body": {"query": "{{ args.text }}", "filter": {"property": "object", "value": "page"}, "page_size": 50, "start_cursor": "{{ cursor }}", "sort": {"direction": "descending", "timestamp": "last_edited_time"}}}, "items_path": "results", "paginate": {"style": "cursor", "cursor_path": "next_cursor", "cursor_param": "start_cursor"}},
+    {"name": "find_databases", "title": "Databases shared with the connection", "description": "Databases shared with the connection, to pick one.", "effect": "read", "input_schema": {"type": "object", "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^\\r\\n]+$"}}, "additionalProperties": false}, "request": {"method": "POST", "path": "/search", "body": {"query": "{{ args.text }}", "filter": {"property": "object", "value": "database"}, "page_size": 50, "start_cursor": "{{ cursor }}", "sort": {"direction": "descending", "timestamp": "last_edited_time"}}}, "items_path": "results", "paginate": {"style": "cursor", "cursor_path": "next_cursor", "cursor_param": "start_cursor"}}
+  ],
+  "pickers": {
+    "page": {"title": "a page", "action": "find_pages", "value": "id", "label": "properties.*.title.*.plain_text", "detail": "last_edited_time", "search": "text", "address": "([0-9a-f]{32})(?:[?#]|$)"},
+    "database": {"title": "a database", "action": "find_databases", "value": "id", "label": "title.*.plain_text", "detail": "last_edited_time", "search": "text", "address": "([0-9a-f]{32})(?:[?#]|$)"}
+  },
+  "options_from": {
+    "page_id": "page",
+    "parent_page_id": "page",
+    "database_id": "database"
+  }
+}

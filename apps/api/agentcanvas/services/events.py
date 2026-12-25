@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import fnmatch
+import hashlib
 import inspect
 import json
 from dataclasses import dataclass, field
@@ -25,6 +26,8 @@ from agentcanvas.ids import new_id
 from agentcanvas.ir.models import Workflow
 from agentcanvas.log import get_logger
 from agentcanvas.runtime.types import ResumeSpec
+from agentcanvas.security import run_content
+from agentcanvas.workspace import remote
 
 log = get_logger(__name__)
 MAX_DEPTH = 5  # emit -> handler -> emit (or a run it starts, which emits) … stops here
@@ -56,6 +59,7 @@ class EventService:
         self.runner = runner
         self.projects = projects
         self.timers: Any = None  # services/timers.py, when the server runs it: events end Wait steps
+        self._noted: set[str] = set()  # projects whose handlers are noted (`_note_handlers`)
 
     # ------------------------------------------------------------------ schemas ----
     def schema(self, project_id: str, event_type: str) -> dict[str, Any] | None:
@@ -76,6 +80,7 @@ class EventService:
         quiet: bool = False,
     ) -> EventResult:
         """Deliver an event. `quiet` (lifecycle events) keeps events no handler subscribes to out of the log."""
+        await remote.fresh(project_id)  # the handlers and schemas are the workspace's newest
         schema = self.schema(project_id, event_type)
         if schema is not None:
             problems = sorted(Draft202012Validator(schema).iter_errors(data), key=str)
@@ -84,6 +89,7 @@ class EventService:
         event_id = new_id("evt")
         event = {"id": event_id, "type": event_type, "data": data, "source": source}
         catalog = self.projects.catalog(project_id)
+        await self._note_handlers(project_id, catalog.handlers)
         results: list[HandlerResult] = []
         for h in catalog.handlers:
             if not fnmatch.fnmatchcase(event_type, h["type"]):
@@ -94,7 +100,7 @@ class EventService:
                 continue
             for action in r.actions:
                 try:
-                    r.runs += await self._perform(project_id, action, user_id, depth)
+                    r.runs += await self._perform(project_id, action, user_id, depth, r.handler)
                 except Exception as exc:  # noqa: BLE001 - one failing action must not lose the others
                     r.error = f"{action.get('action')}: {exc}"
         woke = [] if dry_run or source == "lifecycle" else await self._wake(project_id, event, user_id, depth)
@@ -112,6 +118,8 @@ class EventService:
         )
         if not dry_run:
             async with self.db.sessionmaker() as s:
+                org = await run_content.org_of_project(s, project_id)
+            async with run_content.for_org(org), self.db.sessionmaker() as s:  # what came in is run content (SEC-8)
                 s.add(
                     EventLog(
                         id=event_id,
@@ -190,12 +198,35 @@ class EventService:
             await s.commit()
 
     # ------------------------------------------------------------------ actions ----
-    async def _perform(self, project_id: str, action: dict[str, Any], user_id: str | None, depth: int) -> list[str]:
+    def _digest(self, project_id: str, handler: str) -> str | None:
+        """The hash of the file a handler (`events.leads:on_lead`) is in; None when it cannot be read."""
+        path = self.projects.workspace(project_id).root.joinpath(*handler.partition(":")[0].split("."))
+        try:
+            return hashlib.sha256(path.with_suffix(".py").read_bytes()).hexdigest()
+        except OSError:
+            return None
+
+    async def _note_handlers(self, project_id: str, handlers: list[dict[str, Any]]) -> None:
+        """Once per project from before `Project.draft_handlers`: its handlers go on as they are."""
+        if project_id in self._noted:
+            return
+        from agentcanvas.services import draft_triggers
+
+        paths = [str(h["import_path"]) for h in handlers]
+        found = {path: digest for path in paths if (digest := self._digest(project_id, path))}
+        async with self.db.sessionmaker() as s:
+            await draft_triggers.note_handlers(s, project_id, found)
+        self._noted.add(project_id)
+
+    async def _perform(
+        self, project_id: str, action: dict[str, Any], user_id: str | None, depth: int, handler: str | None = None
+    ) -> list[str]:
         kind = action.get("action")
         if kind in ("start_workflow", "resume") and depth >= MAX_DEPTH:  # its run's events would be one level deeper
             raise InvalidInput(f"events led to runs more than {MAX_DEPTH} levels deep")
         if kind == "start_workflow":
-            wf = await self._workflow(project_id, str(action["workflow"]))
+            environment = str(action["environment"]) if action.get("environment") else None
+            wf, where = await self._workflow(project_id, str(action["workflow"]), environment, handler)
             context = {f.name: user_id for f in wf.context.fields if f.source == "user" and user_id}
             h = await self.runner.start(
                 wf,
@@ -205,6 +236,7 @@ class EventService:
                 context=context,
                 origin="event",
                 event_depth=depth + 1,
+                **where,
             )
             return [h.run_id]
         if kind == "resume":
@@ -252,29 +284,47 @@ class EventService:
             return []
         raise InvalidInput(f"unknown action '{kind}'")
 
-    async def _workflow(self, project_id: str, ref: str) -> Workflow:
+    async def _workflow(
+        self, project_id: str, ref: str, environment: str | None = None, handler: str | None = None
+    ) -> tuple[Workflow, dict[str, Any]]:
+        """The workflow a handler starts, by id or name: what `environment` serves, or its draft where `handler` may
+        start one (services/draft_triggers.py); and `Runner.start`'s kwargs for it."""
+        from agentcanvas.db.models import WorkflowVersion
+        from agentcanvas.services import draft_triggers, rollout
+
         async with self.db.sessionmaker() as s:
             q = select(WorkflowRow).where(
                 WorkflowRow.project_id == project_id, or_(WorkflowRow.id == ref, WorkflowRow.name == ref)
             )
             rows = list((await s.scalars(q)).all())
-        if len(rows) != 1:
-            raise InvalidInput(f"{'no' if not rows else 'more than one'} workflow named '{ref}' in this project")
+            if len(rows) != 1:
+                raise InvalidInput(f"{'no' if not rows else 'more than one'} workflow named '{ref}' in this project")
+            found: tuple[Workflow, dict[str, Any]] | None = None
+            if environment is not None:
+                dep = await draft_triggers.bind(s, rows[0].id, environment)
+                ver = await s.get(WorkflowVersion, dep.version_id)
+                assert ver is not None
+                wf, version_id = await rollout.serve(s, dep, Workflow.model_validate(ver.ir))
+                found = wf, {"deployment_id": dep.id, "version_id": version_id}
+            else:
+                digest = self._digest(project_id, handler) if handler else None
+                await draft_triggers.refuse_handler(s, project_id, rows[0].id, ref, handler, digest)
         from agentcanvas.services.projects import PROJECT_OF
 
         PROJECT_OF[rows[0].id] = project_id
-        return Workflow.model_validate(rows[0].draft_ir)
+        return found or (Workflow.model_validate(rows[0].draft_ir), {})
 
     # -------------------------------------------------------------- lifecycle ----
     async def on_run_finished(self, h: Any, status: str, error: str | None, interrupts: list[dict[str, Any]]) -> None:
         """run.completed / run.failed / interrupt.raised, and events emitted inside the run (sdk.emit)."""
         from agentcanvas.services.projects import PROJECT_OF
 
-        if h.origin == "test":
-            return  # saved test cases run without side effects on the project's handlers
+        if h.origin in ("test", "shadow"):
+            return  # saved test cases and a rollout's shadow runs have no side effects on the project's handlers
         project_id = PROJECT_OF.get(h.workflow_id)
         if project_id is None:
             return
+        await remote.fresh(project_id)
         if not self.projects.has_handlers(project_id):  # cheap: no workspace (or no events/ code): no handlers,
             depth = getattr(h, "event_depth", 0)  # but a Wait step may wait for an event the run emitted
             for e in h.emitted:

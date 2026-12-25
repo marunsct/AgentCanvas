@@ -11,6 +11,7 @@ import asyncio
 import json
 import time
 from collections.abc import AsyncIterator
+from contextlib import AbstractAsyncContextManager
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, Literal, cast
@@ -22,10 +23,23 @@ from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
+from agentcanvas import i18n
 from agentcanvas.adapters.spi import ThreadStateAbility, require, supports
-from agentcanvas.api.audit import note, payload_hash
-from agentcanvas.api.deps import RANK, CurrentUser, current_user, get_session, get_settings_dep, project_access
+from agentcanvas.api import paging
+from agentcanvas.api.audit import note, payload_hash, record_one
+from agentcanvas.api.confined import may_change
+from agentcanvas.api.deps import (
+    CurrentUser,
+    current_user,
+    get_read_session,
+    get_session,
+    get_settings_dep,
+    project_access,
+)
+from agentcanvas.connectors import own
 from agentcanvas.db.models import (
+    BatchItem,
+    BatchRun,
     Deployment,
     InterruptTask,
     Project,
@@ -37,24 +51,37 @@ from agentcanvas.db.models import (
 )
 from agentcanvas.db.repositories import LIGHT_RUN, delete_thread_rows
 from agentcanvas.db.retry import retrying
-from agentcanvas.errors import Conflict, Forbidden, InvalidInput, NotFound, UpstreamError, WorkflowHasErrors
+from agentcanvas.errors import (
+    Conflict,
+    DomainError,
+    Forbidden,
+    InvalidInput,
+    NotFound,
+    UpstreamError,
+    WorkflowHasErrors,
+)
 from agentcanvas.ir.models import Workflow
+from agentcanvas.log import get_logger
 from agentcanvas.observability import counted_stream
 from agentcanvas.runtime.admission import Priority
 from agentcanvas.runtime.runner import CANCELLED_BY_USER, RunHandle, Runner
 from agentcanvas.runtime.tracing import web_url
 from agentcanvas.runtime.trajectory import compact
 from agentcanvas.runtime.types import ResumeSpec, ThreadState, is_tool_recording
-from agentcanvas.services import approvers, org_settings, timers
+from agentcanvas.services import approval_links, approvers, dispatch, legal_holds, org_settings, run_archive, timers
+from agentcanvas.services.environments import require_environment
 from agentcanvas.services.explain import explain
+from agentcanvas.services.files import forget_deleted_blobs
 from agentcanvas.services.redeploy import thread_version
+from agentcanvas.services.releases import ReleaseService
 from agentcanvas.services.run_search import RunSearchResult, RunSearchService
-from agentcanvas.services.secrets import hide_secrets
+from agentcanvas.services.secrets import hide_secrets, to_hide
 from agentcanvas.services.trajectory import ThreadTrajectory, build_run
 from agentcanvas.services.workflows import WorkflowService
 from agentcanvas.settings import Settings
 from agentcanvas.validation.policies import CODES as POLICY_CODES
 
+log = get_logger(__name__)
 router = APIRouter(tags=["runs"])
 
 
@@ -97,6 +124,30 @@ class RunRequest(DebugOptions):
         description="its place in the organisation's run queue, when a concurrent-run limit holds it back "
         "(default: normal)",
     )
+    environment: str | None = Field(
+        None, pattern=r"^[a-z][a-z0-9-]{0,30}$",
+        description="run the draft with this environment's secrets, variables and connections (people who may "
+        "publish, in an environment that takes the draft without approval); left out: every environment's values",
+    )  # fmt: skip
+
+
+async def _run_as(session: AsyncSession, user: CurrentUser, environment: str | None) -> str | None:
+    """The environment a draft run may use the values of (DEV-2). Its values reach the run, so only someone who could
+    publish the draft there unapproved may: an environment whose rule asks for approvals, or takes versions only by
+    promotion, keeps its values for its deployments."""
+    environment = await require_environment(session, user.org_id, environment)
+    if environment is None:
+        return None
+    may_change(user, environment)  # a token confined to other environments could not publish the draft here either
+    if "deployment.publish" not in (user.permissions or frozenset()):
+        raise Forbidden(f"running as {environment} needs the permission to publish ('deployment.publish')")
+    rule = await ReleaseService(session).rule(user.org_id, environment)
+    if rule.needs_approval or not rule.takes_draft:
+        raise Forbidden(
+            f"{environment} releases only with approval or by promotion, so its values are for its deployments: "
+            "run the draft without an environment, or in one that takes the draft"
+        )
+    return environment
 
 
 class ResumeRequest(DebugOptions):
@@ -187,6 +238,32 @@ class ThreadOut(BaseModel):
     last_ended_at: datetime | None = None
     last_error: str | None = None
     last_run_id: str | None = None
+    source: str = Field(
+        "editor",
+        description="where the conversation came from, by its first run: editor, api, trigger, event, test, share, "
+        "ag-ui, mcp, a2a, app, slack, teams or shadow (a staged rollout's dry run of its candidate) (the Runs page's "
+        "From column)",
+    )
+
+
+# what the Runs page may say a conversation came from through its first run's `channel` label (a caller of the
+# deployment API sets labels too: anything else is shown as the API)
+CHANNELS = ("share", "ag-ui", "slack", "teams", "app", "form", "email")
+
+
+def run_source(origin: str | None, labels: dict[str, Any] | None, deployment_id: str | None) -> str:
+    """Where a conversation came from, by its first run: its origin (a trigger, an event handler, a test), the
+    channel a deployment's run came through, or the deployment's API, else the editor."""
+    if origin in ("trigger", "event", "test", "app", "shadow"):
+        return origin
+    labels = labels or {}
+    if (channel := labels.get("channel")) in CHANNELS:
+        return str(channel)
+    if labels.get("mcp_task"):
+        return "mcp"
+    if labels.get("a2a_task"):
+        return "a2a"
+    return "api" if deployment_id else "editor"
 
 
 class ThreadPage(BaseModel):
@@ -215,6 +292,12 @@ class InterruptOut(BaseModel):
     )
     may_decide: bool = Field(True, description="whether you may decide it (who it names, approving your own runs)")
     why_not: str | None = Field(None, description="why you may not decide it")
+    preview: bool = Field(
+        False, description="a test or a dry run waits: deciding it continues the test, and nothing is sent"
+    )
+    batch_id: str | None = Field(None, description="the bulk run it belongs to, when it is a row of one")
+    batch_name: str | None = Field(None, description="the bulk run's file")
+    batch_row: int | None = Field(None, description="its row in the file (1 is the first after the header)")
 
 
 class Decision(BaseModel):
@@ -262,6 +345,12 @@ async def _thread_target(
     return (await svc.get(t.workflow_id)).workflow, {}
 
 
+def _code(r: Runner, wf: Workflow, target: dict[str, Any]) -> AbstractAsyncContextManager[None]:
+    """Reading or changing a conversation's saved state builds its graph: with the workspace files of the version it
+    runs, inside this block."""
+    return r.with_code(wf, target.get("version_id"))
+
+
 async def handover_target(
     session: AsyncSession, settings: Settings, thread_id: str, version_id: str | None
 ) -> tuple[Workflow, dict[str, Any]]:
@@ -298,7 +387,7 @@ def _debug(wf: Workflow, opts: DebugOptions, mode: str) -> dict[str, Any]:
         if n is None or n.type in ("core.router", "core.map"):
             raise InvalidInput(f"'{node_id}' cannot be pinned (unknown node, router or map)")
     models = {r.name for r in wf.resources if r.type == "model.chat"}
-    tools = {r.name for r in wf.resources if r.type in ("tool.python", "tool.http", "mcp.server")}
+    tools = {r.name for r in wf.resources if r.type in ("tool.python", "tool.http", "mcp.server", "connector.app")}
     for name, replies in (opts.mocks or {}).items():
         if name in tools and replies and all(is_tool_recording(r) for r in replies):
             continue  # recorded tool outputs (FR-X-13 replay)
@@ -368,6 +457,7 @@ async def start_run(
         # the organisation's service connection is its admins', not a project admin's (E-10)
         service_connection=user.org_role == "admin",
         priority=body.priority,
+        environment=await _run_as(session, user, body.environment),
         **_debug(wf, body, body.mode),
     )
     return _respond(r, h, body.stream)
@@ -375,7 +465,7 @@ async def start_run(
 
 @router.get("/runs/{run_id}", response_model=RunOut)
 async def get_run(run_id: str, session: AsyncSession = Depends(get_session)) -> RunOut:
-    run = await session.get(Run, run_id)
+    run = await session.get(Run, run_id, options=LIGHT_RUN)
     if run is None:
         raise NotFound(f"run '{run_id}' not found")
     out = _run_out(run)
@@ -414,9 +504,15 @@ async def run_events(
     session: AsyncSession = Depends(get_session),
     r: Runner = Depends(runner),
 ) -> Response:
-    """Follow a run's events. The replica running a run keeps them, and requests are spread over the replicas: on
-    another one this answers 404 with the conversation to read instead (`GET /v1/threads/{id}`)."""
-    if run_id not in r.handles:  # a 404 now, not a 200 stream that fails once the response has started
+    """Follow a run's events, live, from after `after`. The server running a run keeps them; with the shared run
+    event stream (AGENTCANVAS_RUN_EVENTS=shared, or a worker tier) every server streams every run, and a run that
+    ended is followed for AGENTCANVAS_RUN_EVENTS_KEEP_S. Without it, on another server this answers 404 with the
+    conversation to read instead (`GET /v1/threads/{id}`)."""
+    local = run_id in r.handles or run_id in r.remote
+    # from the shared stream: read with the request's session, which sees the caller's organisation's runs only
+    if not local and r.stream is not None and await r.stream.has(session, run_id, r.share_events):
+        return StreamingResponse(_sse(r.subscribe(run_id, after)), media_type="text/event-stream", headers=SSE_HEADERS)
+    if not local:  # a 404 now, not a 200 stream that fails once it started
         row = (await session.execute(select(Run.status, Run.thread_id).where(Run.id == run_id))).first()
         if row is not None and row.status == "running":
             raise NotFound(
@@ -439,16 +535,21 @@ async def cancel_run(
 
 async def stop_run(session: AsyncSession, r: Runner, run_id: str) -> dict[str, Any]:
     """Stop a run wherever it runs (see `cancel_run`): {cancelled, pending}."""
-    if await r.cancel(run_id):
+    if run_id not in r.remote and await r.cancel(run_id):  # a run dispatched from here is stopped below, like any
         return {"cancelled": True, "pending": False}
     if (h := r.handles.get(run_id)) is not None and not h.done.is_set():  # here, saving its outcome: let it
         return {"cancelled": False, "pending": False}
+    # dispatched to a worker that has not taken it yet (AGENTCANVAS_ROLE=api): it ends here, at once
+    if await dispatch.end_unclaimed(session, [run_id], CANCELLED_BY_USER):
+        await session.commit()
+        return {"cancelled": True, "pending": False}
     asked = await session.execute(
         update(Run)
         .where(Run.id == run_id, Run.status == "running")
         .values(stop_requested=True, stop_reason=func.coalesce(Run.stop_reason, CANCELLED_BY_USER))
     )
     if asked.rowcount == 1:  # type: ignore[attr-defined]
+        await dispatch.notify(session, "stop")  # a worker running it stops it at once, not at its next heartbeat
         await session.commit()
         return {"cancelled": True, "pending": True}
     # paused by a redeploy and waiting to be continued on another instance: cancelled here, so none continues it
@@ -516,10 +617,11 @@ async def list_threads(
     limit: int = Query(50, ge=1, le=200),
     cursor: str | None = None,
     session: AsyncSession = Depends(get_session),
+    reader: AsyncSession = Depends(get_read_session),
     user: CurrentUser = Depends(current_user),
 ) -> ThreadPage:
     """Conversations (threads) newest first, each with its workflow's name and a summary of its runs: of the projects
-    the caller sees."""
+    the caller sees. Read from the database's read-only copy when there is one (AGENTCANVAS_DATABASE_READ_URL)."""
     seen = (await project_access(request, session, user)).project_filter()
     q = (
         select(Thread, WorkflowRow.name)
@@ -540,25 +642,26 @@ async def list_threads(
     if cursor:
         # ordered by when each began, not by id: a caller may name its own threads ("support-42"), which sort anywhere
         # a thread of another organisation is as unknown as a missing one, so cursors cannot probe ids
-        known = await session.scalar(
+        known = await reader.scalar(
             select(Thread.id)
             .join(WorkflowRow, WorkflowRow.id == Thread.workflow_id)
             .join(Project, Project.id == WorkflowRow.project_id)
             .where(Thread.id == cursor, Project.org_id == user.org_id, seen)
         )
         if known is None:
-            raise InvalidInput(f"unknown cursor '{cursor}'")
+            raise paging.unknown(cursor)
         # compared in SQL, not through a bound value: SQLite keeps CURRENT_TIMESTAMP as text a datetime never equals
         after = select(Thread.created_at).where(Thread.id == cursor).scalar_subquery()
         q = q.where(or_(Thread.created_at < after, and_(Thread.created_at == after, Thread.id < cursor)))
     order = (Thread.created_at.desc(), Thread.id.desc())
-    rows = list((await session.execute(q.order_by(*order).limit(limit + 1))).all())
+    rows = list((await reader.execute(q.order_by(*order).limit(limit + 1))).all())
     page = rows[:limit]
     ids = [t.id for t, _ in page]
     totals: dict[str, tuple[int, int, float]] = {}
     last: dict[str, Any] = {}
+    first: dict[str, Any] = {}
     if page:  # added up in SQL: a conversation with thousands of runs does not load them
-        found = await session.execute(
+        found = await reader.execute(
             select(Run.thread_id, func.count(), func.sum(Run.tokens_in + Run.tokens_out), func.sum(Run.cost_usd))
             .where(Run.thread_id.in_(ids))
             .group_by(Run.thread_id)
@@ -570,11 +673,20 @@ async def list_threads(
             .where(Run.thread_id.in_(ids))
             .subquery()
         )
-        last = {r.thread_id: r for r in (await session.execute(select(ranked).where(ranked.c.n == 1))).all()}
+        last = {r.thread_id: r for r in (await reader.execute(select(ranked).where(ranked.c.n == 1))).all()}
+        # where it came from: its first run's (a run resumed from the Inbox or a Wait step is the editor's or a timer's)
+        oldest = func.row_number().over(partition_by=Run.thread_id, order_by=(Run.started_at.asc(), Run.id.asc()))
+        ranked_first = (
+            select(Run.thread_id, Run.origin, Run.labels, oldest.label("n")).where(Run.thread_id.in_(ids)).subquery()
+        )
+        first = {
+            r.thread_id: r for r in (await reader.execute(select(ranked_first).where(ranked_first.c.n == 1))).all()
+        }
     items = []
     for t, wf_name in page:
         n, tokens, cost = totals.get(t.id, (0, 0, 0.0))
         lr = last.get(t.id)
+        fr = first.get(t.id)
         items.append(
             ThreadOut(
                 id=t.id,
@@ -592,6 +704,7 @@ async def list_threads(
                 last_ended_at=lr.ended_at if lr else None,
                 last_error=lr.error if lr else None,
                 last_run_id=lr.id if lr else None,
+                source=run_source(fr.origin if fr else None, fr.labels if fr else None, t.deployment_id),
             )
         )
     return ThreadPage(items=items, next_cursor=items[-1].id if len(rows) > limit else None)
@@ -605,12 +718,15 @@ async def get_thread(
     r: Runner = Depends(runner),
 ) -> dict[str, Any]:
     t = await _thread(session, thread_id)
-    wf, _ = await _thread_target(session, settings, t, runnable=False)
-    res = r.resources(thread_id, wf)
+    wf, target = await _thread_target(session, settings, t, runnable=False)
     adapter = r.adapter_for(wf)
     if supports(adapter, "thread_state"):
-        state = await cast(ThreadStateAbility, adapter).get_state(wf, thread_id, res)
+        async with _code(r, wf, target):
+            res = r.resources(thread_id, wf)
+            with own.using(await own.of_workflow(session, wf)):
+                state = await cast(ThreadStateAbility, adapter).get_state(wf, thread_id, res)
     else:  # S20: a framework without saved state still shows the conversation, without its values
+        res = r.resources(thread_id, wf)
         state = ThreadState(values={}, next=[], interrupts=[], checkpoint_id=None)
     return hide_secrets({
         "id": t.id,
@@ -634,22 +750,33 @@ def _idle(r: Runner, thread_id: str) -> None:
 
 
 def _secrets(resources: Any) -> dict[str, str]:
-    return getattr(resources, "_secrets", None) or {}
+    return to_hide(resources)
 
 
 @router.get("/threads/{thread_id}/history")
 async def thread_history(
     thread_id: str,
-    limit: int = Query(100, ge=1, le=1000),
     include_values: bool = False,
     session: AsyncSession = Depends(get_session),
     settings: Settings = Depends(get_settings_dep),
     r: Runner = Depends(runner),
+    pages: paging.Pager = paging.pager(100, 1000),
 ) -> list[dict[str, Any]]:
+    """The states the conversation went through, newest first. The cursor is a checkpoint's id."""
+    limit = pages.limit or 100
     t = await _thread(session, thread_id)
-    wf, _ = await _thread_target(session, settings, t, runnable=False)
-    res = r.resources(thread_id, wf)
-    items = await _travel(r, wf).history(wf, thread_id, res, limit, include_values)
+    wf, target = await _thread_target(session, settings, t, runnable=False)
+    async with _code(r, wf, target):
+        res = r.resources(thread_id, wf)
+        with own.using(await own.of_workflow(session, wf)):
+            travel = _travel(r, wf)
+            if (
+                pages.cursor
+                and (await travel.get_state(wf, thread_id, res, pages.cursor)).checkpoint_id != pages.cursor
+            ):
+                raise paging.unknown(pages.cursor)
+            found = await travel.history(wf, thread_id, res, limit + 1, include_values, before=pages.cursor)
+    items = pages.page(found, lambda c: c.checkpoint_id)
     out = [{k: v for k, v in c.__dict__.items() if include_values or k != "values"} for c in items]
     return hide_secrets(out, _secrets(res))
 
@@ -664,9 +791,11 @@ async def thread_checkpoint(
 ) -> dict[str, Any]:
     """The state saved at one checkpoint: the Timeline lists checkpoints without it and reads the one picked."""
     t = await _thread(session, thread_id)
-    wf, _ = await _thread_target(session, settings, t, runnable=False)
-    res = r.resources(thread_id, wf)
-    state = await _travel(r, wf).get_state(wf, thread_id, res, checkpoint_id)
+    wf, target = await _thread_target(session, settings, t, runnable=False)
+    async with _code(r, wf, target):
+        res = r.resources(thread_id, wf)
+        with own.using(await own.of_workflow(session, wf)):
+            state = await _travel(r, wf).get_state(wf, thread_id, res, checkpoint_id)
     if state.checkpoint_id != checkpoint_id:
         raise NotFound(f"checkpoint '{checkpoint_id}' not found in thread '{thread_id}'")
     out = {"checkpoint_id": state.checkpoint_id, "step": state.step, "next": state.next, "values": state.values}
@@ -683,18 +812,21 @@ async def explain_thread(
 ) -> list[dict[str, Any]]:
     """Explain mode (FR-X-17): what ran at each super-step, what it wrote and why routers chose their route."""
     t = await _thread(session, thread_id)
-    wf, _ = await _thread_target(session, settings, t, runnable=False)
-    res = r.resources(thread_id, wf)
-    history = await _travel(r, wf).history(wf, thread_id, res, limit, include_values=True)
+    wf, target = await _thread_target(session, settings, t, runnable=False)
+    async with _code(r, wf, target):
+        res = r.resources(thread_id, wf)
+        with own.using(await own.of_workflow(session, wf)):
+            history = await _travel(r, wf).history(wf, thread_id, res, limit, include_values=True)
     return hide_secrets(explain(wf, history), _secrets(res))
 
 
 @router.get("/threads/{thread_id}/runs", response_model=list[RunOut])
-async def thread_runs(thread_id: str, session: AsyncSession = Depends(get_session)) -> list[RunOut]:
+async def thread_runs(
+    thread_id: str, session: AsyncSession = Depends(get_session), pages: paging.Pager = paging.pager()
+) -> list[RunOut]:
     await _thread(session, thread_id)
-    q = select(Run).options(*LIGHT_RUN).where(Run.thread_id == thread_id).order_by(Run.id)
-    rows = (await session.scalars(q)).all()
-    return [_run_out(x) for x in rows]
+    q = select(Run).options(*LIGHT_RUN).where(Run.thread_id == thread_id)
+    return [_run_out(x) for x, _ in await pages.read(session, q, Run.id, Run.id)]
 
 
 @router.get("/threads/{thread_id}/trajectory", response_model=ThreadTrajectory)
@@ -713,6 +845,7 @@ async def thread_trajectory(
         wf = None
     q = select(Run).options(defer(Run.recording), defer(Run.context)).where(Run.thread_id == thread_id)
     runs = (await session.scalars(q.order_by(Run.started_at, Run.id))).all()
+    await run_archive.hydrate(runs)  # OPS-12: an old run's steps from the blob store
     out = []
     for i, run in enumerate(runs, 1):
         events = run.events
@@ -737,7 +870,7 @@ async def resume_thread(
     r: Runner = Depends(runner),
     user: CurrentUser = Depends(current_user),
 ) -> Response:
-    if (body.pins or body.mocks or body.dry_run) and RANK.get(user.role, -1) < RANK["builder"]:
+    if (body.pins or body.mocks or body.dry_run) and not user.can("workflow.edit"):
         # reviewers answer what the run asks; pins and scripted replies would let them drive its tools
         raise Forbidden(f"your role '{user.role}' can resume but not with debug pins, mocks or dry runs")
     t = await _thread(session, thread_id)
@@ -790,12 +923,14 @@ async def edit_state(
     """Edit the conversation's state (a new checkpoint). A question it was waiting at is then no longer asked: its
     Inbox item is withdrawn (`withdrawn` lists them), and Continue runs the step again, which asks anew."""
     t = await _thread(session, thread_id)
-    wf, _ = await _thread_target(session, settings, t, runnable=False)
+    wf, target = await _thread_target(session, settings, t, runnable=False)
     _idle(r, thread_id)
-    cid = await require(r.adapter_for(wf), "thread_state", ThreadStateAbility).update_state(
-        wf, thread_id, r.resources(thread_id, wf), body.values, body.as_node, body.checkpoint_id
-    )
-    withdrawn = await r.withdraw_moved_past(wf, thread_id)
+    async with _code(r, wf, target):
+        with own.using(await own.of_workflow(session, wf)):
+            cid = await require(r.adapter_for(wf), "thread_state", ThreadStateAbility).update_state(
+                wf, thread_id, r.resources(thread_id, wf), body.values, body.as_node, body.checkpoint_id
+            )
+        withdrawn = await r.withdraw_moved_past(wf, thread_id)
     if withdrawn:
         note(request, withdrawn=withdrawn)
     return {"checkpoint_id": cid, "withdrawn": withdrawn}
@@ -830,13 +965,17 @@ async def fork_thread(
             )
         )
         await session.commit()
-        checkpoint = await _travel(r, wf).copy_thread(
-            wf, thread_id, target, r.resources(target, wf), body.checkpoint_id
-        )
+        async with _code(r, wf, target_kw):
+            with own.using(await own.of_workflow(session, wf)):
+                checkpoint = await _travel(r, wf).copy_thread(
+                    wf, thread_id, target, r.resources(target, wf), body.checkpoint_id
+                )
     if body.values is not None:
-        checkpoint = await _travel(r, wf).update_state(
-            wf, target, r.resources(target, wf), body.values, body.as_node, checkpoint
-        )
+        async with _code(r, wf, target_kw):
+            with own.using(await own.of_workflow(session, wf)):
+                checkpoint = await _travel(r, wf).update_state(
+                    wf, target, r.resources(target, wf), body.values, body.as_node, checkpoint
+                )
     h = await r.start(
         wf,
         thread_id=target,
@@ -852,14 +991,18 @@ async def fork_thread(
 @router.delete("/threads/{thread_id}", status_code=204)
 async def delete_thread(
     thread_id: str,
+    user: CurrentUser = Depends(current_user),
     session: AsyncSession = Depends(get_session),
     r: Runner = Depends(runner),
     settings: Settings = Depends(get_settings_dep),
 ) -> Response:
     """Delete a conversation. Its run, if one is going, is stopped first: it writes its last checkpoint and status as
     it stops, and deleting under it would leave that state behind. A run on another replica is asked to stop through
-    its row and stops at that replica's next heartbeat; this waits for it, or answers 409 if it did not stop."""
+    its row and stops at that replica's next heartbeat; this waits for it, or answers 409 if it did not stop. A
+    conversation a legal hold keeps is not deleted (409)."""
     await _thread(session, thread_id)
+    held = await legal_holds.held(session, user.org_id)
+    held.refuse("this conversation cannot be deleted", await held.covering_thread(session, thread_id))
     if r.handles.get(r.active_by_thread.get(thread_id, "")) is None:  # running elsewhere, or not at all
         await _stop_elsewhere(session, thread_id, settings.handover_interval_s + STOP_MARGIN_S)
     # a run here is stopped first (it writes its last checkpoint as it stops) and one that just ended finishes its
@@ -871,6 +1014,7 @@ async def delete_thread(
         await session.commit()
 
     await retrying(session, rows, what="conversation delete")
+    await forget_deleted_blobs(session)  # its archived runs (OPS-12), now that the rows are gone
     return Response(status_code=204)
 
 
@@ -880,13 +1024,11 @@ STOP_MARGIN_S = 5.0  # beyond one heartbeat interval: the run's replica stops it
 async def _stop_elsewhere(session: AsyncSession, thread_id: str, timeout_s: float) -> None:
     """Ask the thread's run on another replica to stop (its heartbeat reads the mark) and wait until it has."""
     running = (Run.thread_id == thread_id, Run.status == "running")
-    asked = await session.execute(
-        update(Run)
-        .where(*running)
-        .values(stop_requested=True, stop_reason=func.coalesce(Run.stop_reason, CANCELLED_BY_USER))
-    )
+    ids = list((await session.scalars(select(Run.id).where(*running))).all())
+    # one dispatched to a worker that has not taken it yet ends here; a worker running one is told at once
+    asked = await dispatch.stop(session, ids, CANCELLED_BY_USER)
     await session.commit()
-    if asked.rowcount == 0:  # type: ignore[attr-defined]
+    if not asked:
         return
     deadline = time.monotonic() + timeout_s
     while await session.scalar(select(func.count()).select_from(Run).where(*running)):
@@ -897,9 +1039,6 @@ async def _stop_elsewhere(session: AsyncSession, thread_id: str, timeout_s: floa
 
 
 # ------------------------------------------------------------------- inbox ----
-WAITS_ON_ITS_OWN = "it continues on its own when its time comes or its event arrives"
-
-
 def _intr(
     x: InterruptTask,
     workflow_id: str | None = None,
@@ -907,6 +1046,9 @@ def _intr(
     ir: dict | None = None,
     project: Project | None = None,
     refused: str | None = None,
+    preview: bool = False,
+    batch: tuple[str, str, int] | None = None,
+    locale: str = "en",
 ) -> InterruptOut:
     node = next((n for n in (ir or {}).get("nodes", []) if n.get("id") == x.canvas_node_id), None)
     policy = approvers.Approvers.of(x.approvers)
@@ -928,9 +1070,13 @@ def _intr(
         decision=x.decision,
         created_at=x.created_at,
         decided_at=x.decided_at,
-        deciders=policy.summary(x.assignee_role) if policy.named else None,
+        deciders=policy.summary(x.assignee_role, locale) if policy.named else None,
         may_decide=refused is None,
         why_not=refused,
+        preview=preview,
+        batch_id=batch[0] if batch else None,
+        batch_name=batch[1] if batch else None,
+        batch_row=batch[2] if batch else None,
     )
 
 
@@ -939,47 +1085,75 @@ async def inbox(
     request: Request,
     status: Literal["pending", "decided", "expired", "withdrawn"] = "pending",
     workflow_id: str | None = None,
-    limit: int = Query(100, ge=1, le=500),
+    batch_id: str | None = Query(None, description="only the rows of this bulk run"),
     session: AsyncSession = Depends(get_session),
     settings: Settings = Depends(get_settings_dep),
     user: CurrentUser = Depends(current_user),
+    pages: paging.Pager = paging.pager(100),
 ) -> list[InterruptOut]:
     """What waits for a person (or was decided, expired, or withdrawn because the conversation moved past it), of
     the projects the caller sees, with whether they may decide each: by their role in its project."""
     access = await project_access(request, session, user)
     q = (
-        select(InterruptTask, Thread.workflow_id, WorkflowRow.name, Project, Thread.created_by)
+        select(InterruptTask, Thread.workflow_id, WorkflowRow.name, Project, Thread.created_by, Thread.preview)
         .join(Thread, Thread.id == InterruptTask.thread_id)
         .join(WorkflowRow, WorkflowRow.id == Thread.workflow_id)
         .join(Project, Project.id == WorkflowRow.project_id)
-        .where(InterruptTask.status == status, Project.org_id == user.org_id, access.project_filter())
+        .where(Project.org_id == user.org_id, access.project_filter())
     )
+    known = q.with_only_columns(InterruptTask.id)
+    q = q.where(InterruptTask.status == status)
     if workflow_id:
         q = q.where(Thread.workflow_id == workflow_id)
+    if batch_id:
+        q = q.where(InterruptTask.thread_id.in_(select(BatchItem.thread_id).where(BatchItem.batch_id == batch_id)))
     # newest first: a long backlog must not hide what is waiting right now
-    rows = (await session.execute(q.order_by(InterruptTask.created_at.desc()).limit(limit))).all()
+    # a pause decided since the last page is still a place in the list (`known`)
+    found = await pages.read(session, q, InterruptTask.id, InterruptTask.created_at, newest=True, known=known)
+    rows = [(x, wid, name, p, by, preview) for x, wid, name, p, by, preview, _ in found]
     # each workflow's document once, for its steps' labels: not once per waiting item (F-2)
-    wids = {wid for _, wid, _, _, _ in rows}
+    wids = {row[1] for row in rows}
     irs = dict(
         (await session.execute(select(WorkflowRow.id, WorkflowRow.draft_ir).where(WorkflowRow.id.in_(wids)))).all()
     )
     me = await approvers.member(session, _decider(user)) if rows and status == "pending" else None
     own_ok = (await org_settings.of_org(session, settings, user.org_id)).approve_own_runs if me else True
 
+    locale = await i18n.for_person(session, settings, user.id, user.org_id, request.headers.get("accept-language"))
+
     def refused(x: InterruptTask, project_id: str, started_by: str | None) -> str | None:
         if x.kind == "timer":  # waiting, but not for a person
-            return WAITS_ON_ITS_OWN
+            return i18n.t("deciders.onItsOwn", locale)
         if me is None:
             return None
         role = access.role_in(project_id) or "viewer"
-        if RANK.get(role, -1) < RANK["reviewer"]:
-            return "your role cannot decide"
+        if "inbox.decide" not in (access.permissions_in(project_id) or ()):
+            return i18n.t("deciders.role", locale)
         if not own_ok and (x.requested_by or started_by) == user.id:
-            return "your organisation does not let you approve or answer a run you started"
+            return i18n.t("deciders.ownRun", locale)
         policy = approvers.Approvers.of(x.approvers)
-        return approvers.refusal(policy, x.assignee_role, replace(me, role=role), x.requested_by or started_by)
+        started = x.requested_by or started_by
+        return approvers.refusal(policy, x.assignee_role, replace(me, role=role), started, locale)
 
-    return [_intr(x, wid, name, irs.get(wid), p, refused(x, p.id, by)) for x, wid, name, p, by in rows]
+    in_batch = select(BatchItem.thread_id, BatchRun.id, BatchRun.name, BatchItem.position).join(
+        BatchRun, BatchRun.id == BatchItem.batch_id
+    )
+    of = in_batch.where(BatchItem.thread_id.in_({x.thread_id for x, *_ in rows}))
+    batches = {th: (b, name, n) for th, b, name, n in (await session.execute(of)).all()} if rows else {}
+    return [
+        _intr(
+            x,
+            wid,
+            name,
+            irs.get(wid),
+            p,
+            refused(x, p.id, by),
+            batch=batches.get(x.thread_id),
+            locale=locale,
+            preview=bool(preview),
+        )
+        for x, wid, name, p, by, preview in rows
+    ]
 
 
 async def _not_your_own(
@@ -990,11 +1164,40 @@ async def _not_your_own(
     if not tasks or (await org_settings.of_org(session, settings, user.org_id)).approve_own_runs:
         return
     if any((x.requested_by or t.created_by) == user.id for x in tasks):
-        raise Forbidden("your organisation does not let you approve or answer a run you started: ask another reviewer")
+        raise Forbidden(i18n.said("decide.ownRun"))
 
 
 def _decider(user: CurrentUser) -> approvers.Decider:
     return approvers.Decider(user.id, user.role, user.org_id)
+
+
+async def _decide(
+    session: AsyncSession,
+    settings: Settings,
+    r: Runner,
+    user: CurrentUser,
+    task: InterruptTask,
+    value: Any,
+    locale: str = "en",
+) -> RunHandle:
+    """Answer one waiting item as `user` and go on with its run, or refuse (in `locale`): it no longer waits, it is
+    their own run and four eyes are asked for, or its step names others."""
+    if task.status != "pending":
+        raise Conflict(approvers.over(task.id, task.status))
+    if task.kind == "timer":
+        raise Conflict(i18n.said("decide.timer", why=i18n.said("deciders.onItsOwn")))
+    t = await _thread(session, task.thread_id)
+    await _not_your_own(session, settings, user, t, [task])
+    await approvers.check(session, [task], _decider(user), t.created_by, locale)
+    wf, target_kw = await _thread_target(session, settings, t)
+    return await r.start(
+        wf,
+        thread_id=t.id,
+        resume=ResumeSpec(value, task.id),
+        user_id=user.id,
+        decided_by=user.id,
+        **target_kw,
+    )
 
 
 @router.post("/inbox/{interrupt_id}/decision", tags=["inbox"])
@@ -1012,22 +1215,80 @@ async def decide(
     if task is None:
         raise NotFound(f"inbox item '{interrupt_id}' not found")
     note(request, kind=task.kind, payload_sha256=payload_hash(body.value))
-    if task.status == "withdrawn":
-        raise Conflict(approvers.WITHDRAWN)
-    if task.status != "pending":
-        raise Conflict(f"inbox item '{interrupt_id}' is already {task.status}")
-    if task.kind == "timer":
-        raise Conflict(f"this item is a Wait step: {WAITS_ON_ITS_OWN} (Stop cancels it)")
-    t = await _thread(session, task.thread_id)
-    await _not_your_own(session, settings, user, t, [task])
-    await approvers.check(session, [task], _decider(user), t.created_by)
-    wf, target_kw = await _thread_target(session, settings, t)
-    h = await r.start(
-        wf,
-        thread_id=t.id,
-        resume=ResumeSpec(body.value, interrupt_id),
-        user_id=user.id,
-        decided_by=user.id,
-        **target_kw,
-    )
+    h = await _decide(session, settings, r, user, task, body.value, i18n.reader(request))
     return _respond(r, h, stream)
+
+
+MAX_TOGETHER = 50  # items decided in one request
+
+
+class DecideTogether(BaseModel):
+    interrupt_ids: list[str] = Field(
+        min_length=1, max_length=MAX_TOGETHER, description="the waiting items: all of one approval step"
+    )
+    decision: Literal["approve", "reject"] = Field(description="approve each as asked, without edits, or reject each")
+    message: str = Field("", max_length=2000, description="why they are rejected, told to the agent (tool calls only)")
+
+
+class DecidedItem(BaseModel):
+    id: str
+    ok: bool
+    run_id: str | None = Field(default=None, description="the run that goes on")
+    error: str | None = Field(
+        default=None, description="why this one was not decided; it still waits unless it says otherwise"
+    )
+
+
+class DecidedTogether(BaseModel):
+    decided: int
+    failed: int
+    results: list[DecidedItem] = Field(description="one for each item asked, in the order asked")
+
+
+@router.post("/workflows/{wf_id}/inbox/decisions", tags=["inbox"])
+async def decide_together(
+    wf_id: str,
+    body: DecideTogether,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
+    r: Runner = Depends(runner),
+    user: CurrentUser = Depends(current_user),
+) -> DecidedTogether:
+    """Approve or reject several waiting items of one approval step. Each is checked and decided on its own, exactly
+    as `POST /inbox/{id}/decision` does (who the step names, four eyes, whether it still waits), and has its own
+    `decide` entry in the audit log: one that is refused is reported in its result and holds back none of the others."""
+    ids = list(dict.fromkeys(body.interrupt_ids))
+    q = select(InterruptTask).join(Thread, Thread.id == InterruptTask.thread_id)
+    found = {x.id: x for x in await session.scalars(q.where(InterruptTask.id.in_(ids), Thread.workflow_id == wf_id))}
+    if any(x.kind not in ("approval", "tool_approval") for x in found.values()):
+        raise InvalidInput(i18n.said("decide.together.question"))
+    if len({(x.kind, x.canvas_node_id) for x in found.values()}) > 1:
+        raise InvalidInput(i18n.said("decide.together.steps"))
+    # read now: a refusal below rolls the session back
+    asked = {i: (x.kind, approval_links.decision(x.kind, x.payload, body.decision, body.message or None))
+             for i, x in found.items()}  # fmt: skip
+    results, locale = [], i18n.reader(request)
+    for i in ids:
+        if i not in asked:
+            results.append(DecidedItem(id=i, ok=False, error=i18n.t("decide.together.gone", locale)))
+            continue
+        kind, value = asked[i]
+        await session.rollback()  # a fresh look: someone may have decided it while the others were decided
+        try:
+            task = await session.get(InterruptTask, i, populate_existing=True)
+            if task is None:
+                raise NotFound(i18n.said("decide.together.gone"))
+            h = await _decide(session, settings, r, user, task, value, locale)
+        except DomainError as e:
+            results.append(DecidedItem(id=i, ok=False, error=i18n.tell(e.detail, locale)))
+            continue
+        except Exception:
+            log.exception("inbox.decide_failed", interrupt_id=i)
+            results.append(DecidedItem(id=i, ok=False, error=i18n.t("decide.together.failed", locale)))
+            continue
+        await record_one(request, "decide", f"interrupt_id={i}", params={"interrupt_id": i}, kind=kind,
+                         payload_sha256=payload_hash(value), together=len(ids))  # fmt: skip
+        results.append(DecidedItem(id=i, ok=True, run_id=h.run_id))
+    done = sum(x.ok for x in results)
+    return DecidedTogether(decided=done, failed=len(results) - done, results=results)

@@ -27,6 +27,10 @@ vi.mock("../api/client", () => ({
 }));
 vi.mock("../api/session", () => ({ can: () => true, canOrg: () => true, useCan: () => true, useCanOrg: () => true, ME: { role: "admin" } }));
 
+/** The app's own confirm dialog (ui/dialog.tsx): what the person answers. */
+const confirm = vi.fn(async (_ask: { title: string; danger?: boolean }) => false);
+vi.mock("../ui/dialog", () => ({ confirmDialog: confirm, toast: vi.fn() }));
+
 const { useEditor } = await import("../editor/store");
 const { TestsPanel } = await import("./TestsPanel");
 const { TriggersSection } = await import("./TriggersSection");
@@ -34,15 +38,13 @@ const { Gates } = await import("../evaluation/EvaluationPage");
 const { Production } = await import("../evaluation/Production");
 const { Inspector } = await import("../inspector/Inspector");
 
-const confirm = vi.fn(() => false);
-vi.stubGlobal("confirm", confirm);
 const withQueries = (ui: ReactNode) =>
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{ui}</QueryClientProvider>;
 
 beforeEach(() => {
   deletes.length = 0;
   refuse = false;
-  confirm.mockReset().mockReturnValue(false);
+  confirm.mockReset().mockResolvedValue(false);
   useEditor.setState({ wf: triage(), workflowId: "wf_1", selected: null, notice: null, diagnostics: [] });
 });
 afterEach(cleanup);
@@ -51,8 +53,9 @@ afterEach(cleanup);
 async function confirmsAndShowsFailure(button: () => HTMLElement) {
   await act(async () => { fireEvent.click(button()); });
   expect(confirm).toHaveBeenCalledTimes(1); // it used to delete at once
+  expect(confirm.mock.calls[0][0].danger).toBe(true); // the app's own dialog, the button reading as destructive
   expect(deletes).toEqual([]);
-  confirm.mockReturnValue(true);
+  confirm.mockResolvedValue(true);
   refuse = true;
   await act(async () => { fireEvent.click(button()); });
   expect(deletes).toHaveLength(1);
@@ -84,10 +87,10 @@ describe("destructive actions ask first and show a failure (W-13)", () => {
     await confirmsAndShowsFailure(() => screen.getByRole("button", { name: "Remove" }));
   });
 
-  it("deleting a node says it can be undone", async () => {
+  it("deleting a block says it can be undone", async () => {
     useEditor.setState({ selected: "n_cls", dispatch: useEditor.getInitialState().dispatch });
     render(withQueries(<Inspector />));
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Delete node" })); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Delete block" })); });
     expect(useEditor.getState().wf!.nodes.some((n) => n.id === "n_cls")).toBe(false);
     expect(useEditor.getState().notice).toEqual({ kind: "info", text: "Deleted classify. Undo with Ctrl/⌘+Z." });
   });

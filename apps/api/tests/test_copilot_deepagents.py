@@ -174,3 +174,40 @@ async def test_a_side_question_goes_to_a_read_only_specialist(app, api_client):
         o for o in model.offered if "get_run" in o and "propose_changes" not in o and "task" not in o
     ]
     assert offered_to_investigator, model.offered
+
+
+# ---------------------------------------------- AIQ-12: the hardening the loop had (C1-C3, C7) ----
+LOCAL = {"source": "separate", "model": "llamacpp:qwen3.6-35b"}  # the catalogue does not know it: 32k assumed
+
+
+async def test_a_small_window_gets_the_slim_pack_and_shorter_tool_results(app, api_client):
+    from agentcanvas.copilot.service import Budget
+
+    assert (await api_client.put("/v1/projects/prj_default/copilot-settings", json=LOCAL)).status_code == 200
+    wf = (await new_workflow(api_client, template="ticket_triage"))["id"]
+    get = AIMessage(content="", tool_calls=[{"name": "get_template", "args": {"name": "ticket_triage"}, "id": "c1"}])
+    model = use(app, get, "It is the triage template.")
+    events = await ask(api_client, wf, "show me the template", mode="ask")
+    assert of(events, "text")[-1]["text"] == "It is the triage template."
+    system = str(model.received[0][0].content)
+    assert "# Blocks (index)" in system and "Example, the" not in system  # the slim pack, as the loop sends
+    result = next(m for m in model.received[-1] if m.type == "tool" and m.name == "get_template")
+    assert len(str(result.content)) <= Budget(32_000).result + 200
+
+
+async def test_a_model_call_that_does_not_answer_ends_the_turn(app, api_client, monkeypatch):
+    from test_copilot_weak_models import slow
+
+    from agentcanvas.copilot import service
+
+    monkeypatch.setattr(service, "CALL_TIMEOUT_S", 0.2)
+    monkeypatch.setattr(service, "LOCAL_CALL_TIMEOUT_S", 0.3)
+    wf = (await new_workflow(api_client, template="ticket_triage"))["id"]
+    model = slow(app, 5)
+    events = await ask(api_client, wf, "hi", mode="ask")
+    assert len(model.calls) == 2 and "did not answer within" in of(events, "error")[0]["message"], events
+    assert events[-1]["type"] == "done"
+    assert (await api_client.put("/v1/projects/prj_default/copilot-settings", json=LOCAL)).status_code == 200
+    model = slow(app, 5)
+    events = await ask(api_client, wf, "hi", mode="ask")
+    assert len(model.calls) == 1 and "busy with other requests" in of(events, "error")[0]["message"], events

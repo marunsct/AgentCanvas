@@ -2,7 +2,8 @@
 
 A share link carries an unguessable token (`sh_…`); the token is the only thing a visitor needs, so it is a
 capability like an unlisted document link. Builders switch it off or regenerate it to revoke it; regenerating also
-ends every conversation started on the old link.
+ends every conversation started on the old link. The token is kept as `security/token_hash.py` says: its SHA-256
+finds the link, and it is encrypted with the organisation's data key so builders can copy it again.
 
 Visitors are anonymous. Each browser keeps a random visitor secret; the conversations it starts are recorded with
 the secret's hash, so a visitor continues only their own conversations, and only through the link they used.
@@ -14,14 +15,14 @@ import hashlib
 import hmac
 import json
 import re
-import secrets
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas import i18n
 from agentcanvas.db import rls
 from agentcanvas.db.models import Deployment, DeploymentShare, ShareThread, WorkflowVersion
 from agentcanvas.db.repositories import ScopeRepo
@@ -29,7 +30,14 @@ from agentcanvas.errors import InvalidInput, NotFound
 from agentcanvas.ir.contract import contract
 from agentcanvas.ir.files import accepts, is_file_schema
 from agentcanvas.ir.models import Workflow
+from agentcanvas.log import get_logger
+from agentcanvas.security import token_hash
 from agentcanvas.services import offboarding
+
+if TYPE_CHECKING:
+    from agentcanvas.security.kms import Keyring
+
+log = get_logger(__name__)
 
 TOKEN_PREFIX = "sh_"
 TEXT_FIELDS = ("message", "question", "query", "input", "text", "request", "prompt", "ticket")
@@ -45,7 +53,30 @@ MAX_AI_NOTICE = 200
 
 
 def new_token() -> str:
-    return TOKEN_PREFIX + secrets.token_urlsafe(24)
+    return token_hash.new_token(TOKEN_PREFIX, 24)
+
+
+async def find(session: AsyncSession, token: str) -> DeploymentShare | None:
+    """The share a link's token opens (by the token's SHA-256), or None."""
+    if not token:
+        return None
+    share = await session.scalar(
+        select(DeploymentShare).where(DeploymentShare.token_hash == token_hash.hash_token(token))
+    )
+    return share if share is not None and token_hash.matches(share.token_hash, token) else None
+
+
+async def migrate_tokens(session: AsyncSession, keyring: Keyring) -> int:
+    """Every link still kept in clear (from before SEC-10) moves to its hashed and encrypted form; returns how many.
+    `python -m agentcanvas.security.kms rewrap` runs it; a builder opening a link's settings does it for that one."""
+    moved = 0
+    for share in (
+        await session.scalars(select(DeploymentShare).where(DeploymentShare.legacy_token.is_not(None)))
+    ).all():
+        await ShareService(session, keyring).reveal(share, commit=False)
+        moved += 1
+    await session.commit()
+    return moved
 
 
 def visitor_hash(visitor: str) -> str:
@@ -70,17 +101,18 @@ def clean_origin(value: str) -> str:
     return origin
 
 
-def default_ai_notice(dep: Deployment | None) -> str:
+def default_ai_notice(dep: Deployment | None, locale: str = "en") -> str:
     """The notice wording when nobody reworded it: the internal one when the deployment's AI-system record says its
-    end users are only the organisation's own staff, else the public one."""
+    end users are only the organisation's own staff, else the public one (in `locale`, HELP-12)."""
     if dep is not None and (dep.system_record or {}).get("end_user_facing") is False:
-        return INTERNAL_AI_NOTICE
-    return DEFAULT_AI_NOTICE
+        return i18n.t("share.aiNoticeInternal", locale)
+    return i18n.t("share.aiNotice", locale)
 
 
-def ai_notice(share: DeploymentShare | None, dep: Deployment | None = None) -> str:
-    """What the link's chat page says to tell visitors they are chatting with an AI."""
-    return (share.ai_notice if share is not None else "") or default_ai_notice(dep)
+def ai_notice(share: DeploymentShare | None, dep: Deployment | None = None, locale: str = "en") -> str:
+    """What the link's chat page says to tell visitors they are chatting with an AI: the builder's own wording, else
+    the default in the page's language."""
+    return (share.ai_notice if share is not None else "") or default_ai_notice(dep, locale)
 
 
 def frame_ancestors(share: DeploymentShare | None) -> str:
@@ -105,6 +137,9 @@ class ShareSettingsIn(BaseModel):
         None, max_length=MAX_AI_NOTICE,
         description="tells visitors they are chatting with an AI (always shown; may be reworded, not removed)",
     )  # fmt: skip
+    voice: bool | None = Field(
+        None, description="the chat page offers a microphone button and reading answers aloud, where the browser can"
+    )
 
     @field_validator("ai_notice")
     @classmethod
@@ -241,8 +276,47 @@ def question_of(interrupt: dict[str, Any]) -> str:
 
 
 class ShareService:
-    def __init__(self, session: AsyncSession):
-        self.s = session
+    """`keyring`: needed to make a link and to show it again (its token is encrypted with the organisation's key)."""
+
+    def __init__(self, session: AsyncSession, keyring: Keyring | None = None):
+        self.s, self.keys = session, keyring
+
+    async def _cipher(self, dep_id: str) -> Any:
+        if self.keys is None:
+            raise RuntimeError("making or showing a share link needs the keyring")
+        org_id = await ScopeRepo(self.s).org_of("deployment", dep_id)
+        return await self.keys.cipher(self.s, org_id or "")
+
+    async def _mint(self, share: DeploymentShare) -> None:
+        """A new token for the link: only its hash and its encrypted form are kept."""
+        token = new_token()
+        share.token_hash = token_hash.hash_token(token)
+        share.token_enc = (await self._cipher(share.deployment_id)).encrypt(token.encode())
+        share.legacy_token = None
+
+    async def reveal(self, share: DeploymentShare | None, commit: bool = True) -> str | None:
+        """The link's token, for the builders who hand it out (None: no link). A token kept in clear from before
+        SEC-10 is moved to its hashed and encrypted form on the way."""
+        if share is None:
+            return None
+        if share.token_enc is not None:
+            from cryptography.fernet import InvalidToken
+
+            try:
+                return (await self._cipher(share.deployment_id)).decrypt(share.token_enc).decode()
+            except InvalidToken:  # encrypted with another key: the link still works, but cannot be shown again
+                log.warning("share.token_undecryptable", deployment_id=share.deployment_id)
+                return None
+        if share.legacy_token:
+            token = share.legacy_token
+            share.token_hash = share.token_hash or token_hash.hash_token(token)
+            share.token_enc = (await self._cipher(share.deployment_id)).encrypt(token.encode())
+            share.legacy_token = None
+            if commit:
+                await self.s.commit()
+                await self.s.refresh(share)
+            return token
+        return None
 
     async def get(self, dep_id: str) -> DeploymentShare | None:
         return await self.s.get(DeploymentShare, dep_id)
@@ -252,8 +326,8 @@ class ShareService:
         try to create them: the loser of the race reads the winner's row."""
         share = await self.get(dep_id)
         if share is None:
-            share = DeploymentShare(deployment_id=dep_id, token=new_token(), enabled=False, title="", greeting="",
-                                    suggestions=[])  # fmt: skip
+            share = DeploymentShare(deployment_id=dep_id, enabled=False, title="", greeting="", suggestions=[])
+            await self._mint(share)
             try:
                 async with self.s.begin_nested():
                     self.s.add(share)
@@ -268,6 +342,8 @@ class ShareService:
     ) -> DeploymentShare:
         """`default_notice`: the deployment's default wording; saving it keeps the notice following the default."""
         share = await self.ensure(dep_id)
+        if share.token_hash is None:  # unpublished since: a new link
+            await self._mint(share)
         if body.enabled is not None:
             share.enabled = body.enabled
         if body.title is not None:
@@ -282,6 +358,8 @@ class ShareService:
             share.frame_origins = body.frame_origins
         if body.ai_notice is not None:
             share.ai_notice = "" if body.ai_notice == default_notice else body.ai_notice
+        if body.voice is not None:
+            share.voice = body.voice
         share.updated_by = user_id
         await self.s.commit()
         await self.s.refresh(share)
@@ -290,7 +368,8 @@ class ShareService:
     async def regenerate(self, dep_id: str, user_id: str) -> DeploymentShare:
         """A new link; the old one and every conversation started on it stop working at once."""
         share = await self.ensure(dep_id)
-        share.token, share.updated_by = new_token(), user_id
+        await self._mint(share)
+        share.updated_by = user_id
         await self.s.execute(delete(ShareThread).where(ShareThread.deployment_id == dep_id))
         await self.s.commit()
         await self.s.refresh(share)
@@ -299,15 +378,9 @@ class ShareService:
     async def open(self, token: str) -> tuple[DeploymentShare, Deployment, Workflow]:
         """The share, its deployment and pinned workflow for a link; 404 when the link is unknown, switched off or
         its deployment unpublished (all look the same to a visitor)."""
-        share = await self.s.scalar(select(DeploymentShare).where(DeploymentShare.token == token)) if token else None
+        share = await find(self.s, token)
         dep = await self.s.get(Deployment, share.deployment_id) if share is not None else None
-        if (
-            share is None
-            or dep is None
-            or not share.enabled
-            or not dep.active
-            or not hmac.compare_digest(share.token, token)
-        ):
+        if share is None or dep is None or not share.enabled or not dep.active:
             raise NotFound("this link does not work any more; ask its owner for a new one")
         org_id = await ScopeRepo(self.s).org_of("deployment", dep.id)
         if await offboarding.closed(self.s, org_id or ""):

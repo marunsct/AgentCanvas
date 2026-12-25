@@ -26,6 +26,11 @@
     "mw.model_call_limit": "emulated",
     "core.decide": "emulated",
     "core.wait": "unsupported",
+    "action.http": "emulated",
+    "action.email": "emulated",
+    "action.message": "emulated",
+    "action.read_rows": "emulated",
+    "action.add_row": "emulated",
     "*": "unsupported"
   },
   "notes": {
@@ -37,9 +42,16 @@
     "core.agent": "a CrewAI Agent (role, goal from the instructions, tools, structured output); asking before a tool call is not available yet",
     "core.approval": "the flow stops with CrewAI's HumanFeedbackPending and continues from the saved fields when a person answers",
     "core.human_input": "the flow stops with CrewAI's HumanFeedbackPending and asks again when an answer does not fit",
-    "core.script": "your workspace function is called from the flow",
-    "knowledge.search": "the flow searches the knowledge base; exports search its file with the built-in embedder",
+    "core.script": "your workspace function is called from the flow; JavaScript code steps do not carry over (LangGraph and Mastra take them)",
+    "knowledge.search": "the flow searches the knowledge base; exports search its file with the built-in embedder; its metadata filter and the reranker apply on LangGraph only",
     "mw.model_call_limit": "becomes the agent's max_iter (model calls in one run of the agent); a per-conversation limit is not kept",
-    "core.decide": "a CrewAI @router method: the block's LLM is asked once to pick a path and say how sure it is, the decision {choice, confidence, reason} is saved in the state and the method returns the chosen path (the default one when there is none or it is below the minimum confidence)"
+    "core.decide": "a CrewAI @router method: the block's LLM is asked once to pick a path and say how sure it is, the decision {choice, confidence, reason} is saved in the state and the method returns the chosen path (the default one when there is none or it is below the minimum confidence)",
+    "connector.app": "business app blocks run on LangGraph flows: run this workflow on LangGraph (Framework in the workflow settings); an Agent block designed for this framework there can still use the app's actions",
+    "connector.action": "business app steps run on LangGraph flows: run this workflow on LangGraph (Framework in the workflow settings)",
+    "action.http": "the step runs on the AgentCanvas server with the same code as on LangGraph (preview in tests, at most once, limits, stop button, audit); an export ships that code and takes its connections from its environment",
+    "action.email": "the step runs on the AgentCanvas server with the same code as on LangGraph (preview in tests, at most once, limits, stop button, audit); an export ships that code and takes its connections from its environment",
+    "action.message": "the step runs on the AgentCanvas server with the same code as on LangGraph (preview in tests, at most once, limits, stop button, audit); an export ships that code and takes its connections from its environment",
+    "action.read_rows": "the step runs on the AgentCanvas server with the same code as on LangGraph; an export has no project table: it reads the CSV file its Add row steps write, or one you put there (AGENTCANVAS_TABLES_DIR)",
+    "action.add_row": "the step runs on the AgentCanvas server with the same code as on LangGraph (preview in tests, at most once, limits, stop button, audit); an export has no project table: it adds the row to a CSV file on its own disk (AGENTCANVAS_TABLES_DIR)"
   }
 }

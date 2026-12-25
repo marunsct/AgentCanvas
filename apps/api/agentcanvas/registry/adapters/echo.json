@@ -17,11 +17,21 @@
     "core.llm": "emulated",
     "model.chat": "emulated",
     "core.wait": "unsupported",
+    "action.http": "unsupported",
+    "action.email": "unsupported",
+    "action.message": "unsupported",
+    "action.read_rows": "unsupported",
+    "action.add_row": "unsupported",
     "*": "unsupported"
   },
   "notes": {
     "core.wait": "a Wait step needs saved checkpoints that a scheduler can wake days later: run this workflow on LangGraph (Framework in the workflow settings)",
     "core.llm": "answers with the scripted reply for its AI model, or repeats its prompt",
-    "model.chat": "only names the scripted replies; no model is called"
+    "model.chat": "only names the scripted replies; no model is called",
+    "action.http": "the demo engine sends nothing: pick another framework (Framework in the workflow settings)",
+    "action.email": "the demo engine sends nothing: pick another framework (Framework in the workflow settings)",
+    "action.message": "the demo engine sends nothing: pick another framework (Framework in the workflow settings)",
+    "action.read_rows": "the demo engine keeps no tables: pick another framework (Framework in the workflow settings)",
+    "action.add_row": "the demo engine sends nothing: pick another framework (Framework in the workflow settings)"
   }
 }

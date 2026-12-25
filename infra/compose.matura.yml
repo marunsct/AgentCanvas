@@ -23,6 +23,9 @@ services:
       AGENTCANVAS_ENV: dev
     depends_on:
       postgres: { condition: service_healthy }
+      predump: { condition: service_completed_successfully }   # compose.local.yml: a dump before migrating
+    # backup.sh and restore.sh copy the workspaces through this service (it exists, so they pick it over the API)
+    volumes: ["workspaces:/data/workspaces"]
     restart: "no"
 
   sandbox:

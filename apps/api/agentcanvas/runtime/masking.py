@@ -49,12 +49,26 @@ def redacting(keys: Iterable[str]) -> Iterator[None]:
             pass
 
 
-# returns the secret values to hide; the API sets it once projects and their secrets are loaded
+class Prepared(tuple[str, ...]):
+    """Secret values ready to mask with: each once, MIN_LENGTH or longer, longest first (a provider that keeps them
+    so spares every masking call sorting all of them again)."""
+
+    @classmethod
+    def of(cls, values: Iterable[str]) -> Prepared:
+        return cls(sorted({v for v in values if isinstance(v, str) and len(v) >= MIN_LENGTH}, key=len, reverse=True))
+
+
+# returns the secret values to hide; the API sets it once projects and their secrets are loaded (`Prepared` ones)
 provider: Callable[[], Iterable[str]] = lambda: ()  # noqa: E731
 
 
-def _values() -> list[str]:
-    return sorted({v for v in provider() if isinstance(v, str) and len(v) >= MIN_LENGTH}, key=len, reverse=True)
+def secret_values() -> Sequence[str]:
+    """The values `provider` gives, ready to mask with."""
+    found = provider()
+    return found if isinstance(found, Prepared) else Prepared.of(found)
+
+
+_values = secret_values
 
 
 def mask_text(text: str, values: Sequence[str] | None = None, mark: str = MASK) -> str:
@@ -138,24 +152,30 @@ class MaskingExporter(SpanExporter):
         self.inner = inner
 
     def export(self, spans: Sequence[Any]) -> Any:
+        from agentcanvas.log import redact_path
+
         values = _values()
-        return self.inner.export([self._mask(s, values) for s in spans] if values else spans)
+        # a webhook's secret address carries its token in the request's URL attributes (http.target, url.path)
+        hooks = any(redact_path(str(v)) != str(v) for s in spans for v in (s.attributes or {}).values())
+        return self.inner.export([self._mask(s, values) for s in spans] if values or hooks else spans)
 
     @staticmethod
-    def _attrs(attrs: Any, values: list[str]) -> dict[str, Any] | None:
+    def _attrs(attrs: Any, values: Sequence[str]) -> dict[str, Any] | None:
         if attrs is None:
             return None
 
+        from agentcanvas.log import redact_path
+
         def one(v: Any) -> Any:
             if isinstance(v, str):
-                return mask_text(v, values)
+                return redact_path(mask_text(v, values))
             if isinstance(v, tuple | list):
-                return tuple(mask_text(x, values) if isinstance(x, str) else x for x in v)
+                return tuple(redact_path(mask_text(x, values)) if isinstance(x, str) else x for x in v)
             return v
 
         return {k: one(v) for k, v in attrs.items()}
 
-    def _mask(self, span: Any, values: list[str]) -> Any:
+    def _mask(self, span: Any, values: Sequence[str]) -> Any:
         from opentelemetry.sdk.trace import Event, ReadableSpan
         from opentelemetry.trace import Status
 

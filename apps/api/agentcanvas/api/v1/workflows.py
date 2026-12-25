@@ -14,16 +14,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas import agentspec, importers
 from agentcanvas.adapters import framework_adapter
+from agentcanvas.api import paging
 from agentcanvas.api.deps import CurrentUser, current_user, get_session, get_settings_dep, if_match
 from agentcanvas.api.v1.workspace import _off_loop
+from agentcanvas.connectors import own
 from agentcanvas.db.models import CostAlert, Run, SpendArchive, Thread, WorkflowRow
 from agentcanvas.db.retry import retrying
-from agentcanvas.errors import InvalidInput
+from agentcanvas.errors import DomainError, InvalidInput
 from agentcanvas.ids import new_id
 from agentcanvas.ir.commands import Command
 from agentcanvas.registry.adapters import portability
 from agentcanvas.runtime.runner import periods
-from agentcanvas.services import template_kit
+from agentcanvas.services import legal_holds, template_kit
+from agentcanvas.services.triggers import TriggerIn, TriggerService
 from agentcanvas.services.workflows import WorkflowService, WorkflowView, list_templates
 from agentcanvas.settings import Settings
 from agentcanvas.validation import Diagnostic
@@ -117,37 +120,78 @@ async def create_workflow(
     """An empty workflow, or one from a template with what the template brings beside it (`kit`)."""
     doc = list_templates(svc.settings).get(body.template) if body.template else None
     kit = template_kit.kit_of(doc)
+    view, added = await create_with_kit(request, svc, project_id, body.name, body.template, user.id)
+    response.headers["Location"] = f"/v1/workflows/{view.row.id}"
+    out = _out(view, response)
+    return out.model_copy(update={"kit": added}) if kit != template_kit.Kit() else out
+
+
+async def create_with_kit(
+    request: Request,
+    svc: WorkflowService,
+    project_id: str,
+    name: str,
+    template: str | None,
+    user_id: str | None,
+    doc: dict[str, Any] | None = None,
+    *,
+    wf_id: str | None = None,
+    keep_models: bool = False,
+) -> tuple[WorkflowView, template_kit.KitOut]:
+    """A workflow from a template (or `doc`, a template's document already changed, or a pack's) and its kit: all
+    of it or, when any part fails, none of it. `wf_id`: the id `doc` was made for (a pack names its folder);
+    `keep_models`: see WorkflowService.create."""
+    if doc is None and template:
+        doc = list_templates(svc.settings).get(template)
+    kit = template_kit.kit_of(doc)
     template_kit.check(kit)
-    wf_id = new_id("wf")
+    wf_id = wf_id or new_id("wf")
     added = template_kit.KitOut()
     if kit.files:  # before the workflow, so its custom blocks are known when it is checked
         await svc.projects.require(project_id)
         ws = request.app.state.projects.workspace(project_id)
-        added = await _off_loop(ws, lambda: template_kit.write_files(ws, kit, wf_id, str(body.template)))
+        added = await _off_loop(ws, lambda: template_kit.write_files(ws, kit, wf_id, str(template or name)))
     try:
-        view = await svc.create(project_id, body.name, body.template, user.id, wf_id=wf_id)
-        if kit.dataset or kit.evaluators or kit.tests or kit.triggers:
-            added = await template_kit.add_records(svc.repo.s, kit, wf_id, user.id, added)
+        view = await svc.create(project_id, name, template, user_id, wf_id=wf_id, doc=doc, keep_models=keep_models)
+        if kit.dataset or kit.evaluators or kit.tests or kit.triggers or kit.prompts:
+            added = await template_kit.add_records(svc.repo.s, kit, wf_id, user_id, added)
     except Exception:  # the kit's services commit as they go: undo all of it, never a workflow with half a kit
-        await svc.repo.s.rollback()
-        if await svc.repo.s.get(WorkflowRow, wf_id) is not None:
-            await svc.delete(wf_id)  # its dataset, evaluators, tests and schedule go with it
-        if written := added.files_written:
-            here = request.app.state.projects.workspace(project_id)
-            await _off_loop(here, lambda: [here.delete(rel) for rel in written])
+        await undo_create(request, svc, project_id, wf_id, added.files_written, added.prompts)
         raise
-    response.headers["Location"] = f"/v1/workflows/{view.row.id}"
-    out = _out(view, response)
-    return out.model_copy(update={"kit": added}) if kit != template_kit.Kit() else out
+    return view, added
+
+
+async def undo_create(
+    request: Request,
+    svc: WorkflowService,
+    project_id: str,
+    wf_id: str,
+    files_written: list[str],
+    prompts_made: list[str] | None = None,
+) -> None:
+    """Take back a workflow made by `create_with_kit` and what came with it (its dataset, evaluators, tests,
+    triggers and alert rules go with the workflow; the files it wrote and the saved prompts it made are deleted)."""
+    from agentcanvas.services.prompts import PromptService
+
+    await svc.repo.s.rollback()
+    if await svc.repo.s.get(WorkflowRow, wf_id) is not None:
+        await svc.delete(wf_id)
+    for name in prompts_made or []:
+        await PromptService(svc.repo.s).delete(project_id, name)
+    if files_written:
+        here = request.app.state.projects.workspace(project_id)
+        await _off_loop(here, lambda: [here.delete(rel) for rel in files_written])
 
 
 @router.get("/projects/{project_id}/workflows", response_model=WorkflowPage)
 async def list_workflows(
     project_id: str,
     limit: int = Query(50, ge=1, le=200),
-    cursor: str | None = None,
+    cursor: str | None = paging.cursor_query(),
     svc: WorkflowService = Depends(service),
 ) -> WorkflowPage:
+    known = (WorkflowRow.id == cursor, WorkflowRow.project_id == project_id)
+    await paging.check_cursor(svc.repo.s, cursor, *known)
     rows = await svc.list(project_id, limit + 1, cursor)
     items = [WorkflowSummary(id=r.id, name=r.name, version=r.version, updated_at=r.updated_at) for r in rows[:limit]]
     return WorkflowPage(items=items, next_cursor=items[-1].id if len(rows) > limit else None)
@@ -219,9 +263,14 @@ async def duplicate_workflow(
 
 
 @router.delete("/workflows/{wf_id}", status_code=204)
-async def delete_workflow(wf_id: str, request: Request, svc: WorkflowService = Depends(service)) -> Response:
-    """Delete a workflow with its versions, deployments and conversations, the conversations' saved state too."""
-    await svc.repo.require(wf_id)
+async def delete_workflow(
+    wf_id: str, request: Request, svc: WorkflowService = Depends(service), user: CurrentUser = Depends(current_user)
+) -> Response:
+    """Delete a workflow with its versions, deployments and conversations, the conversations' saved state too; not
+    one a legal hold keeps (409)."""
+    row = await svc.repo.require(wf_id)
+    held = await legal_holds.held(svc.repo.s, user.org_id)
+    held.refuse_workflow("this workflow cannot be deleted", wf_id, row.project_id)
     await request.app.state.runner.forget_conversations(svc.repo.s, Thread.workflow_id == wf_id)
     await retrying(svc.repo.s, lambda: svc.delete(wf_id), what="workflow delete")  # runs ending write under it
     return Response(status_code=204)
@@ -236,10 +285,11 @@ async def validate_workflow(wf_id: str, svc: WorkflowService = Depends(service))
 async def get_code(wf_id: str, framework: str | None = None, svc: WorkflowService = Depends(service)) -> str:
     """The workflow's generated code; `?framework=` previews it converted to another installed framework (S25)."""
     view = await svc.get(wf_id)
-    wf = view.workflow
+    wf = await svc.for_export(view.workflow, view.row.project_id)  # the project's model, where a block follows it
     if framework and framework != wf.framework:
         wf = wf.model_copy(update={"framework": framework})
-    return framework_adapter(wf.framework).generate(wf, svc.registry(view.row.project_id))
+    project_id = view.row.project_id  # code generation reads the workspace and runs ruff: off the event loop
+    return await asyncio.to_thread(lambda: framework_adapter(wf.framework).generate(wf, svc.registry(project_id)))
 
 
 class PortabilityOut(BaseModel):
@@ -347,9 +397,11 @@ class AgentSpecImported(WorkflowOut):
 
 @router.get("/workflows/{wf_id}/agent-spec", response_model=AgentSpecExport)
 async def export_agent_spec(wf_id: str, svc: WorkflowService = Depends(service)) -> AgentSpecExport:
-    """The workflow as an Open Agent Spec flow, with what Agent Spec cannot express."""
+    """The workflow as an Open Agent Spec flow, with what Agent Spec cannot express. A model block that follows the
+    project's model exports with that model, as the other exports do."""
     view = await svc.get(wf_id)
-    spec, report = agentspec.export_flow(view.workflow, view.row.layout)
+    wf = await svc.for_export(view.workflow, view.row.project_id)
+    spec, report = agentspec.export_flow(wf, view.row.layout)
     return AgentSpecExport(spec=spec, report=report)
 
 
@@ -402,10 +454,12 @@ async def import_file(
     request: Request,
     response: Response,
     svc: WorkflowService = Depends(service),
+    session: AsyncSession = Depends(get_session),
     user: CurrentUser = Depends(current_user),
 ) -> Imported:
     """A new workflow from another builder's file (Langflow, Flowise, n8n or Open Agent Spec) or OpenAI Agents SDK
-    code, with what changed."""
+    code, with what changed. The schedules, webhooks and app triggers of an n8n or Flowise file are made with it,
+    switched off."""
     wf_id = new_id("wf")
     try:  # off the event loop: a large or strange file must not stop the server answering others
         kind, ir, report, layout = await asyncio.to_thread(
@@ -421,8 +475,12 @@ async def import_file(
             kit = template_kit.kit_of(ir)
         except ValidationError as exc:
             raise InvalidInput(f"the imported code's workspace files are not valid: {exc}") from exc
+    triggers: list[dict[str, Any]] = []
     if isinstance(ir.get("metadata"), dict):
         ir["metadata"].pop(template_kit.KIT, None)
+        found = ir["metadata"].pop(importers.TRIGGERS, None)
+        if kind in ("n8n", "flowise"):  # the importers that make triggers, written by them; never a file's own list
+            triggers = found or []
     written: list[str] = []
     if kit.files:  # code the workflow calls (an Agents SDK file's function tools): into the workspace first
         await svc.projects.require(project_id)
@@ -438,8 +496,16 @@ async def import_file(
             here = request.app.state.projects.workspace(project_id)
             await _off_loop(here, lambda: [here.delete(rel) for rel in written])
         raise
-    response.headers["Location"] = f"/v1/workflows/{view.row.id}"
-    return Imported(**_out(view, response).model_dump(), format=kind, report=report)
+    out = _out(view, response).model_dump()
+    maker = TriggerService(session, request.app.state.keyring)
+    for t in triggers:  # switched off: the Go-live list, or the person, turns them on. A secret made is shown to nobody
+        try:
+            await maker.create(out["id"], TriggerIn(kind=t["kind"], config=t["config"]), enabled=False)
+        except (DomainError, ValidationError) as exc:
+            why = str(exc) if isinstance(exc, DomainError) else "its settings are not valid"
+            report = [*report, f"The trigger '{t['name']}' could not be made: {why}. Add it under Publish > Triggers."]
+    response.headers["Location"] = f"/v1/workflows/{out['id']}"
+    return Imported(**out, format=kind, report=report)
 
 
 # ------------------------------------------------------------------ refactorings (M2-T13) ----
@@ -480,4 +546,5 @@ async def refactor_inline(wf_id: str, body: InlineRequest, svc: WorkflowService 
 async def get_blast_radius(wf_id: str, svc: WorkflowService = Depends(service)) -> BlastRadius:
     """What each step can do to the outside world and whether a human gates it (FR-X-02)."""
     view = await svc.get(wf_id)
-    return blast_radius(view.workflow, svc.registry(view.row.project_id))
+    with own.using(await svc.own_connectors(view.workflow, view.row.project_id)):
+        return blast_radius(view.workflow, svc.registry(view.row.project_id))

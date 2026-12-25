@@ -10,10 +10,15 @@ import { categoryRank, firstSentence } from "../help/glossary";
 import { paletteTypes } from "../editor/simple";
 import { useUi } from "../editor/ui";
 import { onActivate } from "./keys";
+import { useBusinessConnectors } from "../settings/businessConnectors";
+import { RegistryBrowser } from "./RegistryBrowser";
 
 /** The gallery marks connectors whose program the sandbox's browser image comes with (the hosted edition allows
  *  only those). Not in the generated types yet. */
 const runsInSandbox = (c: McpConnector): boolean => Boolean((c as McpConnector & { sandboxable?: boolean }).sandboxable);
+
+/** The palette section of the organisation library's custom blocks (`workspace/catalog.py` LIBRARY_CATEGORY). */
+export const LIBRARY_CATEGORY = "Organisation library";
 
 interface WorkspaceItem {
   key: string;
@@ -29,6 +34,7 @@ export function Palette() {
   const catalog = useWorkspaceCatalog(useEditor((s) => s.workflowId));
   const connectors = useMcpConnectors();
   const [q, setQ] = useState("");
+  const [browsing, setBrowsing] = useState(false);
   const simple = useUi((st) => st.simple);
   for (const m of data ?? []) manifestCache.set(m.type, m);
   const dm = useSetup().data?.default_model;
@@ -39,25 +45,36 @@ export function Palette() {
     const hit = (m: NodeManifest) =>
       !needle || `${m.label} ${m.type} ${m.description ?? ""} ${m.category}`.toLowerCase().includes(needle);
     const out = new Map<string, NodeManifest[]>();
-    for (const m of paletteTypes(data ?? [], simple)) if (hit(m)) out.set(m.category, [...(out.get(m.category) ?? []), m]);
+    for (const m of paletteTypes(data ?? [], simple)) {
+      if (hit(m) && m.category !== LIBRARY_CATEGORY) out.set(m.category, [...(out.get(m.category) ?? []), m]);
+    }
     return [...out.entries()].sort(([a], [b]) => categoryRank(a) - categoryRank(b) || a.localeCompare(b));
   }, [data, q, simple]);
 
-  // workspace tools and scripts are presets of the generic tool / script types (M5-T5)
-  const workspaceItems = useMemo(() => {
+  // workspace tools and scripts are presets of the generic tool / script types (M5-T5); the organisation library's
+  // (DEV-9b: the version the project pins, under org/) get their own section, with its custom blocks
+  const [workspaceItems, libraryItems] = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    const items: WorkspaceItem[] = [
+    const items: (WorkspaceItem & { library: boolean })[] = [
       ...(catalog.data?.tools ?? []).map((t) => ({
-        key: `tool:${t.import_path}`, type: "tool.python", label: t.name, hint: t.workflow ? "this workflow's tool" : "shared workspace tool",
+        key: `tool:${t.import_path}`, type: "tool.python", label: t.name, library: Boolean(t.library),
+        hint: t.library ? "organisation library tool" : t.workflow ? "this workflow's tool" : "shared workspace tool",
         preset: { name: t.name, config: { import_path: t.import_path } },
       })),
       ...(catalog.data?.scripts ?? []).map((sc) => ({
-        key: `script:${sc.import_path}`, type: "core.script", label: sc.name, hint: sc.workflow ? "this workflow's script" : "shared workspace script",
-        preset: { name: sc.name, config: { import_path: sc.import_path } },
+        key: `script:${sc.import_path}`, type: "core.script", label: sc.name, library: Boolean(sc.library),
+        hint: sc.library ? "organisation library script" : sc.workflow ? "this workflow's script" : "shared workspace script",
+        preset: { name: sc.name, config: { import_path: sc.import_path, ...(sc.language === "javascript" ? { language: "javascript" } : {}) } },
       })),
     ];
-    return items.filter((i) => !needle || `${i.label} ${i.hint}`.toLowerCase().includes(needle));
+    const shown = items.filter((i) => !needle || `${i.label} ${i.hint}`.toLowerCase().includes(needle));
+    return [shown.filter((i) => !i.library), shown.filter((i) => i.library)];
   }, [catalog.data, q]);
+  const libraryBlocks = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    return (data ?? []).filter((m) => m.category === LIBRARY_CATEGORY
+      && (!needle || `${m.label} ${m.type} ${m.description ?? ""} ${LIBRARY_CATEGORY}`.toLowerCase().includes(needle)));
+  }, [data, q]);
 
   // the connector gallery: each one is an App connector (MCP) block, filled in (S15)
   const connectorItems = useMemo(() => {
@@ -68,17 +85,26 @@ export function Palette() {
   }, [connectors.data, q]);
   const connectorPreset = (c: McpConnector): Preset => ({ name: c.id.replace(/[^a-z0-9_]/gi, "_"), config: c.config });
 
+  // business apps the organisation switched on: each one a Business app block with the app chosen (COMP-3)
+  const business = useBusinessConnectors();
+  const appItems = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    return (business.data?.connectors ?? []).filter((c) => c.org.enabled).filter(
+      (c) => !needle || `${c.title} ${c.category} ${c.description} business app`.toLowerCase().includes(needle),
+    );
+  }, [business.data, q]);
+
   return (
-    <aside className="palette" aria-label="Node palette">
+    <aside className="palette" aria-label="Block palette">
       <input className="search" placeholder="Search blocks…" value={q} onChange={(e) => setQ(e.target.value)}
-        aria-label="Search widgets" />
+        aria-label="Search blocks" />
       {!q && (
         <p className="start-tip">
           Drag a block onto the canvas. <b>Steps</b> (solid border) run in order; <b>add-ons</b> (dashed) such as an AI model
           plug into a step. Hover a block to learn what it does.
         </p>
       )}
-      <QueryStatus q={nodeTypes} what="widgets" />
+      <QueryStatus q={nodeTypes} what="blocks" />
       {simple && !q && <p className="muted small" data-testid="simple-note">Simple mode shows the blocks most workflows need. Switch to <b>Full</b> at the top for every block.</p>}
       {!simple && workspaceItems.length > 0 && (
         <section>
@@ -98,6 +124,64 @@ export function Palette() {
               <small id={`palette-blurb-ws-${i.key}`}>{i.hint}</small>
             </div>
           ))}
+        </section>
+      )}
+      {(libraryItems.length > 0 || libraryBlocks.length > 0) && (
+        <section data-testid="palette-library">
+          <h4 title="Blocks, tools and scripts your organisation shares: the version this project pins (Workspace › Organisation library)">
+            {LIBRARY_CATEGORY}</h4>
+          {libraryBlocks.map((m) => (
+            <div
+              key={m.type} className={`palette-item kind-${m.kind}`} draggable
+              title={`${m.description ?? ""}\n(${m.type})`} data-testid={`palette-${m.type}`}
+              style={{ borderLeftColor: m.color ?? "#64748b" }}
+              onDragStart={(e) => { e.dataTransfer.setData(DND_MIME, m.type); e.dataTransfer.effectAllowed = "move"; }}
+              onDoubleClick={() => addElement(m.type)}
+            >
+              <b role="button" tabIndex={0} aria-describedby={`palette-blurb-${m.type}`} onKeyDown={onActivate(() => addElement(m.type))}>{m.label}</b>
+              <small className="blurb" id={`palette-blurb-${m.type}`}>{firstSentence(m.description) || m.type} · organisation library block</small>
+            </div>
+          ))}
+          {libraryItems.map((i) => (
+            <div
+              key={i.key} className="palette-item kind-workspace" draggable
+              title={i.preset.config?.import_path as string} data-testid={`palette-lib-${i.label}`}
+              onDragStart={(e) => {
+                e.dataTransfer.setData(DND_MIME, `${i.type}\n${JSON.stringify(i.preset)}`);
+                e.dataTransfer.effectAllowed = "move";
+              }}
+              onDoubleClick={() => addElement(i.type, undefined, i.preset)}
+            >
+              <b role="button" tabIndex={0} aria-describedby={`palette-blurb-lib-${i.key}`}
+                onKeyDown={onActivate(() => addElement(i.type, undefined, i.preset))}>{i.label}</b>
+              <small id={`palette-blurb-lib-${i.key}`}>{i.hint}</small>
+            </div>
+          ))}
+        </section>
+      )}
+      {appItems.length > 0 && (
+        <section data-testid="palette-business-apps">
+          <h4>Business apps</h4>
+          {appItems.map((c) => {
+            const preset: Preset = { name: c.id, config: { connector: c.id } };
+            return (
+              <div
+                key={c.id} className="palette-item kind-resource" draggable title={c.description} data-testid={`palette-app-${c.id}`}
+                onDragStart={(e) => {
+                  e.dataTransfer.setData(DND_MIME, `connector.app\n${JSON.stringify(preset)}`);
+                  e.dataTransfer.effectAllowed = "move";
+                }}
+                onDoubleClick={() => addElement("connector.app", undefined, preset)}
+              >
+                <b role="button" tabIndex={0} aria-describedby={`palette-blurb-app-${c.id}`}
+                  onKeyDown={onActivate(() => addElement("connector.app", undefined, preset))}>
+                  {c.title}<span className="visually-hidden"> business app</span></b>
+                <small className="blurb" id={`palette-blurb-app-${c.id}`}>
+                  {firstSentence(c.description)}{c.custom && " · your organisation's own"} · plug into an agent's tools{c.connection.you === "active" ? "" : " · connect your account in Settings"}
+                </small>
+              </div>
+            );
+          })}
         </section>
       )}
       {!simple && connectorItems.length > 0 && (
@@ -126,6 +210,12 @@ export function Palette() {
           ))}
         </details>
       )}
+      {!simple && (
+        <button type="button" className="link small palette-registry" data-testid="palette-browse-registry"
+          title="Remote MCP servers from the public MCP registry: check who published one before adding it"
+          onClick={() => setBrowsing(true)}>Browse the MCP registry…</button>
+      )}
+      {browsing && <RegistryBrowser onClose={() => setBrowsing(false)} />}
       {groups.map(([cat, items]) => (
         <section key={cat}>
           <h4>{cat}</h4>

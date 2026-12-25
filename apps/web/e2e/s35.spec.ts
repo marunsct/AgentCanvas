@@ -1,4 +1,4 @@
-import { agentAnswered, expect, test } from "./fixtures";
+import { agentAnswered, expect, fromTemplate, runInput, test } from "./fixtures";
 
 // Sprint 35: a workflow designed for Strands Agents or LlamaIndex becomes a flow of async Python with the framework's
 // own agents (read in the Code tab) and runs, a tool call waiting for a person's approval included.
@@ -11,7 +11,7 @@ const FRAMEWORKS = [
 for (const fw of FRAMEWORKS) {
   test(`switch a template to ${fw.label}, read its flow, run it through a tool approval`, async ({ page }) => {
     await page.goto("/");
-    await page.getByTestId("template-support_triage").click();
+    await fromTemplate(page, "support_triage");
     await expect(page.getByTestId("node-reply_drafter")).toBeVisible();
     await page.locator(".react-flow__pane").click({ position: { x: 20, y: 20 } });
     await page.getByLabel("framework", { exact: true }).selectOption(fw.id);
@@ -24,8 +24,8 @@ for (const fw of FRAMEWORKS) {
     await expect(page.locator(".code-view")).toContainText("FLOW = rt.Flow(");
     await expect(page.locator(".code-view")).toContainText('"send_reply"');
 
-    await page.getByRole("tab", { name: "Run" }).click();
-    await page.getByLabel("run input").fill('{"ticket": "Where is my invoice?"}');
+    await page.getByRole("tab", { name: "Run", exact: true }).click();
+    await (await runInput(page)).fill('{"ticket": "Where is my invoice?"}');
     await page.getByRole("button", { name: "▶ Run" }).click();
     await expect(page.getByRole("group", { name: "Approval needed" })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole("group", { name: "Approval needed" })).toContainText("send_reply");

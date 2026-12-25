@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkFiles, chunkingLabel, citation, crawlSummary, embeddingLabel, NAME_PATTERN, suggestName } from "./knowledge";
+import { checkFiles, chunkingLabel, citation, crawlSummary, embeddingLabel, latestFailure, NAME_PATTERN, suggestName } from "./knowledge";
 
 describe("knowledge helpers (S24)", () => {
   it("suggests names the server accepts", () => {
@@ -40,5 +40,25 @@ describe("re-crawl summary (G-6)", () => {
     const last = { at: "2026-10-29T10:00:00Z", added: 1, updated: 2, removed: 0, unchanged: 3, failed: [{ url: "u", error: "HTTP 404" }] };
     expect(crawlSummary(last)).toBe("2 updated, 1 added, 3 unchanged; 1 page failed");
     expect(crawlSummary({ ...last, updated: 0, added: 0, failed: [] })).toBe("3 unchanged");
+  });
+
+  it("shows an action's error until a later action succeeds", () => {
+    const at = (submittedAt: number, ok: boolean) => ({ submittedAt, isSuccess: ok, isError: !ok, error: ok ? null : `failed ${submittedAt}` });
+    expect(latestFailure([at(1, false)])).toBe("failed 1");
+    expect(latestFailure([at(1, false), at(2, true)])).toBeNull(); // the upload failed, the next page went in
+    expect(latestFailure([at(2, true), at(3, false)])).toBe("failed 3");
+    expect(latestFailure([at(1, false), at(4, false), at(2, true)])).toBe("failed 4");
+    expect(latestFailure([{ submittedAt: 0, isSuccess: false, isError: false, error: null }])).toBeNull(); // never run
+  });
+});
+
+describe("syncSummary (COMP-6)", () => {
+  const base = { added: 0, updated: 0, removed: 0, unchanged: 4, skipped: 0, failed: [], more: false, error: null };
+  it("says what a sync did, what failed, and when it goes on next time", async () => {
+    const { syncSummary } = await import("./knowledge");
+    expect(syncSummary(null)).toBe("Not synced yet.");
+    expect(syncSummary(base)).toBe("4 unchanged");
+    expect(syncSummary({ ...base, added: 2, more: true, failed: [{ name: "a", error: "b" }] })).toBe("2 added, 4 unchanged; 1 file failed; more at the next sync");
+    expect(syncSummary({ ...base, error: "connect the service connection" })).toBe("Stopped: connect the service connection");
   });
 });

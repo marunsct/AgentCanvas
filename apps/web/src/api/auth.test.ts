@@ -9,6 +9,7 @@ const idp = vi.hoisted(() => ({
   redirects: [] as unknown[],
   removed: 0,
   callback: async (): Promise<unknown> => null,
+  down: null as Error | null,
 }));
 
 vi.mock("oidc-client-ts", () => ({
@@ -16,7 +17,10 @@ vi.mock("oidc-client-ts", () => ({
   UserManager: class {
     events = { addUserLoaded: () => {}, addUserUnloaded: () => {} };
     getUser = async () => idp.stored;
-    signinRedirect = async (args: unknown) => { idp.redirects.push(args); };
+    signinRedirect = async (args: unknown) => {
+      if (idp.down) throw idp.down;
+      idp.redirects.push(args);
+    };
     signinCallback = () => idp.callback();
     removeUser = async () => { idp.removed++; idp.stored = null; };
   },
@@ -196,5 +200,21 @@ describe("an address that names an organisation (?matura_tenant=)", () => {
     expect(await open("/?matura_tenant=globex", { ...MATURA, mode: "oidc" })).toBe("app");
     expect(here()).toBe("/?matura_tenant=globex");
     expect(idp.redirects).toEqual([]);
+  });
+});
+
+describe("a sign-in server that is down", () => {
+  it("says that the sign-in server does not answer, and keeps any other error", async () => {
+    const cfg: AuthConfig = { mode: "oidc", issuer: "https://idp.test:6002/realms/a", client_id: "web" };
+    idp.stored = null;
+    sessionStorage.clear();
+    try {
+      idp.down = new TypeError("Failed to fetch");
+      await expect(initAuth(cfg)).rejects.toThrow("The sign-in server (idp.test:6002) does not answer");
+      idp.down = new Error("invalid_client");
+      await expect(initAuth(cfg)).rejects.toThrow("invalid_client");
+    } finally {
+      idp.down = null;
+    }
   });
 });

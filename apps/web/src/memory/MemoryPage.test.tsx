@@ -1,0 +1,35 @@
+// @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const apiFetch = vi.fn(async (path: string) =>
+  path.startsWith("/memory/namespaces") ? [{ namespace: "prefs/ada", count: 1 }] : []);
+vi.mock("../api/client", () => ({ apiFetch }));
+vi.mock("../api/session", () => ({ useCan: () => true, can: () => true }));
+
+const { MemoryPage, SEARCH_DELAY_MS } = await import("./MemoryPage");
+
+afterEach(() => { cleanup(); apiFetch.mockClear(); vi.useRealTimers(); });
+
+const searches = () => apiFetch.mock.calls.map(([p]) => p).filter((p) => p.startsWith("/memory/items"));
+
+describe("MemoryPage", () => {
+  it("searches once the typing pauses, not on every key", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={qc}><MemoryRouter><MemoryPage /></MemoryRouter></QueryClientProvider>);
+    const box = await screen.findByLabelText("search memories");
+    expect(searches()).toEqual(["/memory/items?namespace=prefs%2Fada"]);
+    vi.useFakeTimers();
+    for (const typed of ["t", "te", "tea"]) {
+      fireEvent.change(box, { target: { value: typed } });
+      await act(async () => { vi.advanceTimersByTime(100); });
+    }
+    expect(searches()).toHaveLength(1); // still typing
+    await act(async () => { vi.advanceTimersByTime(SEARCH_DELAY_MS); });
+    vi.useRealTimers();
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(searches()).toEqual(["/memory/items?namespace=prefs%2Fada", "/memory/items?namespace=prefs%2Fada&q=tea"]);
+  });
+});

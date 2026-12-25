@@ -1,0 +1,3 @@
+# A read replica for the lists and reports (readReplica), with the worker tier.
+readReplica: { enabled: true }
+worker: { enabled: true }

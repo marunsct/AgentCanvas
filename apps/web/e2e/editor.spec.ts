@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { expect, runOutput, test } from "./fixtures";
+import { expect, fromTemplate, runInput, runOutput, test } from "./fixtures";
 
 // Sprint 3 acceptance: build a workflow from an empty canvas with the mouse, see validation, run it, reload it.
 
@@ -36,9 +36,9 @@ test("build, validate, run and reload a workflow from an empty canvas", async ({
   await createEmpty(page, `E2E build ${Date.now()}`);
 
   // state channels: question -> answer
-  await page.getByRole("button", { name: "+ Channel" }).click();
-  await page.getByRole("button", { name: "+ Channel" }).click();
-  const names = page.getByLabel("channel name");
+  await page.getByRole("button", { name: "+ Data field", exact: true }).click();
+  await page.getByRole("button", { name: "+ Data field", exact: true }).click();
+  const names = page.getByLabel("data field name");
   await names.nth(0).fill("question");
   await names.nth(0).blur();
   await expect(names.nth(0)).toHaveValue("question");
@@ -54,7 +54,7 @@ test("build, validate, run and reload a workflow from an empty canvas", async ({
 
   await dropWidget(page, "model.chat", 150, 380);
   await expect(page.getByTestId("node-ai_model")).toBeVisible();
-  await page.locator("input[id$='_model']").fill("anthropic:claude-haiku-4-5");
+  await page.getByRole("combobox", { name: "model", exact: true }).selectOption("anthropic:claude-haiku-4-5");
 
   // a wrong wire is refused with an explanation: model -> nothing typed "Tool" here, so try START -> model port
   await connect(page, handle(page, "ai_model", "model"), page.getByTestId("node-END"));
@@ -68,8 +68,8 @@ test("build, validate, run and reload a workflow from an empty canvas", async ({
   await expect(page.getByText("No problems — the workflow can run.")).toBeVisible({ timeout: 10_000 });
 
   // run it: the step finishes and its answer lands in the output (what the model says is not asserted)
-  await page.getByRole("tab", { name: "Run" }).click();
-  await page.getByLabel("run input").fill('{"question": "What is 2+2?"}');
+  await page.getByRole("tab", { name: "Run", exact: true }).click();
+  await (await runInput(page)).fill('{"question": "What is 2+2?"}');
   await page.getByRole("button", { name: "▶ Run" }).click();
   const out = await runOutput(page);
   expect(out.question).toBe("What is 2+2?");
@@ -101,7 +101,7 @@ test("build, validate, run and reload a workflow from an empty canvas", async ({
 
 test("missing wiring shows E001 and deleting a wire brings it back", async ({ page }) => {
   await page.goto("/");
-  await page.getByTestId("template-classify_and_route").click();
+  await fromTemplate(page, "classify_and_route");
   await expect(page.getByTestId("node-classify")).toBeVisible();
   await expect(page.getByText("No problems — the workflow can run.")).toBeVisible();
   await page.getByTestId("node-fast_model").click();
@@ -121,8 +121,8 @@ test("concurrent edits in two tabs produce a conflict notice instead of a silent
   const url = a.url();
   const b = await ctx.newPage();
   await b.goto(url);
-  await expect(b.getByRole("button", { name: "+ Channel" })).toBeVisible();
-  await a.getByRole("button", { name: "+ Channel" }).click();
+  await expect(b.getByRole("button", { name: "+ Data field", exact: true })).toBeVisible();
+  await a.getByRole("button", { name: "+ Data field", exact: true }).click();
   await expect(a.locator(".save-state")).toHaveText("Saved");
   await b.getByRole("button", { name: "+ Chat preset" }).click();
   await expect(b.getByRole("status")).toContainText("Updated elsewhere");

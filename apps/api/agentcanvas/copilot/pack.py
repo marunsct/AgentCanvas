@@ -26,6 +26,7 @@ EXAMPLE_TEMPLATES = ("ticket_triage", "chat_assistant")  # shown whole as few-sh
 class Pack:
     text: str
     hash: str
+    slim: str = ""  # for a small context window (local models): the guide, a one-line block index, template names
 
     @property
     def tokens(self) -> int:
@@ -92,4 +93,22 @@ def build_pack(registry: Registry, templates: dict[str, dict[str, Any]]) -> Pack
         if name in templates:
             parts.append(f"\nExample, the `{name}` template as IR:\n```json\n{_compact(templates[name])}\n```")
     text = "\n".join(parts)
-    return Pack(text=text, hash=hashlib.sha256(text.encode()).hexdigest()[:16])
+    return Pack(text=text, hash=hashlib.sha256(text.encode()).hexdigest()[:16], slim=slim_pack(registry, templates))
+
+
+def slim_pack(registry: Registry, templates: dict[str, dict[str, Any]]) -> str:
+    """The pack for a model with a small context window (a local 32k model): about a quarter of the full one. Blocks
+    are listed one line each (`get_block` gives a block's ports and settings), problem codes are left to
+    `get_problems` (which explains each) and templates are named, not shown (`get_template`)."""
+    parts = [GUIDE.read_text()]
+    parts.append(
+        "# Blocks (index)\n\nOne line per block. Before you add or change a block, call `get_block` with its type for "
+        "its ports and settings; never guess a setting's name.\n"
+    )
+    for kind in ("runtime", "resource", "middleware", "trigger"):
+        blocks = sorted((m for m in registry.all() if m.kind == kind), key=lambda m: m.type)
+        parts.extend(f'- `{m.type}` ({m.kind}) "{m.label}": {_short(m.description, 90)}' for m in blocks)
+    parts.append("\n# Starter templates (`get_template` gives one's IR, to copy its structure)\n")
+    parts.append(", ".join(f"`{name}` ({doc.get('name', name)})" for name, doc in templates.items()))
+    parts.append("\nProblem codes: `get_problems` explains each problem and how to fix it.")
+    return "\n".join(parts)

@@ -33,6 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.adapters.spi import supports
 from agentcanvas.api.audit import note, payload_hash
+from agentcanvas.api.conventions import RATE_LIMITED
 from agentcanvas.api.deps import get_session
 from agentcanvas.api.v1 import mcp_input
 from agentcanvas.api.v1.deployments import (
@@ -53,9 +54,9 @@ from agentcanvas.errors import Conflict, InvalidInput
 from agentcanvas.ir.contract import contract
 from agentcanvas.ir.models import Workflow
 from agentcanvas.observability import counted_stream
-from agentcanvas.runtime import agui, nesting
+from agentcanvas.runtime import agui, nesting, streaming
 from agentcanvas.runtime.types import CLIENT_TOOL, ResumeSpec
-from agentcanvas.services import approvers
+from agentcanvas.services import approvers, enduser_limits, rollout
 from agentcanvas.services.data_subjects import end_user_label
 from agentcanvas.services.disclosure import AI_HEADER, marked
 from agentcanvas.services.run_results import ResultRepo
@@ -251,7 +252,7 @@ def _interrupt(i: dict[str, Any], wf: Workflow) -> Interrupt:
 
 
 # ------------------------------------------------------------------------------------------- endpoint ----
-@router.post("/deployments/{dep_id}/ag-ui", name="api_ag_ui", response_class=StreamingResponse)
+@router.post("/deployments/{dep_id}/ag-ui", name="api_ag_ui", response_class=StreamingResponse, responses=RATE_LIMITED)
 async def api_ag_ui(
     body: RunAgentInput,
     request: Request,
@@ -278,8 +279,12 @@ async def api_ag_ui(
     if thread is not None and (thread.deployment_id != dep.id or (mine is not None and thread.end_user != mine)):
         raise Conflict(f"thread '{body.thread_id}' is taken; start the conversation with another threadId")
     version_id = dep.version_id
+    end_user = end_user_label(dep.id, user_id) if user_id else (thread.end_user if thread is not None else None)
     if thread is not None:
         wf, version_id = await _continue_on(session, dep, wf, thread.id)
+    else:  # a new conversation: a canary's share of them runs its candidate (AIQ-03)
+        wf, version_id = await rollout.serve(session, dep, wf, end_user)
+    await enduser_limits.check(request, session, dep, end_user)  # AIQ-09
     adapter = runner.adapter_for(wf)
     if (tools or context) and not supports(adapter, "browser_tools"):
         warnings.append("this deployment's framework cannot offer the application's tools and context to its agents")
@@ -325,13 +330,19 @@ async def api_ag_ui(
     reducers = {ch.name for ch in wf.state.channels if ch.reducer != "replace"}  # their updates are partial
     shown_input = {k: v for k, v in (run_input or {}).items() if k in fields}
     tr = agui.Translator(
-        thread_id=body.thread_id, run_id=body.run_id, agentcanvas_run_id=h.run_id, shown=_answer_steps(wf),
+        thread_id=body.thread_id, run_id=body.run_id, agentcanvas_run_id=h.run_id, shown=_answer_steps(wf, h),
+        guarded=streaming.guarded(wf, h),
         fields=fields, reducers=reducers, snapshot=shown_input if run_input is not None else None,
         answer=lambda out: answer_text(out, shape), ask=lambda i: _interrupt(i, wf), warnings=warnings,
     )  # fmt: skip
 
+    # a guarded run's events first lose what no check has seen: a pause's fields, data a step streams, error texts
+    events = streaming.public_events(
+        runner.subscribe(h.run_id), guarded=streaming.guarded(wf, h), checked=streaming.output_guarded(h)
+    )
+
     async def frames() -> AsyncIterator[str]:
-        async for ev in marked(runner.subscribe(h.run_id)):
+        async for ev in marked(events):
             for out in tr.feed(ev):
                 yield agui.encode(out)
         if not tr.ended:  # the run left this server's memory without its last event (it should not)

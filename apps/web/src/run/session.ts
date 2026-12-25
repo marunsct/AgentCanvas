@@ -1,11 +1,12 @@
 /** Run actions used by the run panel, timeline, explain view and inbox. Events stream into the run store. */
 import { apiFetch, ApiError } from "../api/client";
+import { errorText } from "../ui/QueryStatus";
 import { can } from "../api/session";
 import { useEditor } from "../editor/store";
 import { useUi } from "../editor/ui";
-import type { RunEvent } from "./events";
+import type { InterruptInfo, RunEvent } from "./events";
 import { useRun } from "./runStore";
-import { postStream } from "./sse";
+import { getStream, postStream } from "./sse";
 
 /** Most events held back for one frame; a longer queue is applied at once. */
 export const BATCH_LIMIT = 500;
@@ -46,6 +47,61 @@ export function stopStreaming(): void {
   active = null;
 }
 
+/** Waits before following a dropped run stream again: 1, 2, 4, 8, then 15 s; about two minutes in all. */
+export const RECONNECT_DELAYS_MS = [1000, 2000, 4000, 8000, 15_000, 15_000, 15_000, 15_000, 15_000, 15_000];
+/** How often a run followed on another server (no stream to follow here) is asked how it is going. */
+export const POLL_MS = 3000;
+/** How long a run is asked about before the panel lets go of it (a run whose server stopped can read "running" until
+ * the orphan sweep picks it up): Run and the History rows are usable again, and the panel says where to look. */
+export const POLL_FOR_MS = 15 * 60_000;
+
+const LOST = "Connection lost — the run goes on on the server. Reopen the workflow to see how it ended.";
+
+/** `ms`, or less when `signal` aborts (then false). */
+function sleep(ms: number, signal: AbortSignal): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (signal.aborted) return resolve(false);
+    const done = () => { clearTimeout(t); resolve(!signal.aborted); };
+    const t = setTimeout(() => { signal.removeEventListener("abort", done); resolve(true); }, ms);
+    signal.addEventListener("abort", done, { once: true });
+  });
+}
+
+type RunOutLike = { id: string; status: string; error?: string | null; tokens_in?: number; tokens_out?: number; cost_usd?: number };
+
+/** The end of a run that streams on another server (or ended before it could be followed again), read from the run and
+ * its conversation once the run has finished: the events the stream would have ended with. */
+async function followByPolling(runId: string, threadId: string, push: (e: RunEvent) => void, signal: AbortSignal): Promise<boolean> {
+  const until = Date.now() + POLL_FOR_MS;
+  for (;;) {
+    if (Date.now() > until) return false;
+    let run: RunOutLike;
+    try {
+      run = await apiFetch<RunOutLike>(`/runs/${runId}`);
+    } catch {
+      if (!(await sleep(POLL_MS, signal))) return false; // a blip: ask again
+      continue;
+    }
+    if (signal.aborted) return false;
+    if (run.status !== "running") {
+      const usage = { input_tokens: run.tokens_in ?? 0, output_tokens: run.tokens_out ?? 0, cost_usd: run.cost_usd ?? 0, priced: true };
+      if (run.status === "error") push({ type: "RUN_ERROR", message: run.error || "The run failed", usage });
+      else if (run.status === "cancelled") push({ type: "RUN_ERROR", message: run.error || "Stopped: the run was cancelled", usage });
+      else {
+        const t = await apiFetch<{ values?: Record<string, unknown>; interrupts?: InterruptInfo[]; next?: string[] }>(`/threads/${threadId}`)
+          .catch(() => ({} as { values?: Record<string, unknown>; interrupts?: InterruptInfo[] }));
+        if (signal.aborted) return false;
+        for (const i of t.interrupts ?? []) push({ type: "CUSTOM", name: "ac.interrupt", value: i as unknown as Record<string, unknown> });
+        const outs = new Set(useEditor.getState().wf?.state.channels.filter((c) => (c.io ?? "inout") !== "in" && c.io !== "private").map((c) => c.name));
+        const output = Object.fromEntries(Object.entries(t.values ?? {}).filter(([k]) => outs.has(k)));
+        push({ type: "RUN_FINISHED", runId, threadId, outcome: run.status === "interrupted" ? "interrupt" : "success", status: run.status, output, usage });
+      }
+      return true;
+    }
+    if (!(await sleep(POLL_MS, signal))) return false;
+  }
+}
+
 async function stream(path: string, body: unknown): Promise<void> {
   const run = useRun.getState();
   stopStreaming();
@@ -60,24 +116,59 @@ async function stream(path: string, body: unknown): Promise<void> {
       // another thread was opened meanwhile (Runs tab, New conversation): this stream's events belong to the old one
       // and would mix into it, so stop reading (the run goes on on the server)
       stopStreaming();
-      useRun.setState({ running: false });
+      useRun.setState({ running: false, reconnecting: false });
       return;
     }
     run.apply(e);
   });
+  // what was received, to follow the run again from there when the connection drops (`after=`)
+  let runId: string | null = null;
+  let threadId: string | null = null;
+  let seq = 0;
+  let ended = false;
+  const push = (e: RunEvent) => {
+    if (e.seq !== undefined) {
+      if (e.seq <= seq) return; // already applied (a stream followed again repeats nothing, but be sure)
+      seq = e.seq;
+    }
+    if (e.type === "RUN_STARTED") { runId = e.runId ?? null; threadId = e.threadId; }
+    if (e.type === "RUN_FINISHED" || e.type === "RUN_ERROR") ended = true;
+    b.push(e);
+  };
   try {
-    await postStream(path, body, b.push, mine.signal);
-  } catch (e) {
-    if (!mine.signal.aborted) b.push({ type: "RUN_ERROR", message: e instanceof ApiError ? e.message : String(e) });
+    try {
+      await postStream(path, body, push, mine.signal);
+    } catch (e) {
+      if (mine.signal.aborted) return;
+      if (!runId) { // the run did not start (or we cannot know which run it is)
+        push({ type: "RUN_ERROR", message: errorText(e) });
+        return;
+      }
+    }
+    // the stream ended without RUN_FINISHED or RUN_ERROR (API restart, proxy idle timeout, a network blip): follow the
+    // run again where it stopped; it used to show "Connection lost" with nothing more to do than reopen the workflow
+    for (let attempt = 0; !ended && runId && threadId && attempt < RECONNECT_DELAYS_MS.length; attempt++) {
+      useRun.setState({ reconnecting: true });
+      if (!(await sleep(RECONNECT_DELAYS_MS[attempt], mine.signal))) return;
+      const before = seq;
+      try {
+        await getStream<RunEvent>(`/runs/${runId}/events?after=${seq}`, push, mine.signal);
+      } catch (e) {
+        if (mine.signal.aborted) return;
+        if (e instanceof ApiError && e.status === 404) { // another server runs it, or it ended: read how it went
+          if (!(await followByPolling(runId, threadId, push, mine.signal))) return;
+          break;
+        }
+      }
+      if (seq > before) attempt = -1; // it was answering: the next drop starts the waits again
+    }
   } finally {
     b.flush();
     if (active === mine) {
       active = null;
-      // the stream ended without RUN_FINISHED or RUN_ERROR (API restart, proxy idle timeout): the panel used to stay
-      // "Running…" with Run, chat and Stop dead until a reload
-      if (useRun.getState().running) {
-        run.apply({ type: "RUN_ERROR", message: "Connection lost — the run goes on on the server. Reopen the workflow to see how it ended." });
-      }
+      useRun.setState({ reconnecting: false });
+      // the run could not be followed again: the panel used to stay "Running…" with Run, chat and Stop dead
+      if (useRun.getState().running) run.apply({ type: "RUN_ERROR", message: LOST });
     }
   }
 }
@@ -147,10 +238,76 @@ export async function continueRun() {
   });
 }
 
-export async function cancelRun() {
+/** Stop the run: "Stopping…" shows until it has ended (its RUN_ERROR or RUN_FINISHED). False when it could not be
+ * asked to (the reason is among the run's warnings). */
+export async function cancelRun(): Promise<boolean> {
   const { runId } = useRun.getState();
-  if (runId) await apiFetch(`/runs/${runId}/cancel`, { method: "POST" });
+  if (!runId) return false;
+  useRun.setState({ stopping: true });
+  try {
+    const { cancelled } = await apiFetch<{ cancelled?: boolean }>(`/runs/${runId}/cancel`, { method: "POST" });
+    if (cancelled === false) useRun.setState({ stopping: false }); // it had ended already: its last events are on the way
+    return true;
+  } catch (e) {
+    useRun.setState((s) => ({ stopping: false, warnings: [...s.warnings, `Could not stop the run: ${errorText(e)}`] }));
+    return false;
+  }
 }
+
+/** How the last run of a conversation opened from Runs or History ended, shown as for a run started here: why it failed
+ * or stopped (with what that means and "Ask the Copilot why"), the decisions it waits for; opening one used to show
+ * nothing. A conversation whose last run still goes on is followed live, with Stop. */
+export async function showOutcome(threadId: string): Promise<void> {
+  let runs: RunOutLike[];
+  try {
+    runs = await apiFetch<RunOutLike[]>(`/threads/${threadId}/runs`);
+  } catch {
+    return; // the Timeline says when it cannot load the conversation
+  }
+  const last = Array.isArray(runs) ? runs[runs.length - 1] : undefined;
+  const s = useRun.getState();
+  if (!last || s.threadId !== threadId || s.running || s.starting || s.error) return; // another one, or a run began meanwhile
+  if (last.status === "error") useRun.setState({ runId: last.id, error: last.error || "The run failed" });
+  else if (last.status === "cancelled") useRun.setState({ runId: last.id, error: last.error || "Stopped: the run was cancelled" });
+  else if (last.status === "running") await follow(last.id, threadId);
+  else if (last.status === "interrupted") { // waiting for a person: the decision cards, as at the end of a run here
+    const t = await apiFetch<{ interrupts?: InterruptInfo[] }>(`/threads/${threadId}`).catch(() => ({ interrupts: [] }));
+    const interrupts = Array.isArray(t.interrupts) ? t.interrupts : [];
+    if (useRun.getState().threadId === threadId && !useRun.getState().running) useRun.setState({ runId: last.id, interrupts, interrupt: interrupts[0] ?? null });
+  } else useRun.setState({ runId: last.id });
+}
+
+/** Follow a run that is going on (opened from Runs or History): its events from the start, here or (on another server)
+ * by asking how it is going, with Stop. */
+async function follow(runId: string, threadId: string): Promise<void> {
+  stopStreaming();
+  const mine = new AbortController();
+  active = mine;
+  useRun.setState({ runId, running: true });
+  const b = batcher((e) => {
+    if (active !== mine) return;
+    if (useRun.getState().threadId !== threadId) { stopStreaming(); useRun.setState({ running: false }); return; }
+    useRun.getState().apply(e);
+  });
+  let ended = false;
+  const push = (e: RunEvent) => { if (e.type === "RUN_FINISHED" || e.type === "RUN_ERROR") ended = true; b.push(e); };
+  try {
+    await getStream<RunEvent>(`/runs/${runId}/events?after=0`, push, mine.signal);
+  } catch {
+    if (!mine.signal.aborted) await followByPolling(runId, threadId, push, mine.signal);
+  } finally {
+    b.flush();
+    if (active === mine) {
+      active = null;
+      if (!ended && useRun.getState().running) useRun.setState({ running: false }); // the Timeline shows where it got to
+    }
+  }
+}
+
+// a conversation opened from Runs, History or a link (`setThread`): say how its last run ended
+useRun.subscribe((s, prev) => {
+  if (s.opened !== prev.opened && s.threadId) void showOutcome(s.threadId);
+});
 
 /** Stop a run paused at a Wait step: the wait is cancelled and so is the run (nothing wakes it later). */
 export async function stopWaiting() {

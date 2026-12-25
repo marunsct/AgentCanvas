@@ -15,7 +15,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas.api import paging
 from agentcanvas.api.audit import note
+from agentcanvas.api.confined import may_change
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.db.models import OAuthConnection
 from agentcanvas.errors import Forbidden, NotFound
@@ -51,6 +53,8 @@ class ConnectionOut(BaseModel):
     host: str
     owner: str = Field(description="'you', 'service', or (for admins) another person's id")
     status: str = Field(description="'active', or 'reconnect' when the server no longer accepts it")
+    name: str = Field(description="which one it is, when the organisation has several to a business app")
+    environment: str | None = Field(description="the only environment it is for; null: every one")
     scope: str | None
     expires_at: datetime | None
     created_at: datetime
@@ -65,7 +69,8 @@ class CallbackOut(BaseModel):
 def _out(c: OAuthConnection, user: CurrentUser) -> ConnectionOut:
     owner = "you" if c.owner == user.id else c.owner
     return ConnectionOut(
-        id=c.id, resource=c.resource, host=oauth.host_of(c.resource), owner=owner, status=c.status, scope=c.scope,
+        id=c.id, resource=c.resource, host=oauth.host_of(c.resource), owner=owner, status=c.status, name=c.name,
+        environment=c.environment, scope=c.scope,
         expires_at=c.expires_at, created_at=c.created_at, updated_at=c.updated_at,
     )  # fmt: skip
 
@@ -76,14 +81,16 @@ def _connections(request: Request) -> oauth.Connections:
 
 @router.get("/connections", response_model=list[ConnectionOut])
 async def list_connections(
-    user: CurrentUser = Depends(current_user), session: AsyncSession = Depends(get_session)
+    user: CurrentUser = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
+    pages: paging.Pager = paging.pager(),
 ) -> list[ConnectionOut]:
     """Your connections and the organisation's service connections (admins also see everyone's)."""
     q = select(OAuthConnection).where(OAuthConnection.org_id == user.org_id)
     if user.role != "admin":
         q = q.where(OAuthConnection.owner.in_([user.id, oauth.SERVICE]))
     rows = (await session.scalars(q.order_by(OAuthConnection.resource, OAuthConnection.owner))).all()
-    return [_out(c, user) for c in rows]
+    return [_out(c, user) for c in pages.window(rows, lambda c: c.id)]
 
 
 class ClientIn(BaseModel):
@@ -203,10 +210,15 @@ async def callback(
     row, back = await _connections(request).complete(
         session, org_id=user.org_id, user_id=user.id, code=body.code, state=body.state, iss=body.iss
     )
+    if row.resource.startswith("connector:"):  # a business connector may keep something of its own (its hook)
+        from agentcanvas import connectors
+
+        await connectors.after_connect(row)
     note(
         request,
         target=f"server={oauth.host_of(row.resource)}",
         owner="service" if row.owner == oauth.SERVICE else "you",
+        name=row.name,
     )
     return CallbackOut(connection=_out(row, user), return_to=back)
 
@@ -224,6 +236,8 @@ async def delete_connection(
         raise NotFound(f"connection '{connection_id}' not found")
     if row.owner != user.id and user.role != "admin":
         raise NotFound(f"connection '{connection_id}' not found")  # not yours: the same answer as no such connection
+    if row.owner == oauth.SERVICE:
+        may_change(user, row.environment)
     note(request, target=f"server={oauth.host_of(row.resource)}", owner=row.owner)
     await _connections(request).remove(session, row)
     return Response(status_code=204)

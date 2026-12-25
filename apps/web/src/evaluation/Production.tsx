@@ -4,10 +4,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
 import { apiFetch } from "../api/client";
-import type { AlertOut, BucketOut, DeploymentOut, EvaluatorOut, OnlineOut, ScoredRunOut } from "../api/generated";
+import type { AlertOut, BackfillOut, BucketOut, DeploymentOut, EvaluatorOut, OnlineOut, ScoredRunOut } from "../api/generated";
 import { can } from "../api/session";
+import { confirmDialog } from "../ui/dialog";
 import { QueryStatus, errorText } from "../ui/QueryStatus";
 import { fmt, pct } from "./compare";
+import { CalibrationBadge } from "./Calibration";
 import { ScoreBadge } from "./ScoreBadge";
 
 const usd = (v: number) => (v ? `$${v.toFixed(v < 0.01 ? 4 : 2)}` : "—");
@@ -21,7 +23,8 @@ export function Production({ wfId }: { wfId: string }) {
   return (
     <section className="pad">
       <p className="small muted">
-        Online evaluators score a sample of a deployment's runs after the caller has its answer. Filter on the run's status or
+        Online evaluators score a sample of a deployment's runs after the caller has its answer; the runs wait in a queue, so
+        a restart loses none. Filter on the run's status or
         the <code>metadata</code> the caller sent. A drift rule raises an alert when the mean over a window falls below a
         minimum, or too far below its 7-day mean. What the judges cost is shown here, apart from the runs' cost.
       </p>
@@ -75,6 +78,15 @@ function DeploymentScores({ wfId, dep }: { wfId: string; dep: DeploymentOut }) {
     onSuccess: () => void qc.invalidateQueries({ queryKey: key }),
   });
   const remove = useMutation({ mutationFn: (id: string) => apiFetch(`/online-evaluators/${id}`, { method: "DELETE" }), onSuccess: () => void qc.invalidateQueries({ queryKey: key }) });
+  // AIQ-08a: queue the last week's runs the evaluators have not scored (one added later, runs a full backlog left out)
+  const backfill = useMutation({
+    mutationFn: () => apiFetch<BackfillOut>(`/deployments/${dep.id}/scores/backfill`, { method: "POST", json: { days: 7 } }),
+  });
+  // how far each evaluator's scores agree with people's (AIQ-08b): worth knowing before acting on a drift alert
+  const calibrated = (name: string) => {
+    const e = evaluators.data?.find((x) => x.name === name);
+    return e && e.kind !== "pairwise" ? <CalibrationBadge c={e.calibration} /> : null;
+  };
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const describe = (o: OnlineOut) => {
     const parts = [o.filter?.status?.join("/"), ...Object.entries(o.filter?.metadata ?? {}).map(([k, v]) => `${k}=${v}`)].filter(Boolean);
@@ -95,13 +107,13 @@ function DeploymentScores({ wfId, dep }: { wfId: string; dep: DeploymentOut }) {
           <tbody>
             {list.data.map((o) => (
               <tr key={o.id}>
-                <td>{o.evaluator}</td>
+                <td>{o.evaluator} {calibrated(o.evaluator)}</td>
                 <td>{pct(o.sampling ?? 1)}</td>
                 <td className="small">{describe(o)}</td>
                 <td className="small">{rules(o)} <span className="muted">({o.window_minutes} min, ≥ {o.min_samples} runs)</span></td>
                 <td>{can("builder") && (
-                  <button type="button" className="link small" onClick={() => {
-                    if (window.confirm(`Stop scoring ${dep.environment} runs with ${o.evaluator}?`)) remove.mutate(o.id);
+                  <button type="button" className="link small" onClick={async () => {
+                    if (await confirmDialog({ title: `Stop scoring ${dep.environment} runs with ${o.evaluator}?`, confirm: "Remove", danger: true })) remove.mutate(o.id);
                   }}>Remove</button>
                 )}</td>
               </tr>
@@ -110,6 +122,19 @@ function DeploymentScores({ wfId, dep }: { wfId: string; dep: DeploymentOut }) {
         </table>
       )}
       {remove.error && <p role="alert" className="error-text">{errorText(remove.error)}</p>}
+      {can("builder") && list.data && list.data.length > 0 && (
+        <p className="row gap small" data-testid="backfill">
+          <button type="button" className="secondary" disabled={backfill.isPending} onClick={() => backfill.mutate()}>Score past runs</button>
+          <span className="muted">
+            {backfill.data
+              ? `${backfill.data.queued} runs of the last 7 days queued to be scored` +
+                (backfill.data.already ? `, ${backfill.data.already} scored or waiting already` : "") +
+                (backfill.data.dropped ? `, ${backfill.data.dropped} left out: the scoring backlog is full` : "") + "."
+              : "The last 7 days' runs these evaluators have not scored."}
+          </span>
+        </p>
+      )}
+      {backfill.error && <p role="alert" className="error-text">{errorText(backfill.error)}</p>}
       {can("builder") && (
         <form className="policy-form" onSubmit={(e) => { e.preventDefault(); add.mutate(); }} data-testid="online-form">
           <div className="row gap">

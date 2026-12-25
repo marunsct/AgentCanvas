@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from langchain_core.messages import AIMessage
+from langchain_core.tools import ToolException
 from langgraph.config import get_stream_writer
 from langgraph.types import interrupt
 
@@ -205,6 +206,10 @@ def _approve(node_id: str, name: str, framework: str, text: str) -> bool:
     return bool(decision)
 
 
+# what came in from outside as the flow may read it: the server's organisation guards (adapters/toolguard.py)
+Check = Callable[[Any], Awaitable[Any]]
+
+
 def _update(output: str, name: str, text: str) -> dict[str, Any]:
     if output == "messages":
         return {"messages": [AIMessage(content=text, name=name)]}
@@ -230,6 +235,7 @@ def framework_agent_node(
     prompt: str = "",
     output: str = "messages",
     approve: bool = False,
+    check: Check | None = None,
 ) -> Callable:
     """An agent built with another framework, run as one step. `import_path` names the agent (or crew, workflow,
     options or function) in the workspace; a zero-argument factory there is called once per run."""
@@ -260,10 +266,10 @@ def framework_agent_node(
             raise AgentError(f"the {label} agent '{name}' failed: {type(exc).__name__}: {exc}") from exc
         if framework == "callable" and isinstance(answer, dict):  # a function may update several fields
             _trace(node=name, framework=framework, input=text, output=json.dumps(answer, default=str))
-            return answer
+            return {k: await check(v) for k, v in answer.items()} if check else answer
         reply = _text(answer)
         _trace(node=name, framework=framework, input=text, output=reply)
-        return _update(output, name, reply)
+        return _update(output, name, await check(reply) if check else reply)
 
     run.__name__ = name
     return run
@@ -384,6 +390,7 @@ def a2a_agent_node(
     timeout: float = 120,
     resolve: Callable[[Any], Any] = lambda v: v,
     transport: Any = None,
+    check: Check | None = None,
 ) -> Callable:
     """A remote agent over A2A (`message/send`). Its questions (`input-required`) pause the run as an Input step
     would; the answer goes back on the same task."""
@@ -434,7 +441,7 @@ def a2a_agent_node(
                 if status in ("failed", "rejected", "canceled"):
                     raise AgentError(f"the remote agent '{name}' {status} the task: {reply or 'no reason given'}")
                 _trace(node=name, framework="a2a", input=text, output=reply, task=task_id)
-                return _update(output, name, reply)
+                return _update(output, name, await check(reply) if check else reply)
         raise AgentError(f"the remote agent '{name}' kept asking questions; stopped after 20")
 
     run.__name__ = name
@@ -459,10 +466,10 @@ async def _pinned(url: str, headers: dict[str, str], private_ok: bool, checked: 
         raise AgentError(f"'{url}' is not an http(s) address")
     if not checked:
         return _Target(url, headers, None)
-    from agentcanvas.adapters.langchain.nodes import _reachable_address
+    from agentcanvas.adapters.langchain.nodes import _connect_address
 
     port = parts.port or (443 if parts.scheme == "https" else 80)
-    ip = await _reachable_address(parts.hostname, port, private_ok)
+    ip = await _connect_address(parts.hostname, port, private_ok)
     netloc = f"[{ip}]:{port}" if ":" in ip else f"{ip}:{port}"
     return _Target(
         parts._replace(netloc=netloc).geturl(),
@@ -508,7 +515,7 @@ def dry_run_node(*, name: str, framework: str, output: str, sent: Callable[[Any]
 # ------------------------------------------------------------- remote: MCP ----
 def mcp_agent_node(
     *, node_id: str, name: str, tools: list[Any], tool: str, arguments: dict[str, str], output: str = "messages",
-    approve: bool = False,
+    approve: bool = False, check: Check | None = None,
 ) -> Callable:  # fmt: skip
     """One tool of a wired MCP server (often an agent published as a tool), called once as a step with templated
     arguments; its answer is written to `output`."""
@@ -530,7 +537,7 @@ def mcp_agent_node(
             answer = "\n".join(b.get("text", "") if isinstance(b, dict) else str(b) for b in answer)
         reply = _text(answer)
         _trace(node=name, framework="mcp", input=json.dumps(args), output=reply, tool=tool)
-        return _update(output, name, reply)
+        return _update(output, name, await check(reply) if check else reply)
 
     run.__name__ = name
     return run
@@ -674,6 +681,7 @@ def designed_agent_node(
     approve_tools: list[str] | None = None,
     structured: bool = False,
     contract: dict[str, Any] | None = None,
+    check: Callable[[Any], Awaitable[Any]] | None = None,
 ) -> Callable:
     """An Agent block designed for another framework, run as one step of a LangGraph flow (S21 mixed flows).
 
@@ -684,9 +692,9 @@ def designed_agent_node(
 
     `contract` (S28) is the agent's typed boundary (`designs.contract`): its answer must match the output schema, or
     the step fails saying how. `module` may be a part (`parts.PartModule`): the agent then runs in its framework's own
-    environment."""
+    environment. `check`: what a tool answered as the agent may read it (the server's organisation guards)."""
     from langgraph.config import get_config
-    from langgraph.errors import GraphInterrupt
+    from langgraph.errors import GraphBubbleUp, GraphInterrupt
 
     from agentcanvas.adapters.langchain.bridge import model_bridge
 
@@ -750,7 +758,16 @@ def designed_agent_node(
                     )
                 if not allowed:
                     return "A person rejected this tool call. Do not try it again."
-            return await t.ainvoke(args, config=config)
+            if check is None:
+                return await t.ainvoke(args, config=config)
+            try:
+                answer = await t.ainvoke(args, config=config)
+            except GraphBubbleUp:  # not an error: the tool pauses the run
+                raise
+            except Exception as exc:  # noqa: BLE001 - the agent is told what went wrong: that too is an answer
+                told = await check(f"{type(exc).__name__}: {exc}")
+                raise ToolException(told) from None
+            return await check(answer)
 
         functions = [plain_tool(t, call) for t in tools]
         text = _conversation(state)

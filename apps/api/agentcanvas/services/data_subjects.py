@@ -1,14 +1,19 @@
 """Data-subject rights (E-7, GDPR Art. 15, 17 and 20): erase or export one person's data in an organisation.
 
 Two kinds of people leave data behind. A **member** signs in: their account (`app_user`), API tokens, app-connector
-sign-ins, Copilot chats, long-term memories (namespaces that carry their user id) and the conversations they
-started. An **end user** of a deployment never signs in: the caller of the deployment API names them with
-`user_id`, and their conversations, memories (namespace label `api:<deployment>:<user_id>`) and uploaded files are
-theirs.
+sign-ins, Copilot chats, long-term memories (namespaces that carry their user id), bulk runs of apps (each row's
+input, HELP-7) and the conversations they started. An **end user** of a deployment never signs in: the caller of
+the deployment API names them with `user_id`, and their conversations, memories (namespace label
+`api:<deployment>:<user_id>`) and uploaded files are theirs. End users start no bulk runs: only members do, on an
+app's page.
 
 Erasing keeps ids, never content: audit entries and decisions keep the member's id, which no longer leads to a name
 or an email once the account is pseudonymised. A member who still belongs to another organisation keeps their
 account; only what they left in this organisation goes.
+
+A legal hold comes first (`services/legal_holds.py`, GDPR Art. 17(3)(e)): erasing a held member or end user, or
+anyone in a held organisation, is refused (409); conversations and files a project, workflow or deployment hold keeps
+stay, and the answer counts them (`held`).
 """
 
 from __future__ import annotations
@@ -18,7 +23,7 @@ import re
 from datetime import UTC, datetime
 from typing import Any, cast
 
-from sqlalchemy import Text, delete, func, select
+from sqlalchemy import Text, and_, delete, func, select
 from sqlalchemy import cast as sa_cast
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,7 +31,10 @@ from agentcanvas.adapters.spi import MemoryAbility, supports
 from agentcanvas.db.models import (
     AppUser,
     AuditLog,
+    BatchItem,
+    BatchRun,
     CopilotConversation,
+    Deployment,
     InterruptTask,
     Membership,
     OAuthConnection,
@@ -45,6 +53,8 @@ from agentcanvas.db.models import (
 from agentcanvas.db.repositories import MemberRepo, ScopeRepo, delete_thread_rows
 from agentcanvas.db.retry import retrying
 from agentcanvas.errors import Conflict, NotFound
+from agentcanvas.services import legal_holds, run_archive
+from agentcanvas.services.files import delete_files, forget_deleted_blobs
 from agentcanvas.services.offboarding import erase_profile
 
 NAMESPACES = 100_000  # memory namespaces looked through per erasure
@@ -104,6 +114,30 @@ async def is_or_was_member(session: AsyncSession, org_id: str, user_id: str) -> 
     return acted is not None or started is not None
 
 
+async def erase_batches(session: AsyncSession, held: legal_holds.Held, org_id: str, user_id: str) -> tuple[int, int]:
+    """Delete a member's bulk runs in the organisation (HELP-7: each row's input is kept beside it, maybe sealed, so
+    the rows go with the batch, not just its runs), except those of a deployment a hold covers (its deployment, its
+    workflow or its project held). A running batch starts no more rows once its row is gone. Returns (deleted,
+    kept). The caller refuses a held member or organisation first."""
+    q = (
+        select(BatchRun.id, BatchRun.deployment_id, Deployment.workflow_id, WorkflowRow.project_id)
+        .join(Deployment, Deployment.id == BatchRun.deployment_id)
+        .join(WorkflowRow, WorkflowRow.id == Deployment.workflow_id)
+        .where(BatchRun.org_id == org_id, BatchRun.created_by == user_id)
+    )
+    free, kept = [], 0
+    for batch_id, dep_id, wf_id, project_id in (await session.execute(q)).all():
+        if dep_id in held.deployments or wf_id in held.workflows or project_id in held.projects:
+            kept += 1
+        else:
+            free.append(batch_id)
+    for i in range(0, len(free), 500):
+        page = free[i : i + 500]
+        await session.execute(delete(BatchItem).where(BatchItem.batch_id.in_(page)))  # not left to the cascade
+        await session.execute(delete(BatchRun).where(BatchRun.id.in_(page)))
+    return len(free), kept
+
+
 async def erase_member(
     session: AsyncSession, runner: Any, org_id: str, user_id: str, *, conversations: bool
 ) -> dict[str, Any]:
@@ -112,6 +146,8 @@ async def erase_member(
     Returns counts. Commits."""
     if not await is_or_was_member(session, org_id, user_id):
         raise NotFound(f"user '{user_id}' is not a member")
+    held = await legal_holds.held(session, org_id)
+    held.refuse_member("this member's data cannot be erased", user_id)
     counts: dict[str, Any] = {}
     for name, table, where in (
         ("tokens", PersonalToken, (PersonalToken.org_id == org_id, PersonalToken.user_id == user_id)),
@@ -129,12 +165,21 @@ async def erase_member(
                 )
             ).all()
         )
-        counts["conversations"] = await delete_conversations(session, runner, ids)
-        res = await session.execute(
-            delete(StoredFile).where(StoredFile.created_by == user_id, StoredFile.project_id.in_(org_projects(org_id)))
-        )
-        counts["files"] = res.rowcount or 0  # type: ignore[attr-defined]
+        kept = await held.held_threads(session, ids)
+        counts["conversations"] = await delete_conversations(session, runner, [i for i in ids if i not in kept])
+        mine = (StoredFile.created_by == user_id, StoredFile.project_id.in_(org_projects(org_id)))
+        free = held.free_files(StoredFile, whose_known=True)
+        if free:
+            held_files = select(func.count()).select_from(StoredFile).where(*mine, ~and_(*free))
+            counts["held"] = len(kept) + (await session.scalar(held_files) or 0)
+        elif kept:
+            counts["held"] = len(kept)
+        counts["files"] = await delete_files(session, *mine, *free)
+    counts["batches"], kept_batches = await erase_batches(session, held, org_id, user_id)
+    if kept_batches:
+        counts["held"] = counts.get("held", 0) + kept_batches
     await session.commit()  # no write held while the run store (maybe the same SQLite file) is written
+    await forget_deleted_blobs(session)  # erased now, not at the next sweep
     counts["memories"] = await erase_memories(runner, org_id, user_id)
     for name, table, where in (
         ("copilot_conversations", CopilotConversation,
@@ -228,9 +273,10 @@ async def end_user_files(session: AsyncSession, org_id: str, thread_ids: list[st
     ids: set[str] = set()
     for i in range(0, len(thread_ids), 500):
         rows = await session.execute(
-            select(Run.recording, Run.pending).where(Run.thread_id.in_(thread_ids[i : i + 500]))
+            select(Run.recording, Run.pending, Run.archive_key).where(Run.thread_id.in_(thread_ids[i : i + 500]))
         )
-        for recording, pending in rows.all():
+        for kept, pending, archive_key in rows.all():
+            _, recording = await run_archive.content(archive_key, None, kept)  # OPS-12
             ids |= set(FILE_ID.findall(json.dumps([recording, pending], default=str)))
     if not ids:
         return []
@@ -255,12 +301,22 @@ async def erase_end_user(
     """Delete a deployment end user's conversations, long-term memories and the files their runs used: of one
     deployment, or of every deployment of the organisation. Returns counts. Commits."""
     deployments = await scope_deployment(session, org_id, deployment_id)
-    threads = await end_user_threads(session, org_id, user_id, deployments)
+    held = await legal_holds.held(session, org_id)
+    held.refuse_end_user("this end user's data cannot be erased", user_id)
+    found = await end_user_threads(session, org_id, user_id, deployments)
+    kept = await held.held_threads(session, found)
+    threads = [t for t in found if t not in kept]
     files = await end_user_files(session, org_id, threads)
+    free = held.free_files(StoredFile, whose_known=True)
     counts = {"conversations": await delete_conversations(session, runner, threads)}
-    res = await session.execute(delete(StoredFile).where(StoredFile.id.in_(files)))
-    counts["files"] = res.rowcount or 0  # type: ignore[attr-defined]
+    if free:
+        held_files = select(func.count()).select_from(StoredFile).where(StoredFile.id.in_(files), ~and_(*free))
+        counts["held"] = len(kept) + (await session.scalar(held_files) or 0)
+    elif kept:
+        counts["held"] = len(kept)
+    counts["files"] = await delete_files(session, StoredFile.id.in_(files), *free)
     await session.commit()
+    await forget_deleted_blobs(session)
     namespaces = await end_user_namespaces(runner, org_id, user_id, deployments)
     counts["memories"] = sum([await cast(MemoryAbility, runner.adapter).memory_erase(ns) for ns in namespaces])
     return counts
@@ -278,7 +334,9 @@ async def conversations_of(session: AsyncSession, thread_ids: list[str]) -> list
         page = thread_ids[i : i + 200]
         threads = (await session.scalars(select(Thread).where(Thread.id.in_(page)).order_by(Thread.created_at))).all()
         runs: dict[str, list[dict[str, Any]]] = {}
-        for r in (await session.scalars(select(Run).where(Run.thread_id.in_(page)).order_by(Run.started_at))).all():
+        found = (await session.scalars(select(Run).where(Run.thread_id.in_(page)).order_by(Run.started_at))).all()
+        await run_archive.hydrate(found)  # OPS-12: archived runs' content is the person's too
+        for r in found:
             recording = r.recording or {}
             runs.setdefault(r.thread_id, []).append({
                 "id": r.id, "status": r.status, "started_at": _at(r.started_at), "ended_at": _at(r.ended_at),
@@ -302,6 +360,35 @@ async def memories_in(runner: Any, org_id: str, namespaces: list[tuple[str, ...]
             if tuple(item["namespace"]) == ns:  # a search also returns deeper namespaces: each is listed itself
                 items.append({**item, "namespace": list(ns[1:])})
     return items
+
+
+async def bulk_runs_of(session: AsyncSession, org_id: str, user_id: str) -> list[dict[str, Any]]:
+    """A member's bulk runs of apps in the organisation (HELP-7), each with its rows and each row's input, read
+    through the ORM so a sealed input is opened (GDPR Art. 15: what erasure deletes, the export shows)."""
+    batches = (
+        await session.scalars(
+            select(BatchRun)
+            .where(BatchRun.org_id == org_id, BatchRun.created_by == user_id)
+            .order_by(BatchRun.created_at, BatchRun.id)
+        )
+    ).all()
+    out: list[dict[str, Any]] = []
+    for i in range(0, len(batches), 200):
+        page = batches[i : i + 200]
+        rows: dict[str, list[dict[str, Any]]] = {}
+        items = select(BatchItem).where(BatchItem.batch_id.in_([b.id for b in page]))
+        for it in (await session.scalars(items.order_by(BatchItem.batch_id, BatchItem.position))).all():
+            rows.setdefault(it.batch_id, []).append({
+                "position": it.position, "status": it.status, "input": it.input, "thread_id": it.thread_id,
+                "error": it.error, "started_at": _at(it.started_at),
+            })  # fmt: skip
+        out += [
+            {"id": b.id, "deployment_id": b.deployment_id, "name": b.name, "status": b.status, "total": b.total,
+             "mapping": b.mapping, "note": b.note, "created_at": _at(b.created_at), "ended_at": _at(b.ended_at),
+             "rows": rows.get(b.id, [])}
+            for b in page
+        ]  # fmt: skip
+    return out
 
 
 def _files(rows: Any) -> list[dict[str, Any]]:
@@ -397,6 +484,7 @@ async def export_member(
                        "decided_at": _at(d.decided_at)} for d in decisions],
         "memories": await memories_in(runner, org_id, await memory_namespaces(runner, org_id, user_id)),
         "files": _files(files),
+        "bulk_runs": await bulk_runs_of(session, org_id, user_id),
         "audit_log": [{"id": a.id, "created_at": _at(a.created_at), "action": a.action, "target": a.target,
                        "detail": a.detail, "ip": a.ip} for a in audit],
     }  # fmt: skip

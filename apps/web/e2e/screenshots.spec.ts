@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { expect, test } from "./fixtures";
+import { expect, fromTemplate, runInput, test } from "./fixtures";
 
 // Retakes the pictures in docs/user-guide/img. Not part of the normal run: `make screenshots` (SCREENSHOTS=1) runs
 // it against the fake-model server, so the pictures show made-up data and no real keys or people.
@@ -21,10 +21,10 @@ test("home", async ({ page }) => {
 
 test("editor after a run", async ({ page }) => {
   await page.goto("/");
-  await page.getByTestId("template-classify_and_route").click();
+  await fromTemplate(page, "classify_and_route");
   await expect(page.getByTestId("node-fast_model")).toBeVisible();
-  await page.getByRole("tab", { name: "Run" }).click();
-  await page.getByLabel("run input").fill('{"request": "Where is my order?"}');
+  await page.getByRole("tab", { name: "Run", exact: true }).click();
+  await (await runInput(page)).fill('{"request": "Where is my order?"}');
   await page.getByRole("button", { name: "▶ Run" }).click();
   await expect(page.getByTestId("run-output")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByTestId("run-usage")).toBeVisible();
@@ -34,10 +34,10 @@ test("editor after a run", async ({ page }) => {
 
 test("a run waiting for approval", async ({ page }) => {
   await page.goto("/");
-  await page.getByTestId("template-support_triage").click();
+  await fromTemplate(page, "support_triage");
   await expect(page.getByTestId("node-reply_drafter")).toBeVisible();
-  await page.getByRole("tab", { name: "Run" }).click();
-  await page.getByLabel("run input").fill('{"ticket": "Where is my invoice?"}');
+  await page.getByRole("tab", { name: "Run", exact: true }).click();
+  await (await runInput(page)).fill('{"ticket": "Where is my invoice?"}');
   await page.getByRole("button", { name: "▶ Run" }).click();
   await expect(page.getByRole("group", { name: "Approval needed" })).toBeVisible({ timeout: 15_000 });
   await shot(page, "approval");

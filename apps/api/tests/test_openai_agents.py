@@ -230,7 +230,8 @@ def test_supported_templates_generate_valid_python(name):
 
 
 def test_most_templates_run_on_the_sdk():
-    assert len(TEMPLATE_SUPPORT) >= 22, TEMPLATE_SUPPORT
+    # templates that deliver (HELP-9) end in steps that act, which run on LangGraph flows only (the block says why)
+    assert len(TEMPLATE_SUPPORT) >= 17, TEMPLATE_SUPPORT
 
 
 # ------------------------------------------------------------------ export ----
@@ -284,14 +285,14 @@ def test_export_is_a_project_that_runs_its_saved_cases(tmp_path):
             "src/agentcanvas/adapters/openai_agents/runtime.py", "tests/test_flow.py"} <= names  # fmt: skip
     assert not any("langchain" in n for n in names)
     assert "openai-agents==0.24.0" in (project / "pyproject.toml").read_text()
-    assert (project / ".env.example").read_text() == "OPENAI_API_KEY=\n"
+    assert "\nOPENAI_API_KEY=\n" in (project / ".env.example").read_text()  # with the deploy kit's settings (DEV-11)
     env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path)}
     out = subprocess.run(
         [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"], cwd=project, env=env, capture_output=True,
         text=True, timeout=120, check=False,
     )  # fmt: skip
     assert out.returncode == 0, out.stdout + out.stderr
-    assert "4 passed" in out.stdout
+    assert "7 passed" in out.stdout  # the flow loads, two saved cases; the service: auth, wait and resume, stream
     # the command-line runner pauses, saves the run and continues it
     run = [
         sys.executable,

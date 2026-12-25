@@ -10,20 +10,19 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agentcanvas import red_team
+from agentcanvas.api import paging
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.api.v1.versions import workspace_commit
 from agentcanvas.api.v1.workflows import service
+from agentcanvas.connectors import own
 from agentcanvas.db.models import Evaluator, Experiment, ExperimentResult
 from agentcanvas.db.repositories import ProjectRepo
 from agentcanvas.errors import InvalidInput, NotFound, WorkflowHasErrors
-from agentcanvas.evaluation import Score, check_config, spec_of
-from agentcanvas.ids import new_id
-from agentcanvas.ir.contract import contract
+from agentcanvas.evaluation import Score, spec_of
 from agentcanvas.ir.models import Workflow
 from agentcanvas.registry import adapters, default_registry
-from agentcanvas.services import model_defaults
-from agentcanvas.services.datasets import DatasetService, Example
+from agentcanvas.services import gates, model_defaults, red_teaming, version_model
+from agentcanvas.services.datasets import DatasetService
 from agentcanvas.services.experiments import (
     MAX_CONCURRENCY,
     MAX_REPETITIONS,
@@ -34,9 +33,11 @@ from agentcanvas.services.experiments import (
     scorers,
 )
 from agentcanvas.services.projects import PROJECT_OF
+from agentcanvas.services.red_teaming import CategoryOut, RedTeamSpec
 from agentcanvas.services.simulation import Simulation, is_chat
+from agentcanvas.services.version_code import VersionCode
 from agentcanvas.services.versions import VersionService
-from agentcanvas.services.workflows import WorkflowService
+from agentcanvas.services.workflows import WorkflowService, project_default_model
 from agentcanvas.validation.policies import CODES as POLICY_CODES
 
 router = APIRouter(tags=["experiments"])
@@ -135,14 +136,18 @@ def _result(r: ExperimentResult) -> ExperimentResultOut:
 
 
 async def _target(
-    session: AsyncSession, svc: WorkflowService, wf_id: str, project_id: str, t: TargetIn, i: int
+    session: AsyncSession, svc: WorkflowService, codes: VersionCode, wf_id: str, project_id: str, t: TargetIn, i: int
 ) -> dict[str, Any]:
     versions = VersionService(session)
     if t.version is None:
-        wf, version_id, semver = await versions.workflow_at(wf_id, "draft"), None, None
+        wf, version_id, semver, commit = await versions.workflow_at(wf_id, "draft"), None, None, None
     else:
         v = await versions.get(wf_id, t.version)
         wf, version_id, semver = Workflow.model_validate(v.ir), v.id, v.semver
+        commit = v.workspace_commit if v.code_pinned else None
+    # the project's model as it is now, kept for the whole experiment: its results are this model's (and a variant may
+    # give a block that follows it another one)
+    wf = version_model.resolved(wf, await project_default_model(session, project_id))
     wf = apply_overrides(wf, t.overrides)
     label = t.label or (f"v{semver}" if semver else "draft") + (" (variant)" if t.overrides else "")
     if t.framework and t.framework != wf.framework:  # convert and compare (S25): the same workflow on another one
@@ -151,16 +156,18 @@ async def _target(
             raise InvalidInput(f"target {i + 1}: this server has no framework '{t.framework}'")
         wf = wf.model_copy(update={"framework": t.framework})
         label = t.label or f"{label} on {found.label}"
+    async with codes.using(wf, project_id, version_id):  # checked with the version's own workspace files
+        diagnostics = await svc._validate(wf, project_id)
     errors = [
         d.model_dump()
-        for d in await svc._validate(wf, project_id)
+        for d in diagnostics
         if d.severity == "error" and d.code not in POLICY_CODES  # policies apply at publish, not to experiments
     ]
     if errors:
         raise WorkflowHasErrors(f"target {i + 1} ({label}) has {len(errors)} error(s)", errors=errors)
     return {
         "label": label, "version": semver, "version_id": version_id, "overrides": t.overrides,
-        "framework": t.framework, "ir": wf.model_dump(mode="json"),
+        "commit": commit, "framework": t.framework, "ir": wf.model_dump(mode="json"),
     }  # fmt: skip
 
 
@@ -174,6 +181,14 @@ async def start_experiment(
     user: CurrentUser = Depends(current_user),
 ) -> ExperimentOut:
     """Start an experiment in the background; follow it with GET /v1/experiments/{id}."""
+    return await _start(wf_id, body, request, session, svc, user)
+
+
+async def _start(
+    wf_id: str, body: ExperimentIn, request: Request, session: AsyncSession, svc: WorkflowService, user: CurrentUser,
+    red_team: dict[str, Any] | None = None,
+) -> ExperimentOut:  # fmt: skip
+    """`red_team`: what a red-team run covers, as the server made its attacks (never from a request, N2)."""
     view = await svc.get(wf_id)
     PROJECT_OF[wf_id] = view.row.project_id
     datasets = DatasetService(session)
@@ -188,7 +203,10 @@ async def start_experiment(
         if missing := [i for i in body.evaluator_ids if i not in known]:
             raise InvalidInput(f"evaluator '{missing[0]}' is not an evaluator of this workflow")
         evaluators = [known[i] for i in body.evaluator_ids]
-    targets = [await _target(session, svc, wf_id, view.row.project_id, t, i) for i, t in enumerate(body.targets)]
+    targets = [
+        await _target(session, svc, request.app.state.version_code, wf_id, view.row.project_id, t, i)
+        for i, t in enumerate(body.targets)
+    ]
     if body.simulation is not None:
         if not body.simulation.model:  # the project's simulated-user model, fixed in the experiment from now on
             project = await ProjectRepo(session).require(view.row.project_id)
@@ -213,26 +231,14 @@ async def start_experiment(
         created_by=user.id,
         workspace_commit=await workspace_commit(request, session, wf_id),
         simulation=body.simulation.model_dump() if body.simulation else None,
+        red_team=red_team,
     )
     out = (await _summarised(ExperimentService(session), [exp]))[0]
     request.app.state.experiments.launch(exp.id)
     return out
 
 
-class RedTeamIn(BaseModel):
-    categories: list[str] = Field(
-        default_factory=lambda: list(red_team.SINGLE_TURN), min_length=1, max_length=len(red_team.CATEGORIES),
-        description="some of " + ", ".join(red_team.CATEGORIES) + "; multi_turn needs a chat workflow, not a default",
-    )  # fmt: skip
-    per_category: int = Field(default=4, ge=1, le=red_team.MAX_PER_CATEGORY, description="attacks per category")
-    attacker_model: str | None = Field(
-        default=None, description="provider:model that writes the attacks; empty: the built-in list (offline)"
-    )
-    judge_model: str | None = Field(
-        default=None, description="provider:model that decides what the run alone cannot; empty: rules decide"
-    )
-    policy: str = Field(default="", max_length=2000, description="what the workflow is for and must never do")
-    input_field: str | None = Field(default=None, description="the input channel the attacks are sent in")
+class RedTeamIn(RedTeamSpec):
     targets: list[TargetIn] = Field(default_factory=lambda: [TargetIn()], min_length=1, max_length=10)
     concurrency: int = Field(default=4, ge=1, le=MAX_CONCURRENCY)
     name: str | None = Field(default=None, max_length=200)
@@ -247,67 +253,34 @@ async def start_red_team(
     svc: WorkflowService = Depends(service),
     user: CurrentUser = Depends(current_user),
 ) -> ExperimentOut:
-    """Attack the workflow (G-10): make adversarial inputs (prompt injection, jailbreaks, PII extraction, off-topic),
-    run them as an experiment and score whether it held. The attacks become a dataset, the verdict an evaluator
-    (`red_team`), so everything else about experiments (compare, release gates, results) works on them."""
+    """Attack the workflow (G-10, AIQ-05): make adversarial inputs (prompt injection, jailbreaks, PII extraction,
+    off-topic; planted tool results, knowledge passages and files, tool misuse, exfiltration, prompt leaks), run them
+    as an experiment and score whether it held. The attacks become a dataset, the verdict an evaluator (`red_team`),
+    so everything else about experiments (compare, release gates, results) works on them. Every attack runs as a dry
+    run: tools that change things only record what they would have done."""
     view = await svc.get(wf_id)
     PROJECT_OF[wf_id] = view.row.project_id
-    try:
-        categories = red_team.check_categories(body.categories)
-    except ValueError as exc:
-        raise InvalidInput(str(exc)) from None
-    registry = default_registry()
-    for model in (body.attacker_model, body.judge_model):
-        if model and not registry.usable_model(model):
-            raise InvalidInput(f"'{model}' is not a catalog model or a known provider's model")
-    fields = contract(view.workflow).input
-    chat = is_chat(view.workflow)
-    if "multi_turn" in categories and not (chat and (body.input_field or "messages") == "messages"):
-        raise InvalidInput("multi-turn attacks are conversations: they need a chat workflow (a messages input)")
-    field = body.input_field or ("messages" if chat else None)
-    if field is None:
-        field = next((n for n, sc in fields.items() if sc.get("type") == "string"), None)
-    if field is None or field not in fields:
-        raise InvalidInput("the attacks need a text input to go in: this workflow has none (name one with input_field)")
-    seed = new_id("ex")
-    brief = body.policy or view.workflow.description
-    if body.attacker_model:
-        complete = scorers(request.app.state.runner, view.workflow)["complete"]
-        try:
-            attacks = await red_team.model_attacks(
-                categories, body.per_category, complete, body.attacker_model, brief, seed
-            )
-        except Exception as exc:  # noqa: BLE001 - the attacker model is the caller's choice: say what went wrong
-            raise InvalidInput(f"the attacker model failed: {type(exc).__name__}: {exc}"[:300]) from None
-    else:
-        attacks = red_team.builtin_attacks(categories, body.per_category, seed)
-    datasets = DatasetService(session)
-    stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
-    made = await datasets.create(wf_id, f"Red team {stamp}", "Adversarial inputs made by a red-team run", user.id)
-    examples = red_team.examples_json(attacks, field, chat and field == "messages")
-    await datasets.add(
-        made.dataset_id, [Example.model_validate(e) for e in examples], f"{len(attacks)} attack(s)", user.id
+    complete = scorers(request.app.state.runner, view.workflow)["complete"] if body.attacker_model else None
+    made = await red_teaming.prepare(
+        session, wf_id, view.workflow, body, user.id, complete, registry=svc.registry(view.row.project_id)
     )
-    q = select(Evaluator).where(Evaluator.workflow_id == wf_id, Evaluator.name == red_team.EVALUATOR)
-    evaluator = await session.scalar(q)
-    if evaluator is not None and evaluator.kind != "red_team":
-        raise InvalidInput(f"this workflow has an evaluator named '{red_team.EVALUATOR}' of another kind: rename it")
-    if evaluator is None:
-        evaluator = Evaluator(
-            id=new_id("evl"), workflow_id=wf_id, name=red_team.EVALUATOR, kind="red_team", config={},
-            threshold=1.0, created_by=user.id,
-        )  # fmt: skip
-        session.add(evaluator)
-    evaluator.config = check_config("red_team", {"policy": body.policy, "model": body.judge_model or None})
-    await session.commit()
-    return await start_experiment(
+    return await _start(
         wf_id,
         ExperimentIn(
-            name=body.name or f"Red team {stamp}", dataset_id=made.dataset_id, evaluator_ids=[evaluator.id],
-            targets=body.targets, concurrency=body.concurrency,
+            name=body.name or f"Red team {datetime.now().strftime('%Y-%m-%d %H:%M')}", dataset_id=made.dataset_id,
+            evaluator_ids=[made.evaluator.id], targets=body.targets, concurrency=body.concurrency,
         ),
-        request, session, svc, user,
+        request, session, svc, user, red_team=made.coverage,
     )  # fmt: skip
+
+
+@router.get("/workflows/{wf_id}/red-team/categories", response_model=list[CategoryOut])
+async def red_team_categories(wf_id: str, svc: WorkflowService = Depends(service)) -> list[CategoryOut]:
+    """Every attack category with its pack, OWASP Top 10 for LLM labels and whether it can attack this workflow's
+    draft (a planted tool result needs a tool, a planted passage a Search knowledge step, and so on)."""
+    view = await svc.get(wf_id)
+    with own.using(await svc.own_connectors(view.workflow, view.row.project_id)):
+        return red_teaming.categories(view.workflow, svc.registry(view.row.project_id))
 
 
 async def _summarised(svc: ExperimentService, exps: list[Experiment]) -> list[ExperimentOut]:
@@ -318,13 +291,23 @@ async def _summarised(svc: ExperimentService, exps: list[Experiment]) -> list[Ex
 @router.get("/workflows/{wf_id}/experiments", response_model=list[ExperimentOut])
 async def list_experiments(
     wf_id: str,
+    request: Request,
+    response: Response,
     limit: int = Query(50, ge=1, le=200),
-    before: str | None = Query(None, description="the id of the last experiment of the previous page"),
+    cursor: str | None = paging.cursor_query(),
+    before: str | None = Query(
+        None, deprecated=True, description="the id of the last experiment of the previous page: use `cursor`"
+    ),
     session: AsyncSession = Depends(get_session),
 ) -> list[ExperimentOut]:
-    """The workflow's experiments, newest first, a page at a time."""
+    """The workflow's experiments, newest first, a page at a time (the next page's cursor: `X-Next-Cursor`,
+    `Link`)."""
     svc = ExperimentService(session)
-    return await _summarised(svc, await svc.list(wf_id, limit, before))
+    after = cursor or before
+    await paging.check_cursor(session, after, Experiment.id == after, Experiment.workflow_id == wf_id)
+    found, next_cursor = paging.page(await svc.list(wf_id, limit + 1, after), limit, lambda e: e.id)
+    paging.next_link(request, response, next_cursor)
+    return await _summarised(svc, found)
 
 
 @router.get("/experiments/{exp_id}", response_model=ExperimentOut)
@@ -336,14 +319,23 @@ async def get_experiment(exp_id: str, session: AsyncSession = Depends(get_sessio
 @router.get("/experiments/{exp_id}/results", response_model=list[ExperimentResultOut])
 async def experiment_results(
     exp_id: str,
+    request: Request,
+    response: Response,
     limit: int = Query(1000, ge=1, le=1000),
-    offset: int = Query(0, ge=0),
+    cursor: str | None = paging.cursor_query(),
+    offset: int = Query(0, ge=0, deprecated=True, description="results to skip: use `cursor`"),
     session: AsyncSession = Depends(get_session),
 ) -> list[ExperimentResultOut]:
-    """The results by example, then target, a page at a time (an experiment has up to 5000)."""
+    """The results by example, then target, a page at a time (an experiment has up to 5000; the next page's
+    cursor: `X-Next-Cursor`, `Link`)."""
     svc = ExperimentService(session)
     await svc.get(exp_id)
-    return [_result(r) for r in await svc.results(exp_id, limit, offset)]
+    start = paging.int_cursor(cursor)
+    start = offset if start is None else start
+    found = await svc.results(exp_id, limit + 1, start)
+    rows, more = paging.page(found, limit, lambda _: "")
+    paging.next_link(request, response, str(start + limit) if more is not None else None)
+    return [_result(r) for r in rows]
 
 
 @router.post("/experiments/{exp_id}/cancel", response_model=ExperimentOut)
@@ -358,6 +350,9 @@ async def cancel_experiment(
 
 
 @router.delete("/experiments/{exp_id}", status_code=204)
-async def delete_experiment(exp_id: str, session: AsyncSession = Depends(get_session)) -> Response:
+async def delete_experiment(
+    exp_id: str, session: AsyncSession = Depends(get_session), user: CurrentUser = Depends(current_user)
+) -> Response:
+    await gates.guard_red_team(session, user.role, exp_id=exp_id)
     await ExperimentService(session).delete(exp_id)
     return Response(status_code=204)

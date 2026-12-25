@@ -1,0 +1,456 @@
+{
+  "id": "sharepoint",
+  "title": "SharePoint and OneDrive",
+  "description": "Find sites, document libraries and files, upload files and make folders, and keep a knowledge base in step with a library or folder.",
+  "category": "Files",
+  "icon": "folder",
+  "docs": "https://learn.microsoft.com/en-us/graph/api/resources/onedrive",
+  "auth": {
+    "type": "oauth2",
+    "issuer": "https://login.microsoftonline.com/{{ params.tenant }}/v2.0",
+    "authorize_url": "https://login.microsoftonline.com/{{ params.tenant }}/oauth2/v2.0/authorize",
+    "token_url": "https://login.microsoftonline.com/{{ params.tenant }}/oauth2/v2.0/token",
+    "scopes": [
+      "offline_access",
+      "User.Read"
+    ],
+    "help": "Register an app in the Microsoft Entra admin centre (App registrations), add a Web redirect URI with the redirect address shown, add the delegated Microsoft Graph permissions listed here (Sites.Read.All, Files.Read.All and Files.ReadWrite.All), grant admin consent and create a client secret. One registration can serve Outlook, Excel, Teams and SharePoint: enter the same client id and secret for each."
+  },
+  "params": [
+    {
+      "name": "tenant",
+      "title": "Tenant",
+      "description": "Your Microsoft Entra tenant: its id or a domain of it, e.g. contoso.onmicrosoft.com (organizations lets a work account of any tenant sign in).",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+|organizations)$",
+      "example": "contoso.onmicrosoft.com"
+    }
+  ],
+  "base_url": "https://graph.microsoft.com/v1.0",
+  "allowed_hosts": [
+    "graph.microsoft.com",
+    "*.sharepoint.com"
+  ],
+  "hooks": [
+    "shape",
+    "build_body"
+  ],
+  "actions": [
+    {
+      "name": "who_am_i",
+      "title": "Check the connection",
+      "description": "The Microsoft 365 account the connection signs in as.",
+      "effect": "read",
+      "request": {
+        "method": "GET",
+        "path": "/me",
+        "query": {
+          "$select": "id,displayName,mail,userPrincipalName"
+        }
+      },
+      "output": {
+        "fields": [
+          "id",
+          "displayName",
+          "mail",
+          "userPrincipalName"
+        ]
+      }
+    },
+    {
+      "name": "search_sites",
+      "title": "Find sites",
+      "effect": "read",
+      "scopes": [
+        "Sites.Read.All"
+      ],
+      "description": "SharePoint sites whose name matches words (all you can reach when left out), with their ids.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[^\\r\\n]+$"
+          }
+        },
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "GET",
+        "path": "/sites",
+        "query": {
+          "search": "{{ args.query | default('*') }}",
+          "$select": "id,displayName,name,webUrl"
+        }
+      },
+      "items_path": "value",
+      "paginate": {
+        "style": "next_url",
+        "cursor_path": "@odata.nextLink",
+        "max_pages": 5
+      }
+    },
+    {
+      "name": "list_libraries",
+      "title": "List document libraries",
+      "effect": "read",
+      "scopes": [
+        "Sites.Read.All"
+      ],
+      "description": "The document libraries (drives) of a site, with their ids.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "site_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9.-]{1,253},[0-9A-Fa-f-]{36},[0-9A-Fa-f-]{36}$",
+            "description": "a site's id (Find sites gives it)"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "site_id"
+        ]
+      },
+      "request": {
+        "method": "GET",
+        "path": "/sites/{{ args.site_id }}/drives",
+        "query": {
+          "$select": "id,name,webUrl,driveType"
+        }
+      },
+      "items_path": "value",
+      "paginate": {
+        "style": "next_url",
+        "cursor_path": "@odata.nextLink",
+        "max_pages": 5
+      }
+    },
+    {
+      "name": "list_folder",
+      "title": "List a folder",
+      "effect": "read",
+      "scopes": [
+        "Files.Read.All"
+      ],
+      "description": "The files and folders in a folder (the library's top when no folder is given).",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "drive_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9!_-]{1,200}$",
+            "description": "a document library's (drive's) id, from List document libraries; your own OneDrive when left out"
+          },
+          "folder_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9!_-]{1,200}$",
+            "description": "a folder's id; the top by default"
+          }
+        },
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "GET",
+        "path": "/{% if args.drive_id is defined %}drives/{{ args.drive_id }}{% else %}me/drive{% endif %}/items/{{ args.folder_id | default('root') }}/children",
+        "query": {
+          "$top": 200,
+          "$select": "id,name,size,webUrl,file,folder,parentReference,lastModifiedDateTime"
+        }
+      },
+      "items_path": "value",
+      "paginate": {
+        "style": "next_url",
+        "cursor_path": "@odata.nextLink",
+        "max_pages": 5
+      }
+    },
+    {
+      "name": "search_files",
+      "title": "Search files",
+      "effect": "read",
+      "scopes": [
+        "Files.Read.All"
+      ],
+      "description": "Files in a library (your OneDrive when none is given) whose name or text match words.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[^'\\r\\n]+$"
+          },
+          "drive_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9!_-]{1,200}$",
+            "description": "a document library's (drive's) id, from List document libraries; your own OneDrive when left out"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "query"
+        ]
+      },
+      "request": {
+        "method": "GET",
+        "path": "/{% if args.drive_id is defined %}drives/{{ args.drive_id }}{% else %}me/drive{% endif %}/root/search(q='{{ args.query }}')",
+        "query": {
+          "$top": 50,
+          "$select": "id,name,size,webUrl,file,folder,parentReference,lastModifiedDateTime"
+        }
+      },
+      "items_path": "value",
+      "paginate": {
+        "style": "next_url",
+        "cursor_path": "@odata.nextLink",
+        "max_pages": 5
+      }
+    },
+    {
+      "name": "get_file",
+      "title": "Get a file's details",
+      "effect": "read",
+      "scopes": [
+        "Files.Read.All"
+      ],
+      "description": "A file's name, size, address, folder and who changed it last.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "drive_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9!_-]{1,200}$",
+            "description": "a document library's (drive's) id, from List document libraries; your own OneDrive when left out"
+          },
+          "item_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9!_-]{1,200}$"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "item_id"
+        ]
+      },
+      "request": {
+        "method": "GET",
+        "path": "/{% if args.drive_id is defined %}drives/{{ args.drive_id }}{% else %}me/drive{% endif %}/items/{{ args.item_id }}",
+        "query": {
+          "$select": "id,name,size,webUrl,file,folder,parentReference,lastModifiedDateTime,createdDateTime,lastModifiedBy"
+        }
+      }
+    },
+    {
+      "name": "upload_file",
+      "title": "Upload a file",
+      "effect": "write",
+      "scopes": [
+        "Files.ReadWrite.All"
+      ],
+      "description": "Make a file from text in a folder (the library's top by default); a file of that name is kept and the new one renamed unless conflict says otherwise.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "drive_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9!_-]{1,200}$",
+            "description": "a document library's (drive's) id, from List document libraries; your own OneDrive when left out"
+          },
+          "folder_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9!_-]{1,200}$",
+            "description": "a folder's id; the top by default"
+          },
+          "name": {
+            "type": "string",
+            "pattern": "^[^\\\\/:*?\"<>|#%\\r\\n]{1,250}$",
+            "description": "the file's name, e.g. notes.md"
+          },
+          "content": {
+            "type": "string",
+            "maxLength": 4000000
+          },
+          "mime_type": {
+            "type": "string",
+            "pattern": "^[a-z]+/[a-z0-9.+-]{1,100}$",
+            "description": "text/plain by default"
+          },
+          "conflict": {
+            "type": "string",
+            "enum": [
+              "rename",
+              "replace",
+              "fail"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "content"
+        ]
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/{% if args.drive_id is defined %}drives/{{ args.drive_id }}{% else %}me/drive{% endif %}/items/{{ args.folder_id | default('root') }}:/{{ args.name }}:/content",
+        "query": {
+          "@microsoft.graph.conflictBehavior": "{{ args.conflict | default('rename') }}"
+        }
+      },
+      "output": {
+        "fields": [
+          "id",
+          "name",
+          "size",
+          "webUrl"
+        ]
+      }
+    },
+    {
+      "name": "create_folder",
+      "title": "Make a folder",
+      "effect": "write",
+      "scopes": [
+        "Files.ReadWrite.All"
+      ],
+      "description": "Make a folder inside another (the library's top by default); a name in use gets a number added.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "drive_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9!_-]{1,200}$",
+            "description": "a document library's (drive's) id, from List document libraries; your own OneDrive when left out"
+          },
+          "parent_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9!_-]{1,200}$",
+            "description": "the folder to make it in; the top by default"
+          },
+          "name": {
+            "type": "string",
+            "pattern": "^[^\\\\/:*?\"<>|#%\\r\\n]{1,250}$"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "name"
+        ]
+      },
+      "request": {
+        "method": "POST",
+        "path": "/{% if args.drive_id is defined %}drives/{{ args.drive_id }}{% else %}me/drive{% endif %}/items/{{ args.parent_id | default('root') }}/children",
+        "body": {
+          "name": "{{ args.name }}",
+          "folder": {},
+          "@microsoft.graph.conflictBehavior": "rename"
+        }
+      },
+      "output": {
+        "fields": [
+          "id",
+          "name",
+          "webUrl"
+        ]
+      }
+    }
+  ],
+  "knowledge": {
+    "config_schema": {
+      "type": "object",
+      "properties": {
+        "drive_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9!_-]{1,200}$",
+          "description": "the document library (drive) to follow"
+        },
+        "folder_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9!_-]{1,200}$",
+          "description": "only this folder (and the folders inside it); the whole library when left out"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "drive_id"
+      ]
+    },
+    "browse": {
+      "method": "GET",
+      "path": "/{% if args.path is not defined %}sites{% elif '%2C' in args.path %}sites/{{ args.path }}/drives{% else %}{% set p = args.path.split('~') %}drives/{{ p[0] }}/items/{{ p[1] if p | length > 1 else 'root' }}/children{% endif %}",
+      "query": {
+        "search": "{{ '' if args.path is defined else '*' }}",
+        "$top": 200
+      }
+    },
+    "browse_items_path": "value",
+    "browse_id_path": "id",
+    "browse_title_path": "name",
+    "browse_path_pattern": "^([A-Za-z0-9.-]{1,253},[0-9A-Fa-f-]{36},[0-9A-Fa-f-]{36}|[A-Za-z0-9!_-]{1,200}(~[A-Za-z0-9!_-]{1,200})?)$",
+    "changes": {
+      "request": {
+        "method": "GET",
+        "path": "/drives/{{ args.drive_id }}/{% if args.folder_id is defined %}items/{{ args.folder_id }}/children{% else %}root/delta{% endif %}",
+        "query": {
+          "$top": 200,
+          "$select": "id,name,eTag,size,webUrl,file,folder,root,deleted,lastModifiedDateTime",
+          "token": "{{ '' if args.folder_id is defined else (cursor or '') }}",
+          "$skiptoken": "{{ (cursor or '') if args.folder_id is defined else '' }}"
+        }
+      },
+      "items_path": "value",
+      "id_path": "id",
+      "rev_path": "eTag",
+      "title_path": "name",
+      "deleted_path": "deleted",
+      "next_cursor_path": "next",
+      "size_path": "size",
+      "mime_path": "file.mimeType",
+      "url_path": "webUrl"
+    },
+    "fetch": {
+      "request": {
+        "method": "GET",
+        "path": "/drives/{{ args.drive_id }}/items/{{ item.id }}/content"
+      },
+      "kind": "bytes",
+      "follow_redirect": true
+    },
+    "permissions": {
+      "request": {
+        "method": "GET",
+        "path": "/drives/{{ args.drive_id }}/items/{{ item.id }}/permissions"
+      },
+      "principals_path": "principals"
+    },
+    "folders": {
+      "path": "kind",
+      "equals": "folder",
+      "arg": "folder_id"
+    },
+    "scopes": [
+      "Files.Read.All",
+      "Sites.Read.All"
+    ]
+  },
+  "test": "who_am_i",
+  "lists": [
+    {"name": "list_items", "title": "The files and folders of a library or folder", "description": "The files and folders of a library or folder, to pick one.", "effect": "read", "scopes": ["Files.Read.All"], "input_schema": {"type": "object", "properties": {"drive_id": {"type": "string", "pattern": "^[A-Za-z0-9!_-]{1,200}$"}, "folder_id": {"type": "string", "pattern": "^[A-Za-z0-9!_-]{1,200}$"}, "text": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^'\\r\\n]+$"}}, "additionalProperties": false}, "request": {"method": "GET", "path": "/{% if args.drive_id is defined %}drives/{{ args.drive_id }}{% else %}me/drive{% endif %}/{% if args.text is defined %}root/search(q='{{ args.text }}'){% else %}items/{{ args.folder_id | default('root') }}/children{% endif %}", "query": {"$top": 200, "$select": "id,name,folder,file,parentReference,lastModifiedDateTime"}}, "items_path": "value"}
+  ],
+  "pickers": {
+    "site": {"title": "a site", "action": "search_sites", "value": "id", "label": "displayName", "detail": "webUrl", "search": "query"},
+    "library": {"title": "a document library", "action": "list_libraries", "value": "id", "label": "name", "needs": ["site_id"]},
+    "folder": {"title": "a folder", "action": "list_items", "value": "id", "label": "name", "search": "text", "uses": ["drive_id"], "browse": {"arg": "folder_id", "path": "folder", "folders_only": true}},
+    "file": {"title": "a file", "action": "list_items", "value": "id", "label": "name", "detail": "lastModifiedDateTime", "search": "text", "uses": ["drive_id"], "browse": {"arg": "folder_id", "path": "folder"}}
+  },
+  "options_from": {
+    "site_id": "site",
+    "drive_id": "library",
+    "folder_id": "folder",
+    "parent_id": "folder",
+    "item_id": "file"
+  }
+}

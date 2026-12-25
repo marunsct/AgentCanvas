@@ -1,0 +1,181 @@
+{
+  "id": "google_sheets",
+  "title": "Google Sheets",
+  "description": "Read, add and update rows in a spreadsheet, and react to new rows.",
+  "category": "Data",
+  "icon": "table",
+  "docs": "https://developers.google.com/workspace/sheets/api/reference/rest",
+  "auth": {
+    "type": "oauth2",
+    "issuer": "https://accounts.google.com",
+    "authorize_url": "https://accounts.google.com/o/oauth2/v2/auth",
+    "token_url": "https://oauth2.googleapis.com/token",
+    "revoke_url": "https://oauth2.googleapis.com/revoke",
+    "scopes": ["openid", "email"],
+    "authorize_params": {"access_type": "offline", "prompt": "consent"},
+    "help": "Create an OAuth client (type: Web application) in the Google Cloud console under APIs & Services > Credentials, switch on the Google Sheets API, add the scopes listed here to the consent screen, and register the redirect address shown."
+  },
+  "base_url": "https://sheets.googleapis.com/v4/spreadsheets",
+  "allowed_hosts": ["sheets.googleapis.com", "www.googleapis.com"],
+  "hooks": ["shape"],
+  "test": "who_am_i",
+  "actions": [
+    {
+      "name": "who_am_i",
+      "title": "Check the connection",
+      "description": "The Google account the connection signs in as.",
+      "effect": "read",
+      "request": {"method": "GET", "url": "https://www.googleapis.com/oauth2/v3/userinfo"},
+      "output": {"fields": ["sub", "email"]}
+    },
+    {
+      "name": "get_spreadsheet",
+      "title": "Describe a spreadsheet",
+      "description": "A spreadsheet's title and its sheets (tabs), with their sizes.",
+      "effect": "read",
+      "scopes": ["https://www.googleapis.com/auth/spreadsheets"],
+      "input_schema": {
+        "type": "object",
+        "properties": {"spreadsheet_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{20,100}$", "description": "the long id in the spreadsheet's address, between /d/ and /edit"}},
+        "required": ["spreadsheet_id"],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "GET",
+        "path": "/{{ args.spreadsheet_id }}",
+        "query": {"fields": "spreadsheetId,properties.title,sheets.properties(sheetId,title,index,gridProperties(rowCount,columnCount))"}
+      }
+    },
+    {
+      "name": "read_range",
+      "title": "Read a range",
+      "description": "The cells of a range in A1 notation (e.g. Sheet1!A1:D20, or a sheet's name for all of it), row by row, as they are shown.",
+      "effect": "read",
+      "scopes": ["https://www.googleapis.com/auth/spreadsheets"],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "spreadsheet_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{20,100}$"},
+          "range": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^\\r\\n]+$", "description": "A1 notation, e.g. Sheet1!A1:D20"}
+        },
+        "required": ["spreadsheet_id", "range"],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "GET",
+        "path": "/{{ args.spreadsheet_id }}/values/{{ args.range }}",
+        "query": {"majorDimension": "ROWS", "valueRenderOption": "FORMATTED_VALUE"}
+      },
+      "output": {"fields": ["range", "values"]}
+    },
+    {
+      "name": "read_rows",
+      "title": "Read rows as records",
+      "description": "A sheet's rows as records named by its first (header) row, each with its row number.",
+      "effect": "read",
+      "scopes": ["https://www.googleapis.com/auth/spreadsheets"],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "spreadsheet_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{20,100}$"},
+          "sheet": {"type": "string", "pattern": "^[^'\\[\\]*?/\\\\:\\r\\n]{1,100}$", "description": "the sheet's (tab's) name, e.g. Sheet1"}
+        },
+        "required": ["spreadsheet_id", "sheet"],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "GET",
+        "path": "/{{ args.spreadsheet_id }}/values/'{{ args.sheet }}'",
+        "query": {"majorDimension": "ROWS", "valueRenderOption": "FORMATTED_VALUE"}
+      }
+    },
+    {
+      "name": "append_row",
+      "title": "Add a row",
+      "description": "Add one row after the last row of a sheet's table. Values are entered as a person would type them (=SUM(A1:A3) is a formula, 12/24/2026 a date).",
+      "effect": "write",
+      "scopes": ["https://www.googleapis.com/auth/spreadsheets"],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "spreadsheet_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{20,100}$"},
+          "range": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^\\r\\n]+$", "description": "the sheet's name (or a range in it) whose table gets the row"},
+          "values": {"type": "array", "minItems": 1, "maxItems": 1000, "items": {"type": ["string", "number", "boolean", "null"]}, "description": "the row's cells, left to right"}
+        },
+        "required": ["spreadsheet_id", "range", "values"],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "POST",
+        "path": "/{{ args.spreadsheet_id }}/values/{{ args.range }}:append",
+        "query": {"valueInputOption": "USER_ENTERED", "insertDataOption": "INSERT_ROWS"},
+        "body": {"majorDimension": "ROWS", "values": ["{{ args.values }}"]}
+      },
+      "output": {"path": "updates", "fields": ["updatedRange", "updatedRows", "updatedCells"]}
+    },
+    {
+      "name": "update_range",
+      "title": "Update cells",
+      "description": "Write values into a range, row by row (e.g. Sheet1!B2:C3 with [[1, 2], [3, 4]]). Values are entered as a person would type them.",
+      "effect": "write",
+      "scopes": ["https://www.googleapis.com/auth/spreadsheets"],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "spreadsheet_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{20,100}$"},
+          "range": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^\\r\\n]+$"},
+          "values": {"type": "array", "minItems": 1, "maxItems": 10000, "items": {"type": "array", "maxItems": 1000, "items": {"type": ["string", "number", "boolean", "null"]}}}
+        },
+        "required": ["spreadsheet_id", "range", "values"],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/{{ args.spreadsheet_id }}/values/{{ args.range }}",
+        "query": {"valueInputOption": "USER_ENTERED"},
+        "body": {"majorDimension": "ROWS", "values": "{{ args.values }}"}
+      },
+      "output": {"fields": ["updatedRange", "updatedRows", "updatedColumns", "updatedCells"]}
+    }
+  ],
+  "triggers": [
+    {
+      "name": "new_row",
+      "title": "New row in a sheet",
+      "description": "A row is added at the end of a sheet whose first row names its columns. Rows inserted above others, or rows filled in later, are not seen as new.",
+      "scopes": ["https://www.googleapis.com/auth/spreadsheets"],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "spreadsheet_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{20,100}$"},
+          "sheet": {"type": "string", "pattern": "^[^'\\[\\]*?/\\\\:\\r\\n]{1,100}$", "description": "the sheet's (tab's) name"}
+        },
+        "required": ["spreadsheet_id", "sheet"],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "GET",
+        "path": "/{{ args.spreadsheet_id }}/values/'{{ args.sheet }}'",
+        "query": {"majorDimension": "ROWS", "valueRenderOption": "FORMATTED_VALUE"}
+      },
+      "items_path": "rows",
+      "id_path": "row",
+      "cursor": {"field": "row", "param": "row"},
+      "next_cursor_path": "last_row",
+      "sample": {"row": 5, "values": ["Ana Silva", "ana@example.com", "Lisbon"], "fields": {"Name": "Ana Silva", "Email": "ana@example.com", "City": "Lisbon"}}
+    }
+  ],
+  "lists": [
+    {"name": "list_spreadsheets", "title": "Spreadsheets the account can open", "description": "Spreadsheets the account can open, to pick one.", "effect": "read", "scopes": ["https://www.googleapis.com/auth/drive.metadata.readonly"], "input_schema": {"type": "object", "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^\\r\\n]+$"}}, "additionalProperties": false}, "request": {"method": "GET", "url": "https://www.googleapis.com/drive/v3/files", "query": {"q": "mimeType = 'application/vnd.google-apps.spreadsheet' and trashed = false{% if args.text is defined %} and name contains '{{ args.text|replace('\\\\', '\\\\\\\\')|replace(\"'\", \"\\\\'\") }}'{% endif %}", "orderBy": "modifiedTime desc", "pageSize": 100, "fields": "nextPageToken,files(id,name,modifiedTime)", "supportsAllDrives": "true", "includeItemsFromAllDrives": "true"}}, "items_path": "files", "paginate": {"style": "cursor", "cursor_path": "nextPageToken", "cursor_param": "pageToken"}},
+    {"name": "list_sheets", "title": "The sheets (tabs) of a spreadsheet", "description": "The sheets (tabs) of a spreadsheet, to pick one.", "effect": "read", "scopes": ["https://www.googleapis.com/auth/spreadsheets"], "input_schema": {"type": "object", "properties": {"spreadsheet_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{20,100}$"}}, "additionalProperties": false, "required": ["spreadsheet_id"]}, "request": {"method": "GET", "path": "/{{ args.spreadsheet_id }}", "query": {"fields": "sheets.properties(sheetId,title,index)"}}, "items_path": "sheets"}
+  ],
+  "pickers": {
+    "spreadsheet": {"title": "a spreadsheet", "action": "list_spreadsheets", "value": "id", "label": "name", "detail": "modifiedTime", "search": "text", "address": "/d/([A-Za-z0-9_-]{20,})"},
+    "sheet": {"title": "a sheet (tab)", "action": "list_sheets", "value": "properties.title", "label": "properties.title", "needs": ["spreadsheet_id"]}
+  },
+  "options_from": {
+    "spreadsheet_id": "spreadsheet",
+    "sheet": "sheet",
+    "append_row.range": "sheet"
+  }
+}

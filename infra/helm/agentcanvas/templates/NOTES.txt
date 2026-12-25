@@ -11,6 +11,11 @@ Register the redirect URI <app URL>/auth/callback with your identity provider (c
 The web pods believe X-Forwarded-For (client addresses for rate limits and the audit log) from {{ .Values.web.trustedProxies | default "127.0.0.1/32" }}
 (web.trustedProxies); narrow it to your ingress controller's pod range when you know it.
 The first admins are {{ .Values.config.bootstrapAdminEmails | join ", " | default "not set: set config.bootstrapAdminEmails" }}.
+{{- if .Values.tests.doctor.enabled }}
+
+Check the installation (database, workspaces volume, sandbox, identity provider) with the preflight:
+  helm test {{ .Release.Name }} -n {{ .Release.Namespace }} --logs
+{{- end }}
 
 {{- if .Values.networkPolicy.enabled }}
 {{- if .Values.sandbox.enabled }}
@@ -19,5 +24,12 @@ The sandbox pods' isolation (no route out, none in but from the API) is NetworkP
 enforces it. Check it once: this must FAIL (time out or be refused):
   kubectl exec -n {{ .Release.Namespace }} deploy/{{ include "agentcanvas.fullname" . }}-sandbox -- python -c "import socket; socket.create_connection(('1.1.1.1', 80), 3)"
 If it connects, your cluster ignores NetworkPolicy: install one that enforces it before running untrusted workflows.
+{{- end }}
+{{- end }}
+{{- with .Values.worker }}
+{{- if and .enabled .autoscaling.enabled (not .keda.enabled) (gt (int .maxRunsPerServer) 0) (ge (int .autoscaling.runsPerWorker) (int .maxRunsPerServer)) }}
+
+WARNING: worker.autoscaling.runsPerWorker ({{ .autoscaling.runsPerWorker }}) is not below worker.maxRunsPerServer ({{ .maxRunsPerServer }}): full workers look
+as they should be, and runs wait instead of getting another worker. Set it to about half to two thirds of the limit.
 {{- end }}
 {{- end }}

@@ -139,9 +139,11 @@ of `images` exist just in the workflow. Helm runs from `alpine/helm` when it is 
 browser build is not installed set `PW_CHROMIUM_PATH` to another Chromium; if port 8000 is taken (a running Docker app)
 set `E2E_API_PORT`; if the dev server runs out of file watchers set `E2E_PROD=1` (the production build, as in CI).
 
-`.github/workflows/ci.yml` jobs: `api` (lint, pyright, import contract, schema drift, pytest on Postgres+pgvector),
-`web` (generated-type drift, typecheck, vitest, build), `e2e` (Playwright on the prod build under the strict CSP via
-`vite preview`), `docs` (MkDocs build), `connectors` (gallery smoke, S15), `audit` (`scripts/audit-deps.sh`: the API, each framework environment's lock, Mastra, the web app),
+`.github/workflows/ci.yml` jobs: `lint` (ruff, pyright, import contract, schema drift; `e2e` and `export` wait for
+it), `api` (pytest on Postgres+pgvector, four xdist workers with a database each: `tests/worker_db.py`), `api-app-role` (the
+database tests again as the API's own database role, which owns no table: `scripts/test-app-role.sh`), `web`
+(generated-type drift, typecheck, vitest, build), `e2e` (Playwright on the prod build under the strict CSP via
+`vite preview`, one retry), `docs` (MkDocs build), `connectors` (gallery smoke, S15), `audit` (`scripts/audit-deps.sh`: the API, each framework environment's lock, Mastra, the web app),
 `export` (S19: every template to every target, deploy files linted, each export's own tests, Docker Compose and
 kind deployed for real), `frameworks` (S16: a real agent of each framework as a step against a fake model server;
 Agent Spec exports loaded with pyagentspec), `images` (Docker builds with every framework and Mastra, Trivy, prod and local compose stacks answer through nginx, Helm lint/render). Playwright traces are uploaded on failure.
@@ -158,7 +160,10 @@ Agent Spec exports loaded with pyagentspec), `images` (Docker builds with every 
 - Bump the version for each release in `apps/api/pyproject.toml` (the API reports it from there), `apps/web/package.json`,
   the chart's `appVersion` and the `VERSION` argument of both Dockerfiles (`test_deploy_files.py` keeps them equal);
   regenerate the schema afterwards. A migration must leave the previous release working on the migrated database
-  (expand, migrate, contract): the deploy guide's rollback runs the previous images on it.
+  (expand, migrate, contract): the deploy guide's rollback runs the previous images on it. A migration that drops,
+  renames or tightens something fails `tests/test_migration_additive.py`; where that is safe (nothing has used the
+  column for a release, a CHECK only gets one more value), say why in a comment on the call:
+  `# not additive: <reason>`.
 - New public or own-credential routes must be added to the allowlists in `apps/api/tests/test_auth.py`.
   Admin-only routes go in the role exceptions in `api/deps.py`.
 - LangChain/LangGraph imports only under `agentcanvas/adapters/` (`lint-imports` enforces it).

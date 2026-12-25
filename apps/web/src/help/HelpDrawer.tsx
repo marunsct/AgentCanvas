@@ -1,8 +1,10 @@
 /** The beginner guide: what an agentic workflow is, the words on the canvas, and a first build — no AI knowledge assumed. */
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+import { useCopilot } from "../copilot/copilot";
 import { useEditor } from "../editor/store";
 import { useUi } from "../editor/ui";
-import { startTour } from "../tutor/Tutor";
+import { NextSteps } from "../guide/NextSteps";
+import { startTour, tourFor } from "../tutor/Tutor";
 
 const SEEN = "agentcanvas.helpSeen";
 
@@ -10,12 +12,17 @@ function seen(): boolean {
   try { return localStorage.getItem(SEEN) === "1"; } catch { return true; } // no storage: don't pop up every time
 }
 
-/** Open the guide by itself once, the first time someone opens an empty workflow. */
+/** Open the guide by itself once, the first time someone opens an empty workflow, unless the guided build or the
+ * Copilot is about to fill it (both start from an empty workflow): the guide would cover the card or the chat. */
 export function useFirstVisitHelp() {
+  const wfId = useEditor((s) => s.wf?.id);
   const empty = useEditor((s) => Boolean(s.wf && s.wf.nodes.length === 0 && s.wf.resources.length === 0));
+  const asked = useRef(Boolean(useCopilot.getState().request)); // Home's "Build it with the Copilot" sent one
   useEffect(() => {
-    if (empty && !seen()) useUi.getState().setHelp(true);
-  }, [empty]);
+    if (!empty || !wfId || seen()) return;
+    if (asked.current || useCopilot.getState().request || tourFor() === wfId) return;
+    useUi.getState().setHelp(true);
+  }, [empty, wfId]);
 }
 
 export function HelpDrawer() {
@@ -60,10 +67,10 @@ export function HelpDrawer() {
         <dt>Add-ons (dashed outline)</dt>
         <dd>Things that plug into a step instead of running on their own: AI models, tools, limits, safety checks.
           They connect with coloured, dashed lines.</dd>
-        <dt>Data fields (channels)</dt>
+        <dt>Data fields</dt>
         <dd>The workflow's notepad: named boxes like <code>question</code> and <code>answer</code> that steps read from
-          and write to. Click empty canvas to add them in the panel on the right. In text you write, insert one with
-          <code>{"{{ state.question }}"}</code>.</dd>
+          and write to. Click empty canvas to add them in the panel on the right. In text you write, put one in with
+          <b>Insert data</b>: it shows as a named pill.</dd>
         <dt>Agent</dt>
         <dd>An AI that works in a loop: it thinks, uses a tool, looks at the result, and repeats until the job is done.</dd>
         <dt>Tool</dt>
@@ -74,12 +81,15 @@ export function HelpDrawer() {
 
       <h4>Build your first workflow (5 steps)</h4>
       <ol>
-        <li>Click empty canvas. In the right panel press <b>+ Channel</b> twice and name the fields <code>question</code> and <code>answer</code>.</li>
+        <li>Click empty canvas. In the right panel press <b>+ Data field</b> twice and name the fields <code>question</code> and <code>answer</code>.</li>
         <li>Click the dot on the right of <b>▶ Start</b> and choose <b>Ask AI</b>. It is added and connected for you.</li>
-        <li>In the right panel, write the instructions, e.g. <code>{"Answer simply: {{ state.question }}"}</code>, and set <i>Save the reply in</i> to <code>answer</code>.</li>
+        <li>In the right panel, write the instructions, e.g. <i>Answer simply:</i>, press <b>Insert data</b> and pick <code>question</code>, and set <i>Save the reply in</i> to <code>answer</code>.</li>
         <li>Click the coloured square marked <i>model</i> on the Ask AI block and choose <b>AI model</b>. Then click the Ask AI block's right-hand dot and choose <b>Finish</b>.</li>
-        <li>Open the <b>Run</b> tab, type <code>{'{"question": "What is an AI agent?"}'}</code> and press <b>▶ Run</b>.</li>
+        <li>Open the <b>Run</b> tab, type <i>What is an AI agent?</i> in the <b>question</b> box and press <b>▶ Run</b>.</li>
       </ol>
+
+      <h4>Make it do real work</h4>
+      <NextSteps compact onPublish={(tab) => { close(); useUi.getState().setPublish(tab); }} />
 
       <h4>Getting unstuck</h4>
       <ul>

@@ -2,8 +2,8 @@
 
 - **Prometheus** at `GET /metrics` (`AGENTCANVAS_METRICS_ENABLED`, on by default): runs started and finished by
   status, run duration, tokens and cost, active runs, the run queue (runs waiting, how long they waited, runs that
-  gave up), open event streams, HTTP requests by route and status, and online evaluation (mean score per deployment
-  and evaluator, open drift alerts).
+  gave up), the wait for a free sandbox, open event streams, HTTP requests by route and status, and online evaluation
+  (mean score per deployment and evaluator, open drift alerts).
   The web image's nginx does not proxy it; scrape the API pods directly.
 - **OpenTelemetry** traces for FastAPI, SQLAlchemy and httpx when `OTEL_EXPORTER_OTLP_ENDPOINT` is set (the
   standard OTel environment variables configure the exporter). Each request span carries the request id, and log
@@ -14,7 +14,11 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
+import sys
+import threading
 import time
+import traceback
 from collections.abc import AsyncIterator, Iterator, MutableMapping
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
@@ -32,6 +36,11 @@ if TYPE_CHECKING:
 log = get_logger(__name__)
 
 RUNS_STARTED = Counter("agentcanvas_runs_started_total", "Runs started", ["origin"])
+GUARD_CHECKS = Counter(
+    "agentcanvas_guard_checks_total",
+    "Guard decisions: organisation guards by stage, and safety blocks (stage block), by provider and outcome",
+    ["stage", "provider", "outcome"],
+)
 RUNS_FINISHED = Counter("agentcanvas_runs_finished_total", "Runs finished", ["origin", "status"])
 RUN_DURATION = Histogram(
     "agentcanvas_run_duration_seconds",
@@ -42,13 +51,50 @@ RUN_DURATION = Histogram(
 RUNS_ACTIVE = Gauge("agentcanvas_runs_active", "Runs in progress in this process (waiting in the run queue too)")
 # the run queue (runtime/admission.py), per process: no organisation label, so the series stay few
 RUNS_QUEUED = Gauge("agentcanvas_runs_queued", "Runs of this process waiting for a slot in the run queue")
+OLDEST_RUN = Gauge(
+    "agentcanvas_oldest_run_seconds", "How long the oldest running run of this process has run, from its slot (0: none)"
+)
+# the worker tier (services/dispatch.py): runs no server has begun yet, across every server and organisation (each
+# worker reports the same figure; scale workers on its max), and the runs this process may still take on
+RUN_QUEUE_DEPTH = Gauge(
+    "agentcanvas_run_queue_depth",
+    "Runs waiting for a worker or for a slot in the run queue, across every server (read by the workers)",
+)
+RUN_ROOM = Gauge(
+    "agentcanvas_run_room", "Runs this process may still take on (AGENTCANVAS_MAX_RUNS_PER_SERVER; -1: no limit)"
+)
+RUNS_OVERDUE = Gauge(
+    "agentcanvas_runs_overdue",
+    "Runs of this process still going more than the close timeout and a minute past their time limit (stuck)",
+)
 RUN_QUEUE_WAIT = Histogram(
     "agentcanvas_run_queue_wait_seconds",
     "How long a run waited in the run queue before it took its slot",
     buckets=(0.5, 1, 5, 15, 30, 60, 120, 300, 600, 1800, 3600),
 )
+# the "time to first event" SLO (docs/user-guide/slo.md, infra/observability/slo-rules.yaml): from the run's slot
+# to its workflow's first event, so what the platform adds before a step begins (the run queue has its own SLO);
+# 2.5 s is a bucket edge the SLO counts against
+RUN_FIRST_EVENT = Histogram(
+    "agentcanvas_run_first_event_seconds",
+    "How long a run took from its slot in the run queue to its workflow's first event",
+    buckets=(0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60),
+)
 RUN_QUEUE_TIMEOUTS = Counter(
     "agentcanvas_run_queue_timeouts_total", "Runs that gave up waiting for a slot (AGENTCANVAS_MAX_QUEUE_WAIT_S)"
+)
+# the sandbox service (AGENTCANVAS_SCRIPT_EXECUTION=remote, `sandbox.runners.until_free`): a busy replica answers at
+# once and the call tries again; the sandbox replicas report their own slots (agentcanvas_sandbox_slots_busy)
+SANDBOX_WAIT = Histogram(
+    "agentcanvas_sandbox_wait_seconds",
+    "How long a call of workspace code waited for a free sandbox (those that gave up too)",
+    buckets=(0.05, 0.25, 1, 2.5, 5, 10, 30, 60, 120),
+)
+SANDBOX_WAITING = Gauge(
+    "agentcanvas_sandbox_waiting", "Calls of workspace code waiting to try again for a free sandbox (all were busy)"
+)
+SANDBOX_GAVE_UP = Counter(
+    "agentcanvas_sandbox_busy_total", "Calls of workspace code that gave up: every sandbox was busy (or unreachable)"
 )
 TOKENS = Counter("agentcanvas_tokens_total", "Model tokens", ["direction"])
 COST = Counter("agentcanvas_cost_usd_total", "Model cost in US dollars (priced models only)")
@@ -57,6 +103,15 @@ MODEL_FALLBACKS = Counter("agentcanvas_model_fallbacks_total", "Model calls a ba
 COST_ALERTS = Counter("agentcanvas_cost_alerts_total", "Workflow cost alerts raised", ["period"])
 SPEND_CAP_ALERTS = Counter(
     "agentcanvas_spend_cap_alerts_total", "Spending cap alerts raised (organisation or project)", ["scope", "share"]
+)
+# the read-only copy of the database (db/replica.py); both 0 without one
+READ_REPLICA_DOWN = Gauge(
+    "agentcanvas_read_replica_down",
+    "1 while AGENTCANVAS_DATABASE_READ_URL is set and not read: its reads go to the database",
+)
+READ_REPLICA_LAG = Gauge("agentcanvas_read_replica_lag_seconds", "How far the read replica is behind (NaN: not known)")
+READ_FALLBACKS = Counter(
+    "agentcanvas_read_replica_fallbacks_total", "Reads for the read replica that the database answered instead"
 )
 SSE_CLIENTS = Gauge("agentcanvas_sse_clients", "Open run event streams")
 HTTP_REQUESTS = Counter("agentcanvas_http_requests_total", "HTTP requests", ["method", "route", "status"])
@@ -78,7 +133,13 @@ EVAL_ALERT_OPEN = Gauge(
 )
 EVAL_ALERTS = Counter("agentcanvas_eval_alerts_total", "Drift alerts opened by online evaluators", ["kind"])
 ONLINE_SCORING_DROPPED = Counter(
-    "agentcanvas_online_scoring_dropped_total", "Deployment runs left unscored: the instance's scoring queue was full"
+    "agentcanvas_online_scoring_dropped_total", "Deployment runs left unscored: the scoring backlog was full"
+)
+ONLINE_SCORING_BACKLOG = Gauge(
+    "agentcanvas_online_scoring_backlog", "Finished deployment runs waiting to be scored by online evaluators"
+)
+ONLINE_SCORING_OLDEST = Gauge(
+    "agentcanvas_online_scoring_oldest_seconds", "How long the oldest run waiting to be scored has waited (0: none)"
 )
 
 # background jobs (hand-over, cron, retention, ...): a round that raised is only logged by the job, so count it here
@@ -105,7 +166,15 @@ AUDIT_OUTBOX = Gauge(
     "Audit entries waiting for delivery (pending) or given up on (dead), counted in the database",
     ["destination", "state"],
 )
+# checkpoints of the audit hash chain written to the Object Lock bucket (services/audit_checkpoint.py)
+AUDIT_CHECKPOINTS = Counter(
+    "agentcanvas_audit_checkpoints_total", "Audit chain checkpoints written to the bucket, or that failed", ["outcome"]
+)
 # what runs: which pods run which release, during an upgrade or after a rollback
+# every warning and error the process logged, by the event's name: what went wrong lately, for whoever has the metrics
+# and not the log (a support bundle)
+LOG_EVENTS = Counter("agentcanvas_log_events_total", "Warnings and errors logged, by event", ["level", "event"])
+_EVENT = re.compile(r"[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+")
 BUILD_INFO = Gauge("agentcanvas_build_info", "The release and commit this process runs (1)", ["version", "commit"])
 BUILD_INFO.labels(version=VERSION, commit=COMMIT_LABEL).set(1)
 
@@ -121,6 +190,11 @@ def queue_left(waited_s: float, outcome: str) -> None:
         RUN_QUEUE_WAIT.observe(waited_s)
     elif outcome == "gave_up":
         RUN_QUEUE_TIMEOUTS.inc()
+
+
+def first_event(_h: RunHandle, seconds: float) -> None:
+    """Runner hook: a run's workflow sent its first event `seconds` after the run took its slot."""
+    RUN_FIRST_EVENT.observe(seconds)
 
 
 async def run_finished(h: RunHandle, status: str, _error: str | None, _interrupts: list[dict[str, Any]]) -> None:
@@ -208,6 +282,79 @@ def job_round(job: str) -> Iterator[None]:
     JOB_LAST_SUCCESS.labels(job=job).set_to_current_time()
 
 
+# ------------------------------------------------------------------------------------------ event loop ---
+EVENT_LOOP_LAG = Gauge(
+    "agentcanvas_event_loop_lag_seconds",
+    "How late this process's event loop ran a timer at the last check; while it is late no request is answered",
+)
+LOOP_BLOCKED = Counter("agentcanvas_event_loop_blocked_total", "Times the event loop was blocked for 2 s or more")
+
+
+class LoopLagMonitor:
+    """Watches the event loop: one call that does not yield (a blocking pipe write, a child process waited for, a
+    file walk) holds every request of the process, and from outside that looks like the server stopped.
+
+    A task wakes every `interval_s` and records how late it woke (`agentcanvas_event_loop_lag_seconds`). A thread
+    watches that task's heartbeat: when the loop has not run it for `blocked_s`, it logs `loop.blocked` with every
+    thread's stack *while the loop is still blocked*, so the line names the call that blocks it (at most once per
+    `report_every_s`). When the loop runs again, `loop.unblocked` says how long it was stuck."""
+
+    def __init__(self, interval_s: float = 0.5, blocked_s: float = 2.0, report_every_s: float = 60.0):
+        self.interval_s, self.blocked_s, self.report_every_s = interval_s, blocked_s, report_every_s
+        self._beat = time.monotonic()
+        self._loop_thread: int | None = None
+        self._reported_at = -float("inf")
+        self._stalled = False  # the watching thread reported the current stall
+        self._task: asyncio.Task[None] | None = None
+        self._stop = threading.Event()
+
+    def start(self) -> None:
+        self._loop_thread = threading.get_ident()
+        self._beat = time.monotonic()
+        self._stop = threading.Event()  # this start's watching thread's own
+        self._task = asyncio.create_task(self._tick(), name="event-loop-lag")
+        threading.Thread(target=self._watch, args=(self._stop,), daemon=True, name="event-loop-watch").start()
+
+    async def stop(self) -> None:
+        self._stop.set()
+        if self._task is not None:
+            self._task.cancel()
+            await asyncio.gather(self._task, return_exceptions=True)
+
+    async def _tick(self) -> None:
+        loop = asyncio.get_running_loop()
+        while True:
+            before = loop.time()
+            await asyncio.sleep(self.interval_s)
+            lag = max(0.0, loop.time() - before - self.interval_s)
+            self._beat = time.monotonic()
+            EVENT_LOOP_LAG.set(lag)
+            if lag >= self.blocked_s:
+                LOOP_BLOCKED.inc()
+                log.warning("loop.unblocked", seconds=round(lag, 2), reported=self._stalled)
+            self._stalled = False
+
+    def _watch(self, stop: threading.Event) -> None:
+        while not stop.wait(min(self.interval_s, self.blocked_s / 4)):
+            quiet = time.monotonic() - self._beat - self.interval_s
+            now = time.monotonic()
+            if quiet < self.blocked_s or self._stalled or now - self._reported_at < self.report_every_s:
+                continue
+            self._stalled, self._reported_at = True, now
+            log.warning("loop.blocked", seconds=round(quiet, 2), stacks=thread_stacks(self._loop_thread))
+
+
+def thread_stacks(loop_thread: int | None = None, limit: int = 40) -> str:
+    """Every thread's current stack (innermost `limit` frames), the event loop's first."""
+    names = {t.ident: t.name for t in threading.enumerate()}
+    frames = sorted(sys._current_frames().items(), key=lambda item: item[0] != loop_thread)
+    out = []
+    for ident, frame in frames:
+        label = " (the event loop)" if ident == loop_thread else ""
+        out.append(f"--- thread {names.get(ident, ident)}{label}\n" + "".join(traceback.format_stack(frame)[-limit:]))
+    return "\n".join(out)
+
+
 def metrics_response() -> tuple[bytes, str]:
     return generate_latest(), CONTENT_TYPE_LATEST
 
@@ -272,6 +419,14 @@ def tag_current_span(**attributes: Any) -> None:
     span = trace.get_current_span()
     for key, value in attributes.items():
         span.set_attribute(key, value)
+
+
+def count_log_event(_logger: Any, _method: str, event: MutableMapping[str, Any]) -> MutableMapping[str, Any]:
+    """structlog processor: counts a warning or an error by its event's name (a fixed word of the code)."""
+    name = event.get("event")
+    if event.get("level") in ("warning", "error", "critical") and isinstance(name, str) and _EVENT.fullmatch(name):
+        LOG_EVENTS.labels(level=event["level"], event=name).inc()
+    return event
 
 
 def add_trace_ids(_logger: Any, _method: str, event: MutableMapping[str, Any]) -> MutableMapping[str, Any]:

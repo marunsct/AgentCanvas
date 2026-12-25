@@ -13,6 +13,7 @@ dependencies = [
   "langsmith>=0.14.1,<0.15",
   "langgraph-checkpoint-postgres>=3.1",
   "psycopg[binary,pool]>=3.3.8",
+  "psycopg-pool>=3.3", # its pool errors are answered as "busy, try again" (api/problems.py)
   "fastapi>=0.162.2",
   "uvicorn[standard]>=0.54.0",
   "pydantic>=2.14.3",
@@ -45,13 +46,16 @@ dependencies = [
   "langchain-ollama>=1.0",
   "langchain-deepseek>=1.0",
   "langchain-xai>=1.0",
-  "pypdf>=7.0.0",
+  "pypdf>=7.2.0",
   "python-docx>=1.1",
+  "openpyxl>=3.1.5", # Excel files (.xlsx) for bulk runs: read and written as values, never as formulas or macros
   "python-multipart>=0.0.33",
   "openai-agents==0.24.0",  # S25: workflows designed for the OpenAI Agents SDK (pre-1.0: exact pin)
   "pypdfium2>=5.15.0",
   "pillow>=11",
   "ag-ui-protocol>=1.0,<2",
+  "signxml>=5.4", # SAML sign-in (SEC-3): XML signature checks of the identity provider's answers
+  "pyyaml>=6", # YAML: OpenAPI connector documents, projects as code (manifests), the organisation library
 ]
 
 [project.optional-dependencies]
@@ -77,6 +81,8 @@ dev = [
     # the cloud model providers (the models-aws and models-gcp extras), so their tests run
     "langchain-aws>=1.9,<2",
     "langchain-google-vertexai>=3.2,<4",
+    "pytest-xdist>=3.9.0",
+    "pytest-timeout>=2.4.0",
 ]
 
 [build-system]
@@ -98,13 +104,20 @@ extend-exclude = [
 select = ["E", "F", "I", "UP", "B", "RUF", "BLE", "PLW"]
 
 [tool.ruff.lint.per-file-ignores]
-"agentcanvas/adapters/langchain/deploykit.py" = ["E501"]  # generated guides and shell scripts, kept readable as text
+"agentcanvas/adapters/deploykit.py" = ["E501"]  # generated guides and shell scripts, kept readable as text
 
 [tool.ruff.lint.flake8-bugbear]
-extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "fastapi.Header", "fastapi.Path"]
+extend-immutable-calls = [
+  "fastapi.Depends", "fastapi.Query", "fastapi.Header", "fastapi.Path",
+  "agentcanvas.api.paging.pager",  # a Depends of its own
+]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+# `pytest -n 4` (pytest-xdist) keeps each file's tests on one worker: server-wide Postgres roles and module state
+# stay with one process (tests/worker_db.py gives each worker its own database). No effect without -n.
+addopts = "--dist loadfile"
+timeout = 300  # pytest-timeout: a hung test fails with its stack instead of holding the run until CI's job limit
 
 [tool.pyright]
 include = ["agentcanvas"]

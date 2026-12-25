@@ -1,0 +1,209 @@
+{
+  "ir_version": "1.1",
+  "id": "tpl_github_issues_to_slack",
+  "name": "GitHub issues digest to Slack",
+  "description": "An agent reads a repository's open issues in GitHub and writes a short digest, the most urgent first; then the digest is posted to a Slack channel. An admin switches GitHub and Slack on in Settings › Connectors and connects the organisation's accounts there; to try it, connect your own.",
+  "state": {
+    "channels": [
+      {
+        "name": "owner",
+        "type": {
+          "type": "string",
+          "examples": [
+            "acme"
+          ]
+        },
+        "io": "in",
+        "description": "The repository's owner (a GitHub user or organisation)"
+      },
+      {
+        "name": "repo",
+        "type": {
+          "type": "string",
+          "examples": [
+            "website"
+          ]
+        },
+        "io": "in",
+        "description": "The repository's name"
+      },
+      {
+        "name": "slack_channel",
+        "type": {
+          "type": "string",
+          "examples": [
+            "C0123456789"
+          ]
+        },
+        "io": "in",
+        "description": "The Slack channel ID to post the digest to"
+      },
+      {
+        "name": "messages",
+        "type": {
+          "type": "array"
+        },
+        "reducer": "add_messages",
+        "io": "out",
+        "description": "The request and the agent's digest"
+      },
+      {
+        "name": "posted",
+        "type": {
+          "type": "object"
+        },
+        "io": "out",
+        "description": "Slack's answer: the channel and the message's timestamp"
+      }
+    ]
+  },
+  "resources": [
+    {
+      "id": "r_model",
+      "type": "model.chat",
+      "name": "digest_model",
+      "config": {
+        "model": "anthropic:claude-haiku-5-5"
+      }
+    },
+    {
+      "id": "r_github",
+      "type": "connector.app",
+      "name": "github",
+      "label": "GitHub (read issues)",
+      "config": {
+        "connector": "github",
+        "actions": [
+          "list_issues"
+        ],
+        "identity": "auto",
+        "approval": "writes"
+      }
+    }
+  ],
+  "nodes": [
+    {
+      "id": "n_brief",
+      "type": "core.set",
+      "name": "brief",
+      "label": "Ask for the digest",
+      "config": {
+        "values": {
+          "messages": "Write a digest of the open issues of {{ state.owner }}/{{ state.repo }}."
+        }
+      }
+    },
+    {
+      "id": "n_digest",
+      "type": "core.agent",
+      "name": "write_digest",
+      "label": "Read the issues and write the digest",
+      "policies": {
+        "timeout": {
+          "run_timeout": 120
+        }
+      },
+      "config": {
+        "system_prompt": "You read a GitHub repository's open issues with the github_list_issues tool (state: open) and write a digest for the team's Slack channel. Put the three most urgent issues first (crashes, data loss, security, many reactions), one line each with its number and title, then one line counting the rest. Never invent an issue. Pull requests also appear in the list: leave them out. Answer with the digest only, as plain text."
+      }
+    },
+    {
+      "id": "n_post",
+      "type": "connector.action",
+      "name": "post_digest",
+      "label": "Post the digest to Slack",
+      "config": {
+        "connector": "slack",
+        "action": "post_message",
+        "identity": "auto",
+        "arguments": {
+          "channel": "{{ state.slack_channel }}",
+          "text": "{{ state.messages[-1].content }}"
+        },
+        "output": "posted",
+        "approve": false
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "kind": "flow",
+      "source": {
+        "node": "START"
+      },
+      "target": {
+        "node": "n_brief"
+      }
+    },
+    {
+      "id": "e2",
+      "kind": "flow",
+      "source": {
+        "node": "n_brief"
+      },
+      "target": {
+        "node": "n_digest"
+      }
+    },
+    {
+      "id": "e3",
+      "kind": "flow",
+      "source": {
+        "node": "n_digest"
+      },
+      "target": {
+        "node": "n_post"
+      }
+    },
+    {
+      "id": "e4",
+      "kind": "flow",
+      "source": {
+        "node": "n_post"
+      },
+      "target": {
+        "node": "END"
+      }
+    },
+    {
+      "id": "w1",
+      "kind": "wiring",
+      "source": {
+        "node": "r_model"
+      },
+      "target": {
+        "node": "n_digest",
+        "port": "model"
+      }
+    },
+    {
+      "id": "w2",
+      "kind": "wiring",
+      "source": {
+        "node": "r_github"
+      },
+      "target": {
+        "node": "n_digest",
+        "port": "tools"
+      }
+    }
+  ],
+  "metadata": {
+    "gallery": {
+      "category": "Engineering",
+      "tags": [
+        "business apps",
+        "GitHub",
+        "Slack",
+        "agent tools"
+      ],
+      "difficulty": "beginner",
+      "sample_input": {
+        "owner": "acme",
+        "repo": "website",
+        "slack_channel": "C0123456789"
+      }
+    }
+  }
+}

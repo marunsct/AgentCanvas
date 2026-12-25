@@ -8,8 +8,8 @@
 |---|---|
 | **Palette** (left) | Every widget, grouped by category, plus your workspace scripts, tools and custom widgets. Type in *Search widgets…* to filter. |
 | **Canvas** (middle) | Your workflow. **▶ START** and **■ END** mark where runs begin and finish. Steps are solid cards, resources are dashed boxes. |
-| **Toolbar** (top) | **⌘K** command palette, **Tidy** (auto-layout), **Blast radius**, **⧉ Subgraph**, **▭ Frame**, undo ↶ / redo ↷, **▶ Test**, and links to **Evaluate**, **Workspace**, **Memory** and **Inbox**. |
-| **Side panel** (right) | **Inspector** (settings of the selection, or the Workflow panel when nothing is selected), **Run**, **Tests**, **Versions**, **Code**. |
+| **Toolbar** (top) | **⌘K** command palette, **Tidy** (auto-layout), **Blast radius**, **⧉ Subgraph**, **▭ Frame**, undo ↶ / redo ↷, **▶ Test**, **Publish** (API, share links, triggers and export), and links to **Evaluate**, **Workspace**, **Memory** and **Inbox**. |
+| **Side panel** (right) | **Inspector** (settings of the selection, or the Workflow panel when nothing is selected), **Run**, **Test cases**, **Versions**, **Code**. |
 | **Dock** (bottom) | **Problems**, **Timeline**, **Explain**. |
 
 **Themes.** The menu under your initial at the right of the top bar picks **Light**, **Medium** (a softer dimmed slate), **Dark**, or **System** (follows your computer). Your choice is kept in this browser and, when you are signed in, with your account, so it follows you to other browsers.
@@ -26,6 +26,12 @@
   template that takes longer than a second to fill in, or builds a text longer than 10 million characters (or a
   list of over a million items), stops its step with an error.
   Conditions (routers, policies, filters) are written in [CEL](https://cel.dev), e.g. `state.urgency == "high"`.
+  A condition is at most 4,000 characters, nests list macros (`exists`, `all`, `map`, `filter`) at most two deep,
+  and one that takes longer than a second stops its step with an error.
+- **Business apps:** the palette's **Apps** group has a **Business app** block (plug it into an agent's tools to let
+  it read or act in Slack, GitHub or Airtable) and a **Do something in an app** step. You pick the app, the actions
+  and the fields from lists; an admin switches each app on in **Settings › Connectors** first. See
+  [Business apps on the canvas](agents-and-connectors.md#business-apps-on-the-canvas).
 - **Bypass:** **Bypass this node** (under Runtime policies) skips a step and passes the state on unchanged; the
   card shows *· bypassed*. A step that picks the path (**Choose a path**, **Decide with AI**) or a **Repeat for
   each item** still runs when bypassed, or the run could not go on past it, so the blast radius and organisation
@@ -33,22 +39,30 @@
 - **Select several:** drag a selection box or shift-click. Copy and paste with ⌘C / ⌘V (Ctrl on Windows/Linux).
 - **Undo / redo:** ⌘Z and ⇧⌘Z, or the ↶ ↷ buttons.
 - **Tidy** lays the graph out automatically.
+- **Steps that act:** **Send email**, **Post message**, **Add row** and **HTTP request** (under **Actions**) send
+  something outside the run.
+  Their settings are plain fields: pick a connection from the list, and add the fields to send as rows of a name and
+  a value (text, or a data field picked from the list), with no JSON to write. Test runs only show what they would
+  send ([Steps that act](actions.md)).
 
 Everything saves automatically. If someone else saved the same workflow in the meantime, you are told about the
 conflict instead of overwriting it.
 
-## State channels
+## Data fields
 
 Click an empty spot on the canvas to open the **Workflow** panel. There you set the name, description,
 recursion limit (the maximum number of steps per run), **durability** (how eagerly checkpoints are written:
 *exit* fastest, *async* default, *sync* for workflows with side effects), **Defaults for every block** (retries,
 timeout and cache that a block uses unless it sets its own under Runtime policies; only LangChain flows apply
 them), **Hide these fields from traces** (comma-separated field names whose values never reach a trace), a
-**budget**, and the **state channels** (see [Core concepts](concepts.md#state-and-channels)). **+ Channel** adds one.
+**budget**, and the **data fields** (see [Core concepts](concepts.md#state-and-channels)). **+ Data field** adds
+one. In a prompt or any text setting, **Insert data** lists the data fields with what each holds and puts one where
+the cursor is; under the text, each inserted field reads as a named pill (a field the workflow does not have is
+marked). **Set values** takes rows of a data field and its value, with no JSON to write.
 
 ### File and image fields
 
-Pick **file** or **image** as a channel's type for something a person attaches: a screenshot, a photo, a PDF, a
+Pick **file** or **image** as a data field's type for something a person attaches: a screenshot, a photo, a PDF, a
 Word document or a text file. *image* takes pictures only (PNG, JPEG, GIF, WebP); *file* takes any of them. In the
 Workflow JSON it is an ordinary JSON Schema, `{"type": "object", "format": "file"}` (an image field adds
 `"contentMediaType": "image/*"`), so workflows from before file fields open unchanged.
@@ -71,7 +85,9 @@ conversations keep only the reference.
 ### Budgets
 
 A budget stops a run that spends too much: maximum tokens, cost (USD, from model prices: the catalog prices the Claude and OpenAI models, an operator adds others with `AGENTCANVAS_MODEL_PRICES`) or seconds per run,
-and maximum tokens or cost per thread (all runs of a conversation together).
+and maximum tokens or cost per thread (all runs of a conversation together). A workflow with no seconds per run still
+stops after the server's longest run (`AGENTCANVAS_MAX_RUN_SECONDS`, 6 hours by default, or less if your organisation
+set it in Settings › Organisation › Limits), with error code `run_timeout`; set seconds per run if it needs longer.
 
 A workflow can also have a **day** and a **month** budget in USD: all its runs together, per UTC day and calendar
 month (editor runs, deployments, schedules and experiments alike). When the workflow has spent its day or month

@@ -15,11 +15,11 @@ from pathlib import Path
 from typing import Any
 
 from agentcanvas import licensing
+from agentcanvas.adapters import actionkit, deploykit
 from agentcanvas.adapters.google_adk.codegen import ADK_VERSION, LITELLM_VERSION
 from agentcanvas.adapters.langchain.packager import (
     _dist,
     _exportable_cases,
-    _secret_names,
     _version,
     gaps_md,
     package_name,
@@ -39,6 +39,7 @@ PINNED = ["jsonschema", "cel-python", "jinja2"]  # ADK brings its own pydantic
 def _pyproject(wf: Workflow, pkg: str, version: str, extra: list[str]) -> str:
     pinned = [f"google-adk=={ADK_VERSION}", f"litellm=={LITELLM_VERSION}"]
     pinned += [f"{d}=={v}" if (v := _version(d)) else d for d in PINNED]
+    pinned += deploykit.FLOW_SERVICE  # the service of the deploy kit (DEV-11)
     have = {_dist(d) for d in pinned}
     deps = "".join(f"  {json.dumps(d)},\n" for d in [*pinned, *(r for r in extra if _dist(r) not in have)])
     return f'''[project]
@@ -50,7 +51,7 @@ dependencies = [
 {deps}]
 
 [dependency-groups]
-dev = ["pytest>=8", "pytest-asyncio>=0.24"]
+dev = ["pytest>=8", "pytest-asyncio>=0.24", "httpx>=0.27"]  # httpx: FastAPI's TestClient
 
 [tool.uv]
 package = false
@@ -123,18 +124,19 @@ from google.adk.models import BaseLlm, LlmRequest, LlmResponse
 from google.adk.models.lite_llm import LiteLlm
 from google.genai import types
 
-from agentcanvas import knowledge_search as ks
+from agentcanvas import knowledge_search as ks{acting_import}
 
 MODELS: dict[str, dict[str, Any]] = {models}
 TOOLS: dict[str, str] = {tools}
 KNOWLEDGE_DIR = Path(__file__).resolve().parents[1] / "knowledge"
 
 
-class Host:
+class Host{acting}:
     """`mocks` (model block -> replies, as saved test cases have them) script the models instead of calling them."""
 
     def __init__(self, mocks: dict[str, list[Any]] | None = None):
         self.mocks = mocks or {{}}
+        self.preview = mocks is not None  # a test or demo run: a step that sends says what it would send
         self._scripted: dict[str, ScriptedLlm] = {{}}
         self._kbs: dict[str, ks.Index] = {{}}
 
@@ -323,7 +325,7 @@ def test_workflow_loads():
 @pytest.mark.parametrize("case", CASES, ids=[c["name"] for c in CASES] or None)
 async def test_saved_case(case, tmp_path, monkeypatch):
     monkeypatch.setenv("RUNS_DIR", str(tmp_path))
-    last = await run_once(case["input"], mocks=case["mocks"], quiet=True)
+    last = await run_once(case["input"], mocks=case["mocks"] or {{}}, quiet=True)
     status = {{"success": "success", "interrupt": "interrupted"}}.get(last.get("outcome"), "error")
     expect = case["expect"] or {{}}
     assert status == expect.get("status", "success"), last
@@ -339,12 +341,14 @@ def package(
     workspace: Path | None = None,
     test_cases: list[dict[str, Any]] | None = None,
     version: str = "0.0.0",
+    target: str = "local",
 ) -> tuple[str, bytes]:
-    """(file name, zip bytes) of the standalone project for `wf`, whose generated workflow is `source`."""
+    """(file name, zip bytes) of the standalone project for `wf`, whose generated workflow is `source`, with the
+    deploy kit for `target` (one of deploykit.TARGETS)."""
     refuse_plain_secrets(wf)
     pkg = package_name(wf.name)
     root = f"{pkg.replace('_', '-')}-google-adk"
-    models = model_specs(wf)
+    models = model_specs(wf, backups=False)  # backup models are not exported for ADK workflows (see the README)
     for m in models.values():
         m.pop("fallbacks", None)  # not exported for ADK workflows (see the README)
     tools = {r.name: r.config["import_path"] for r in wf.resources if r.type == "tool.python"}
@@ -354,25 +358,32 @@ def package(
             "the workflow uses code that is not in the workspace: " + ", ".join(found.missing)
             + "; create the file or fix the step's import path, then export again"
         )  # fmt: skip
-    keys = sorted({m["key_env"] for m in models.values()} | _secret_names(wf.model_dump(mode="json")))
+    cases = _exportable_cases(wf, test_cases or [])
+    kit, kit_readme = deploykit.flow_kit(wf, "google_adk", pkg, version, cases, target)
     files: dict[str, str | bytes] = {
-        "pyproject.toml": _pyproject(wf, pkg, version, found.requirements if found else []),
-        "GAPS.md": gaps_md(wf, "a Google ADK workflow"),
-        "README.md": _readme(wf, pkg, models),
-        ".env.example": "".join(f"{k}=\n" for k in keys),
-        ".gitignore": ".venv/\n__pycache__/\n.env\n.runs/\n",
+        "pyproject.toml": _pyproject(
+            wf, pkg, version, [*(found.requirements if found else []), *actionkit.requirements(wf)]
+        ),
+        "GAPS.md": gaps_md(wf, "a Google ADK workflow", "google_adk"),
+        "README.md": _readme(wf, pkg, models) + kit_readme,
+        ".gitignore": ".venv/\n__pycache__/\n.env\n.runs/\ndata/\n",
         f"src/{pkg}/__init__.py": json.dumps(f"{wf.name} (a Google ADK workflow exported from AgentCanvas).") + "\n",
         f"src/{pkg}/workflow.py": source,
-        f"src/{pkg}/host.py": HOST.format(models=json.dumps(models, indent=4), tools=json.dumps(tools, indent=4)),
+        f"src/{pkg}/host.py": HOST.format(
+            models=json.dumps(models, indent=4), tools=json.dumps(tools, indent=4), **actionkit.host_base(wf)
+        ),
         f"src/{pkg}/__main__.py": MAIN.format(pkg=pkg),
         "src/agentcanvas/__init__.py": '"""The parts of AgentCanvas this workflow runs on (Apache-2.0), vendored."""\n',
         "src/agentcanvas/adapters/__init__.py": "",
         "src/agentcanvas/adapters/google_adk/__init__.py": "",
         "tests/test_workflow.py": TESTS.format(pkg=pkg),
-        "tests/test_cases.json": json.dumps(_exportable_cases(wf, test_cases or []), indent=2) + "\n",
+        "tests/test_cases.json": json.dumps(cases, indent=2) + "\n",
     }
+    files.update(kit)  # the service, its deploy files and guides (its .env.example says every setting)
     for rel in RUNTIME_FILES:
         files[f"src/agentcanvas/{rel}"] = (API_ROOT / rel).read_bytes()
+    if actionkit.acting(wf):  # steps that act: our code for them, with its address checks
+        files.update(actionkit.files())
     for rel in found.files if found else []:
         files[f"src/{rel}"] = (workspace / rel).read_bytes()  # pyright: ignore[reportOptionalOperand]
     files = licensing.with_license(files)  # it carries AgentCanvas code: the License goes with each copy
@@ -381,6 +392,6 @@ def package(
         for rel, content in sorted(files.items()):
             info = zipfile.ZipInfo(f"{root}/{rel}", date_time=(2026, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
-            info.external_attr = 0o644 << 16
+            info.external_attr = deploykit.zip_mode(rel)
             z.writestr(info, content)
     return f"{root}-{version}.zip", buf.getvalue()

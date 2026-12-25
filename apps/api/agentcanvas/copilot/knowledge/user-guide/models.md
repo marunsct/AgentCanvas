@@ -75,7 +75,7 @@ allowed or denied by its access rules (IAM) instead of an API key.
 The API image includes all three (an operator can leave the AWS and Claude-on-Vertex ones out: see
 [Deploy and operate](deploy.md#option-1-docker-compose-on-one-host)). Any other Bedrock model or inference
 profile id works too, for example an application inference profile ARN for cost tracking; the editor then warns
-that it is not in the catalog (`W010`), and an operator can price it with `AGENTCANVAS_MODEL_PRICES`.
+that it is not in the catalog (`W010`); an admin can add it to [your organisation's models](#your-organisations-models-settings-models) with its price, or an operator can price it with `AGENTCANVAS_MODEL_PRICES`.
 
 ### Region: where your prompts go
 
@@ -102,7 +102,7 @@ global one). On Vertex AI the price depends on the region, which is not part of 
 records the price of a regional or multi-region endpoint, the higher one: cost budgets err on the safe side, and a
 `global` endpoint is billed 10% less than they count. Prices were checked on 2026-11-10 against the AWS Bedrock and
 Google Cloud pricing pages and Anthropic's; Gemini is recorded at its 2027 price (double the introductory one).
-Your own negotiated prices: `AGENTCANVAS_MODEL_PRICES`.
+Your own negotiated prices: [Settings › Models](#your-organisations-models-settings-models) for your organisation, or `AGENTCANVAS_MODEL_PRICES` for the whole server.
 
 ### Credentials
 
@@ -181,6 +181,24 @@ OpenAI Agents SDK, CrewAI and Google ADK) and for every step and agent the block
   them if it was listed). The run's events carry the choice (`ac.route`: the model chosen and why each other
   candidate was not), and the draft keeps both settings. The editor warns about a model listed twice, a local one
   or one with no price (W024). Exported projects always use the model at the top.
+- **Pick by** (with the list above): how a run picks from it.
+  - **cheapest** (the default): the lowest price, as described above.
+  - **fastest**: the shortest average call your organisation's runs measured in the last 14 days. Every run counts
+    its model calls and how long they took (LangGraph workflows time each call; other frameworks count calls only).
+  - **best_quality**: the highest share of passing scores in the last 30 days: online evaluators, people's thumbs up
+    or down and annotation reviews of **this workflow's** deployment runs. Models are compared only by evaluators that
+    scored each of them at least 10 times, so one that did easier work does not win by it. A run counts when just one
+    of the listed models answered it. Once the workflow's runs are scored, **up to 1 in 10 of its deployment runs tries
+    a listed model** that has fewer than 30 scores, so a new or unlucky model gets its chance: list only models you
+    would accept for a real answer. Without scores (no online evaluator, thumbs or reviews) nothing is tried and the
+    cheapest is picked. When another step of the workflow always uses one of the listed models, scores cannot tell them
+    apart, and the cheapest is picked too. It compares averages, not your prompt changes: after a large change to the
+    workflow, an [experiment](evaluation.md) on the same examples says more, sooner.
+  A model measured too little to compare (fewer than 10 timed calls, or 10 scores) comes after the measured ones,
+  and those go by price; so a new block picks the cheapest until there is something to compare. Ready and allowed
+  still come first: a fast model without a key here is never picked. A rollout's shadow runs are not counted. The
+  `ac.route` event says how it picked and shows each candidate's measures. The editor warns when **Pick by** is
+  fastest or best_quality and the list is empty (W024).
 - **Reuse answers for (s):** an identical request (same messages, tools and settings) within that many seconds gets
   the stored answer without calling the provider, at no cost. Good for steps whose answer should not change, such as
   classifying or extracting; leave it empty for creative writing. Cached answers are kept in the database, per
@@ -205,7 +223,14 @@ Open it from **Choose a model** on Home (until setup is done) or **Settings › 
    Nothing is saved yet.
 4. **Save** stores the key as a project secret and the model as the project's **default model**. Workflows you
    create from templates afterwards use it instead of the template's own models (their other settings, such as
-   temperature, are kept). Existing workflows don't change.
+   temperature, are kept).
+
+**Changing it later** reaches the drafts whose blocks follow the project's model, from their next run. What is
+published keeps the model it was saved with ([Publish](publish.md#publish)): the page lists those workflows, with the
+model each runs, so you can publish them again. If a model's server moves to another address, change it here and
+publish again before the old address goes away. A version saved before versions kept the model follows a change at
+once, and the page lists those too. Each change is in the audit log (`put_setup`), with the model before and after.
+`GET /v1/projects/{project_id}/setup/reach` returns the same list.
 
 **Not now, hide the reminder** hides the prompt on Workflows; templates then keep their own models.
 
@@ -213,14 +238,110 @@ Open it from **Choose a model** on Home (until setup is done) or **Settings › 
 
 | Code | Meaning |
 |---|---|
-| `W010` | The model is not in the catalog, so its tool calling and structured-output support are not checked. It still runs. |
+| `W010` | The model is not in the catalog, so its tool calling and structured-output support are not checked. It still runs. Models on a local server or an OpenAI-compatible API are never in the catalog and get no warning. |
 | `W011` | The provider's integration is not installed on this server. Install the package named in the message. |
 | `E017` | An OpenAI-compatible model has no Base URL. |
 | `E024` | An AWS Bedrock or Google Vertex AI model has no region (neither the block's nor a server default), a region that is not one, or a Base URL. |
-| `W028` | An AWS Bedrock or Google Vertex AI model has no credentials in sight: no project secrets for it, and the server shows no cloud identity (in the hosted edition, only the project secrets count). On AWS an instance role is seen from the machine itself; if your server has one the editor does not see, runs still use it. |
+| `W030` | An AWS Bedrock or Google Vertex AI model has no credentials in sight: no project secrets for it, and the server shows no cloud identity (in the hosted edition, only the project secrets count). On AWS an instance role is seen from the machine itself; if your server has one the editor does not see, runs still use it. |
 | `W029` | A Region or Google Cloud project is set on a model of another provider: it is not used. |
 
 Under the Model field, a hint names the provider, where its key comes from, and its default address.
+
+## Your organisation's models (Settings › Models)
+
+**Settings › Organisation › Models** is the organisation's model registry: every model the catalogue knows, as your
+organisation knows it, and models of its own. Everyone in the organisation can read it; admins change it. For each
+model it shows the price per million tokens in and out (and whether it is the catalogue's or yours), the day it
+retires and what to move to, the region it serves requests from, whether the provider keeps prompts, and whether it is
+approved or blocked.
+
+- **Add a model of your own**: a fine-tune, a model behind your own gateway, or a model on your own servers, by its
+  `provider:model` name (the provider must be one AgentCanvas knows). Give it a name, prices, a context window and
+  what it can do (see images, call tools, reason). The editor then knows it: no `W010`, and its capabilities are
+  checked like a catalogue model's.
+- **Edit** any model to set your organisation's own values. A field left empty keeps the catalogue's.
+  - **Prices**: a negotiated price, or `0` for a model on your own hardware. Runs, cost budgets, cost alerts, the
+    spending caps, the Copilot, AI judges and “Use the cheapest of” all count with it.
+  - **Stop using it on** and **Move to**: from that day the editor warns about every block that uses it (`W023`) and
+    the hint names the model to move to. New choices no longer offer it, and “Use the cheapest of” skips it.
+  - **Region** (your words: `eu`, `us-east-1`…) and **Provider keeps prompts**: [policies](accounts.md#policies)
+    can require them, with `resource.model.region` and `resource.model.zero_retention` (see below).
+- **Forget what you set** removes your values (a catalogue model is as the catalogue has it again); **Remove the
+  model** removes a model of your own.
+
+`GET /v1/org/models` lists the registry; `PUT /v1/org/models` saves one entry (the whole entry: what it leaves out
+keeps the catalogue's value); `DELETE /v1/org/models/{org_model_id}` removes one. Changes reach runs on the server you
+saved on at once, and on the others within a few seconds.
+
+The **Measured** column shows what your organisation's runs measured of each model: the average call over the last
+14 days, and the share of passing scores over the last 30 days. A block that picks the fastest of its models compares
+these times. The passing share here is over all workflows, so models that did different work cannot be ranked by it: a
+block that picks the best rated compares them within its own workflow (see **Pick by** above). `GET /v1/org/models/stats` returns them, with how many calls and
+scores each figure rests on.
+
+### Retiring models
+
+**Retiring models** (admins) lists every model that retires (the catalogue's day, or the one you set with **Stop
+using it on**) and is still in use, soonest first:
+
+- the workflows whose draft uses it: as a block's model, a backup model, or one to pick from;
+- the workflows whose **published** version still uses it, by environment: replacing it in the draft changes what is
+  live only once you publish again;
+- the projects whose model it is: the drafts' blocks that follow the project's model change when you change it in its
+  **Settings › Models**; published versions change when you publish again.
+
+**Replace with** puts the replacement (the one you named with **Move to**) in place of the retiring model in every
+draft that uses it, each saved as an edit (a new draft version, which you can undo from the version history). A
+replacement from another provider uses that provider's own key and address, like a backup model: the block's own key
+and address are dropped. Blocks that follow their project's model are left alone. The replacement must be allowed by
+your organisation and not retired itself.
+
+`GET /v1/org/models/retiring` returns the report; `POST /v1/org/models/retiring/replace` with `model` (and optionally
+`replacement` and `workflow_ids`) replaces it. Both are for admins, since the report names workflows of every project.
+
+### Approving and blocking models
+
+**Approve** and **Block** beside each model change the organisation's
+[approved models](accounts.md#approved-models-and-connectors): the same list **Settings › Policies** shows as text, so
+the two pages always agree.
+
+- With no list, every model is allowed. Approving the first model starts the list (you are asked first): from then
+  on, only approved models are allowed. **Unapprove** takes a model off the list. The last approved model cannot be
+  taken off, since an empty list would allow every model again: approve another first, block it, or clear the list in
+  Policies. A model approved by a prefix (`anthropic:*`) is changed in Policies.
+- **Block** refuses a model whatever the list says: an exception to a prefix, or one model refused while no list is
+  kept.
+
+What is not allowed shows in the editor (`E098`, or `W098` in warn mode), stops publishing, refuses runs at their start,
+is not offered in model menus, is never picked by “Use the cheapest of”, and cannot be the project's model, the
+Copilot's model or an AI judge's model. **Test connection** does not call it. `PUT /v1/org/models/approval` with
+`model_id` and `approved` or `blocked` does the same.
+
+### Models without a price
+
+A model with no price, from the catalogue or from you, adds nothing to a run's cost. Below the list, choose how such
+a model is counted:
+
+- **Count nothing for it (as before)**: a cost budget and the spending caps do not see its calls. The editor warns
+  (`W015`) when a workflow with a cost budget uses one. Not on a server in the
+  [enterprise profile](security.md#the-enterprise-profile): there a run is refused, as below, until you give a price.
+- **Charge it a price of its own**: every call to a model without a price is charged the price you give (USD per
+  million tokens in and out).
+- **Refuse a run under a cost limit that may call it**: a run whose workflow has a cost budget, or that a spending
+  cap binds, is refused when it starts if any of its models (backup models included) has no price: `422`
+  `policy-refused`, policy *Models without a price*, code `E100`. While a spending cap applies, Copilot answers and
+  AI judges with such a model are refused too. A price of `0` is a price: set it for your own models.
+
+`PUT /v1/org/models/settings` takes `unpriced` (`ignore`, `price`, `refuse`) and `unpriced_price` (`[input, output]`).
+An operator's `AGENTCANVAS_MODEL_PRICES` still prices catalogue models for every organisation; an organisation's own
+price comes first.
+
+### Policies about models
+
+A policy with scope *resource* sees, for each AI model block, `resource.model`: `id`, `provider`, `known` (the
+registry knows it), `region` (`""` when not said), `zero_retention` (`false` when not said), `retires` and
+`priced`. For example, every model must keep no prompts in production: match `resource.type == "model.chat"`,
+require `resource.model.zero_retention`, environments `prod`.
 
 ## LLM judges and simulated users
 

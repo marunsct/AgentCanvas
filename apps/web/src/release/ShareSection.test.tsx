@@ -18,6 +18,21 @@ const deployment = { id: "d1", environment: "prod" } as DeploymentOut;
 afterEach(cleanup);
 
 describe("ShareSection (S23)", () => {
+  it("switches voice on and says what it depends on (COMP-12)", async () => {
+    server.share = {
+      deployment_id: "d1", enabled: true, greeting: "", input: { field: "q", chat: false }, input_field: "q", inputs: ["q"],
+      path: "/s/t", suggestions: [], title: "T", token: "t", frame_origins: [], ai_notice: "An AI answers.", voice: false,
+    } as unknown as ShareOut;
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={qc}><ShareSection deployment={deployment} /></QueryClientProvider>);
+    const voice = await screen.findByTestId("share-voice") as HTMLInputElement;
+    expect(voice.checked).toBe(false);
+    expect(screen.queryByTestId("share-voice-note")).toBeNull();
+    await act(async () => { fireEvent.click(voice); });
+    await waitFor(() => expect(server.share.voice).toBe(true));
+    expect((await screen.findByTestId("share-voice-note")).textContent).toContain("not Firefox");
+  });
+
   it("keeps unsaved typing when the switch changes the share", async () => {
     server.share = {
       deployment_id: "d1", enabled: false, greeting: "Hi", input: { field: "q", chat: true }, input_field: "q", inputs: ["q"],

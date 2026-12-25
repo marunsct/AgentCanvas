@@ -53,6 +53,10 @@ def tool_effects(r: Resource, registry: Registry) -> list[tuple[str, str]]:
     declared = r.config.get("side_effects")
     if isinstance(declared, list):
         effects += [(e, r.name) for e in declared if isinstance(e, str) and (e, r.name) not in effects]
+    if r.type == "connector.app":  # a business app: its actions that change something
+        from agentcanvas.connectors import blocks
+
+        effects += [("external_write", name) for name in blocks.write_tools(r.name, r.config)]
     if r.type == "mcp.server":
         wanted = r.config.get("tool_filter") or []  # only the tools the workflow can call
         for t in r.config.get("discovered") or []:

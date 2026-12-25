@@ -30,7 +30,9 @@ PROJECT = "prj_default"
 # ships with the server, the same for every organisation; the streams stay open.
 SKIP = {
     "/v1/share/{token}",
+    "/v1/run-summaries/{token}",  # a run summary link for anyone: public by design, its token the capability
     "/v1/guide/{page}",
+    "/v1/connectors/{connector_id}",  # the server's connector catalogue; its set-up shown is the caller's own
     "/v1/deployments/{dep_id}/a2a/.well-known/agent-card.json",
     "/v1/deployments/{dep_id}/a2a/.well-known/agent.json",
     "/v1/deployments/{dep_id}/mcp/server-card",
@@ -38,7 +40,7 @@ SKIP = {
     "/v1/projects/{project_id}/events",
     "/v1/workflows/{wf_id}/presence/stream",  # a stream; tests/test_presence.py checks it stays in the organisation
 }
-VALUE = re.compile(r"^[A-Za-z0-9_.:/@-]{1,80}$")
+VALUE = re.compile(r"^(?!\.+$)[A-Za-z0-9_.:/@-]{1,80}$")  # "." and ".." are path steps, not ids
 HINTS = {  # parameters whose values are not ids with a prefix
     "a": re.compile(r"^\d+\.\d+\.\d+$"),
     "b": re.compile(r"^\d+\.\d+\.\d+$"),
@@ -130,6 +132,7 @@ async def _crawl(api, app, own: dict[str, str]) -> dict[str, str]:
     for path in ("/v1/projects", "/v1/threads"):
         _harvest((await api.get(path)).json(), values)
     learned: dict[str, str] = {}  # parameter name -> the id class that fitted it
+    refused: set[str] = set()  # a URL that did not answer 200: asked again in each round, it was most of the crawl
     for _ in range(4):  # what one URL shows names the ids of the next
         classes = _classes(values)
         for path in routes:
@@ -149,8 +152,12 @@ async def _crawl(api, app, own: dict[str, str]) -> dict[str, str]:
                 url = base
                 for n, v in zip(names, combo, strict=True):
                     url = url.replace("{" + n + "}", v)
+                if url in refused:
+                    continue
                 r = await api.get(url)
-                if r.status_code == 200:
+                if r.status_code != 200:
+                    refused.add(url)
+                else:
                     found[path] = url
                     for n, v in zip(names, combo, strict=True):
                         learned[n] = v.split("_")[0] if re.match(r"^[a-z]{1,5}_", v) else ""

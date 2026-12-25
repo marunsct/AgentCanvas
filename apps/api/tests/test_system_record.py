@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
 
+from sqlalchemy import select
 from test_evaluators import new
 from test_online import GREETS, call
 from test_publish import make_greeter, set_greeting
@@ -125,6 +126,7 @@ async def test_a_high_risk_system_without_evidence_or_approval_gets_notes_not_er
         "Marked high risk, but there is no evaluation evidence",
         "Marked high risk, but no step asks a person",
         "Marked high risk without an owner",
+        "Marked high risk",  # say who it affects and how they complain, for the FRIA (AIQ-11)
         f"Its review date ({(today_utc() - timedelta(days=1)).isoformat()}) has passed",
     ]
     # an online evaluator scoring its runs is evidence
@@ -329,7 +331,7 @@ async def test_publishing_shows_the_records_notes_and_goes_ahead(api_client):
     r = await api_client.post(f"/v1/workflows/{wf}/publish", json={})
     assert r.status_code == 200, r.text
     [check] = [c for c in r.json()["checklist"] if c["name"] == "system record"]
-    assert check["ok"] and check["detail"] == "3 note(s); publishing goes ahead"
+    assert check["ok"] and check["detail"] == "4 note(s); publishing goes ahead"  # the FRIA one too (AIQ-11)
     assert any("no evaluation evidence" in i for i in check["items"])
     history = (await api_client.get(f"/v1/deployments/{dep}/system-record")).json()["history"]
     assert [(h["action"], h["version"]) for h in history] == [
@@ -343,3 +345,83 @@ async def test_publishing_shows_the_records_notes_and_goes_ahead(api_client):
     assert "system record" not in [c["name"] for c in staging.json()["checklist"]]  # its own record, still empty
     history = (await api_client.get(f"/v1/deployments/{dep}/system-record")).json()["history"]
     assert len(history) == 4  # another environment's publish is not this deployment's history
+
+
+def as_builder(app) -> None:
+    from agentcanvas.api.deps import CurrentUser, current_user
+
+    app.dependency_overrides[current_user] = lambda: CurrentUser(
+        id="usr_dev", org_id="org_default", role="builder", memberships={"org_default": "builder"}
+    )
+
+
+async def test_only_an_admin_lowers_a_risk_class(app, api_client):
+    """N4: leaving high lifts the retention floor and the incident drafts, so it is not a builder's to do."""
+    from agentcanvas.api.deps import current_user
+
+    _, dep, _ = await published(api_client)
+    url = f"/v1/deployments/{dep}/system-record"
+    as_builder(app)
+    limited = {**HIGH, "risk_class": "limited"}
+    assert (await api_client.put(url, json=limited)).status_code == 200  # from nothing: anyone who builds
+    assert (await api_client.put(url, json=HIGH)).status_code == 200  # raising it too
+    for lower in (limited, {**HIGH, "risk_class": "minimal"}, {"purpose": "x"}):
+        r = await api_client.put(url, json=lower)
+        assert r.status_code == 403 and "marked high risk: only an admin" in r.json()["detail"], r.text
+    assert (await api_client.put(url, json={**HIGH, "purpose": "Reads mail"})).status_code == 200  # the rest is theirs
+    app.dependency_overrides.pop(current_user)
+    r = await api_client.put(url, json=limited)
+    assert r.status_code == 200, r.text
+    async with app.state.db.sessionmaker() as s:
+        rows = (await s.scalars(select(AuditLog).where(AuditLog.action == "update_system_record"))).all()
+    last = max((x for x in rows if (x.detail or {}).get("status") == 200), key=lambda x: x.id)
+    assert (last.detail["risk_class"], last.detail["risk_class_before"]) == ("limited", "high")
+    assert r.status_code == 200
+    history = (await api_client.get(url)).json()["history"]
+    assert "risk class limited (was high)" in [h["detail"] for h in history]
+
+
+async def test_an_organisation_refuses_high_risk_releases_with_an_incomplete_record(app, api_client):
+    wf, dep, _ = await published(api_client)
+    assert (await api_client.put(f"/v1/deployments/{dep}/system-record", json=HIGH)).status_code == 200
+    r = await api_client.put("/v1/org/settings", json={"limits": {"complete_high_risk_records": True}})
+    assert r.status_code == 200, r.text
+    await set_greeting(api_client, wf, "Howdy")
+
+    async def publish(environment: str = "prod"):
+        return await api_client.post(f"/v1/workflows/{wf}/publish", json={"environment": environment})
+
+    r = await publish()
+    assert r.status_code == 422 and "its AI-system record lacks" in r.json()["detail"], r.text
+    [check] = [c for c in r.json()["checklist"] if c["name"] == "system record"]
+    assert not check["ok"] and any("without an owner" in i for i in check["items"])
+    # another environment is the same system: publishing there first is no way round it
+    assert (await publish("staging")).status_code == 422
+    back = await api_client.post(f"/v1/deployments/{dep}/rollback", json={"version": "1.0.0"})
+    assert "AI-system record" not in back.text  # a rollback is not held up by the record
+    # not marked high risk: the reminders stay reminders
+    limited = {**HIGH, "risk_class": "limited"}
+    assert (await api_client.put(f"/v1/deployments/{dep}/system-record", json=limited)).status_code == 200
+    assert (await publish()).status_code == 200
+    app.state.settings.complete_high_risk_records = True  # the server's: no organisation switches it off
+    r = await api_client.put("/v1/org/settings", json={"limits": {"complete_high_risk_records": False}})
+    assert r.status_code == 422 and "complete records" in r.json()["detail"]
+
+
+async def test_a_complete_high_risk_record_is_released(app, api_client, monkeypatch):
+    wf, dep, _ = await published(api_client)
+    await api_client.put("/v1/org/settings", json={"limits": {"complete_high_risk_records": True}})
+    ds = (await api_client.post(f"/v1/workflows/{wf}/datasets", json={"name": "Smoke"})).json()
+    ex = {"input": {"who": "Ada"}, "reference": {"out": "Hello Ada"}}
+    await api_client.post(f"/v1/datasets/{ds['id']}/examples", json={"examples": [ex]})
+    await new(api_client, wf, "greets", "regex", GREETS)
+    r = await api_client.put(f"/v1/workflows/{wf}/gates/prod", json={"dataset_id": ds["id"]})
+    assert r.status_code == 200, r.text
+    whole = {**HIGH, "owner_id": "usr_dev", "affected_persons": "Applicants", "complaints": "jobs@example.com"}
+    await api_client.put(f"/v1/deployments/{dep}/system-record", json=whole)
+    r = await api_client.post(f"/v1/workflows/{wf}/publish", json={})
+    assert r.status_code == 422 and "lacks 1 thing" in r.json()["detail"], r.text  # no step asks a person
+    asks = system_record.Approval(step="review", label="Ask", what="the result", deciders="anyone")
+    monkeypatch.setattr(system_record, "approvals_of", lambda *_: [asks])
+    r = await api_client.post(f"/v1/workflows/{wf}/publish", json={})
+    assert r.status_code == 200, r.text

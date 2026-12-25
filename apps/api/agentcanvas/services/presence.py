@@ -4,7 +4,8 @@ Each open editor tab (a *session*) posts a heartbeat every few seconds with the 
 workflow version it has; the row it keeps in `presence` expires `TTL_S` seconds after the last one. Another tab reads
 the others' rows from a Server-Sent-Events stream that sends the list whenever it changes. The rows live in the
 database, so people on different API replicas see each other; a heartbeat handled on this replica also wakes this
-replica's streams at once, the others catch up at the next poll (`POLL_S`). No CRDT: this only says who is here and
+replica's streams at once, the others catch up at the next poll (`POLL_S`). One task per workflow reads the rows for
+all of this replica's streams of it (`_Feed`), however many tabs have it open. No CRDT: this only says who is here and
 what they look at; saving stays the workflow's optimistic lock (`If-Match`).
 
 A peer whose `version` is newer than yours has saved: the editor tells you and offers to reload.
@@ -14,7 +15,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import weakref
 from collections.abc import AsyncIterator
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -23,6 +26,9 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 
 from agentcanvas.db.models import AppUser, Presence
+from agentcanvas.log import get_logger
+
+log = get_logger(__name__)
 
 TTL_S = 30.0
 POLL_S = 2.0
@@ -51,20 +57,36 @@ def display_name(user: AppUser | None, user_id: str) -> str:
     return (user.display_name or user.email.split("@")[0] or user_id).strip()
 
 
+@dataclass
+class _Feed:
+    """One workflow's peer list as this replica last read it, shared by all its streams here."""
+
+    frame: str | None = None
+    seq: int = 0  # grows with every change of `frame`
+    listeners: set[asyncio.Event] = field(default_factory=set)  # one per stream, set at each change
+    task: asyncio.Task[None] | None = None
+
+
 class PresenceHub:
     def __init__(self, db: Any, ttl_s: float = TTL_S, poll_s: float = POLL_S):
         self.db, self.ttl_s, self.poll_s = db, ttl_s, poll_s
-        self._wake: dict[str, asyncio.Event] = {}
+        # workflow -> the event its streams wait on; dropped once no stream waits (weak values): one per workflow ever
+        # opened grew without end
+        self._wake: weakref.WeakValueDictionary[str, asyncio.Event] = weakref.WeakValueDictionary()
+        self._feeds: dict[str, _Feed] = {}  # workflow id -> its streams' shared reader, while any stream is open
         self.closed = False
 
     def close(self) -> None:
         """The server is stopping: every stream ends now (the editor reconnects, to another replica)."""
         self.closed = True
-        for wake in self._wake.values():
+        for wake in list(self._wake.values()):
             wake.set()
 
     def _event(self, wf_id: str) -> asyncio.Event:
-        return self._wake.setdefault(wf_id, asyncio.Event())
+        wake = self._wake.get(wf_id)
+        if wake is None:
+            wake = self._wake[wf_id] = asyncio.Event()
+        return wake
 
     async def beat(self, wf_id: str, user_id: str, body: Beat, now: datetime | None = None) -> list[Peer]:
         """Record a tab's heartbeat; returns everyone here now (the tab included)."""
@@ -131,22 +153,56 @@ class PresenceHub:
     async def stream(self, wf_id: str) -> AsyncIterator[str]:
         """SSE frames: the list now, then again whenever it changes (a comment every `KEEPALIVE_S` keeps proxies
         from closing a quiet connection)."""
-        last: str | None = None
-        quiet = 0.0
-        wake = self._event(wf_id)
-        while not self.closed:
-            peers = await self.peers(wf_id)
-            frame = json.dumps({"peers": [p.model_dump(mode="json", exclude={"seen_at"}) for p in peers]})
-            if frame != last:
-                last, quiet = frame, 0.0
-                yield f"data: {frame}\n\n"
-            elif quiet >= KEEPALIVE_S:
-                quiet = 0.0
-                yield ": keepalive\n\n"
-            if self.closed:
-                return
-            wake.clear()
-            try:
-                await asyncio.wait_for(wake.wait(), self.poll_s)
-            except TimeoutError:
-                quiet += self.poll_s
+        feed = self._feeds.get(wf_id)
+        if feed is None:
+            feed = self._feeds[wf_id] = _Feed()
+            feed.task = asyncio.create_task(self._poll(wf_id, feed), name=f"presence:{wf_id}")
+        mine = asyncio.Event()
+        feed.listeners.add(mine)
+        seen = 0
+        try:
+            while not self.closed:
+                if feed.seq != seen and feed.frame is not None:
+                    seen = feed.seq
+                    yield f"data: {feed.frame}\n\n"
+                    continue  # it may have changed again meanwhile
+                mine.clear()
+                try:
+                    await asyncio.wait_for(mine.wait(), KEEPALIVE_S)
+                except TimeoutError:
+                    yield ": keepalive\n\n"
+        finally:
+            feed.listeners.discard(mine)
+            if not feed.listeners and self._feeds.get(wf_id) is feed:  # the last stream of it here: stop reading
+                del self._feeds[wf_id]
+                if feed.task is not None:
+                    feed.task.cancel()
+                    # until it has stopped it holds the workflow's wake event (and its peers): gone with the stream
+                    await asyncio.wait({feed.task}, timeout=1.0)
+
+    async def _poll(self, wf_id: str, feed: _Feed) -> None:
+        """Read the workflow's peers when a heartbeat here wakes it, else every `poll_s` (heartbeats on other
+        replicas), and tell the streams when the list changed. A failed read is tried again at the next poll."""
+        try:
+            while not self.closed:
+                wake = self._event(wf_id)
+                wake.clear()  # before reading: a heartbeat during the read wakes the next wait
+                try:
+                    peers = await self.peers(wf_id)
+                except Exception:
+                    log.warning("presence.read_failed", workflow_id=wf_id, exc_info=True)
+                else:
+                    frame = json.dumps({"peers": [p.model_dump(mode="json", exclude={"seen_at"}) for p in peers]})
+                    if frame != feed.frame:
+                        feed.frame, feed.seq = frame, feed.seq + 1
+                        for listener in feed.listeners:
+                            listener.set()
+                if self.closed:
+                    break
+                try:
+                    await asyncio.wait_for(wake.wait(), self.poll_s)
+                except TimeoutError:
+                    pass
+        finally:
+            for listener in feed.listeners:  # closing: the streams end
+                listener.set()

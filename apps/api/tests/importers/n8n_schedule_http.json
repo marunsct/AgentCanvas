@@ -1,0 +1,205 @@
+{
+ "name": "Morning stock check",
+ "nodes": [
+  {
+   "parameters": {
+    "rule": {
+     "interval": [
+      {
+       "field": "weeks",
+       "triggerAtDay": [
+        1,
+        2,
+        3,
+        4,
+        5
+       ],
+       "triggerAtHour": 8,
+       "triggerAtMinute": 30
+      }
+     ]
+    }
+   },
+   "id": "every-weekday",
+   "name": "Every weekday",
+   "type": "n8n-nodes-base.scheduleTrigger",
+   "typeVersion": 1.2,
+   "position": [
+    0,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "url": "https://api.example.com/v1/stock",
+    "authentication": "genericCredentialType",
+    "genericAuthType": "httpHeaderAuth",
+    "sendQuery": true,
+    "queryParameters": {
+     "parameters": [
+      {
+       "name": "warehouse",
+       "value": "lisbon"
+      },
+      {
+       "name": "api_key",
+       "value": "PLAIN-QUERY-KEY-1"
+      }
+     ]
+    },
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "Accept",
+       "value": "application/json"
+      },
+      {
+       "name": "Authorization",
+       "value": "Bearer PLAIN-HEADER-KEY-22"
+      }
+     ]
+    },
+    "options": {}
+   },
+   "id": "read-stock",
+   "name": "Read stock",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    220,
+    0
+   ],
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "q8YtR2vKc1LwZx9P",
+     "name": "Production account"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true
+     },
+     "conditions": [
+      {
+       "id": "1",
+       "leftValue": "={{ $json.item.count }}",
+       "rightValue": 5,
+       "operator": {
+        "type": "number",
+        "operation": "lt"
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "low?",
+   "name": "Low?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.2,
+   "position": [
+    440,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "=https://api.example.com/v1/orders/{{ $json.item.sku }}",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={\n  \"sku\": \"{{ $json.item.sku }}\",\n  \"note\": \"From {{ $json.item.name }}\",\n  \"count\": 20,\n  \"client_secret\": \"PLAIN-BODY-KEY-333\"\n}",
+    "options": {}
+   },
+   "id": "order-more",
+   "name": "Order more",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    660,
+    -80
+   ]
+  },
+  {
+   "parameters": {
+    "select": "channel",
+    "channelId": {
+     "__rl": true,
+     "value": "#stock",
+     "mode": "name"
+    },
+    "text": "=Ordered more {{ $('Read stock').item.json.item.name }}: {{ $json.order.id }}",
+    "otherOptions": {}
+   },
+   "id": "say-so",
+   "name": "Say so",
+   "type": "n8n-nodes-base.slack",
+   "typeVersion": 2.2,
+   "position": [
+    880,
+    -80
+   ],
+   "credentials": {
+    "slackApi": {
+     "id": "q8YtR2vKc1LwZx9P",
+     "name": "Production account"
+    }
+   }
+  }
+ ],
+ "connections": {
+  "Every weekday": {
+   "main": [
+    [
+     {
+      "node": "Read stock",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Read stock": {
+   "main": [
+    [
+     {
+      "node": "Low?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Low?": {
+   "main": [
+    [
+     {
+      "node": "Order more",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Order more": {
+   "main": [
+    [
+     {
+      "node": "Say so",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "timezone": "Europe/Lisbon"
+ }
+}

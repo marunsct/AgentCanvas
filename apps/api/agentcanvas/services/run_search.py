@@ -28,6 +28,7 @@ from agentcanvas.db.models import Project, Run, RunSearch, Thread, WorkflowRow
 from agentcanvas.errors import InvalidInput
 from agentcanvas.ids import new_id
 from agentcanvas.log import get_logger
+from agentcanvas.security import run_content
 from agentcanvas.services import model_defaults
 from agentcanvas.services.knowledge import EmbedderFactory, builtin_only, pack, unpack
 from agentcanvas.services.secrets import hide_secrets
@@ -36,7 +37,8 @@ log = get_logger(__name__)
 
 MAX_TEXT = 4000  # characters kept (and embedded) per run
 CANDIDATES = 5000  # newest rows of a project a search ranks
-PEOPLES = or_(Run.origin.is_(None), Run.origin != "test")  # experiment and test runs are not conversations
+# experiment and test runs, and a rollout's shadow runs (AIQ-03), are not people's conversations
+PEOPLES = or_(Run.origin.is_(None), Run.origin.not_in(("test", "shadow")))
 BATCH = 64
 INDEXING = 4  # finished runs indexed at once per process; the rest wait their turn
 SNIPPET = 220
@@ -190,7 +192,7 @@ class RunSearchService:
     # ------------------------------------------------------------ indexing ----
     async def on_run_finished(self, h: Any, status: str, error: str | None, _interrupts: list[dict[str, Any]]) -> None:
         """Runner finish hook: index the run in the background and return at once."""
-        if h.drained or h.superseded or h.origin == "test":
+        if h.drained or h.superseded or h.origin in ("test", "shadow"):
             return  # a hand-over is indexed when its continuation finishes; experiment runs are not conversations
         task = asyncio.create_task(self._index(h), name=f"run-search:{h.run_id}")
         self.tasks.add(task)
@@ -209,11 +211,12 @@ class RunSearchService:
                         return
                     input = h.input
                     if input is None:  # a resume continues the thread's last fresh run: it has the input
-                        input = await s.scalar(
-                            select(Run.recording["input"])
+                        rec = await s.scalar(
+                            select(Run.recording)  # whole: it may be encrypted (SEC-8), never read in SQL
                             .where(Run.thread_id == h.thread_id, Run.id != h.run_id, Run.recording.is_not(None))
                             .order_by(Run.started_at.desc()).limit(1)
                         )  # fmt: skip
+                        input = rec.get("input") if isinstance(rec, dict) else None
                     model, spec = await self._model(s, project_id)
                 output = final_output(h.events + h.held)
                 await self.index_runs(project_id, model, spec, [(h.run_id, h.thread_id, h.workflow_id, input, output)])
@@ -230,6 +233,8 @@ class RunSearchService:
         kept = [r for r in runs if texts[r[0]]]
         vectors = await self._embed(project_id, spec, [texts[r[0]] for r in kept]) if kept else []
         async with self.db.sessionmaker() as s:
+            org = await run_content.org_of_project(s, project_id)
+        async with run_content.for_org(org), self.db.sessionmaker() as s:  # the text is the project's run content
             await s.execute(delete(RunSearch).where(RunSearch.run_id.in_(list(texts))))
             for (run_id, thread_id, workflow_id, _, _), vector in zip(kept, vectors, strict=True):
                 s.add(
@@ -287,7 +292,7 @@ class RunSearchService:
         within: Select[Any] | None = None,
     ) -> RunSearchResult:
         """`within`: a query of run ids; only those runs are ranked (a structured search's filters)."""
-        async with self.db.sessionmaker() as s:
+        async with self.db.read_session() as s:  # reads only: the replica when there is one (OPS-12)
             model, spec = await self._model(s, project_id)
             rows_q = select(RunSearch).where(RunSearch.project_id == project_id, RunSearch.model == model)
             if within is not None:
@@ -342,7 +347,7 @@ class RunSearchService:
         """The project's runs that pass every filter, newest first; with `text`, ranked by meaning among them (the
         best run of each conversation). Test and experiment runs are left out, as in `search`."""
         where = [WorkflowRow.project_id == project_id, PEOPLES]
-        async with self.db.sessionmaker() as s:
+        async with self.db.read_session() as s:
             if f.workflow:
                 wf_id = await s.scalar(
                     select(WorkflowRow.id)
@@ -382,7 +387,7 @@ class RunSearchService:
             ranked = {h.run_id: (h.score, h.snippet) for h in found_runs.hits}
             ids, stale = list(ranked), found_runs.stale
         secrets = self.secrets(project_id)
-        async with self.db.sessionmaker() as s:
+        async with self.db.read_session() as s:
             q = (
                 select(Run, Thread.workflow_id, WorkflowRow.name)
                 .join(Thread, Thread.id == Run.thread_id)

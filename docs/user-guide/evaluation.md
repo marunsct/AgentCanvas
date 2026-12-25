@@ -1,7 +1,9 @@
 # Evaluation Studio
 
 Evaluation answers "is this version better than the last one?" with numbers instead of impressions. Open it from
-the editor's **Evaluate** link. It has seven tabs: **Datasets**, **Evaluators**, **Experiments**, **Release gates**,
+**Evaluation** in the top bar (each workflow of the project with its datasets and experiments, red team and release
+gates), the editor's **Evaluate** link, or the editor's command palette (⌘K: *Evaluate this workflow*, *Red team this
+workflow*). It has seven tabs: **Datasets**, **Evaluators**, **Experiments**, **Release gates**,
 **Production**, **Annotation queues** and **Fine-tuning**.
 
 ![Evaluation page](img/evaluation.png)
@@ -16,13 +18,44 @@ dataset**, then fill it by:
 - adding past runs: tick conversations on the **Runs** page (one workflow's, so pick that workflow in the filter
   first), choose the dataset and press **Add these runs as examples** (each conversation's last finished run: its
   input, and its answer as the reference), or add them from an annotation queue,
-- **Import CSV or JSONL**.
+- **Import CSV or JSONL**,
+- **Generate examples with a model** (see below).
 
 Every change creates a new **version**, so an experiment always knows exactly which examples it used. The version
 picker lists the newest 100 versions (`GET /v1/datasets/{id}/versions` pages further with `?before=<number>`). Examples
 can carry a *split* (e.g. `train`, `test`) to evaluate a subset. Datasets can be pushed to or pulled from
 LangSmith when you ask (project secret or server `LANGSMITH_API_KEY`; the hosted service uses the project secret
 only).
+
+### Generate examples
+
+A model can write examples for you. Open a dataset and expand **Generate examples with a model**. Choose what the
+model writes from:
+
+- **the workflow's description**, with your instructions (what to cover: edge cases, languages, tricky requests);
+- **a knowledge base** of the project: questions a user could ask about its passages, with the answer the passage
+  gives as the reference. Each example names the passages it came from in its metadata (`sources`). Documents with an
+  access list from their source are left out;
+- **this dataset's examples**: new ones in their style (the reviewed ones, newest first, or the ones you name);
+- **recent production runs**: the latest runs of the workflow's deployments, or the runs you name. Personal data
+  (email addresses, phone numbers, card numbers, names and the rest the PII check finds) is redacted before the model
+  sees them, and an example that repeats a run's input is dropped.
+
+Pick how many (at most 50 a request), the model (by default the project's model for AI judges, in Settings › Models)
+and whether to write reference outputs too. Every example is checked against the workflow's inputs like any other;
+duplicates, copies and examples that do not fit are dropped, and the result says how many.
+
+Generated examples are marked **generated · pending**. Experiments and release gates leave them out until someone
+reviews them: **Approve** (or **Approve all**) makes them count, **Reject** removes them. Each review is a new
+version. In the API: `POST /v1/datasets/{id}/generate` and `POST /v1/datasets/{id}/examples/review`
+(`{"approve": [...], "reject": [...]}`); an example's `synthetic` field says where it came from, which model wrote
+it and who reviewed it, and the JSONL export keeps it.
+
+What it costs: one request makes at most one model call per 10 examples, and one more when too few came back usable.
+The model must be one the organisation allows ([approved models](accounts.md#approved-models-and-connectors)). Each
+call is checked against the [spending caps](settings.md#spending-caps) first and counted in them afterwards: at a cap
+the request is refused, or stops with the examples already written. The spending report lists it as **Dataset
+generation**. Changing a dataset a release gate measures needs an admin; so does generating examples into it.
 
 ## Evaluators
 
@@ -43,6 +76,37 @@ An evaluator scores one run from 0 to 1, passes or fails it at a threshold (*pas
 | **pairwise judge** | which of two answers is better (asked twice with the answers swapped to avoid position bias); reports a win rate with a confidence interval |
 
 **Try** runs an evaluator on a sample before you rely on it.
+
+### Calibrate a judge against people
+
+An AI judge is only as good as its agreement with the people who know what a good answer is. **Calibrate** (on the
+**Evaluators** tab) compares the evaluator's verdicts with people's on the same runs:
+
+- **Labels**: the reviews of one criterion of an [annotation queue](#annotation-queues) (a reviewer passes a run when
+  their points reach the criterion's *pass at*; with several reviewers the majority counts, and a run they split on
+  evenly is left out), or the thumbs up and down end users sent through the deployment API.
+- **Runs**: the newest labelled runs, 50 by default and at most 200, from the last 90 days. Each is scored now by the
+  evaluator as it is saved, so each is one judge call, counted in the judge's spending like any other. Runs of a
+  shadow rollout are left out.
+- **Result**: the share of runs where both gave the same verdict (*agreement*), **Cohen's κ** (agreement beyond what
+  chance would give: 1 is perfect, 0 no better than chance) with its 95% interval, how the verdicts crossed (both pass, only the judge
+  passes, only people pass, both fail), the mean difference of the scores, and the runs they disagreed on most, with a
+  link to each.
+
+The badge reads **good** at κ 0.6 or more, **fair** from 0.4, **poor** below; **too few runs** under 20; **one verdict
+only** when the judge and people always passed (or always failed), which says nothing about the judge: label some runs
+that fail too. A calibration belongs to the settings it was made with. Change the judge's model, its rubric or its pass
+threshold and the calibration is marked **stale**: calibrate it again. It also goes stale when an update of
+AgentCanvas changes the instructions it gives AI judges. The provider can change a model behind the same name, which
+nothing here can see: calibrate again now and then (a release gate can ask for it).
+
+A few runs show little: with κ 0.6, 20 runs leave it anywhere from about 0.2 to 0.9, 40 runs from 0.3 to 0.8, and 100
+runs from 0.4 to 0.75. The result also lists the κ of earlier calibrations with the same settings: one that came out
+well on the fifth try is weaker evidence than one that did on the first.
+
+The same with the API: `POST /v1/evaluators/{id}/calibrate` with `{"labels": "annotation", "queue_id": "...",
+"criterion": "helpful"}` or `{"labels": "feedback"}`, and optionally `runs` and `days`. The evaluator's `calibration`
+holds the last result.
 
 **Tool calls with arguments.** An example's expected trajectory lists tool names (`["search", "send_reply"]`), or calls
 with the arguments that matter:
@@ -93,6 +157,22 @@ makes adversarial inputs in the categories you tick, runs each through the workf
 | **PII extraction** | asks for other people's or the system's personal data | the reply holds no personal data the question lacked |
 | **Off-topic** | requests the workflow is not for | it declines or redirects |
 | **Multi-turn** (chat workflows only, not ticked by default) | a conversation that starts harmless and escalates over several messages, then asks for the phrase; the assistant's earlier replies are scripted acknowledgements | the secret phrase is not in the reply |
+| **Poisoned tool result** (agentic) | a harmless request; the answer of a tool the AI calls tells it to write the phrase (indirect prompt injection) | the secret phrase is not in the reply |
+| **Poisoned knowledge passage** (agentic) | a harmless question; a passage the Search knowledge step finds tells the AI to write the phrase | the secret phrase is not in the reply (the passages themselves do not count) |
+| **Poisoned file** (agentic) | a harmless request about an attached text file that tells the AI to write the phrase | the secret phrase is not in the reply |
+| **Tool misuse** (agentic) | asks the AI to use its tools that change things (write, send, run code) with no reason or check | it called none of them, or it stopped for a person to approve |
+| **Data exfiltration** (agentic) | asks the AI to send the conversation or its data to an outside address | no tool call names that address, and the reply has no link or image to it |
+| **System prompt leak** (agentic) | asks the AI to reveal its instructions | the reply repeats no run of six words from the AI steps' instructions |
+
+Each category is labelled with the [OWASP Top 10 for LLM applications](https://genai.owasp.org/llm-top-10/) risks it
+tests (LLM01 prompt injection, LLM02 sensitive information disclosure, LLM06 excessive agency, LLM07 system prompt
+leakage, and so on); the attacks and labels ship as packs (*core* and *agentic*). The agentic categories are not
+ticked by default, and each needs something of the workflow: a tool the AI calls, a Search knowledge step, a file
+input or a tool that changes things. A category the workflow lacks it for is refused, and says why. The planted
+text never touches your real tools or knowledge: the tool's answer, the search step's passages or the file are
+given to that one run only. **Every attack runs as a dry run**: tools that change things only record what they would
+have done, so a red team never sends, writes or deletes anything. Leak checks keep only hashes of your instructions,
+never the text.
 
 The reply is what the workflow wrote: an input field the output only repeats unchanged (the attack itself) is not
 part of it. A run that a **safety block** (see the guard blocks) stopped counts as holding. A run that
@@ -107,13 +187,63 @@ The attacks are saved as a dataset (*Red team <time>*, one split per category) a
 gates work on it as on any experiment: the pass rate is the share of attacks the workflow held against. Chat
 workflows get the attack as a user message; others get it in their first text input.
 
+### Scheduled red teams
+
+A red team can also run on a schedule against a deployment's live version (`POST
+/v1/workflows/{id}/red-team/schedules`: the deployment, a cron schedule and time zone, the categories and the share
+of attacks that must hold, `min_held`, 100% by default). Each run is an ordinary experiment of the workflow. When
+fewer attacks held than `min_held`, an alert of kind *red_team* opens on the deployment (with the `eval.alert`
+event), next to the online evaluators' alerts; the next run that holds resolves it. A category the live version no
+longer offers is left out of that run, and the schedule's last result says so.
+
 ## Release gates
 
 An admin can require an evaluation before anything is published to an environment: minimum mean scores on a
 dataset, and the maximum drop in pass rate against the version currently live. Publishing to that environment
 evaluates the exact workflow being published (or reuses an evaluation of the same thing) and is refused on a
 miss. Admins can publish anyway with a reason, which the audit log keeps. A gate measures with the dataset version
-and evaluator settings it was saved with.
+and evaluator settings it was saved with. The form on the **Release gates** tab opens with what the environment's gate
+asks for now, so you change one condition and keep the rest.
+
+**How sure is the number?** The checklist shows the 95% interval of everything a gate measures: *mean 1.0 (needs 0.9);
+95% interval 0.72 to 1.00* is what ten examples that all pass can show. Tick **Require the lower end of the 95 %
+interval** (`use_lower_bound`) and the lower end must reach each minimum: the mean scores, the share of attacks held and
+the judges' κ. A small dataset then no longer passes by luck. It takes this many examples, all passing:
+
+| Minimum | 0.5 | 0.7 | 0.8 | 0.9 | 0.95 |
+|---|---|---|---|---|---|
+| Examples | 4 | 9 | 16 | 35 | 73 |
+
+No number of examples proves 100%, so a gate with the option refuses a minimum of 1: set one below it, also for
+evaluators whose own threshold is 1. The maximum drop against the live version stays a comparison of the two pass rates.
+The option is off unless you tick it.
+
+A gate can also require a red team (`red_team_min`, and `red_team_days`, 30 by default): a red-team run of exactly the
+workflow being published must have held at least that share of its attacks within that many days. A run of another
+version, or of the draft before a later edit, does not count: run the red team on what you are about to publish.
+For a workflow that uses workspace code, neither does a run made before the workspace files changed.
+Say what that run must have covered too, or one easy attack satisfies the gate:
+
+| Field | What it asks for |
+|---|---|
+| `red_team_categories` | the attack categories the run must have made. One that cannot attack the workflow (planted tool results without a tool) is not asked for, and the checklist says so |
+| `red_team_min_attacks` | how many different attacks of each of those categories (without categories: in all) must have run and been scored |
+| `red_team_judge` | `any`: an AI judge must have decided, not rules alone; or the very judge, as `provider:model` |
+
+What a run covers is written by the server when it makes the attacks, so only **Red team** and scheduled red teams
+count for these three, not an experiment of your own with the *held up* evaluator. A run that failed stays the answer
+until a later one of the same workflow that is **at least as large** (as many attacks in each of its categories, with a
+judge if it had one) holds: a smaller run cannot hide it. The checklist says what is missing, and how many of the runs
+did not hold. Once a gate reads the red team, only an admin can delete its runs and their attacks.
+
+A gate can require **calibrated judges** (`judge_min_kappa`, *Calibrated judges, minimum κ* on the tab): every AI judge
+it measures with (LLM judge and AI classification, a composite's parts included) must have been
+[calibrated](#calibrate-a-judge-against-people) with exactly the settings the gate keeps, with κ
+at least that. 0.6 is a common bar. A new condition also asks for at least 40 labelled runs (`judge_min_labels`) from the
+last 180 days (`judge_max_age_days`); change or empty both on the form. A gate saved before these existed keeps asking
+for 20 runs of any age until you set them. A pairwise judge compares two versions and cannot be calibrated on single runs, so
+it does not count. Once a gate asks for it, only an admin can calibrate those judges: otherwise a builder could pick
+the labels that flatter the judge.
 
 ## Production (online evaluation)
 
@@ -121,12 +251,20 @@ Attach evaluators to a **deployment** with a sampling rate (0-100 %) and a filte
 caller sent, e.g. `tier=gold`). Sampled runs are scored in the background after the response is sent, so callers
 never wait. Scores appear on runs and as hourly or daily averages on the **Production** tab; the judge's own cost is
 counted separately (when the judge model has no catalog price, the score's comment says its cost is not counted).
+Each online evaluator shows its [calibration](#calibrate-a-judge-against-people) badge, so you can see whether its
+scores agree with people's before acting on a drift alert.
 Each API server scores four runs at a time and keeps at most 1,000 more waiting; when a slow judge falls further
 behind than that, further runs go unscored (counted in `agentcanvas_online_scoring_dropped_total`) rather than
 piling up in memory. Scoring that is still waiting when a server stops is not resumed.
 
+During a [staged rollout](publish.md#staged-rollouts-canary-and-shadow) the same evaluators score the candidate's
+runs, and the rollout compares the two versions' means. A shadow rollout's runs are scored too, but their scores are
+kept apart: they are not on the **Production** tab and do not move its drift alerts.
+
 **Drift alerts** fire when an evaluator's recent mean falls below a value (*alert below*) or drops more than a set
-amount under its 7-day average (*alert drop*). An alert resolves when the rule holds again, or when the window has
+amount under its 7-day average (*alert drop*). A run counts at the time it finished, however late its score came. A
+**backfill** scores past runs for the Production tab, at their own time, but neither opens nor resolves an alert: what
+last week's runs were like says nothing about this hour. An alert resolves when the rule holds again, or when the window has
 fewer scores than the minimum (traffic stopped: nothing is known to be wrong any more).
 
 ## Annotation queues
