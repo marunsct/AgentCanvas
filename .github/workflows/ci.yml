@@ -21,7 +21,7 @@ jobs:
     defaults: { run: { working-directory: apps/api } }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:  # downloads cached across runs, keyed on the API lock and the framework environments' locks
           enable-cache: true
           cache-dependency-glob: |
@@ -52,7 +52,7 @@ jobs:
     defaults: { run: { working-directory: apps/api } }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:  # downloads cached across runs, keyed on the API lock and the framework environments' locks
           enable-cache: true
           cache-dependency-glob: |
@@ -72,7 +72,7 @@ jobs:
       - run: make -C ../.. framework FW=pydantic_ai && make -C ../.. framework FW=agno  # S32: and Pydantic AI, Agno
       - run: make -C ../.. framework FW=microsoft_agent_framework  # S33–S34: and the Microsoft Agent Framework
       - run: make -C ../.. framework FW=strands && make -C ../.. framework FW=llamaindex  # S35: Strands, LlamaIndex
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with: { node-version: 22 }
       - run: make -C ../.. mastra  # S36: Mastra workflows run on Node.js
       # SEC-9: the sandbox's tests that run the service as PID 1 of a namespace of its own need unprivileged user
@@ -97,7 +97,7 @@ jobs:
     defaults: { run: { working-directory: apps/api } }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: |
@@ -113,7 +113,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:  # downloads cached across runs, keyed on the API lock and the framework environments' locks
           enable-cache: true
           cache-dependency-glob: |
@@ -127,13 +127,13 @@ jobs:
     defaults: { run: { working-directory: apps/api } }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:  # downloads cached across runs, keyed on the API lock and the framework environments' locks
           enable-cache: true
           cache-dependency-glob: |
             apps/api/uv.lock
             apps/api/framework-locks/*.txt
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with: { node-version: 22 }
       - run: uv sync --frozen
       - run: uv run python scripts/smoke_mcp_gallery.py
@@ -163,7 +163,7 @@ jobs:
     defaults: { run: { working-directory: apps/api } }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:  # downloads cached across runs, keyed on the API lock and the framework environments' locks
           enable-cache: true
           cache-dependency-glob: |
@@ -183,7 +183,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115  # v6.1.1 (pnpm's version: package.json packageManager)
         with: { package_json_file: apps/web/package.json }
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with: { node-version: 22, cache: pnpm, cache-dependency-path: apps/web/pnpm-lock.yaml }
       - run: pnpm install --frozen-lockfile
       - run: pnpm gen && git diff --exit-code src/ir/generated.ts src/api/generated.ts src/help/diagnostics.generated.json
@@ -200,7 +200,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:  # downloads cached across runs, keyed on the API lock and the framework environments' locks
           enable-cache: true
           cache-dependency-glob: |
@@ -208,7 +208,7 @@ jobs:
             apps/api/framework-locks/*.txt
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115  # v6.1.1 (pnpm's version: package.json packageManager)
         with: { package_json_file: apps/web/package.json }
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with: { node-version: 22 }
       - name: The API, every framework environment, Mastra and the web app (pip-audit, npm and pnpm audit)
         run: scripts/audit-deps.sh
@@ -364,7 +364,7 @@ jobs:
         env:
           PROMETHEUS_IMAGE: prom/prometheus:v3.5.0@sha256:63805ebb8d2b3920190daf1cb14a60871b16fd38bed42b857a3182bc621f4996
         run: scripts/slo-check.sh
-      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310  # v5.0.1
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e  # v5.1.0
       - name: Lint and render the Helm chart, the default install and every ci/<feature>-values.yaml
         # helm lint --strict, values.schema.json, and the rendered manifests against the Kubernetes API schemas
         # (kubeconform: a wrong field passes lint and template)
@@ -387,7 +387,7 @@ jobs:
           tags: agentcanvas-api:ci
           cache-from: type=gha,scope=api-slim
           cache-to: type=gha,mode=max,scope=api-slim
-      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310  # v5.0.1
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e  # v5.1.0
       - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376  # v1.15.2
       - name: Back up, damage and restore through the Helm chart
         run: API_IMAGE=agentcanvas-api:ci scripts/restore-drill.sh chart-testing
@@ -401,11 +401,11 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310  # v5.0.1
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e  # v5.1.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115  # v6.1.1 (pnpm's version: package.json packageManager)
         with: { package_json_file: apps/web/package.json }
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with: { node-version: 22 }
       - run: cd apps/web && pnpm install --frozen-lockfile --ignore-scripts  # its TypeScript builds the TypeScript client
       - run: scripts/ci-release.sh
@@ -431,7 +431,7 @@ jobs:
       AGENTCANVAS_PROJECT: prj_default
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:  # downloads cached across runs, keyed on the API lock and the framework environments' locks
           enable-cache: true
           cache-dependency-glob: |
@@ -505,15 +505,15 @@ jobs:
     env: { EXPORTS: "${{ github.workspace }}/exports" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:  # downloads cached across runs, keyed on the API lock and the framework environments' locks
           enable-cache: true
           cache-dependency-glob: |
             apps/api/uv.lock
             apps/api/framework-locks/*.txt
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0; S36: Mastra exports are TypeScript projects
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.1.0; S36: Mastra exports are TypeScript projects
         with: { node-version: 22 }
-      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310  # v5.0.1
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e  # v5.1.0
       - run: cd apps/api && uv sync --frozen && uv run python scripts/export_templates.py "$EXPORTS"
       - name: Lint the deploy files
         run: |
@@ -598,7 +598,7 @@ jobs:
     needs: [lint, web]  # not the API tests (as export)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:  # downloads cached across runs, keyed on the API lock and the framework environments' locks
           enable-cache: true
           cache-dependency-glob: |
@@ -606,7 +606,7 @@ jobs:
             apps/api/framework-locks/*.txt
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115  # v6.1.1 (pnpm's version: package.json packageManager)
         with: { package_json_file: apps/web/package.json }
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with: { node-version: 22, cache: pnpm, cache-dependency-path: apps/web/pnpm-lock.yaml }
       - run: cd apps/api && uv sync --frozen
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
