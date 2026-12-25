@@ -37,8 +37,8 @@ const GREETER = (name: string) => ({
   name,
 });
 
-async function workflow(api: APIRequestContext, name: string, parts: Record<string, unknown>): Promise<{ id: string }> {
-  const wf = await (await api.post("/api/v1/projects/prj_default/workflows", { data: { name } })).json();
+async function workflow(api: APIRequestContext, name: string, parts: Record<string, unknown>, project = "prj_default"): Promise<{ id: string }> {
+  const wf = await (await api.post(`/api/v1/projects/${project}/workflows`, { data: { name } })).json();
   const put = await api.put(`/api/v1/workflows/${wf.id}`, { data: { ir: { ...wf.ir, ...parts } }, headers: { "If-Match": "1" } });
   expect(put.ok()).toBeTruthy();
   return wf;
@@ -132,7 +132,9 @@ test("Waiting for me fits a phone, with a long step name and a long workflow nam
 });
 
 test("the go-live checklist fits a phone in German, its long buttons under their lines", async ({ page }) => {
-  const wf = await workflow(page.request, `Go live ${Date.now()}`, GREETER("Go live"));
+  // a project of its own: a release gate another journey leaves in the shared one refuses a form without an environment
+  const project = await (await page.request.post("/api/v1/projects", { data: { name: `Go live ${Date.now()}` } })).json();
+  const wf = await workflow(page.request, `Go live ${Date.now()}`, GREETER("Go live"), project.id);
   const form = await page.request.post(`/api/v1/workflows/${wf.id}/triggers`, { data: { kind: "form", enabled: false, config: { title: "Ask", fields: ["who"] } } });
   expect(form.ok(), await form.text()).toBeTruthy();
   await page.addInitScript(() => localStorage.setItem("agentcanvas.locale", "de")); // this browser only
