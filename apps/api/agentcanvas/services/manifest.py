@@ -230,6 +230,7 @@ class Ctx:
     workspace: Any = None  # the project's Workspace: its code, and which library version its org/block.yaml pins
     # 403 when the caller's token is confined to environments and this is none of them (None: every environment's)
     may_change: Callable[[str | None], None] | None = None
+    new_project: bool = False  # an import's: no environment runs anything of it yet; the organisation's is not new
     org_admin: bool = False  # an admin of the organisation: may follow an app's folder with its service connection
     wanted: set[str] = field(default_factory=set)  # planning: the workflows the files hold
     ready: set[str] = field(default_factory=set)  # planning: the knowledge bases apply will have made
@@ -1869,6 +1870,8 @@ async def check_environments(ctx: Ctx, plan_: Plan) -> None:
         return
     by_key = {k.key: k for k in KINDS}
     for item in _order(plan_):
+        if ctx.new_project and by_key[item.kind].key != "policy":
+            continue
         for environment in await by_key[item.kind].environments(ctx, item):
             try:
                 ctx.may_change(environment)

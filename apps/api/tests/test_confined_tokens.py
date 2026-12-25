@@ -261,6 +261,25 @@ async def test_files_are_applied_only_as_far_as_the_token_reaches(two, client): 
     assert (await ok(r))["applied"][0]["name"] == "CRM_URL@staging"
 
 
+async def test_an_import_makes_a_project_but_leaves_the_organisations_policies(two, client):  # noqa: F811
+    """A new project runs nowhere yet, but `org/policies.yaml` in its files is the whole organisation's: production
+    reads it. The same change is refused at /v1/org/policies."""
+    headers, _ = two
+    files = (await ok(await client.get(f"{P}/manifest?format=json")))["files"]
+    before = (await client.get("/v1/org/policies")).json()
+    body = {
+        "files": {**files, "org/policies.yaml": 'anything goes:\n  require: "true"\n  scope: node\n'},
+        "name": "Copy",
+    }
+    r = await client.post("/v1/projects/import", json=body, headers=headers)
+    assert r.status_code == 403 and "policy anything goes" in r.text and "staging only" in r.text, r.text
+    assert (await client.get("/v1/org/policies")).json() == before
+    assert "Copy" not in [p["name"] for p in (await client.get("/v1/projects")).json()]
+    without = {k: v for k, v in files.items() if k != "org/policies.yaml"}  # its own values are its own
+    r = await client.post("/v1/projects/import", json={"files": without, "name": "Copy"}, headers=headers)
+    assert r.status_code == 201, r.text
+
+
 async def test_switching_triggers_on_from_go_live_is_a_change_too(two, client):  # noqa: F811
     headers, ids = two
     wf = ids[PROD]["wf_id"]

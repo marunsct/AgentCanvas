@@ -171,7 +171,8 @@ async def _ctx(
         org_can=org_can,
         hooks=hooks,
         workspace=ws,
-        may_change=None if in_org else partial(may_change, user),  # a new project serves nothing yet
+        may_change=partial(may_change, user),
+        new_project=in_org,
         org_admin=user.org_role == "admin",
     )
     return await manifest.load(ctx)
