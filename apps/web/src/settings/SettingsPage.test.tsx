@@ -78,12 +78,12 @@ describe("Settings", () => {
       const own = SECTIONS.filter((s) => s.group === group).map((s) => t(s.label));
       expect(new Set(own).size).toBe(own.length);
     }
-    expect(screen.getByRole("heading", { name: "Mailboxes and webhooks" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Mailboxes and webhooks" })).toBeTruthy();
     expect(within(screen.getByTestId("which-page")).getByRole("link", { name: "Business connectors" }).getAttribute("href")).toBe("/settings/connectors");
     for (const [path, name] of [["connectors", "Business connectors"], ["connections", "My app sign-ins"]]) { // the addresses stay
       cleanup();
       await act(async () => { at(`/settings/${path}`); });
-      expect(screen.getByRole("heading", { name })).toBeTruthy();
+      expect(await screen.findByRole("heading", { name })).toBeTruthy();
     }
   });
 

@@ -167,6 +167,7 @@ describe("share page, a saved message still being answered", () => {
       loadConversation.mockResolvedValue({ thread_id: "th_1", busy: true, messages: [{ role: "user", text: "hi" }] });
       render(<SharePage />);
       expect(await screen.findByText(/still being answered/)).toBeTruthy();
+      await act(async () => undefined); // the page has started its timer before the clock is moved
       await act(async () => { vi.advanceTimersByTime(AWAY_POLL_MS * (AWAY_POLLS + 5)); });
       const calls = loadConversation.mock.calls.length;
       expect(calls).toBeLessThanOrEqual(AWAY_POLLS + 1); // the first load, then the polls; it used to poll for ever
@@ -195,6 +196,7 @@ describe("share page, checking on a saved answer", () => {
       });
       render(<SharePage />);
       const first = await screen.findByText("Hello!");
+      await act(async () => undefined); // the page has started its timer before the clock is moved
       const before = scroll.mock.calls.length;
       await act(async () => { vi.advanceTimersByTime(AWAY_POLL_MS * 2 + 10); });
       expect(loadConversation.mock.calls.length).toBeGreaterThanOrEqual(3);
