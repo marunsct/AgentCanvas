@@ -242,7 +242,7 @@ Left open by the work packages and not fixed by a later one. Each is a candidate
 ### Evaluation and AI quality
 - Guards: no guard before the model call; the guard snapshot is cached for a few seconds. Not checked by organisation
   guards: Script steps, custom blocks, exported apps, pictures and audio. With only a safety block (no organisation
-  guard), a paused run's output and a failed run's full error text are still in its result.
+  guard), a failed run's full error text is still in its result (its stream says only what failed).
 - Event handlers that run the draft are missing from the list of draft triggers.
 - Rollouts: the shadow queue is not durable (at most 8 per server, in memory); shadow runs on share-link files may be
   refused, and may look faster, as their tools that change things are not called; one very slow run still moves the

@@ -47,7 +47,7 @@ from agentcanvas.ir.canonical import ir_hash
 from agentcanvas.ir.models import Budget, Workflow
 from agentcanvas.log import get_logger
 from agentcanvas.registry import MODEL_OVERLAY, ModelOverlay, model_info
-from agentcanvas.runtime import masking, previews
+from agentcanvas.runtime import masking, previews, streaming
 from agentcanvas.runtime.admission import Admission, PodFull, Priority, QueueTimeout, priority_of
 from agentcanvas.runtime.event_stream import TERMINAL, EventStream, background, remote_events, status_of
 from agentcanvas.runtime.identity import CURRENT, GUARDS, RunIdentity
@@ -222,7 +222,7 @@ def _result_columns(h: RunHandle, interrupts: list[dict[str, Any]]) -> dict[str,
     if h.deployment_id is None:
         return {}
     finished = next((e for e in reversed([*h.events, *h.held]) if e["type"] == "RUN_FINISHED"), None)
-    output = finished.get("output") if finished else None
+    output = streaming.caller_output(h, finished) if finished else None
     if finished is not None:  # as the caller was told: what a pause asks, after the organisation's output guards
         interrupts = finished.get("interrupts") or []
     return {"output": _plain(output) if isinstance(output, dict) else None, "interrupts": _plain(interrupts) or None}
