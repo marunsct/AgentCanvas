@@ -128,7 +128,7 @@ async def status(s: AsyncSession, runner: Any, trig: Trigger, link: Link, locale
     cfg = FormConfig.model_validate({k: v for k, v in trig.config.items() if k in FormConfig.model_fields})
     thread = await s.get(Thread, link.thread_id)
     run = await s.scalar(select(Run).where(Run.thread_id == link.thread_id).order_by(Run.id.desc()).limit(1))
-    if trig.kind != "form" or not cfg.status_page or thread is None or run is None:
+    if trig.kind != "form" or not trig.enabled or not cfg.status_page or thread is None or run is None:
         raise NotFound(GONE)
     if thread.workflow_id != trig.workflow_id:
         raise NotFound(GONE)

@@ -165,8 +165,11 @@ async def test_every_link_that_does_not_open_answers_the_same(app, api_client):
     ]  # fmt: skip
     answers = [await _ask(api_client, t) for t in bad]
     assert {(a.status_code, a.json()["detail"]) for a in answers} == {(404, form_status.GONE)}
-    # switched off, then deleted: it stops at once
+    # the form or its page switched off, then deleted: it stops at once
     assert (await _ask(api_client, sent["status_token"])).status_code == 200
+    for on, answer in ((False, 404), (True, 200)):
+        assert (await api_client.patch(f"/v1/triggers/{trig['id']}", json={"enabled": on})).status_code == 200
+        assert (await _ask(api_client, sent["status_token"])).status_code == answer
     r = await api_client.patch(f"/v1/triggers/{trig['id']}", json={"config": {"status_page": False}})
     assert r.status_code == 200, r.text
     assert (await _ask(api_client, sent["status_token"])).status_code == 404
