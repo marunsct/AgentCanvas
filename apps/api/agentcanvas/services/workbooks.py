@@ -23,6 +23,7 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.cell import WriteOnlyCell
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 
+from agentcanvas import i18n
 from agentcanvas.errors import InvalidInput
 
 MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -37,7 +38,7 @@ CUT = " … (cut here: the CSV file has all of it)"
 _BLOCK = 1 << 20
 _ENCODING = re.compile(rb"^[^<]{0,8}<\?xml[^>]{0,200}?encoding\s*=\s*[\"']([^\"']+)")
 _ENCODINGS = {b"utf-8", b"utf8", b"utf-16", b"us-ascii", b"ascii", b"iso-8859-1", b"windows-1252"}
-NOT_ONE = "this is not an Excel workbook that can be read: save it as .xlsx (or CSV) and upload that"
+NOT_ONE = i18n.said("workbook.notOne")
 
 
 def is_workbook(data: bytes) -> bool:
@@ -49,16 +50,13 @@ def is_workbook(data: bytes) -> bool:
 def _check(data: bytes) -> None:
     """Refuse what no workbook needs, before any of it is parsed."""
     if not data.startswith(b"PK"):
-        raise InvalidInput(
-            "this is an old Excel file (.xls) or one with a password: save it as .xlsx without a password and "
-            "upload that"
-        )
+        raise InvalidInput(i18n.said("workbook.old"))
     with zipfile.ZipFile(io.BytesIO(data)) as z:
         files = z.infolist()
         if "[Content_Types].xml" not in z.namelist():
             raise InvalidInput(NOT_ONE)
         if len(files) > MAX_FILES or sum(f.file_size for f in files) > MAX_UNPACKED:
-            raise InvalidInput("this workbook is too large unpacked: keep only the sheet to run, or save it as CSV")
+            raise InvalidInput(i18n.said("workbook.tooLarge"))
         for f in files:
             _plain_xml(z, f)
 
@@ -118,7 +116,7 @@ def read(data: bytes, sheet: str | None, max_rows: int) -> tuple[list[list[str]]
         if not names:
             raise InvalidInput(NOT_ONE)
         if sheet is not None and sheet not in names:
-            raise InvalidInput(f"this workbook has no sheet {sheet!r} (its sheets: {', '.join(names)})")
+            raise InvalidInput(i18n.said("workbook.noSheet", sheet=repr(sheet), names=", ".join(names)))
         name = sheet if sheet is not None else shown[0]
         rows, numbers = _rows(book[name], max_rows)
         if any(None in r for r in rows):
@@ -147,13 +145,13 @@ def _rows(ws: Any, max_rows: int) -> tuple[list[list[str | None]], list[int]]:
         if not any(v and v.strip() for v in row):
             continue
         if len(cells) > MAX_COLUMNS and row[MAX_COLUMNS]:
-            raise InvalidInput(f"the sheet has more than {MAX_COLUMNS} columns: keep only the ones to run")
+            raise InvalidInput(i18n.said("workbook.columns", n=MAX_COLUMNS))
         for c in cells:
             if c.data_type == "e":
-                raise InvalidInput(f"cell {c.coordinate} holds the error {c.value}: correct it in Excel and save again")
+                raise InvalidInput(i18n.said("workbook.cellError", cell=c.coordinate, error=str(c.value)))
         size += sum(len(v) for v in row if v)
         if size > MAX_READ:
-            raise InvalidInput("the sheet holds too much text: keep only the columns to run, or split it")
+            raise InvalidInput(i18n.said("workbook.tooMuch"))
         rows.append(row)
         numbers.append(n)
         if len(rows) > max_rows + 1:
@@ -172,10 +170,7 @@ def _worked_out(data: bytes, name: str, rows: list[list[str | None]], numbers: l
                 break
             for value, c in zip(at.get(n, ()), cells, strict=False):
                 if value is None and c.data_type == "f":
-                    raise InvalidInput(
-                        f"cell {c.coordinate} is a formula without its result: open the file in Excel, save it and "
-                        "upload it again"
-                    )
+                    raise InvalidInput(i18n.said("workbook.formula", cell=c.coordinate))
     finally:
         book.close()
 

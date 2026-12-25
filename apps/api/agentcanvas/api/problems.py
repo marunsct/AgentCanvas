@@ -60,9 +60,13 @@ def no_connection(exc: Exception) -> JSONResponse | None:
 def install_problem_handlers(app: FastAPI) -> None:
     @app.exception_handler(DomainError)
     async def _domain(request: Request, exc: DomainError) -> JSONResponse:
-        extra = {k: v for k, v in exc.extra.items() if k != "challenge"}
+        locale = i18n.reader(request)
+        extra = {
+            k: [i18n.tell(x, locale) if isinstance(x, str) else x for x in v] if isinstance(v, list) else v
+            for k, v in exc.extra.items() if k != "challenge"
+        }  # fmt: skip
         # a refusal that knows its message is told in the language of the page that asked (P6); others are English
-        resp = problem(exc.status, exc.title, i18n.tell(exc.detail, i18n.reader(request)), exc.type_, **extra)
+        resp = problem(exc.status, exc.title, i18n.tell(exc.detail, locale), exc.type_, **extra)
         if (challenge := exc.extra.get("challenge")) is not None:  # what a 401 asks for (WWW-Authenticate)
             resp.headers["WWW-Authenticate"] = challenge
         if (retry := exc.extra.get("retry_after")) is not None:

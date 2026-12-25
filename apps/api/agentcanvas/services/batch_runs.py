@@ -33,6 +33,7 @@ import re
 from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from functools import reduce
 from typing import Any
 
 from jsonschema import Draft202012Validator
@@ -41,7 +42,7 @@ from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.exc import TimeoutError as NoConnection
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agentcanvas import observability
+from agentcanvas import i18n, observability
 from agentcanvas.db.models import BatchItem, BatchRun, Deployment, DeploymentApp, Membership, Run, WorkflowRow
 from agentcanvas.errors import DomainError, InvalidInput, NotFound, TooManyRequests, Unavailable
 from agentcanvas.ids import new_id
@@ -91,7 +92,7 @@ def read_table(data: bytes, max_rows: int, sheet: str | None = None) -> Sheet:
         return read_csv(data, max_rows)
     rows, sheets, read = workbooks.read(data, sheet, max_rows)
     if not rows:
-        raise InvalidInput(f"the sheet '{read}' is empty: its first row names the columns, each next row is one run")
+        raise InvalidInput(i18n.said("bulk.emptySheet", sheet=read))
     table = _table(iter(rows), max_rows)
     return Sheet(table.columns, table.rows, sheets=sheets, sheet=read)
 
@@ -105,32 +106,32 @@ def read_csv(data: bytes, max_rows: int) -> Sheet:
     except UnicodeDecodeError:
         text = data.decode("cp1252", errors="replace")
     if "\x00" in text:
-        raise InvalidInput("this is not a CSV file: save the spreadsheet as CSV or .xlsx and upload that")
+        raise InvalidInput(i18n.said("bulk.notCsv"))
     first = text.split("\n", 1)[0]
     delimiter = max(DELIMITERS, key=first.count) if any(d in first for d in DELIMITERS) else ","
     csv.field_size_limit(max(csv.field_size_limit(), len(text) + 1))  # only ever raised (the limit is global)
     try:
         return _table(csv.reader(io.StringIO(text, newline=""), delimiter=delimiter), max_rows)
     except csv.Error as exc:
-        raise InvalidInput(f"this is not a CSV file: {exc}") from None
+        raise InvalidInput(i18n.said("bulk.badCsv", why=str(exc))) from None
 
 
 def _table(lines: Iterator[list[str]], max_rows: int) -> Sheet:
     header = next(lines, None)
     if not header or not any(c.strip() for c in header):
-        raise InvalidInput("the file is empty: its first row names the columns, each next row is one run")
+        raise InvalidInput(i18n.said("bulk.emptyFile"))
     columns = [c.strip() for c in header]
     if dup := sorted({c for c in columns if c and columns.count(c) > 1}):
-        raise InvalidInput(f"two columns are named {', '.join(repr(c) for c in dup)}: rename one")
+        raise InvalidInput(i18n.said("bulk.sameColumn", names=", ".join(repr(c) for c in dup)))
     rows: list[dict[str, str]] = []
     for cells in lines:
         if not any(c.strip() for c in cells):
             continue
         if len(rows) >= max_rows:
-            raise InvalidInput(f"the file has more than {max_rows} rows: split it into smaller files")
+            raise InvalidInput(i18n.said("bulk.manyRows", n=max_rows))
         rows.append({c: (cells[i] if i < len(cells) else "") for i, c in enumerate(columns) if c})
     if not rows:
-        raise InvalidInput("the file has no rows under its first row (which names the columns)")
+        raise InvalidInput(i18n.said("bulk.noRows"))
     return Sheet(columns=[c for c in columns if c], rows=rows)
 
 
@@ -167,14 +168,14 @@ def inputs(wf: Workflow, sheet: Sheet, mapping: dict[str, str]) -> list[dict[str
     fields = {f.name for f in form_shape(wf).fields}
     if bad := sorted(set(mapping) - fields):
         names = ", ".join(repr(b) for b in bad)
-        raise InvalidInput(f"this app has no field {names} (fields: {', '.join(sorted(fields))})")
+        raise InvalidInput(i18n.said("bulk.noField", names=names, fields=", ".join(sorted(fields))))
     if missing := sorted({c for c in mapping.values() if c not in sheet.columns}):
-        raise InvalidInput(f"the file has no column {', '.join(repr(c) for c in missing)}")
+        raise InvalidInput(i18n.said("bulk.noColumn", names=", ".join(repr(c) for c in missing)))
     if not mapping:
-        raise InvalidInput("say which column fills which field: no column is named like one of the app's fields")
+        raise InvalidInput(i18n.said("bulk.noMapping"))
     schemas = contract(wf).input
     out: list[dict[str, Any]] = []
-    problems: list[str] = []
+    problems: list[i18n.Said] = []
     for n, row in enumerate(sheet.rows, start=1):
         given: dict[str, Any] = {}
         for name, column in mapping.items():
@@ -182,19 +183,20 @@ def inputs(wf: Workflow, sheet: Sheet, mapping: dict[str, str]) -> list[dict[str
             if cell == "":
                 continue
             if len(cell) > MAX_CELL:
-                problems.append(f"row {n}: '{column}' is longer than {MAX_CELL} characters")
+                problems.append(i18n.said("bulk.row.long", row=n, column=column, n=MAX_CELL))
                 continue
             value = _coerce(cell, schemas.get(name, {}))
             if errors := list(Draft202012Validator(schemas.get(name, {})).iter_errors(value)):
-                problems.append(f"row {n}: '{column}' ({name}): {errors[0].message}")
+                problems.append(i18n.said("bulk.row.wrong", row=n, column=column, field=name, why=errors[0].message))
             given[name] = value
         if not given:
-            problems.append(f"row {n}: every mapped cell is empty")
+            problems.append(i18n.said("bulk.row.empty", row=n))
         out.append(given)
         if len(problems) >= MAX_PROBLEMS:
             break
     if problems:
-        raise InvalidInput("; ".join(problems[:MAX_PROBLEMS]), problems=problems[:MAX_PROBLEMS])
+        some = problems[:MAX_PROBLEMS]
+        raise InvalidInput(reduce(lambda a, b: i18n.said("bulk.and", a=a, b=b), some), problems=some)
     needed = read_from_input(wf) & set(mapping)
     return [left_empty([c for c in wf.state.channels if c.name in needed], given) for given in out]
 
@@ -374,9 +376,7 @@ class BatchService:
             BatchRun.deployment_id == dep.id, BatchRun.created_by == user_id, BatchRun.status == "running"
         )
         if (await self.s.scalar(q) or 0) >= MAX_OPEN:
-            raise TooManyRequests(
-                f"you have {MAX_OPEN} bulk runs of this app going: wait for one to finish, or stop one", retry_after=60
-            )
+            raise TooManyRequests(i18n.said("bulk.tooMany", n=MAX_OPEN), retry_after=60)
         batch = BatchRun(
             id=new_id("bat"), deployment_id=dep.id, org_id=org_id, created_by=user_id, name=name[:200],
             total=len(values), concurrency=concurrency, mapping=mapping,
@@ -394,7 +394,7 @@ class BatchService:
         """One of the person's batches of this app; another's, or another app's, is the same 404 as a missing one."""
         batch = await self.s.get(BatchRun, batch_id)
         if batch is None or batch.deployment_id != dep_id or batch.created_by != user_id:
-            raise NotFound(f"bulk run '{batch_id}' not found")
+            raise NotFound(i18n.said("bulk.notFound", id=batch_id))
         return batch
 
     async def list(

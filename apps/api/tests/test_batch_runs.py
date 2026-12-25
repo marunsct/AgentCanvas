@@ -14,6 +14,7 @@ from test_approvers import _member
 from test_apps import app_on, publish
 from test_project_access import act
 
+from agentcanvas import i18n
 from agentcanvas.api.deps import current_user
 from agentcanvas.db.models import BatchItem, BatchRun, Run, Thread
 from agentcanvas.services import batch_runs
@@ -126,6 +127,22 @@ async def test_every_row_is_checked_before_any_starts(app, api_client, member_ap
     finally:
         app.state.settings.batch_max_rows = 1000
     assert (await upload(api_client, dep, "\x00\x01binary")).status_code == 422
+
+
+async def test_a_refused_file_is_explained_in_the_readers_language(api_client, member_app):
+    async def said(text: str, **headers: str) -> dict:
+        files = {"file": ("people.csv", text.encode(), "text/csv")}
+        r = await api_client.post(f"/v1/apps/{member_app}/batches", files=files, headers=headers)
+        assert r.status_code == 422, r.text
+        return r.json()
+
+    german = {i18n.READER: "de"}
+    assert (await said("who,who\nA,B\n", **german))["detail"] == "zwei Spalten heißen 'who': Benennen Sie eine um"
+    two = "who,x\n,1\n,2\n"
+    assert (await said(two))["detail"] == "row 1: every mapped cell is empty; row 2: every mapped cell is empty"
+    told = await said(two, **german)
+    assert told["problems"] == [f"Zeile {n}: Alle zugeordneten Zellen sind leer" for n in (1, 2)]
+    assert told["detail"] == "; ".join(told["problems"])
 
 
 async def test_rows_run_a_few_at_a_time_and_two_servers_never_start_one_row_twice(app, api_client, member_app,

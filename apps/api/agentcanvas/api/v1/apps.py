@@ -73,11 +73,12 @@ router = APIRouter(tags=["apps"])
 # organisation of a private project would then be refused to the people it is for. `AppService.open` and `own_run`
 # / `own_thread` (the caller's own runs of this app) are the checks here.
 
-APPROVAL_WAIT = "This needs approval before it can continue: find the result under Your runs once it is decided."
-WAIT_NOTE = "This app waits before it goes on, and finishes on its own later: find the result under Your runs."
-SORRY = "Something went wrong while this ran. Please try again, or tell the people who built the app."
-GUARD_BLOCKED = "The result was withheld by your organisation's safety rules."
-RESTARTED = "The service restarted while this ran; please run it again."
+APPROVAL_WAIT = i18n.said("app.approvalWait")
+WAIT_NOTE = i18n.said("app.timerWait")
+SORRY = i18n.said("app.sorry")
+GUARD_BLOCKED = i18n.said("app.guardBlocked")
+RESTARTED = i18n.said("app.restarted")
+STOPPED = i18n.said("app.stopped")
 
 
 # ------------------------------------------------------------------------------------- builders ----
@@ -225,15 +226,15 @@ async def _attached(session: AsyncSession, f: Found, user: CurrentUser, ids: lis
         return {}
     shape = form_shape(f.wf).attachments
     if shape is None:
-        raise InvalidInput("this app does not take files")
+        raise InvalidInput(i18n.said("app.noFiles"))
     if len(set(ids)) != len(ids) or (len(ids) > 1 and not shape.multiple):
-        raise InvalidInput("this app takes one file at a time" if not shape.multiple else "a file twice")
+        raise InvalidInput(i18n.said("app.fileTwice" if shape.multiple else "app.oneFile"))
     rows = await FileService(session).of_visitor(f.dep.id, files_mark(user.id), ids)
     refs = [ref_of(r) for r in rows]
     return {shape.field: refs if shape.multiple else refs[0]}
 
 
-def _finished(ev: dict[str, Any], f: Found, wf: Workflow, written: list[str]) -> dict[str, Any]:
+def _finished(ev: dict[str, Any], f: Found, wf: Workflow, written: list[str], locale: str) -> dict[str, Any]:
     """RUN_FINISHED as a person running the app sees it: the result the builder chose, the answer, and the questions
     the run asks them (approvals and waits are not theirs: they are told so)."""
     paused = ev.get("interrupts") or []
@@ -250,12 +251,12 @@ def _finished(ev: dict[str, Any], f: Found, wf: Workflow, written: list[str]) ->
         "status": "interrupted" if paused else (ev.get("status") or "success"),
         "result": [i.model_dump() for i in result_of(wf, f.app.output_layout, output)] if not paused else [],
         "answer": "" if paused else answer, "questions": questions, "waiting": waiting,
-        "note": WAIT_NOTE if waiting == "timer" else APPROVAL_WAIT if waiting else None,
+        "note": i18n.tell(WAIT_NOTE if waiting == "timer" else APPROVAL_WAIT, locale) if waiting else None,
         "generated_by": {"kind": "ai"},
     }  # fmt: skip
 
 
-def _events(h: RunHandle, runner: Any, f: Found, wf: Workflow) -> AsyncIterator[str]:
+def _events(h: RunHandle, runner: Any, f: Found, wf: Workflow, locale: str) -> AsyncIterator[str]:
     """The run's stream as the person sees it: that it started, how many steps it took so far, the answer as the
     steps that finish the run write it (none when a safety check covers the answer), then its result."""
     streamed = streaming.answer_steps(wf, h)
@@ -280,18 +281,18 @@ def _events(h: RunHandle, runner: Any, f: Found, wf: Workflow) -> AsyncIterator[
                 written.append(ev["delta"])
                 yield sse({"type": "TEXT_MESSAGE_CONTENT", "delta": ev["delta"]})
             elif kind == "RUN_FINISHED":
-                yield sse(_finished({**ev, "runId": h.run_id, "threadId": h.thread_id}, f, wf, written))
+                yield sse(_finished({**ev, "runId": h.run_id, "threadId": h.thread_id}, f, wf, written, locale))
             elif kind == "RUN_ERROR":
                 code = ev.get("code")
                 message = RESTARTED if code == "redeploy" else GUARD_BLOCKED if code == "guard_blocked" else SORRY
-                yield sse({"type": "RUN_ERROR", "runId": h.run_id, "message": message})
+                yield sse({"type": "RUN_ERROR", "runId": h.run_id, "message": i18n.tell(message, locale)})
 
     return gen()
 
 
 def _stream(request: Request, h: RunHandle, f: Found, wf: Workflow) -> Response:
     return StreamingResponse(
-        counted_stream(_events(h, request.app.state.runner, f, wf)),
+        counted_stream(_events(h, request.app.state.runner, f, wf, i18n.reader(request))),
         media_type="text/event-stream",
         headers={**SSE_HEADERS, "x-run-id": h.run_id, "x-thread-id": h.thread_id, **AI_HEADER},
     )
@@ -315,12 +316,12 @@ async def app_run_stream(
     attached = await _attached(session, f, user, body.files)
     if f.app.mode == "chat":
         if not (body.message or "").strip() and not attached:
-            raise InvalidInput("write a message or attach a file")
+            raise InvalidInput(i18n.said("app.nothingSaid"))
         text = (body.message or "").strip() or "Please look at the attached file."
         payload = {**run_input(input_shape(wf, None), text), **attached}
     else:
         if body.thread_id:
-            raise InvalidInput("a form app starts afresh every time: leave out thread_id")
+            raise InvalidInput(i18n.said("app.formAfresh"))
         payload = {**form_input(wf, body.input), **attached}
     if body.thread_id:
         await own_thread(session, f.dep, body.thread_id, me)
@@ -353,9 +354,9 @@ async def app_resume(
     await own_thread(session, f.dep, thread_id, me)
     pending = await _pending(request, session, thread_id, body.interrupt_id)
     if pending is None:
-        raise InvalidInput("this run is not waiting for an answer")
+        raise InvalidInput(i18n.said("app.notWaiting"))
     if (pending.get("kind") or "input") != "input":
-        raise InvalidInput("this run waits for an approval or for its time to come, not for your answer")
+        raise InvalidInput(i18n.said("app.waitsForOthers"))
     await enduser_limits.check(request, session, f.dep, me)
     iid = await approvers.check_pending(session, thread_id, body.interrupt_id, approvers.CALLER)
     wf, version_id = await _continue_on(session, f.dep, f.wf, thread_id)
@@ -381,7 +382,7 @@ async def app_upload(
     f = await _open(request, session, user, app_id)
     shape = form_shape(f.wf).attachments
     if shape is None:
-        raise InvalidInput("this app does not take files")
+        raise InvalidInput(i18n.said("app.noFiles"))
     await count_call(request, session, f.dep, f.wf)
     files = file_service(request, session)
     row = await files.add(
@@ -466,10 +467,10 @@ async def get_app_run(
     if found.status in ("error", "cancelled"):
         return AppResultOut(
             run_id=found.run_id, thread_id=found.thread_id, status=found.status,
-            error=SORRY if found.status == "error" else "This run was stopped.",
+            error=i18n.tell(SORRY if found.status == "error" else STOPPED, i18n.reader(request)),
         )  # fmt: skip
     ev = {"output": found.output, "interrupts": found.interrupts, "status": found.status}
-    shown = _finished(ev, f, wf, [])
+    shown = _finished(ev, f, wf, [], i18n.reader(request))
     return AppResultOut(
         run_id=found.run_id, thread_id=found.thread_id, status=shown["status"], result=shown["result"],
         answer=shown["answer"], questions=shown["questions"], waiting=shown["waiting"], note=shown["note"],
@@ -481,7 +482,7 @@ async def _own_result(request: Request, session: AsyncSession, user: CurrentUser
     await own_run(session, f.dep, run_id, end_user(f.dep.id, user.id))
     found = await ResultRepo(session, request.app.state.runner).of(run_id, f.dep.id)
     if found is None:
-        raise NotFound(f"run '{run_id}' not found")
+        raise NotFound(i18n.said("app.runNotFound", id=run_id))
     return f, found
 
 
@@ -508,7 +509,7 @@ async def get_app_run_file(
     f, found = await _own_result(request, session, user, app_id, app_run_id)
     wf = await _version_of(session, f, found.thread_id)
     if found.status != "success" or file_id not in file_ids(result_of(wf, f.app.output_layout, found.output)):
-        raise NotFound(f"file '{file_id}' not found")
+        raise NotFound(i18n.said("app.fileNotFound", id=file_id))
     files = file_service(request, session)
     row = await files.get(f.project_id, file_id, with_data=True)
     return serve(row, await files.read(row))

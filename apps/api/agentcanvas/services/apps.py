@@ -33,6 +33,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas import i18n
 from agentcanvas.db.models import Deployment, DeploymentApp, Project, WorkflowRow, WorkflowVersion
 from agentcanvas.errors import InvalidInput, NotFound
 from agentcanvas.ir.contract import contract, output_names
@@ -177,11 +178,11 @@ def form_input(wf: Workflow, given: dict[str, Any]) -> dict[str, Any]:
     the attached files instead), at most `MAX_INPUT_BYTES` of JSON. A field left empty that a block reads is
     sent as empty."""
     if len(json.dumps(given, default=str)) > MAX_INPUT_BYTES:
-        raise InvalidInput(f"the input is larger than {MAX_INPUT_BYTES // 1024} KB")
+        raise InvalidInput(i18n.said("app.inputTooLarge", n=MAX_INPUT_BYTES // 1024))
     allowed = {f.name for f in form_shape(wf).fields}
     unknown = sorted(set(given) - allowed)
     if unknown:
-        raise InvalidInput(f"this app has no input field {', '.join(repr(u) for u in unknown)}")
+        raise InvalidInput(i18n.said("app.noInput", names=", ".join(repr(u) for u in unknown)))
     needed = read_from_input(wf) & allowed  # what no block fills: a block that reads one left empty would fail the run
     return left_empty([c for c in wf.state.channels if c.name in needed], given)
 
@@ -195,10 +196,10 @@ def check_layout(wf: Workflow, layout: list[LayoutItem]) -> None:
     known = set(outputs(wf))
     if bad := [i.field for i in layout if i.field not in known]:
         raise InvalidInput(
-            f"not an output field of the published version: {', '.join(bad)} (outputs: {', '.join(known) or 'none'})"
+            i18n.said("app.notOutput", names=", ".join(bad), known=", ".join(known) or i18n.said("app.none"))
         )
     if len({i.field for i in layout}) != len(layout):
-        raise InvalidInput("a field is in the result twice")
+        raise InvalidInput(i18n.said("app.outputTwice"))
 
 
 def _kind(value: Any) -> str:
@@ -255,7 +256,7 @@ class Found:
 async def pinned(session: AsyncSession, dep: Deployment) -> Workflow:
     version = await session.get(WorkflowVersion, dep.version_id)
     if version is None:
-        raise NotFound(f"the version of deployment '{dep.id}' is missing")
+        raise NotFound(i18n.said("app.noVersion", id=dep.id))
     return Workflow.model_validate(version.ir)
 
 
@@ -280,12 +281,12 @@ class AppService:
             self.s.add(app)
         mode = body.mode or app.mode or "form"
         if mode == "chat" and not text_inputs(wf):
-            raise InvalidInput("this workflow has no text input a chat message could go to: make it a form")
+            raise InvalidInput(i18n.said("app.noChat"))
         if body.output_layout is not None:
             check_layout(wf, body.output_layout)
             app.output_layout = [i.model_dump() for i in body.output_layout]
         if body.enabled and not dep.active:
-            raise InvalidInput("this deployment was taken down: publish it again first")
+            raise InvalidInput(i18n.said("app.takenDown"))
         for name in ("enabled", "title", "description", "icon", "category", "mode", "audience", "submit_label"):
             value = getattr(body, name)
             if value is not None:
@@ -328,9 +329,9 @@ class AppService:
         )
         row = (await self.s.execute(q)).first()
         if row is None:
-            raise NotFound(f"app '{app_id}' not found")
+            raise NotFound(i18n.said("app.notFound", id=app_id))
         app, dep, project_id, owner = row
         shown = owner == org_id and app.enabled and dep.active
         if not shown or not _visible(app, project_id, access, token_projects):
-            raise NotFound(f"app '{app_id}' not found")
+            raise NotFound(i18n.said("app.notFound", id=app_id))
         return Found(app=app, dep=dep, project_id=project_id, wf=await pinned(self.s, dep))

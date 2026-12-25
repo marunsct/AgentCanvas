@@ -26,6 +26,7 @@ from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas import i18n
 from agentcanvas.db.models import Deployment, Run, ShareThread, Thread
 from agentcanvas.errors import TooManyRequests
 
@@ -92,11 +93,11 @@ async def check(
     runs, spent = await used_today(session, dep.id, who, visitor=visitor)
     if limits.runs_per_day is not None and runs >= limits.runs_per_day:
         raise TooManyRequests(
-            f"this end user reached the deployment's limit of {limits.runs_per_day} runs a day; it resets at "
-            "midnight UTC", retry_after=_until_tomorrow(), limit="enduser:runs_per_day",
+            i18n.said("app.runsPerDay", n=limits.runs_per_day),
+            retry_after=_until_tomorrow(), limit="enduser:runs_per_day",
         )  # fmt: skip
     if limits.usd_per_day is not None and spent >= limits.usd_per_day:
         raise TooManyRequests(
-            f"this end user reached the deployment's limit of {limits.usd_per_day:g} USD a day; it resets at "
-            "midnight UTC", retry_after=_until_tomorrow(), limit="enduser:usd_per_day",
+            i18n.said("app.usdPerDay", n=f"{limits.usd_per_day:g}"),
+            retry_after=_until_tomorrow(), limit="enduser:usd_per_day",
         )  # fmt: skip

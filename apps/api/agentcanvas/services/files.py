@@ -29,6 +29,7 @@ from typing import Any
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas import i18n
 from agentcanvas.db.models import Project, StoredFile
 from agentcanvas.errors import InvalidInput, NotFound
 from agentcanvas.ids import new_id
@@ -41,7 +42,7 @@ MAX_NAME = 200
 MAX_FILES_PER_RUN = 20
 DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 TEXT_TYPES = {".md": "text/markdown", ".markdown": "text/markdown", ".csv": "text/csv", ".json": "application/json"}
-KINDS = "images (PNG, JPEG, GIF, WebP), PDF, Word (.docx) and text files"
+KINDS = i18n.said("file.kinds")
 # served files: never a page, never a script, whatever a browser would guess
 SERVE_HEADERS = {
     "Content-Security-Policy": "default-src 'none'; sandbox",
@@ -84,7 +85,7 @@ def sniff(name: str, data: bytes) -> str:
                     return DOCX_TYPE
         except zipfile.BadZipFile:
             pass
-        raise InvalidInput(f"'{name}': archives are not accepted; attach {KINDS}")
+        raise InvalidInput(i18n.said("file.archive", name=name, kinds=KINDS))
     if b"\x00" not in data:
         try:
             data.decode("utf-8")
@@ -92,7 +93,7 @@ def sniff(name: str, data: bytes) -> str:
             pass
         else:
             return TEXT_TYPES.get(PurePosixPath(name.lower()).suffix, "text/plain")
-    raise InvalidInput(f"'{name}': this kind of file is not accepted; attach {KINDS}")
+    raise InvalidInput(i18n.said("file.kind", name=name, kinds=KINDS))
 
 
 def ref_of(row: StoredFile) -> dict[str, Any]:
@@ -105,7 +106,7 @@ class FileService:
         self.s, self.max_bytes, self.quota_bytes = session, max_bytes, quota_bytes  # quota 0: no limit per project
 
     def too_large(self, name: str) -> InvalidInput:
-        return InvalidInput(f"'{name}' is larger than {self.max_bytes / (1024 * 1024):.3g} MB")
+        return InvalidInput(i18n.said("file.tooLarge", name=name, n=f"{self.max_bytes / (1024 * 1024):.3g}"))
 
     async def add(
         self,
@@ -124,19 +125,16 @@ class FileService:
         if len(data) > self.max_bytes:
             raise self.too_large(clean)
         if not data:
-            raise InvalidInput(f"'{clean}' is empty")
+            raise InvalidInput(i18n.said("file.empty", name=clean))
         if self.quota_bytes:
             kept = await self.s.scalar(
                 select(func.coalesce(func.sum(StoredFile.size), 0)).where(StoredFile.project_id == project_id)
             )
             if (kept or 0) + len(data) > self.quota_bytes:
-                raise InvalidInput(
-                    f"this project keeps at most {self.quota_bytes / (1024 * 1024):.4g} MB of attached files; "
-                    "they are deleted when no conversation has used them for the retention time"
-                )
+                raise InvalidInput(i18n.said("file.full", n=f"{self.quota_bytes / (1024 * 1024):.4g}"))
         media_type = sniff(clean, data)
         if not type_matches(media_type, accept):
-            raise InvalidInput(f"'{clean}' is {media_type}; this takes {accept}")
+            raise InvalidInput(i18n.said("file.wrongType", name=clean, type=media_type, accept=accept))
         file_id = new_id("fil")
         store, key = blob.current(), None
         if store is not None:  # the bytes first: a row never names a blob that is not there (a lone blob is swept)

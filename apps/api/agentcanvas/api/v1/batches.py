@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas import i18n
 from agentcanvas.api.audit import note
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.api.paging import check_cursor, cursor_query, int_cursor
@@ -101,9 +102,9 @@ def _mapping(raw: str | None, wf: Workflow, sheet: batch_runs.Sheet) -> dict[str
     try:
         given = json.loads(raw)
     except ValueError:
-        raise InvalidInput("mapping must be a JSON object: field -> column") from None
+        raise InvalidInput(i18n.said("bulk.mapping")) from None
     if not isinstance(given, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in given.items()):
-        raise InvalidInput("mapping must be a JSON object: field -> column")
+        raise InvalidInput(i18n.said("bulk.mapping"))
     return {k: v for k, v in given.items() if v}
 
 
@@ -116,9 +117,9 @@ async def _table(request: Request, data: bytes, sheet: str | None) -> batch_runs
 
 def _bulk_form(f: Found) -> None:
     if f.app.mode != "form":
-        raise InvalidInput("a chat app runs one message at a time: bulk runs are for form apps")
+        raise InvalidInput(i18n.said("bulk.chatApp"))
     if form_shape(f.wf).attachments is not None and not form_shape(f.wf).fields:
-        raise InvalidInput("this app takes only files: a spreadsheet cannot fill it")
+        raise InvalidInput(i18n.said("bulk.filesOnly"))
 
 
 TableFile = Annotated[
@@ -334,7 +335,7 @@ async def list_project_batches(
 async def _batch(session: AsyncSession, batch_id: str) -> BatchRun:
     b = await session.get(BatchRun, batch_id)
     if b is None:
-        raise NotFound(f"bulk run '{batch_id}' not found")
+        raise NotFound(i18n.said("bulk.notFound", id=batch_id))
     return b
 
 
@@ -363,6 +364,6 @@ async def get_project_batch_results(
     b = await _batch(session, batch_id)
     dep = await session.get(Deployment, b.deployment_id)
     if dep is None:
-        raise NotFound(f"bulk run '{batch_id}' not found")
+        raise NotFound(i18n.said("bulk.notFound", id=batch_id))
     app = await session.get(DeploymentApp, b.deployment_id)
     return await _results(session, b, app, await pinned(session, dep), fmt)

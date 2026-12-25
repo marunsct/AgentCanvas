@@ -3,13 +3,16 @@ role included; the gallery shows each person the apps shared with them, and each
 
 from __future__ import annotations
 
+import ast
 import json
+from pathlib import Path
 
 import pytest
 from test_approvers import _member
 from test_project_access import act, bind, other_project, private
 from test_publish import make_greeter
 
+from agentcanvas import i18n
 from agentcanvas.api.deps import current_user
 from agentcanvas.db.models import Run, Thread
 from agentcanvas.ir.models import Workflow
@@ -416,3 +419,42 @@ def test_the_form_knows_every_setting_that_names_a_field_a_block_writes():
         named = [f for f in m.channel_fields if f != "input"]  # `input`: read and written back, so still an input
         assert all(f.endswith("output") for f in named), m.type
         assert set(m.list_write_fields) <= {"writes", "outputs"} and set(m.channel_map_fields) <= {"values"}, m.type
+
+
+async def test_an_apps_refusals_speak_the_readers_language(app, api_client):
+    """The app page stood in German around English refusals (P6)."""
+    dep = await publish(api_client, await asking_greeter(api_client))
+    await app_on(api_client, dep)
+
+    async def both(path: str, **body) -> tuple[str, str]:
+        asked = [await api_client.post(f"/v1/apps/{path}", json=body, headers=h) for h in ({}, {i18n.READER: "de"})]
+        assert asked[0].status_code == asked[1].status_code >= 400, asked[0].text
+        return asked[0].json()["detail"], asked[1].json()["detail"]
+
+    stream = f"{dep}/runs/stream"
+    assert await both(stream, input={"who": "A"}, files=["fil_1"]) == (
+        "this app does not take files", "diese App nimmt keine Dateien an")  # fmt: skip
+    en, de = await both(stream, input={"nope": 1})
+    assert en == "this app has no input field 'nope'" and de == "diese App hat kein Eingabefeld 'nope'"
+    en, de = await both(stream, input={"who": "A"}, thread_id="th_x")
+    assert en.startswith("a form app starts afresh") and de.startswith("eine Formular-App beginnt jedes Mal neu")
+    assert await both("dep_gone/runs/stream", input={}) == ("app 'dep_gone' not found", "App „dep_gone“ nicht gefunden")
+    await app_on(api_client, dep, mode="chat")
+    assert (await both(stream, message=" "))[1] == "schreiben Sie eine Nachricht oder hängen Sie eine Datei an"
+
+
+SPOKEN = ("api/v1/apps.py", "api/v1/batches.py", "services/apps.py", "services/batch_runs.py", "services/workbooks.py",
+          "services/enduser_limits.py")  # fmt: skip
+
+
+@pytest.mark.parametrize("path", SPOKEN)
+def test_no_refusal_of_the_app_pages_is_english_only(path):
+    """Whoever adds a refusal here writes it in the catalogue (`i18n.said`), not as text: business people read it."""
+    tree = ast.parse((Path(i18n.__file__).parents[1] / path).read_text(encoding="utf-8"))
+    refusals = ("InvalidInput", "NotFound", "Conflict", "Forbidden", "TooManyRequests")
+    plain = [
+        n.lineno for n in ast.walk(tree)
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in refusals and n.args
+        and isinstance(n.args[0], ast.Constant | ast.JoinedStr)
+    ]  # fmt: skip
+    assert plain == [], f"{path}: English only"
