@@ -45,7 +45,8 @@ current.
 | `sandbox/service.py` (2) and `api/v1/runs.py`, error shown | the caller's own code or condition, with secrets hidden |
 | `ui/Markdown.tsx` DOM text as HTML | only http(s), mailto, `#` and same-site links |
 | `canvas/layout.worker.ts` origin | a dedicated worker: only its own page can post to it |
-| `adapters/langchain/codegen.py` and the build guide's (1 and 3), templates | they write Python or are tutorial code, not HTML |
+| `adapters/langchain/codegen.py` and the build guide's `compiler/codegen.py`, templates | they write Python, not HTML |
+| the build guide's `api/app.py` (2), error shown | tutorial code that is never deployed |
 
 - [x] Decide whether the enterprise profile should also require MFA, audit forwarding and session time limits: it does.
 
