@@ -976,8 +976,8 @@ async def put_org_settings(
         org.name = (body.name or "").strip()
     if "retention_days" in body.model_fields_set:
         server, days = request.app.state.settings, body.retention_days
-        # one stored before the profile was may be sent back with the rest: it is capped where it is used
-        if days is not None and days != org.retention_days and profile.conversation_days(server, days) != days:
+        # one stored before the profile was may be sent back with the rest
+        if days != org.retention_days and profile.too_long(server, days):
             raise InvalidInput(
                 f"this server's profile keeps conversations {server.retention_days} days at most: an organisation may "
                 "choose fewer days, not more and not for ever"

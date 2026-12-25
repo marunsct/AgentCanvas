@@ -110,13 +110,8 @@ async def check_database(settings: Settings) -> Check:
             f"{where} is migrated to {at}, but its role is a superuser or has BYPASSRLS, so row-level security does "
             "not keep organisations apart: connect the API as an ordinary role (python -m agentcanvas.db.app_role)",
         )  # fmt: skip
-    if longer:  # deleting cannot be taken back: say it before the server starts
-        return Check(
-            "database", "warn",
-            f"{where}, migrated ({at}); {len(longer)} organisation(s) keep conversations longer than the profile "
-            f"allows ({', '.join(longer[:5])}): what is older than {settings.retention_days} days is deleted when "
-            "the server starts, unless a legal hold keeps it",
-        )  # fmt: skip
+    if longer:  # deleting cannot be taken back: say it before anything goes
+        return Check("database", "warn", f"{where}, migrated ({at}); {profile.longer_text(settings, longer)}")
     if current == heads:
         return Check("database", "ok", f"{where}, migrated ({at})")
     if _newer_than_code(current, heads):

@@ -198,17 +198,25 @@ async def check_database(settings: Settings, engine: Any) -> None:
 
 def conversation_days(settings: Settings, own: int | None, default: int | None = None) -> int:
     """The days an organisation's conversations are kept (0 = for ever): its own number, else the server's. In the
-    profile the server's is the most: an organisation may keep them for less, not longer. A high-risk system's are kept
-    183 days whatever this says (services/retention.py)."""
+    profile the server's is the most, once the operator confirmed it (`retention_shorten_confirmed`): until then a
+    longer number chosen before the profile was goes on, because what is deleted does not come back. A high-risk
+    system's are kept 183 days whatever this says (services/retention.py)."""
     server = settings.retention_days if default is None else default
     if own is None:
         return server
-    return min(own or server, server) if enforced(settings) else own
+    if enforced(settings) and settings.retention_shorten_confirmed:
+        return min(own or server, server)
+    return own
+
+
+def too_long(settings: Settings, own: int | None) -> bool:
+    """Whether the profile lets no organisation choose this number of days (0 = for ever)."""
+    return enforced(settings) and own is not None and (own == 0 or own > settings.retention_days)
 
 
 async def longer_retentions(settings: Settings, db: Any) -> list[str]:
-    """The organisations whose own retention, set before the profile was, is longer than it allows: their older
-    conversations are deleted at the next retention round. [] outside the profile."""
+    """The organisations whose own retention, set before the profile was, is longer than it allows. [] outside the
+    profile. What happens to them: `longer_text`."""
     from sqlalchemy import select
 
     from agentcanvas.db.models import Organization
@@ -217,7 +225,23 @@ async def longer_retentions(settings: Settings, db: Any) -> list[str]:
         return []
     async with db.sessionmaker() as s:
         rows = (await s.execute(select(Organization.id, Organization.retention_days).order_by(Organization.id))).all()
-    return [org_id for org_id, own in rows if own is not None and conversation_days(settings, own) != own]
+    return [org_id for org_id, own in rows if too_long(settings, own)]
+
+
+def longer_text(settings: Settings, orgs: list[str]) -> str:
+    """What the operator is told of the organisations of `longer_retentions`: what happens, and what to set."""
+    named = ", ".join(orgs[:5]) + (f" and {len(orgs) - 5} more" if len(orgs) > 5 else "")
+    who = f"{len(orgs)} organisation(s) chose to keep conversations longer than the profile allows ({named})"
+    if settings.retention_shorten_confirmed:
+        return (
+            f"{who}: what is older than {settings.retention_days} days is deleted, unless a legal hold or a high-risk "
+            "system's 183 days keep it (AGENTCANVAS_RETENTION_SHORTEN_CONFIRMED is true)"
+        )
+    return (
+        f"{who}: nothing of theirs is shortened yet. Export what they need, then set "
+        f"AGENTCANVAS_RETENTION_SHORTEN_CONFIRMED=true: their conversations older than {settings.retention_days} days "
+        "are then deleted for good. Or let them choose fewer days themselves"
+    )
 
 
 def describe(settings: Settings) -> str:

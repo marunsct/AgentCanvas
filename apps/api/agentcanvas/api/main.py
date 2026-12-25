@@ -245,9 +245,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             log.info("profile.enforced", profile=settings.profile)
             if orgs := await profile.longer_retentions(settings, db):
                 log.warning(
-                    "profile.retention_shortened", org_ids=orgs, days=settings.retention_days,
-                    hint="these organisations asked to keep conversations longer than AGENTCANVAS_RETENTION_DAYS, the "
-                    "most in this profile: their older ones are deleted",
+                    "profile.longer_retention", org_ids=orgs, days=settings.retention_days,
+                    shortened=settings.retention_shorten_confirmed, hint=profile.longer_text(settings, orgs),
                 )  # fmt: skip
         app.state.db = db
         # where attached files and export archives keep their bytes (OPS-5a); None: in the database
