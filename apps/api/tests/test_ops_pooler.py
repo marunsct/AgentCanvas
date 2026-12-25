@@ -68,7 +68,7 @@ def test_a_url_that_checks_the_servers_certificate_gets_the_authorities_to_check
     assert pooler.main([str(tmp_path)]) == 0
     main = ini((tmp_path / "pgbouncer.ini").read_text())["pgbouncer"]
     assert main["server_tls_sslmode"] == "verify-full" and "CERTIFICATE" in Path(main["server_tls_ca_file"]).read_text()
-    assert (tmp_path / "userlist.txt").stat().st_mode & 0o007 == 0  # the password is not for others
+    assert (tmp_path / "userlist.txt").stat().st_mode & 0o077 == 0  # the password is for its owner only
     assert pooler.main([str(tmp_path)]) == 0  # a container that starts again writes them again
 
 

@@ -231,6 +231,7 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
   when a live version's code is missing.
 
 #### Security
+- Helm: the connection pooler's file with the database password can be read by its owner only.
 - API servers with separate workers (`AGENTCANVAS_ROLE=api`) streamed an answer's text before the organisation's output
   guard had checked it. They now send only the checked answer.
 - A token limited to some environments can no longer change the organisation's policies by importing a project whose

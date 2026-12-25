@@ -83,7 +83,7 @@ def write(folder: Path, url: str, *, pool_size: int, max_clients: int) -> None:
     for name, text in made.items():
         path = folder / name
         path.unlink(missing_ok=True)
-        with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o640), "w") as fh:
+        with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as fh:
             fh.write(text)
     if "server_tls_ca_file" in made["pgbouncer.ini"]:
         import certifi
