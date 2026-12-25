@@ -22,7 +22,9 @@ FILES=(
   audit audit_chain audit_checkpoint audit_export audit_forwarding
   # projects, and who signs in
   projects_manage project_access files versions deployment_keys org_export service_accounts sessions scim saml
-  share_tokens ratelimit
+  share_tokens ratelimit confined_tokens manifest manifest_project
+  # what people without an account, or with an app only, reach
+  form_status waiting public_routes
 )
 PATHS=("${FILES[@]/#/tests/test_}")
 uv run pytest -q "${PATHS[@]/%/.py}" "$@"
