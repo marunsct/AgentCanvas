@@ -10,6 +10,7 @@ import { apiFetch } from "../api/client";
 import type { GoLiveCheck, GoLiveFix, GoLiveOut } from "../api/generated";
 import { useCan } from "../api/session";
 import { useEditor } from "../editor/store";
+import { panelId, tabId } from "../editor/Tabs";
 import { type PublishTab, useUi } from "../editor/ui";
 import { msg, useT } from "../i18n";
 import type { Command } from "../ir/commands";
@@ -23,12 +24,25 @@ const MARK: Record<string, { icon: string; word: string }> = {
 
 export const goLiveKey = (wfId: string) => ["go-live", wfId] as const;
 
+/** Take the reader to a Publish tab: on the page of its own the tabs are far below the checklist, and the tab may be
+ * the open one already, so that choosing it alone changed nothing on screen. */
+function showTab(tab: PublishTab) {
+  const el = document.getElementById(tabId("publish", tab));
+  el?.focus({ preventScroll: true });
+  el?.scrollIntoView?.({ block: "start" });
+  document.getElementById(panelId("publish", tab))?.animate?.([{ background: "var(--accent-soft)" }, { background: "transparent" }], 1200);
+}
+
 /** Where an "open" fix goes: a page (`/settings/…`), a Publish tab (`publish:triggers`), a side tab (`run`, `tests`)
  * or a step on the canvas (`node:n_send`). Outside the editor (`editor`: its address) the last two lead into it. */
 export function openTarget(to: string, navigate: (path: string) => void, editor?: string) {
   const ui = useUi.getState();
   if (to.startsWith("/")) navigate(to);
-  else if (to.startsWith("publish:")) ui.setPublish(to.slice("publish:".length) as PublishTab);
+  else if (to.startsWith("publish:")) {
+    const tab = to.slice("publish:".length) as PublishTab;
+    ui.setPublish(tab);
+    requestAnimationFrame(() => showTab(tab)); // once it is the selected one
+  }
   else if (editor && (to === "run" || to === "tests")) navigate(`${editor}?side=${to}`);
   else if (editor && to.startsWith("node:")) navigate(`${editor}?node=${encodeURIComponent(to.slice("node:".length))}`);
   else if (to === "run" || to === "tests") ui.showSide(to);

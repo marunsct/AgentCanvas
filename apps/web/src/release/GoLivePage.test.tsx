@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** The go-live page outside the editor: the drawer's own checklist and tabs, over the workflow it opened. */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { triage } from "../test/fixtures";
@@ -58,6 +58,19 @@ it("opens the workflow and shows its checklist and the Publish tabs", async () =
   expect(await screen.findByText("triggers section")).toBeTruthy();
   unmount();
   expect(useUi.getState().publish).toBeNull(); // the editor does not open under its drawer
+});
+
+it("takes the reader to the tab a fix opens, also when it is the open one already", async () => {
+  await new Promise((done) => requestAnimationFrame(done)); // the click of the test before this one
+  const seen: string[] = [];
+  const scroll = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = function (this: Element) { seen.push(this.id); };
+  try {
+    open("/workflows/wf_1/go-live?publish=triggers");
+    fireEvent.click(await screen.findByTestId("go-live-fix-trigger"));
+    await waitFor(() => expect(seen).toEqual(["publish-tab-triggers"]));
+    expect(document.activeElement?.id).toBe("publish-tab-triggers");
+  } finally { Element.prototype.scrollIntoView = scroll; }
 });
 
 it("leads into the editor only for what is done there", async () => {
