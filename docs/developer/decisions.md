@@ -17,6 +17,13 @@ worktrees and merged into `claude/enterprise-readiness`. One entry per judgment 
 small related calls are combined. What only you can do (OAuth app registrations, live checks, the pen test,
 certifications, prices) is in [owner-items-2026-12-24.md](owner-items-2026-12-24.md), with the known limits left open.
 
+### FINAL-A: deletion waits, and like is compared with like
+Deleting is final, so a longer retention stays until an operator confirms the shorter one; the doctor keeps saying so
+(`security/profile.py`). A rollout's cost and time rules wait for live's own runs in the same hours; only a canary at 100%,
+which leaves live none, uses the week before (`services/rollout.py`). A paused run's unchecked output is held back
+everywhere, the stricter of the two old behaviours (`caller_output` in `runtime/streaming.py`). A migration that is not
+additive needs a written reason next to it (`tests/test_migration_additive.py`).
+
 ### FINAL-B: the language of what a wizard makes
 Written once, in the language of whoever ran the wizard; it does not change with the reader. Table and field names stay
 English, so that two people make one table and not two. Texts are found by their English wording: a changed one shows in

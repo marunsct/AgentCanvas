@@ -135,6 +135,8 @@ judgment calls are in [decisions.md](docs/developer/decisions.md) (2026-12-24); 
 known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026-12-24.md).
 
 #### Behaviour changes (read before upgrading)
+- **A paused run's `output` is empty when only a safety block guards the workflow**, in every answer (`runs/wait`, the
+  run's GET, callbacks, MCP, A2A, apps) and not only on the stream: nothing had checked it yet. Read it when the run ends.
 - The "Run Python code" block is now **"Run code"**: it also runs JavaScript (`.mjs`) steps. Its block type is
   unchanged, so saved workflows and exports keep working.
 - A project's `org/` folder is now **reserved for the organisation library**: pinning a library version copies it there
@@ -229,6 +231,8 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
   when a live version's code is missing.
 
 #### Security
+- API servers with separate workers (`AGENTCANVAS_ROLE=api`) streamed an answer's text before the organisation's output
+  guard had checked it. They now send only the checked answer.
 - A token limited to some environments can no longer change the organisation's policies by importing a project whose
   files hold `org/policies.yaml`: the import is refused, as `/v1/org/policies` already did.
 - The status links of a form stop working at once when the form is switched off, not only when its status page is.
@@ -314,6 +318,9 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
 - CI runs the database tests under the restricted database role the enterprise profile requires.
 
 #### Operations
+- Enterprise profile: switching it on no longer deletes the conversations of organisations that keep them longer than
+  the profile allows. The doctor names them; `AGENTCANVAS_RETENTION_SHORTEN_CONFIRMED=true` confirms the shorter time.
+- A new migration that would break the servers of the previous release during an upgrade fails a test.
 - A separate worker tier: with `AGENTCANVAS_ROLE=api` servers check and save the runs they start and workers
   (`AGENTCANVAS_ROLE=worker`) run them, woken by Postgres LISTEN/NOTIFY. Helm: `worker.enabled`, autoscaled on
   `agentcanvas_run_queue_depth` (HPA or KEDA).
@@ -380,6 +387,8 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
 - `infra/load/tiers.sh` measures several API and worker processes and writes a report.
 
 #### Evaluation and AI quality
+- Rollouts compare the cost and time of the new and the live version over the same hours, and wait while live has too
+  few runs. A model without a price counts as unknown, not free: the rollout says which one and does not advance alone.
 - Organisation guards (Settings › Safety): safety checks on input, output, tool results and knowledge that every run
   gets; block, redact or flag; scoped by environment and project; Presidio, Bedrock Guardrails, Azure Content Safety or
   your own service. New block: External safety check; more kinds of personal data (opt-in).
@@ -509,6 +518,7 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
 - The comparison page covers Langflow and names the certifications others hold.
 
 #### Developer platform
+- The command line says when a CI job's one-hour access is over and what to do.
 - Environments: secrets and project connections can have their own value per environment; Settings › Variables holds
   plain per-environment settings (`{"$var": "CRM_URL"}`), listed in exports' `.env.example`; publishing checks secrets,
   variables, model keys and connections for the target environment; every environment's secret values are masked in
