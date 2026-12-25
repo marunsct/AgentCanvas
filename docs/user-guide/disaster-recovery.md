@@ -261,6 +261,8 @@ reaches a server just stopping goes to the next one. The web server has the host
 port is closed while its container is replaced, normally a few seconds (the script prints the upper bound). Let the TLS
 proxy in front try again in that time and nobody sees it: `lb_try_duration 15s` in Caddy's `reverse_proxy`, or a
 second AgentCanvas host behind a load balancer. Allow two to three minutes for the whole upgrade.
+In a rehearsal with two API containers (25 December 2026), 4 of 1,060 requests were refused, all in the second in which
+the web server was replaced.
 
 **What it needs.** Memory and database connections for one more container of each kind while it runs: `max_connections=200`
 fits three API containers, so raise it first when `API_REPLICAS` is 3 or more. A web server from a release that did not

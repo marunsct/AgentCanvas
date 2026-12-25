@@ -50,6 +50,24 @@ What that says:
   ten the autoscaler allows hold 80. That suits runs that keep a core busy (workspace code, large documents). For runs
   that mostly wait for a model, raise it as below.
 
+## Two API servers and two workers
+
+Measured with `infra/load/tiers.sh` on the same desktop, all parts on the one machine ([scale results, 25 December
+2026](../developer/scale-results/2026-12-25-two-tiers.md)): the same short workflow, started at a steady rate. The
+ranges are two runs.
+
+| Runs started per second | Finished | Run p50 / p95 | A worker's CPU | Postgres's CPU |
+|---|---|---|---|---|
+| 10 | all | 0.8 s / 0.8 s | 0.25 of a core | 0.3 of a core |
+| 20 | all | 0.8 s / 0.8 to 3.5 s | 0.5 | 0.55 |
+| 30 | all | 0.8 to 0.9 s / 0.8 to 7.4 s | 0.7 | 0.8 to 1.0 |
+| 40 | all, but later: 33 a second | 0.9 s / 17.7 s | 0.75, at times a full core | 1.0 |
+
+- **Two workers carry 30 short runs a second** on fast cores. At 40 the queue grows and runs take longer; none failed.
+- The higher p95 values are from the first run only; the machine was doing other work.
+- Postgres becomes the busiest part at about the same time as the workers: give it two cores before adding a third
+  and a fourth worker.
+
 ## Three sizes
 
 *Estimates*, from the per-process figures above; the M and L sizes have not been load-tested yet (an owner item on

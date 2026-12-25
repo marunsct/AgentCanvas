@@ -25,8 +25,8 @@ Real models are slower and vary more: what these runs measure is what the platfo
 
 The runs here come from one machine or one CI runner. Still to do, on hardware like a customer's:
 
-- two API servers and two workers at rising rates (`infra/load/tiers.sh` on an otherwise idle machine): so far only its
-  one-minute smoke was run;
+- two API servers and two workers at rising rates (`infra/load/tiers.sh`) on a machine that does nothing else: it ran
+  on a shared desktop ([25 December](2026-12-25-two-tiers.md));
 - the M and L tiers of the sizing guide: several API pods and a worker tier on Kubernetes, a managed Postgres, a few
   hundred to a thousand users, for an hour each;
 - a soak of at least 24 hours (memory, connections, `run_event` and checkpoint growth with retention on);

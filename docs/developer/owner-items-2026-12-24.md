@@ -138,8 +138,8 @@ scopes per action; these are all of them.
   `helm test`; it has only been checked offline. On Google Cloud, `kms_location` must match the bucket's location.
   [Reference architectures](../user-guide/reference-architectures.md)
 - [ ] If the run archive is turned on, include the bucket's `runs/` objects in backups (turn on bucket versioning).
-- [ ] Load on real hardware: the medium and large sizing tiers (estimates today), a 24-hour soak, chaos on Kubernetes
-  and the read replica under load. [Sizing](../user-guide/sizing.md)
+- [ ] Load on real hardware (two API servers and two workers were measured on a shared desktop on 25 December): the
+  medium and large sizing tiers (estimates today), a 24-hour soak, chaos on Kubernetes and the read replica under load. [Sizing](../user-guide/sizing.md)
 - [ ] A smoke test of each of the 22 connectors on a real account: connect, Check the connection, one read, one write
   in a test space, and each trigger. `make connector-check` runs the offline part.
   [Connectors](../user-guide/connectors/index.md), [Writing a business connector](connector-authoring.md)
@@ -227,8 +227,10 @@ Left open by the work packages and not fixed by a later one. Each is a candidate
   leave out the attached-file bucket (replicate it; `agentcanvas.ops.verify` lists what is missing), have no CI step,
   and `backup.sh`/`restore.sh` were not rewritten; a restore during an upgrade relies on `waitIdleSeconds`. Uploads in
   parts were tested against a fake bucket only.
-- Not proven in containers: `infra/scripts/upgrade.sh` (simulated with real processes and nginx: 16,900 requests, none
-  failed) and `infra/load/tiers.sh` in its Compose mode. The PgBouncer option ran against a real PgBouncer, not in a
+- `infra/scripts/upgrade.sh` ran against compose prod in containers on 25 December: 1,060 requests during an upgrade, 4
+  refused while the web server's container was replaced (under a second), and an image whose servers do not start stopped
+  it with the old ones serving. Not tried there: its backup step, open streams, and two releases with different database
+  schemas. The PgBouncer option ran against a real PgBouncer, not in a
   cluster, and its test is skipped where `pgbouncer` is not installed. Its image, `edoburu/pgbouncer`, is a third
   party's, pinned by digest: accept it or mirror your own.
 - Operator console: switching organisation within a minute may not move the default.
