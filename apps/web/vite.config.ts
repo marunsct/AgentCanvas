@@ -45,5 +45,5 @@ export default defineConfig({
   },
   server: { proxy: api },
   preview: { proxy: api },
-  test: { include: ["src/**/*.test.{ts,tsx}"] },
+  test: { include: ["src/**/*.test.{ts,tsx}"], setupFiles: ["src/test/settle.ts"] },
 });
