@@ -17,6 +17,12 @@ worktrees and merged into `claude/enterprise-readiness`. One entry per judgment 
 small related calls are combined. What only you can do (OAuth app registrations, live checks, the pen test,
 certifications, prices) is in [owner-items-2026-12-24.md](owner-items-2026-12-24.md), with the known limits left open.
 
+### FINAL-C: app tools of an imported n8n agent
+One app block per agent and app, always with a list of actions, and writes ask a person first. A value n8n had fixed (one
+channel, one sheet) goes into the import notes, not into the agent's prompt: an app block cannot fix it, and an import
+should not rewrite a prompt. Reads can therefore reach further than in n8n; the notes say so. Reverse:
+`importers/n8n_apps.py`.
+
 ### LAST-S: links that open, tokens used once, and what the server cannot see
 Approval links still decide by default outside the enterprise profile, as before; the profile makes them open the Inbox. A
 workload token is traded once by default, with an opt-out, because one found in a log should be worth nothing. A second

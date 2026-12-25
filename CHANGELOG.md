@@ -444,6 +444,9 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
 - The Knowledge page sets the reranker and document metadata and lists questions that found no answer.
 
 #### Connectors and knowledge
+- n8n import: apps plugged into an AI Agent (Slack, Gmail, Google Sheets, Notion and 17 more) become the agent's
+  Business app blocks, with only the actions they had. Actions that change something ask a person first. The notes list
+  what n8n had fixed, such as one channel, and name every tool that did not come along.
 - Business connectors: declarative manifests run by one pinned, host-restricted executor, with a conformance kit every
   connector must pass. 22 ship: Slack, GitHub, Airtable, Gmail, Google Sheets, Google Drive, Google Calendar, Jira
   Cloud, Confluence, HubSpot, Outlook mail, Excel, Microsoft Teams, SharePoint and OneDrive, Salesforce, ServiceNow,
