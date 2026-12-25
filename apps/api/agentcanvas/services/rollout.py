@@ -25,8 +25,16 @@ so one that live caused rolled the candidate back). Once the candidate has `min_
 breaking a rule **rolls the rollout back** on its own: no more traffic to the candidate, an audit entry, the
 `rollout.rolled_back` event for the organisation's webhooks, and for a high-risk system a drafted AI incident. With
 `advance_after_minutes` a healthy canary moves on to its next step by itself; it never completes by itself (a person
-releases it). The live side is the live version's runs from `BASELINE_DAYS` before the rollout began, so a canary at a
-small share still has something to compare with.
+releases it).
+
+**The same hours on both sides.** The live side is the live version's runs since the rollout began, like the
+candidate's: how busy the hour is slows both. Until live has `min_runs` of them (or `min_scores` scores), its error and
+guard rates (or scores) are taken from `BASELINE_DAYS` before the rollout began, so those rules protect from the start.
+What a run costs and how long it takes is never judged against another time: those two rules wait for live's runs. Only
+a canary at 100%, where live gets no new conversations, is compared with the days before.
+
+**Costs that are not known.** A model without a price is not free (`_Side.unpriced`): while either side used one, the
+cost rule judges nothing, `waiting_for` says which price is missing, and a canary does not move on by itself.
 
 **Approvals.** Starting a rollout is a release: the environment's rule must allow promoting the candidate, and the
 pre-release checklist (validation, policies, secrets, tests, the release gate) must pass. In an environment whose
@@ -41,17 +49,19 @@ against is gone.
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import secrets
 import socket
 from collections import OrderedDict
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 from typing import Any, Literal
 
 from prometheus_client import Counter
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import and_, case, extract, func, or_, select, update
+from sqlalchemy import Text, and_, case, cast, extract, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -75,7 +85,9 @@ from agentcanvas.errors import Conflict, InvalidInput, NotFound
 from agentcanvas.ids import new_id
 from agentcanvas.ir.models import Workflow
 from agentcanvas.log import get_logger
-from agentcanvas.services import incidents, outbound
+from agentcanvas.registry import ModelOverlay
+from agentcanvas.runtime.runner import price
+from agentcanvas.services import incidents, org_models, outbound
 from agentcanvas.services import stats as intervals
 from agentcanvas.services.online import sampled
 
@@ -185,8 +197,20 @@ class ArmStats(BaseModel):
     guard_blocked: int = Field(description="runs a guard or safety block stopped")
     guard_block_rate: float | None
     guard_block_interval: list[float] | None = Field(default=None, description="the interval of `guard_block_rate`")
-    succeeded: int = Field(default=0, description="finished runs without an error: what cost and time are taken from")
-    mean_cost_usd: float | None = Field(default=None, description="mean cost of a successful run, in USD")
+    succeeded: int = Field(
+        default=0,
+        description="the successful runs that time and cost are taken from (live: since the rollout began, unless a "
+        "canary gives it no new conversations)",
+    )
+    mean_cost_usd: float | None = Field(
+        default=None, description="mean cost of a successful run, in USD (null: not known, see `unpriced`)"
+    )
+    costed: int = Field(default=0, description="how many of `succeeded` have a known cost: what the mean is of")
+    unpriced: list[str] = Field(
+        default_factory=list,
+        description="models without a price that answered these runs: what they cost is not known, so the cost rule "
+        "is not judged",
+    )
     mean_seconds: float | None = Field(
         default=None, description="mean time of a successful run from its start to its end, in seconds"
     )
@@ -203,6 +227,11 @@ class Comparison(BaseModel):
         default=None,
         description="too little data: what is still missing before every rule can be judged (null: nothing). A canary "
         "does not move on by itself until then",
+    )
+    live_since: datetime | None = Field(
+        default=None,
+        description="from when the live version's runs, errors and guard rates count: the rollout's start once it has "
+        "`min_runs` since then, else a week before",
     )
     at: datetime
 
@@ -307,12 +336,29 @@ def _interval(n: int, of: int) -> list[float] | None:
     return None if found is None else [round(found[0], 4), round(found[1], 4)]
 
 
-async def compare(s: AsyncSession, ro: DeploymentRollout, now: datetime | None = None) -> Comparison:
-    """The candidate's runs since the rollout began against the live version's (from `BASELINE_DAYS` before)."""
-    now = now or datetime.now(UTC)
-    # a second early: a run's `started_at` has second resolution on SQLite (R-11)
-    began = (ro.started_at or ro.created_at).replace(microsecond=0) - timedelta(seconds=1)
-    since = began - timedelta(days=BASELINE_DAYS)
+@dataclass
+class _Side:
+    """What one side's runs since some moment add up to."""
+
+    runs: int = 0
+    errors: int = 0
+    blocked: int = 0
+    succeeded: int = 0
+    seconds: float | None = None  # a successful run's mean time
+    costed: int = 0  # successful runs whose cost is known ...
+    cost: float = 0.0  # ... and what they cost together
+    unpriced: set[str] = field(default_factory=set)  # models without a price that answered successful runs
+    scores: dict[str, tuple[int, float]] = field(default_factory=dict)  # by evaluator: how many, their mean
+
+    @property
+    def scored(self) -> int:
+        return sum(n for n, _ in self.scores.values())
+
+
+async def _sides(
+    s: AsyncSession, ro: DeploymentRollout, began: datetime, since: datetime, overlay: ModelOverlay
+) -> tuple[_Side, _Side]:
+    """The live version's runs since `since`, and the candidate's since the rollout `began`."""
     shadow = Run.origin == SHADOW
     not_shadow = or_(Run.origin.is_(None), Run.origin != SHADOW)
     cand_side = and_(
@@ -323,8 +369,8 @@ async def compare(s: AsyncSession, ro: DeploymentRollout, now: datetime | None =
     arm = case((cand_side, "candidate"), (live_side, "live"), else_=None).label("arm")
     of_dep = (Thread.deployment_id == ro.deployment_id, or_(cand_side, live_side))
     finished = Run.status.in_(("success", "error"))
-    arms: tuple[str, ...] = ("live", "candidate")
-    runs: dict[str, tuple[int, int]] = dict.fromkeys(arms, (0, 0))
+    succeeded = (Run.status == "success", Run.ended_at.is_not(None))
+    sides = {"live": _Side(), "candidate": _Side()}
     q = (
         select(arm, func.count(), func.sum(case((Run.status == "error", 1), else_=0)))
         .join(Thread, Thread.id == Run.thread_id)
@@ -332,19 +378,37 @@ async def compare(s: AsyncSession, ro: DeploymentRollout, now: datetime | None =
         .group_by(arm)
     )
     for a, n, errors in (await s.execute(q)).all():
-        if a in runs:
-            runs[a] = (int(n or 0), int(errors or 0))
-    each: dict[str, tuple[float, float]] = {}  # what a successful run costs and how long it takes, on average
+        if a in sides:
+            sides[a].runs, sides[a].errors = int(n or 0), int(errors or 0)
+            sides[a].succeeded = sides[a].runs - sides[a].errors
     q = (
-        select(arm, func.avg(Run.cost_usd), func.avg(_seconds(s)))
+        select(arm, func.avg(_seconds(s)))
         .join(Thread, Thread.id == Run.thread_id)
-        .where(*of_dep, Run.status == "success", Run.ended_at.is_not(None))
+        .where(*of_dep, *succeeded)
         .group_by(arm)
     )
-    for a, cost, took in (await s.execute(q)).all():
-        if a in runs:
-            each[a] = (float(cost or 0), max(0.0, float(took or 0)))
-    blocked: dict[str, int] = dict.fromkeys(arms, 0)
+    for a, took in (await s.execute(q)).all():
+        if a in sides:
+            sides[a].seconds = max(0.0, float(took or 0))
+    models = cast(Run.models, Text).label("answered_by")
+    free = case((and_(Run.cost_usd == 0, Run.tokens_in + Run.tokens_out > 0), 1), else_=0).label("uncharged")
+    q = (
+        select(arm, models, free, func.count(), func.sum(Run.cost_usd))
+        .join(Thread, Thread.id == Run.thread_id)
+        .where(*of_dep, *succeeded)
+        .group_by(arm, models, free)
+    )
+    for a, named, uncharged, n, cost in (await s.execute(q)).all():
+        if a not in sides:
+            continue
+        used = [str(m) for m in (json.loads(named) if named else None) or []]
+        if missing := {m for m in used if price(m, 1_000_000, 1_000_000, overlay=overlay) is None}:
+            sides[a].unpriced |= missing
+        elif uncharged and (not used or any(price(m, 1_000_000, 1_000_000, overlay=overlay) for m in used)):
+            continue  # called before its model had a price: what it cost was never counted
+        else:
+            sides[a].costed += int(n or 0)
+            sides[a].cost += float(cost or 0)
     q = (
         select(arm, func.count(func.distinct(GuardEvent.run_id)))
         .join(Run, Run.id == GuardEvent.run_id)
@@ -354,9 +418,8 @@ async def compare(s: AsyncSession, ro: DeploymentRollout, now: datetime | None =
         .group_by(arm)
     )  # fmt: skip
     for a, n in (await s.execute(q)).all():
-        if a in blocked:
-            blocked[a] = int(n or 0)
-    scores: dict[str, dict[str, tuple[int, float]]] = {a: {} for a in arms}  # by evaluator: how many, their mean
+        if a in sides:
+            sides[a].blocked = int(n or 0)
     q = (
         select(arm, RunScore.evaluator, func.count(RunScore.score), func.avg(RunScore.score))
         .join(Run, Run.id == RunScore.run_id)
@@ -365,25 +428,44 @@ async def compare(s: AsyncSession, ro: DeploymentRollout, now: datetime | None =
         .group_by(arm, RunScore.evaluator)
     )
     for a, name, n, mean in (await s.execute(q)).all():
-        if a in scores and n:
-            scores[a][name] = (int(n), float(mean))
+        if a in sides and n:
+            sides[a].scores[name] = (int(n), float(mean))
+    return sides["live"], sides["candidate"]
 
-    def stats(a: str) -> ArmStats:
-        n, errors = runs[a]
-        scored = sum(k for k, _ in scores[a].values())
-        mean = sum(k * m for k, m in scores[a].values()) / scored if scored else None
-        cost, took = each.get(a, (None, None))
-        return ArmStats(
-            runs=n, errors=errors, error_rate=_rate(errors, n), error_interval=_interval(errors, n),
-            guard_blocked=blocked[a], guard_block_rate=_rate(blocked[a], n),
-            guard_block_interval=_interval(blocked[a], n), scored=scored, succeeded=n - errors,
-            mean_cost_usd=None if cost is None else round(cost, 6),
-            mean_seconds=None if took is None else round(took, 2),
-            mean_score=None if mean is None else round(mean, 4),
-        )  # fmt: skip
 
-    live, cand = stats("live"), stats("candidate")
+def _stats(rates: _Side, means: _Side, scores: _Side) -> ArmStats:
+    """One side as shown and judged: its rates, its cost and time, and its scores, each from the runs given."""
+    mean = sum(k * m for k, m in scores.scores.values()) / scores.scored if scores.scored else None
+    known = means.costed and not means.unpriced
+    return ArmStats(
+        runs=rates.runs, errors=rates.errors, error_rate=_rate(rates.errors, rates.runs),
+        error_interval=_interval(rates.errors, rates.runs), guard_blocked=rates.blocked,
+        guard_block_rate=_rate(rates.blocked, rates.runs), guard_block_interval=_interval(rates.blocked, rates.runs),
+        scored=scores.scored, mean_score=None if mean is None else round(mean, 4), succeeded=means.succeeded,
+        mean_cost_usd=round(means.cost / means.costed, 6) if known else None, costed=means.costed,
+        unpriced=sorted(means.unpriced), mean_seconds=None if means.seconds is None else round(means.seconds, 2),
+    )  # fmt: skip
+
+
+async def compare(s: AsyncSession, ro: DeploymentRollout, now: datetime | None = None) -> Comparison:
+    """The candidate's runs since the rollout began against the live version's of the same time, or, where those are
+    still too few for a rule that does not depend on the hour, from `BASELINE_DAYS` before (see the module's text)."""
+    now = now or datetime.now(UTC)
     rules = RolloutRules.model_validate(ro.rules or {})
+    # a second early: a run's `started_at` has second resolution on SQLite (R-11)
+    began = (ro.started_at or ro.created_at).replace(microsecond=0) - timedelta(seconds=1)
+    org_id = await ScopeRepo(s).org_of("deployment", ro.deployment_id)
+    overlay = (await org_models.load(s, org_id))[0] if org_id else ModelOverlay()
+    beside, tried = await _sides(s, ro, began, began, overlay)
+    few_runs, few_scores = beside.runs < rules.min_runs, beside.scored < rules.min_scores
+    before, since = beside, began - timedelta(days=BASELINE_DAYS)
+    if few_runs or (few_scores and tried.scored):
+        before, _ = await _sides(s, ro, began, since, overlay)
+    alone = ro.mode == "canary" and ro.percent >= 100  # live gets no new conversations: only its past is left
+    means = before if alone and beside.succeeded < rules.min_runs else beside
+    live_scores = before if few_scores else beside
+    live, cand = _stats(before if few_runs else beside, means, live_scores), _stats(tried, tried, tried)
+
     judged = cand.runs >= rules.min_runs
     q = (
         select(Evaluator.name, OnlineEvaluator)
@@ -397,9 +479,9 @@ async def compare(s: AsyncSession, ro: DeploymentRollout, now: datetime | None =
     if judged:
         breach = _breach(rules, live, cand)
         if breach is None and own:
-            breach = _own_alert(rules, onlines, scores["live"], scores["candidate"])
+            breach = _own_alert(rules, onlines, live_scores.scores, tried.scores)
     return Comparison(
-        live=live, candidate=cand, breach=breach, judged=judged, at=now,
+        live=live, candidate=cand, breach=breach, judged=judged, live_since=since if few_runs else began, at=now,
         waiting_for=_waiting(rules, live, cand, bool(onlines) and (rules.max_score_drop is not None or own)),
     )  # fmt: skip
 
@@ -413,6 +495,13 @@ def _waiting(rules: RolloutRules, live: ArmStats, cand: ArmStats, by_score: bool
         for who, arm in (("the candidate", cand), ("the live version", live)):
             if arm.succeeded < rules.min_runs and not (arm is cand and cand.runs < rules.min_runs):
                 missing.append(f"{arm.succeeded} of {rules.min_runs} successful runs of {who}")
+    if rules.max_cost_increase is not None:
+        for who, arm in (("the candidate", cand), ("the live version", live)):
+            if arm.unpriced:
+                missing.append(f"a price for {', '.join(arm.unpriced)} (Settings > Models): what a run of {who} costs "
+                               "is not known")  # fmt: skip
+            elif arm.costed < rules.min_runs <= arm.succeeded:
+                missing.append(f"{arm.costed} of {rules.min_runs} successful runs of {who} with a known cost")
     if by_score:
         for who, arm in (("the candidate", cand), ("the live version", live)):
             if arm.scored < rules.min_scores:
@@ -461,7 +550,8 @@ def _breach(rules: RolloutRules, live: ArmStats, cand: ArmStats) -> str | None:
                 f"{rules.max_score_drop:g} lower)")  # fmt: skip
     if min(cand.succeeded, live.succeeded) < rules.min_runs:
         return None  # what a run costs and takes says little yet
-    if _above(cand.mean_cost_usd, live.mean_cost_usd, rules.max_cost_increase):
+    costs_known = min(cand.costed, live.costed) >= rules.min_runs and not (cand.unpriced or live.unpriced)
+    if costs_known and _above(cand.mean_cost_usd, live.mean_cost_usd, rules.max_cost_increase):
         return (f"a run costs ${cand.mean_cost_usd:.4f} against live's ${live.mean_cost_usd:.4f} (allowed "
                 f"{rules.max_cost_increase:.0%} more)")  # fmt: skip
     if _above(cand.mean_seconds, live.mean_seconds, rules.max_latency_increase):

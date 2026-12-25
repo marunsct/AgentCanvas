@@ -245,8 +245,8 @@ Left open by the work packages and not fixed by a later one. Each is a candidate
   guard), a paused run's output and a failed run's full error text are still in its result.
 - Event handlers that run the draft are missing from the list of draft triggers.
 - Rollouts: the shadow queue is not durable (at most 8 per server, in memory); shadow runs on share-link files may be
-  refused, and may look faster, as their tools that change things are not called; the cost rule counts a model without a
-  price as free.
+  refused, and may look faster, as their tools that change things are not called; one very slow run still moves the
+  mean the time rule compares.
 - Knowledge quality: filters and
   reranking work on LangGraph only; HTTP rerankers are not priced; pinned passages skip retrieval guards; a metadata
   filter is not access control.

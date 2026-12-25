@@ -225,9 +225,13 @@ completes. A request that is rejected, withdrawn or expires cancels the rollout.
   them.
 
 **Rules.** Every 30 seconds a server compares the candidate's runs since the rollout began with the live version's
-(from a week before it began): the error rate, the share of runs an organisation guard or safety block stopped, and
-the online evaluators' mean score ([Production](evaluation.md#production-online-evaluation)), and what a successful
-run costs and how long it takes on average. Once the candidate has
+since then: the error rate, the share of runs an organisation guard or safety block stopped, the online evaluators'
+mean score ([Production](evaluation.md#production-online-evaluation)), and what a successful run costs and how long it
+takes on average. Until the live version has `min_runs` runs (or `min_scores` scores) of its own since the rollout
+began, its error rate, guard rate and score are taken from the week before. What a run costs and how long it takes is
+not: a busy hour slows both versions, so these two rules wait for the live version's runs of the same time. Only a
+canary at 100%, which leaves the live version no new conversations, is compared with the week before. Once the
+candidate has
 `min_runs` finished runs (default 20), it is **rolled back on its own** when:
 
 | Rule | Default |
@@ -245,8 +249,10 @@ is too little data, for example *4 of 10 online scores of the candidate*. A cana
 waits for something; you can still move it on. The rules compare the rates themselves, so ask for enough runs: no
 failure in 20 runs is still compatible with 1 in 6 failing.
 
-A model without a price costs nothing as far as the cost rule can tell: give it one first ([Models without a
-price](models.md#models-without-a-price)). In a shadow rollout the candidate's tools that change things are not called,
+While either version uses a model without a price, the cost rule cannot judge: the cost shows as "–", `waiting_for`
+names the model, and a canary does not move on by itself. Give the model a price ([Models without a
+price](models.md#models-without-a-price)); runs from before that still have no known cost, so the rule judges once
+`min_runs` later ones are there. In a shadow rollout the candidate's tools that change things are not called,
 so its runs may look faster than they will be.
 
 Set a rule to `null` to turn it off. A rollback by a rule is in the audit log (`rollout_rolled_back`), sends the

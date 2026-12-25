@@ -272,7 +272,7 @@ def test_the_rules_compare_the_candidate_with_live():
 def test_cost_and_time_rules_compare_a_successful_runs_mean():
     def arm(ok: int, cost: float | None, seconds: float | None) -> ArmStats:
         return ArmStats(runs=ok, errors=0, error_rate=0, guard_blocked=0, guard_block_rate=0, scored=0, mean_score=None,
-                        succeeded=ok, mean_cost_usd=cost, mean_seconds=seconds)  # fmt: skip
+                        succeeded=ok, costed=ok, mean_cost_usd=cost, mean_seconds=seconds)  # fmt: skip
 
     assert _breach(RolloutRules(), arm(50, 0.01, 1), arm(50, 9, 900)) is None  # both rules are off unless asked for
     rules = RolloutRules(max_cost_increase=0.5, max_latency_increase=1)
@@ -379,3 +379,79 @@ async def test_a_canary_ignores_an_alert_live_caused_and_says_what_it_waits_for(
     assert (now["breach"], now["waiting_for"]) == (None, None)
     low, high = now["candidate"]["error_interval"]
     assert low == 0.0 and high > 0.1  # no error in a few runs says little
+
+
+async def _ran(app, wf: str, dep: str, version: str, n: int, ago_s: float, took: float, **run) -> None:
+    """`n` successful runs of a version, each in a conversation of its own, started `ago_s` seconds ago."""
+    from datetime import UTC, datetime, timedelta
+
+    from agentcanvas.db.models import Thread
+    from agentcanvas.ids import new_id
+
+    at = datetime.now(UTC) - timedelta(seconds=ago_s)
+    async with app.state.db.sessionmaker() as s:
+        for _ in range(n):
+            thread = Thread(id=new_id("th"), workflow_id=wf, deployment_id=dep)
+            s.add(thread)
+            await s.flush()
+            s.add(Run(id=new_id("run"), thread_id=thread.id, ir_hash="h", status="success", workflow_version_id=version,
+                      started_at=at, ended_at=at + timedelta(seconds=took), **run))  # fmt: skip
+        await s.commit()
+
+
+async def _compared(api, dep: str) -> dict:
+    return (await api.get(f"/v1/deployments/{dep}/rollout")).json()["comparison"]
+
+
+async def test_both_versions_are_compared_over_the_same_hours(app, api_client):
+    wf, dep, _, v2 = await _two_versions(api_client)
+    v1, dep_id, day = dep["version_id"], dep["id"], 86_400
+    await _ran(app, wf, dep_id, v1, 30, day, 4)  # a quiet yesterday
+    await _start(api_client, dep_id, version=v2, steps=[50, 100], rules={"min_runs": 3, "max_latency_increase": 1})
+    await _ran(app, wf, dep_id, v2, 3, 0, 9)  # the canary starts in the busy hour ...
+    cmp = await _compared(api_client, dep_id)
+    assert cmp["breach"] is None and cmp["waiting_for"] == "0 of 3 successful runs of the live version"
+    assert (cmp["live"]["runs"], cmp["live"]["error_rate"], cmp["live"]["mean_seconds"]) == (30, 0.0, None)
+    assert await app.state.rollouts.tick() == []
+    await _ran(app, wf, dep_id, v1, 3, 0, 9)  # ... in which live is no quicker
+    cmp = await _compared(api_client, dep_id)
+    assert (cmp["breach"], cmp["waiting_for"], cmp["live"]["mean_seconds"], cmp["live"]["runs"]) == (None, None, 9.0, 3)
+    await _ran(app, wf, dep_id, v2, 9, 0, 27)
+    assert "a run takes 22.5 s against live's 9.0 s" in (await _compared(api_client, dep_id))["breach"]
+
+
+async def test_a_canary_of_everyone_is_compared_with_the_days_before(app, api_client):
+    wf, dep, _, v2 = await _two_versions(api_client)
+    await _ran(app, wf, dep["id"], dep["version_id"], 3, 86_400, 4)
+    await _start(api_client, dep["id"], version=v2, steps=[100], rules={"min_runs": 3, "max_latency_increase": 1})
+    await _ran(app, wf, dep["id"], v2, 3, 0, 9)
+    assert "a run takes 9.0 s against live's 4.0 s" in (await _compared(api_client, dep["id"]))["breach"]
+
+
+async def test_a_model_without_a_price_is_unknown_to_the_cost_rule_not_free(app, api_client):
+    from datetime import UTC, datetime, timedelta
+
+    wf, dep, _, v2 = await _two_versions(api_client)
+    v1, dep_id, tokens = dep["version_id"], dep["id"], {"tokens_in": 100, "tokens_out": 100}
+    rules = {"min_runs": 3, "max_cost_increase": 0.5, "advance_after_minutes": 5}
+    ro = await _start(api_client, dep_id, version=v2, steps=[50, 60], rules=rules)
+    await _ran(app, wf, dep_id, v1, 3, 0, 1, cost_usd=0.01, models=["openai:gpt-5.5"], **tokens)
+    await _ran(app, wf, dep_id, v2, 3, 0, 1, models=["openai:acme-tuned"], **tokens)  # counted as $0
+    cmp = await _compared(api_client, dep_id)
+    assert cmp["candidate"]["mean_cost_usd"] is None and cmp["candidate"]["unpriced"] == ["openai:acme-tuned"]
+    assert cmp["live"]["mean_cost_usd"] == 0.01 and cmp["breach"] is None
+    assert cmp["waiting_for"] == (
+        "a price for openai:acme-tuned (Settings > Models): what a run of the candidate costs is not known"
+    )
+    later = datetime.now(UTC) + timedelta(minutes=6)
+    assert await app.state.rollouts.tick(later) == []  # so it does not move on by itself
+
+    price = {"model_id": "openai:acme-tuned", "price_in_per_mtok": 5, "price_out_per_mtok": 5}
+    r = await api_client.put("/v1/org/models", json=price)
+    assert r.status_code == 200, r.text
+    cmp = await _compared(api_client, dep_id)  # what ran before the price was entered still has no known cost
+    assert cmp["waiting_for"] == "0 of 3 successful runs of the candidate with a known cost"
+    await _ran(app, wf, dep_id, v2, 3, 0, 1, cost_usd=0.03, models=["openai:acme-tuned"], **tokens)
+    assert await app.state.rollouts.tick(later) == [f"{ro['id']}:rolled_back"]
+    got = (await api_client.get(f"/v1/deployments/{dep_id}/rollout")).json()
+    assert "a run costs $0.0300 against live's $0.0100" in got["reason"]
