@@ -204,7 +204,8 @@ def test_library_and_server_logs_are_json_lines_too(capsys, monkeypatch):
     monkeypatch.setattr(projects, "CURRENT", registry)
     try:
         access = logging.getLogger("uvicorn.access")  # as uvicorn's own configuration leaves it
-        access.handlers, access.propagate, access.level = [logging.StreamHandler()], False, logging.INFO
+        access.handlers, access.propagate = [logging.StreamHandler()], False
+        access.setLevel(logging.INFO)  # not `.level =`: a server an earlier test ran may have left it cached as off
         configure_logging(json=True)
         bind_contextvars(request_id="req_lib_1")
         logging.getLogger("uvicorn.access").info('%s - "%s %s HTTP/%s" %d', "10.0.0.1", "GET", "/healthz", "1.1", 200)
@@ -218,7 +219,8 @@ def test_library_and_server_logs_are_json_lines_too(capsys, monkeypatch):
         clear_contextvars()
         for name, (handlers, propagate, level) in saved.items():
             lg = logging.getLogger(name or None)
-            lg.handlers, lg.propagate, lg.level = handlers, propagate, level
+            lg.handlers, lg.propagate = handlers, propagate
+            lg.setLevel(level)
         configure_logging()
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.strip()]
     events = {e["event"]: e for e in lines}
