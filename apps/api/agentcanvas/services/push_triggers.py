@@ -25,6 +25,7 @@ from pydantic import BaseModel, Field
 from agentcanvas import connectors
 from agentcanvas.connectors.manifest import builtin
 from agentcanvas.errors import InvalidInput
+from agentcanvas.services import webhook_auth
 
 
 class PushSource(BaseModel):
@@ -131,6 +132,11 @@ def checked(source: PushSource) -> PushSource:
 def item(source: dict[str, Any], body: Any, headers: dict[str, str]) -> dict[str, Any] | str:
     """The new item a signed delivery is about, as the polled trigger gives it; else, in words, why it is not one."""
     push = PUSHES.get((str(source.get("connector")), str(source.get("trigger"))))
+    if isinstance(body, dict) and isinstance(body.get("payload"), str) and len(body) == 1:
+        try:  # GitHub's other content type, a form with the event in one field: the one its page has chosen already
+            body = webhook_auth.read_json(body["payload"])
+        except ValueError:
+            pass
     if push is None or not isinstance(body, dict):
         return "not an event of this trigger"
     found = push.shape(body, {k.lower(): v for k, v in headers.items()}, _dict(source.get("params")))
