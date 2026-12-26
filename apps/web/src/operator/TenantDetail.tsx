@@ -13,6 +13,7 @@ import { PageHeader } from "../ui/PageHeader";
 import { QueryStatus } from "../ui/QueryStatus";
 import { actIn, bytes, usd } from "./api";
 import { StatusBadge } from "./OperatorPage";
+import { latestError } from "../settings/latest";
 
 /** The operator's ceilings, in the order and words of the organisation's own Limits page (settings/OrgLimits.tsx),
  * with the spending caps after the run limits. Same keys as the API's OperatorQuotas. */
@@ -108,7 +109,7 @@ function Suspension({ org, done }: { org: OrgDetail; done: () => void }) {
   const askResume = async () => {
     if (await confirmDialog({ title: `Resume ${org.name}?`, body: "Its members can sign in and its runs start again. Runs the suspension stopped stay stopped.", confirm: "Resume" })) resume.mutate();
   };
-  const error = (suspend.error ?? resume.error) as Error | null;
+  const error = latestError(suspend, resume);
   return (
     <section className="settings-card" aria-label="Suspension">
       <h2>Status</h2>
@@ -194,7 +195,7 @@ function Support({ org, done }: { org: OrgDetail; done: () => void }) {
   });
   const open = useMutation({ mutationFn: () => actIn(org.id) });
   const canOpen = signInEnabled() && !maturaMode();
-  const error = (grant.error ?? end.error ?? open.error) as Error | null;
+  const error = latestError(grant, end, open);
   return (
     <section className="settings-card" aria-label="Support access">
       <h2>Support access</h2>

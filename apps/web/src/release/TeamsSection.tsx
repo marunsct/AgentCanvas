@@ -9,6 +9,7 @@ import { msg, rich, useT } from "../i18n";
 import { confirmDialog } from "../ui/dialog";
 import { CopyText } from "./CopyText";
 import { useStaysOpen } from "./useStaysOpen";
+import { latestError } from "../settings/latest";
 
 const STATUS: Record<string, string> = {
   new: msg("teams.status.new"),
@@ -50,7 +51,7 @@ export function TeamsSection({ deployment }: { deployment: DeploymentOut }) {
   if (teams.isPending) return <p className="muted small" role="status">{t("common.loading")}</p>;
   if (!d) return <p className="error-text small" role="alert">{t("teams.loadFailed", { why: (teams.error as Error)?.message ?? "" })}</p>;
   const status = d.status ?? "new";
-  const error = (save.error ?? remove.error) as Error | null;
+  const error = latestError(save, remove);
   const filled = appId.trim() || tenantId.trim() || secret.trim();
   return (
     <details className="connect share-box small" data-testid={`teams-section-${deployment.environment}`} open={open}>

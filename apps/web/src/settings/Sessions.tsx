@@ -8,6 +8,7 @@ import type { SessionOut } from "../api/generated";
 import { confirmDialog, toast } from "../ui/dialog";
 import { QueryStatus } from "../ui/QueryStatus";
 import { ago, exact } from "../ui/time";
+import { latestError } from "./latest";
 
 /** A short name for a browser from its user agent ("Firefox on Linux"), or the raw text when unknown. */
 export function deviceName(userAgent: string | null | undefined): string {
@@ -46,7 +47,7 @@ export function Sessions() {
     if (ok) everywhere.mutate(others);
   };
   const rows = q.data ?? [];
-  const error = (end.error ?? everywhere.error) as Error | null;
+  const error = latestError(end, everywhere);
   return (
     <section className="settings-card" aria-label="Sessions">
       <h2>Sessions</h2>
