@@ -1,6 +1,6 @@
 /** Test-run panel (M4-T1): an input form (or JSON), or chat, debug runs with breakpoints, approvals, continue/stop. */
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import type { TestCaseIn } from "../api/generated";
 import { apiFetch } from "../api/client";
@@ -15,6 +15,7 @@ import { useUi } from "../editor/ui";
 import { testCaseFromRun } from "../release/testcases";
 import { cancelRun, continueRun, debugAids, resumeRun, startRun, stopWaiting } from "./session";
 import { promptDialog } from "../ui/dialog";
+import { nearBottom } from "../ui/useFollowBottom";
 import { FilePicker } from "../ui/FilePicker";
 import type { FileRef } from "../ir/files";
 import { fileFields, uploadProjectFile, withFiles } from "./files";
@@ -270,8 +271,17 @@ export function ChatInput({ wf, disabled }: { wf: WF; disabled: boolean }) {
   // the message just sent, shown at once: the conversation only has it once the run has stored it
   const [sent, setSent] = useState<{ text: string; humans: number } | null>(null);
   const pending = sent && humans <= sent.humans ? sent.text : null;
+  // the log follows its newest message until the reader scrolls up; only the log moves, not the panel (the box to type
+  // in is under it)
+  const log = useRef<HTMLDivElement>(null);
+  const following = useRef(true);
+  const toEnd = useCallback(() => {
+    if (following.current && log.current) log.current.scrollTop = log.current.scrollHeight;
+  }, []);
+  useEffect(toEnd, [toEnd, messages.length, pending]);
   const send = () => {
     if (!text.trim()) return;
+    following.current = true;
     const content = text.trim();
     setText("");
     setSent({ text: content, humans: threadId ? humans : 0 });
@@ -285,11 +295,11 @@ export function ChatInput({ wf, disabled }: { wf: WF; disabled: boolean }) {
   };
   return (
     <div className="chat" data-testid="chat">
-      <div className="chat-log">
+      <div className="chat-log" ref={log} onScroll={(e) => { following.current = nearBottom(e.currentTarget); }}>
         {messages.length === 0 && !pending && <p className="muted">Send a message to start a conversation with “{wf.name}”.</p>}
         {messages.map((m, i) => <ChatBubble key={i} m={m} />)}
         {pending && <div className="bubble human" data-testid="chat-sent">{pending}</div>}
-        <StreamingBubbles />
+        <StreamingBubbles onGrow={toEnd} />
       </div>
       <form className="row gap" onSubmit={(e) => { e.preventDefault(); send(); }}>
         <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Message…" aria-label="chat message" disabled={disabled} />
@@ -304,9 +314,10 @@ export function ChatInput({ wf, disabled }: { wf: WF; disabled: boolean }) {
 }
 
 /** The replies being streamed: only they change with every token, not the message being typed. */
-function StreamingBubbles() {
+function StreamingBubbles({ onGrow }: { onGrow: () => void }) {
   const running = useRun((s) => s.running);
   const output = useRun((s) => s.output);
+  useEffect(onGrow, [onGrow, output]);
   if (!running) return null;
   return Object.values(output).map((t, i) => <div key={`s${i}`} className="bubble ai streaming">{t}</div>);
 }
