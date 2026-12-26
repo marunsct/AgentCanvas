@@ -37,11 +37,13 @@ describe("Settings › Secrets", () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(<QueryClientProvider client={qc}><SecretsSettings /></QueryClientProvider>);
     expect(await screen.findByLabelText("delete secret API_TOKEN in prod")).toBeTruthy();
-    fireEvent.click(screen.getByLabelText("set secret API_TOKEN in dev"));
+    fireEvent.click(screen.getByRole("button", { name: "set its own: secret API_TOKEN in dev" }));
     expect((screen.getByLabelText("secret environment") as HTMLSelectElement).value).toBe("dev");
     fireEvent.change(screen.getByLabelText("secret value"), { target: { value: "tok-dev-1" } });
     fireEvent.click(screen.getByRole("button", { name: "Save secret" }));
     await waitFor(() => expect(fetch).toHaveBeenCalledWith("/projects/prj_default/secrets/API_TOKEN?environment=dev", { method: "PUT", json: { value: "tok-dev-1" } }));
+    // the next secret is not dev's without anybody choosing it
+    await waitFor(() => expect((screen.getByLabelText("secret environment") as HTMLSelectElement).value).toBe(""));
   });
 
   it("saves a reference instead of a value, shows it and marks a secret due for rotation", async () => {
