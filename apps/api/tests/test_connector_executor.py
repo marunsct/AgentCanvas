@@ -404,9 +404,53 @@ async def test_a_knowledge_fetch_follows_no_redirect_unless_its_manifest_says_so
         ),  # Salesforce
         ({"error": "RecordInvalid", "description": "Record validation errors"}, "Record validation errors"),  # Zendesk
         ({"error": {"code": "ErrorItemNotFound", "message": "The item was not found"}}, "item was not found"),  # Graph
+        (
+            {
+                "message": "Validation Failed",
+                "errors": [
+                    {"resource": "Issue", "code": "missing_field", "field": "title"},
+                    {"resource": "Issue", "code": "custom", "message": "labels are not allowed"},
+                ],
+            },
+            r"Validation Failed \(title: missing_field; labels are not allowed\)$",
+        ),  # GitHub
+        (
+            {
+                "error": "RecordInvalid",
+                "description": "Record validation errors",
+                "details": {
+                    "subject": [{"description": "Subject: cannot be blank", "error": "BlankValue"}],
+                    "group_id": [{"description": "is not valid"}],
+                },
+            },
+            r"Record validation errors \(Subject: cannot be blank; group_id: is not valid\)$",
+        ),  # Zendesk
+        (
+            {"error": {"message": "Operation Failed", "detail": "ACL restricts the record"}, "status": "failure"},
+            r"Operation Failed \(ACL restricts the record\)$",
+        ),  # ServiceNow
+        (
+            {
+                "errors": [
+                    {
+                        "message": "Argument Validation Error",
+                        "extensions": {"userPresentableMessage": "teamId must be a UUID."},
+                    }
+                ]
+            },
+            r"Argument Validation Error \(teamId must be a UUID\.\)$",
+        ),  # Linear
+        ({"error": {"message": "Not found", "errors": [{"message": "Not found"}]}}, "Not found$"),  # Google: once
     ],
 )
 async def test_providers_own_words_about_an_error_are_given(body, said):
     async with calls(lambda r: json_answer(body, 400)) as c:
         with pytest.raises(ConnectorError, match=said):
+            await c.action(manifest().action("get"), {"id": "1"})
+
+
+async def test_an_error_page_gives_its_title_not_its_html():
+    page = "<html>\n<head><title>502 Bad Gateway</title></head><body><center>nginx</center></body></html>"
+    async with calls(lambda r: httpx.Response(502, text=page)) as c:
+        with pytest.raises(ConnectorError, match=r"Acme answered 502: 502 Bad Gateway$"):
             await c.action(manifest().action("get"), {"id": "1"})

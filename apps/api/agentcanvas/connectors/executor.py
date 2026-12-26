@@ -136,6 +136,39 @@ def _quoted(value: Any) -> Any:
     return quote(str(value), safe="")
 
 
+def _reasons(body: dict[str, Any]) -> list[str]:
+    """What an error's answer says beside its message: the fields that are wrong and why (GitHub's `errors`, Zendesk's
+    `details`, ServiceNow's `error.detail`, Linear's text for people)."""
+    inner = body.get("error")
+    out: list[str] = []
+    if isinstance(inner, dict) and isinstance(inner.get("detail"), str):
+        out.append(inner["detail"])
+    listed = body.get("errors")
+    for e in listed[:3] if isinstance(listed, list) else []:
+        if isinstance(e, str):
+            out.append(e)
+        elif isinstance(e, dict):
+            shown = pick(e, "extensions.userPresentableMessage")
+            why = next((str(v) for v in (shown, e.get("message"), e.get("code")) if v), "")
+            where = e.get("field")
+            out.append(f"{where}: {why}" if isinstance(where, str) and where not in why else why)
+    details = body.get("details")
+    for name, found in list(details.items())[:3] if isinstance(details, dict) else []:
+        first = found[0] if isinstance(found, list) and found else found
+        why = (first.get("description") or first.get("error")) if isinstance(first, dict) else first
+        if isinstance(why, str):
+            out.append(why if str(name).lower() in why.lower() else f"{name}: {why}")
+    return [r for r in out if r]
+
+
+def _page_title(text: str) -> str:
+    """An error page's title: its HTML says nothing to a person (a proxy's 502)."""
+    if not re.match(r"\s*<(!doctype|html)", text, re.I):
+        return text
+    m = re.search(r"<title[^>]*>([^<]*)", text, re.I)
+    return m.group(1).strip() if m else ""
+
+
 def _detail(body: Any, text: str) -> str:
     """A provider's own words about an error, short; never anything we sent."""
     found: Any = None
@@ -155,8 +188,11 @@ def _detail(body: Any, text: str) -> str:
             found = "; ".join(f"{k}: {v}" for k, v in list(body["errors"].items())[:3])  # Jira's field errors
         if isinstance(found, dict):
             found = found.get("message") or found.get("code")
+        said = str(found or "")
+        more = [r for r in dict.fromkeys(_reasons(body)) if r not in said]
+        found = f"{said} ({'; '.join(more)})" if said and more else said or "; ".join(more)
     elif text:
-        found = text
+        found = _page_title(text)
     return f": {str(found)[:300]}" if found else ""
 
 
