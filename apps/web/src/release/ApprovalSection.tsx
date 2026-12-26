@@ -118,7 +118,7 @@ export function ReleaseRequestCard({ req, showWorkflow = false, highlighted = fa
           {rich("release.request.askedBy", {
             who: req.requested_by_email ?? req.requested_by ?? t("release.request.someone"),
             when: <span title={exact(req.created_at)}>{ago(req.created_at)}</span>,
-            expires: <span title={exact(req.expires_at)}>{ago(req.expires_at)}</span>,
+            expires: exact(req.expires_at), // ahead of now: `ago` reads it as "just now"
           })}
         </small>
       </header>

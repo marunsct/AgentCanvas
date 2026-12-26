@@ -39,7 +39,7 @@ const REQ = {
 } as unknown as ReleaseRequestOut;
 
 function show(req: ReleaseRequestOut) {
-  render(
+  return render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter><ReleaseRequestCard req={req} showWorkflow highlighted /></MemoryRouter>
     </QueryClientProvider>,
@@ -116,4 +116,10 @@ it("shows the approver the key the release made: nobody else gets to see it", as
   const [asked] = notice.mock.lastCall as [{ title: string; body: React.ReactNode }];
   expect(asked.title).toBe("The API key of prod");
   expect(render(<>{asked.body}</>).getByTestId("release-key").textContent).toContain("ac_live_first");
+});
+
+it("says when a request expires, a week ahead", () => {
+  const { container } = show({ ...REQ, created_at: new Date().toISOString(), expires_at: "2099-03-05T12:00:00Z" });
+  const said = container.querySelector("header")!.textContent ?? "";
+  expect(said).toMatch(/expires .*2099/);
 });
