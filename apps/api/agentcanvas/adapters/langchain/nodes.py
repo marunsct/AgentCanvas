@@ -648,6 +648,7 @@ class Resources:
         self.client_context: list[dict[str, str]] = []
         # hosted edition: tools and agents reach public addresses only, whatever allow_private_network says
         self.public_only = False
+        self.secrets_refused: Callable[[], bool] = lambda: False  # the organisation's key keeps them unreadable (BYOK)
         self.reading = False  # only builds a graph to read saved state: a connector that is gone has no tools
         # set by the server in its other editions: models and MCP servers at any address but a metadata one (M2)
         self.guard_metadata = False
@@ -968,6 +969,9 @@ class Resources:
         if isinstance(value, dict) and "$secret" in value:
             key = value["$secret"]
             if key not in self._secrets:
+                if self.secrets_refused():
+                    raise PermissionError(f"secret '{key}' cannot be read: the organisation's encryption key is not "
+                                          "available (has the server's access to it been revoked?)")  # fmt: skip
                 raise KeyError(f"secret '{key}' is not set for this project{self._where()}")
             return self._secrets[key]
         if isinstance(value, dict) and isinstance(value.get("$var"), str) and len(value) == 1:
