@@ -66,6 +66,19 @@ describe("form triggers (HELP-4)", () => {
     expect(configOf(draftOf({ title: "Old" }, noted), inputFields(noted)).required).toEqual([]); // an older form asks as before
   });
 
+  it("asks for files too, and keeps a file field when the form is saved again", async () => {
+    const claim = normalize({ ...wf, state: { channels: [
+      { name: "who", type: { type: "string" }, io: "in" }, { name: "receipt", type: { type: "object", format: "file" }, io: "in" },
+    ] } });
+    expect(draftFor(claim).fields).toEqual(["who", "receipt"]);
+    const t = { id: "tr_f", kind: "form", enabled: true, config: { title: "Claim", fields: ["who", "receipt"], labels: { receipt: "Photo of the receipt" } }, form_url: "/f/fm_abc" } as never;
+    render(<FormRow t={t} act={async (c) => { await c(); }} onShown={() => {}} wf={claim} />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit the form" }));
+    expect((screen.getByLabelText("ask for receipt") as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls[0]?.[1]).toMatchObject({ config: { fields: ["who", "receipt"], labels: { receipt: "Photo of the receipt" } } }));
+  });
+
   it("gives the visitor a status page only when asked to, and shows there only what is ticked", async () => {
     expect(configOf(draftFor(wf), inputFields(wf))).toMatchObject({ status_page: false, status_fields: [] });
     expect(draftOf({ title: "Old" }, wf)).toMatchObject({ status_page: false, status_fields: [] }); // an older form

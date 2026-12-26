@@ -72,12 +72,13 @@ export function readOnlyFromInput(wf: WF): Set<string> {
   return new Set([...read].filter((name) => !written.has(name)));
 }
 
-/** The form's fields: the input channels (files are attached below the form), in channel order. The ones the sample
+/** The form's fields: the input channels, in channel order; file fields only with `files` (the Run tab attaches them
+ * below its form, a form trigger's page asks for them among the others). The ones the sample
  * fills in, the ones only read (`io: in`) and the ones a block reads that no block writes come first; when there are
  * none, the first four. */
-export function inputFields(wf: WF): InputField[] {
+export function inputFields(wf: WF, files = false): InputField[] {
   const sample = sampleOf(wf);
-  const channels = wf.state.channels.filter((c) => isInput(c) && !isFileSchema(c.type));
+  const channels = wf.state.channels.filter((c) => isInput(c) && (files || !isFileSchema(c.type)));
   const needed = readOnlyFromInput(wf);
   const main = new Set(channels.filter((c) => c.name in sample || c.io === "in" || needed.has(c.name)).map((c) => c.name));
   if (main.size === 0) for (const c of channels.filter((c) => c.reducer !== "add_messages").slice(0, 4)) main.add(c.name);
