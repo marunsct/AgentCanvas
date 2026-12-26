@@ -121,6 +121,19 @@ async def test_presidio_finds_names_and_the_text_is_hidden_here():
         guards.provider("presidio", connection=c, transport=t, public_only=True)
 
 
+async def test_what_presidios_findings_cover_together_is_hidden():
+    """Two recognisers find the same address, each its own part of it: the part only one covers was left readable."""
+    text = "Send it to 12 Elm Street Springfield, ask ada@example.com"
+    found = [("PERSON", "Elm Street Springfield"), ("LOCATION", "12 Elm Street"), ("URL", "example.com"),
+             ("EMAIL_ADDRESS", "ada@example.com")]  # fmt: skip
+    said = [{"entity_type": k, "start": text.index(t), "end": text.index(t) + len(t)} for k, t in found]
+    c = conn("presidio", endpoint="https://presidio.example.com")
+    for answer in (said, said[::-1]):
+        t = transport(lambda _, answer=answer: httpx.Response(200, json=answer))
+        v = await guards.provider("presidio", connection=c, transport=t).check(text, "input")
+        assert v.redacted == "Send it to [REDACTED_LOCATION], ask [REDACTED_EMAIL_ADDRESS]"
+
+
 async def test_bedrock_masks_or_blocks_and_signs_its_request():
     answers = iter(
         [
