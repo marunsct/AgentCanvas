@@ -5,11 +5,13 @@ The exports run for real in CI (`scripts/smoke_frameworks.py bridge_<target>`); 
 
 from __future__ import annotations
 
+import importlib.util
 import io
 import json
 import zipfile
 from collections.abc import Callable
 from functools import partial
+from pathlib import Path
 
 import pytest
 
@@ -210,3 +212,15 @@ def test_a_malformed_list_of_tools_needing_approval_names_only_the_tools():
     agent.config = {**agent.config, "approve_tools": [["refund"], "send_email", None, 3]}
     texts = [g.text for g in bridges.gaps(wf, "langgraph")]
     assert any("send_email asked a person" in t for t in texts), texts
+
+
+def test_a_set_step_of_the_export_reads_a_field_named_like_a_dict_method():
+    """`state.found.items` is the field `items` an app's list action answers, not Python's method of that name."""
+    spec = importlib.util.spec_from_file_location("flowkit", Path(bridges.__file__).parent / "kit" / "flowkit.py")
+    assert spec is not None and spec.loader is not None
+    flowkit = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(flowkit)
+    values = {"n": "{{ state.found.items | length }}", "k": "{{ state.found.keys() | list | join }}"}
+    tool = {"name": "s", "outputs": [{"title": "n"}, {"title": "k"}],
+            "metadata": {"agentcanvas": {"type": "core.set", "config": {"values": values}}}}  # fmt: skip
+    assert flowkit._builtin(tool)(found={"items": [1, 2]}) == {"n": "2", "k": "items"}

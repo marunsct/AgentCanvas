@@ -301,6 +301,19 @@ console.log(JSON.stringify({json.dumps(templates)}.map((t: string) => {{
 
 
 @installed
+def test_a_field_named_like_a_method_is_the_field(tmp_path):
+    """As the Python engine reads it (test_security.py)."""
+    templates = ["{{ state.d.items | length }}", "{% for i in state.d.items %}{{ i.t }}{% endfor %}",
+                 "{{ state.d.keys }} {{ state.d.values }}", "{{ state.items | first }}"]  # fmt: skip
+    state = {"d": {"items": [{"t": "a"}, {"t": "b"}], "keys": 2, "values": None}, "items": ["top"]}
+    script = f"""
+import {{ render }} from "./flow.ts";
+console.log(JSON.stringify({json.dumps(templates)}.map((t: string) => render(t, {json.dumps(state)}))));
+"""
+    assert _node(tmp_path, script) == ["2", "ab", "2 None", "top"]
+
+
+@installed
 def test_templates_cannot_run_code(tmp_path):
     attempts = ['{{ range.constructor("return process.env.HOME")() }}',
                 '{{ cycler["constr" ~ "uctor"]("return process.pid")() }}',
