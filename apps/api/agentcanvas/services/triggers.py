@@ -233,7 +233,7 @@ def zone(name: str | None) -> ZoneInfo:
     """A schedule's time zone; ValueError for a name that is not an IANA time zone."""
     try:
         return ZoneInfo(name or "UTC")
-    except (ValueError, ZoneInfoNotFoundError):
+    except (ValueError, ZoneInfoNotFoundError, OSError):  # OSError: longer than a file name
         raise ValueError(f"'{name}' is not a time zone: use an IANA name such as Europe/Berlin or UTC") from None
 
 
