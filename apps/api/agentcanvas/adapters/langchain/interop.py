@@ -265,11 +265,13 @@ def framework_agent_node(
         except Exception as exc:
             raise AgentError(f"the {label} agent '{name}' failed: {type(exc).__name__}: {exc}") from exc
         if framework == "callable" and isinstance(answer, dict):  # a function may update several fields
+            answer = {k: await check(v) for k, v in answer.items()} if check else answer
             _trace(node=name, framework=framework, input=text, output=json.dumps(answer, default=str))
-            return {k: await check(v) for k, v in answer.items()} if check else answer
+            return answer
         reply = _text(answer)
+        reply = await check(reply) if check else reply  # before anything records it
         _trace(node=name, framework=framework, input=text, output=reply)
-        return _update(output, name, await check(reply) if check else reply)
+        return _update(output, name, reply)
 
     run.__name__ = name
     return run
@@ -440,8 +442,9 @@ def a2a_agent_node(
                     await REPLIES.drop(*key)  # done, or failed: a retry of the step sends the task again
                 if status in ("failed", "rejected", "canceled"):
                     raise AgentError(f"the remote agent '{name}' {status} the task: {reply or 'no reason given'}")
+                reply = await check(reply) if check else reply  # before anything records it
                 _trace(node=name, framework="a2a", input=text, output=reply, task=task_id)
-                return _update(output, name, await check(reply) if check else reply)
+                return _update(output, name, reply)
         raise AgentError(f"the remote agent '{name}' kept asking questions; stopped after 20")
 
     run.__name__ = name
@@ -536,8 +539,9 @@ def mcp_agent_node(
         if isinstance(answer, list):  # MCP content blocks
             answer = "\n".join(b.get("text", "") if isinstance(b, dict) else str(b) for b in answer)
         reply = _text(answer)
+        reply = await check(reply) if check else reply  # before anything records it
         _trace(node=name, framework="mcp", input=json.dumps(args), output=reply, tool=tool)
-        return _update(output, name, await check(reply) if check else reply)
+        return _update(output, name, reply)
 
     run.__name__ = name
     return run

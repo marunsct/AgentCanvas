@@ -51,7 +51,7 @@ from langchain_core.messages import AnyMessage, BaseMessage, HumanMessage
 from langchain_core.tools import BaseTool, StructuredTool, ToolException
 from langgraph.channels import DeltaChannel
 from langgraph.config import get_config, get_stream_writer
-from langgraph.errors import NodeError
+from langgraph.errors import GraphBubbleUp, NodeError
 from langgraph.graph import StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.runtime import Runtime
@@ -753,6 +753,8 @@ class Resources:
             found = [tagged(t, name, in_place=True) for t in found]
         else:
             found = tagged(as_tool(found), name)
+        if (guards := getattr(self, "guards", None)) is not None and hasattr(guards, "tool_result"):
+            found = [guarded_tool(t, guards) for t in found] if isinstance(found, list) else guarded_tool(found, guards)
         if self.dry_run is None or name in self._replays:  # a replay never runs the real tool: keep its recorded output
             return found
         if isinstance(found, list):  # MCP: also the live `destructive_hint`, in case "Browse tools" is stale or unused
@@ -998,6 +1000,113 @@ def tagged(t: Any, resource: str, *, in_place: bool = False) -> Any:
         t.metadata = metadata
         return t
     return t.model_copy(update={"metadata": metadata})
+
+
+async def through_guards(guards: Any, content: Any, artifact: Any) -> tuple[Any, Any, str | None]:
+    """What a tool answered, through the organisation's tool-result guards (`guards.tool_result`): (content, artifact,
+    the guard that blocked it or None). The artifact is the same answer once more, for programs (an MCP tool's
+    structured content), so it is checked with the content and hidden or withheld with it."""
+    if artifact is None:
+        out, blocked = await guards.tool_result(content)
+        return out, None, blocked
+    from agentcanvas.adapters.langchain.events import jsonable
+
+    value = {"content": content, "artifact": jsonable(artifact)}
+    out, blocked = await guards.tool_result(value)
+    if blocked:
+        return content, None, blocked
+    return out["content"], artifact if out["artifact"] == value["artifact"] else out["artifact"], None
+
+
+def withheld(guard: str) -> str:
+    """What the agent reads instead of an answer a guard blocked (as `adapters/toolguard.py`, which exports lack)."""
+    return f"[withheld: this tool's answer broke your organisation's safety rule '{guard}']"
+
+
+class Withheld(ToolException):
+    """A guard blocked a tool's answer: its text is what the agent reads instead."""
+
+
+def guarded_tool(t: Any, guards: Any) -> Any:
+    """The tool (a copy) whose answer, artifact and errors pass the organisation's guards for tool results inside the
+    call: what the run's events, traces, callbacks, stored messages and the agent get is what the guards let through."""
+    if not isinstance(t, BaseTool):
+        return t
+    from langchain_core.messages import ToolMessage
+
+    passed = getattr(guards, "passed", lambda _value: None)  # the agent's middleware need not check it once more
+    handle, inner = t.handle_tool_error, t._arun
+
+    async def told(message: Any) -> Any:
+        if not isinstance(message, ToolMessage):
+            return message
+        content, artifact, blocked = await through_guards(guards, message.content, message.artifact)
+        if blocked:
+            passed(withheld(blocked))
+            return message.model_copy(update={"content": withheld(blocked), "artifact": None, "status": "error"})
+        passed(content if artifact is None else {"content": content, "artifact": artifact})
+        return message.model_copy(update={"content": content, "artifact": artifact})
+
+    @functools.wraps(inner)
+    async def run(*args: Any, **kwargs: Any) -> Any:
+        try:
+            out = await inner(*args, **kwargs)
+        except GraphBubbleUp:
+            raise
+        except Exception as exc:
+            text, blocked = await guards.tool_result(str(exc))
+            if not blocked and text == str(exc):
+                raise
+            note = withheld(blocked) if blocked else str(text)
+            passed(note)
+            raise Withheld(note) from None
+        if isinstance(out, Command):
+            update = out.update
+            if not isinstance(update, dict):
+                return out
+            kept: dict[str, Any] = {}
+            for field, value in update.items():
+                if isinstance(value, list) and any(isinstance(m, ToolMessage) for m in value):
+                    kept[field] = [await told(m) for m in value]
+                    continue
+                checked, blocked = await guards.tool_result(value)
+                if not blocked:  # a blocked field is not written
+                    kept[field] = checked
+            return replaced(out, update=kept)
+        if isinstance(out, ToolMessage):
+            return await told(out)
+        pair = t.response_format == "content_and_artifact" and isinstance(out, tuple) and len(out) == 2
+        content, artifact, blocked = await through_guards(guards, *(out if pair else (out, None)))
+        if blocked:
+            passed(withheld(blocked))
+            raise Withheld(withheld(blocked))
+        for form in (content, content if isinstance(content, str) else _written(content)):
+            passed(form if artifact is None else {"content": form, "artifact": artifact})
+        return (content, artifact) if pair else content
+
+    def on_error(exc: ToolException) -> Any:
+        if isinstance(exc, Withheld) or handle is True:
+            return exc.args[0] if exc.args else "Tool execution error"
+        if isinstance(handle, str):
+            return handle
+        if callable(handle):
+            return handle(exc)
+        raise exc
+
+    changes: dict[str, Any] = {"handle_tool_error": on_error}
+    if "coroutine" in type(t).model_fields and getattr(t, "coroutine", None) is None:
+        changes["coroutine"] = run  # LangChain runs a tool without one through `_run`, past the check
+    copied = t.model_copy(update=changes)
+    object.__setattr__(copied, "_arun", run)  # whatever kind of tool it is; its schema and callbacks stay its own
+    return copied
+
+
+def _written(content: Any) -> str:
+    """A tool's answer as LangChain writes it into the message."""
+    try:
+        return json.dumps(content, ensure_ascii=False)
+    except Exception:  # noqa: BLE001 - as LangChain does
+        return str(content)
 
 
 def is_tool_recording(r: Any) -> bool:
@@ -1949,21 +2058,24 @@ def files_middleware(names: Sequence[str], read_file: filecontent.FileReader | N
     return Files()
 
 
-def tool_guard_middleware(check: Callable[[Any], Awaitable[tuple[Any, str | None]]]) -> AgentMiddleware:
-    """What a tool or app connector gives an agent passes `check` first (the server's organisation guards for tool
-    results, AIQ-02b): it answers (content, None) with what it found hidden, or (content, guard name) to withhold the
-    answer, and the agent is told the answer was withheld instead. It goes first in an agent's middleware, so it sees
-    the answer last, as the agent will read it: also one another middleware wrote (the caller's application's tools)."""
+def tool_guard_middleware(guards: Any) -> AgentMiddleware:
+    """What a tool or app connector gives an agent passes `guards.tool_result` first (the server's organisation guards
+    for tool results, AIQ-02b): it answers (content, None) with what it found hidden, or (content, guard name) to
+    withhold the answer, and the agent is told the answer was withheld instead. The canvas's own tools are checked
+    inside the call already (`guarded_tool`), before anything records the answer. This goes first in an agent's
+    middleware, so it sees the answer last, as the agent will read it: also one another middleware wrote (the caller's
+    application's tools)."""
     from langchain_core.messages import ToolMessage
 
     async def checked(message: Any) -> Any:
         if not isinstance(message, ToolMessage):
             return message
-        content, blocked = await check(message.content)
+        content, artifact, blocked = await through_guards(guards, message.content, message.artifact)
         if blocked:
-            withheld = f"[withheld: this tool's answer broke your organisation's safety rule '{blocked}']"
-            return message.model_copy(update={"content": withheld, "status": "error"})
-        return message.model_copy(update={"content": content}) if content is not message.content else message
+            return message.model_copy(update={"content": withheld(blocked), "artifact": None, "status": "error"})
+        if content is message.content and artifact is message.artifact:
+            return message
+        return message.model_copy(update={"content": content, "artifact": artifact})
 
     class ToolResults(AgentMiddleware):
         async def awrap_tool_call(self, request: Any, handler: Any) -> Any:

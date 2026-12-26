@@ -75,7 +75,9 @@ async def test_an_mcp_step(guarded):
     step = ("ask", "agent.mcp", {"tool": "research", "output": "answer", "arguments": {"question": "why"}})
     wired = ("srv", "mcp.server", {"url": "https://mcp.example.com/mcp"})
     out = await _step(step, [ch("answer", io="out")], {}, resources=[wired], overrides={"srv": server})
-    assert out["answer"] == (HIDDEN if action == "redact" else WITHHELD) and _once(rg, action)
+    # checked inside the tool's call, before the run's events and traces have it: so the note says "tool"
+    withheld = WITHHELD.replace("this step's", "this tool's")
+    assert out["answer"] == (HIDDEN if action == "redact" else withheld) and _once(rg, action)
 
 
 @pytest.mark.parametrize("answers", ["text", "fields"])

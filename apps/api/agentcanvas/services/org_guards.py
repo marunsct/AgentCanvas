@@ -35,6 +35,7 @@ the text), with the safety blocks' own (`ac.guard` events), for the Safety page.
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Iterable, Sequence
@@ -155,6 +156,7 @@ class RunGuards:
         self.org_id, self.project_id, self.workflow_id = org_id, project_id, workflow_id
         self.deployment_id, self.run_id = deployment_id, run_id
         self.decisions: list[dict[str, Any]] = []  # guard_event rows not yet saved
+        self.passed: set[bytes] = set()  # tool results as they went on (`ProjectGuards.passed`)
         self._set: dict[str, bytes] = {}  # a stage's guards as `_key` names them
 
     def has(self, stage: str) -> bool:
@@ -726,6 +728,13 @@ class ProjectGuards:
     async def tool_result(content: Any) -> tuple[Any, str | None]:
         return await tool_result(content)
 
+    @staticmethod
+    def passed(content: Any) -> None:
+        """Note what the guards let through (or the note in its place): it goes on unchecked when it comes by again."""
+        rg = current()
+        if rg is not None and rg.has("tool_result"):
+            rg.passed.add(_digest(content))
+
     async def connection(self, name: str) -> guards.GuardConnection | None:
         if self._org is None:
             async with self.service.db.sessionmaker() as s:
@@ -750,10 +759,16 @@ def emit(rg: RunGuards, start: int) -> None:
 
 
 # ------------------------------------------------------------------------------------------- the stages ---
+def _digest(content: Any) -> bytes:
+    return sha256(json.dumps(content, sort_keys=True, default=str).encode("utf-8", "replace")).digest()
+
+
 async def tool_result(content: Any) -> tuple[Any, str | None]:
     """A tool's answer through the run's tool-result guards: (content, the guard that blocked it or None)."""
     rg = current()
     if rg is None or not rg.has("tool_result") or content is None:
+        return content, None
+    if rg.passed and _digest(content) in rg.passed:
         return content, None
     start = len(rg.decisions)
     out, got = await screen_text(rg, "tool_result", content)
