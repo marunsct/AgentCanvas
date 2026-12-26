@@ -40,7 +40,7 @@ export function FineTune({ wfId }: { wfId: string }) {
   const body = fineTuneBody(d, firstDataset(datasets.data)?.id);
   const preview = useMutation({ mutationFn: () => apiFetch<FinetunePreview>(`${url}?preview=true`, { method: "POST", json: body }) });
   const download = useMutation({ mutationFn: () => apiDownload(url, "finetune.jsonl", body) });
-  const set = (patch: Partial<FineTuneDraft>) => { preview.reset(); setD((x) => ({ ...x, ...patch })); };
+  const set = (patch: Partial<FineTuneDraft>) => { preview.reset(); download.reset(); setD((x) => ({ ...x, ...patch })); };
   return (
     <section className="pad" data-testid="finetune">
       <p className="muted small">
@@ -78,7 +78,7 @@ export function FineTune({ wfId }: { wfId: string }) {
         <input aria-label="system message" placeholder="system message (empty: the workflow's own prompt; - for none)" value={d.system}
           onChange={(e) => set({ system: e.target.value })} style={{ maxWidth: 520 }} />
         <div className="row gap">
-          <button type="button" disabled={preview.isPending} onClick={() => preview.mutate()}>Preview</button>
+          <button type="button" disabled={preview.isPending} onClick={() => { download.reset(); preview.mutate(); }}>Preview</button>
           <button type="button" className="primary" disabled={download.isPending} onClick={() => download.mutate()}>Download JSONL</button>
         </div>
         {(preview.error || download.error) && <p role="alert" className="error-text">{errorText(preview.error ?? download.error)}</p>}
