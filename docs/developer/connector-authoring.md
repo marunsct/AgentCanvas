@@ -62,7 +62,10 @@ Organisations can do the same without a release (`POST /v1/org/connectors/from-o
   recommends may call: a key the app refuses there (401) is marked as expired. `"may_refuse": true` on a request says
   that a 401 there does not mean so.
 - **`error_ok_path`** (Slack's `ok: false`) and **`error_path`** (GraphQL's `errors` in a 200 answer) say when an
-  answer is a failure though its status is not.
+  answer is a failure though its status is not. For such an app give also `error_code_path` (where the error's code
+  is), `error_signin` (the codes that refuse the token, as a 401 does elsewhere: the token is renewed, or the
+  connection asks to be made again and its triggers stop) and `error_unsure` (the codes after which the work may have
+  been done all the same: a write refused with any other code is tried again when the run goes on).
 
 ### Actions
 

@@ -19,6 +19,7 @@
   "allowed_hosts": ["api.linear.app"],
   "error_path": "errors",
   "error_code_path": "errors.0.extensions.type",
+  "error_signin": ["authentication error"],
   "error_unsure": ["internal error", "unknown", "other", "network error", "lock timeout"],
   "test": "who_am_i",
   "actions": [

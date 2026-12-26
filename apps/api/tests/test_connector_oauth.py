@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 
+import httpx
 import pytest
 from connector_kit import ALICE, BOB, ORG, as_service, cclient, connect, enable, provider_for, settings  # noqa: F401
 from fake_provider import CLIENT_ID, CLIENT_SECRET
@@ -353,3 +354,49 @@ async def test_try_shows_the_address_an_app_gave_with_the_connection(app, cclien
     assert r.status_code == 200, r.text
     assert r.json()["request"]["url"].startswith(url) and r.json()["result"] is None and fake.script == []
     assert r.json()["request"]["headers"]["Authorization"] == "Bearer <your token>"
+
+
+async def test_a_token_refused_inside_a_200_is_renewed_and_else_asks_to_reconnect(app, cclient, monkeypatch):  # noqa: F811
+    """Slack answers 200 with "token_revoked": nobody noticed, the page went on saying "connected"."""
+    fake = provider_for(monkeypatch, "slack")
+    await enable(cclient, "slack")
+    await connect(cclient, fake, "slack", service=True)
+    refused = {"request": WHO_AM_I[0]["request"], "response": {"json": {"ok": False, "error": "token_expired"}}}
+    fake.script = [refused, *WHO_AM_I]
+    with as_service():
+        assert (await connectors.execute("slack", "who_am_i", {}, "service"))["team"] == "Acme"
+    assert fake.script == [] and (await connection(app, "slack")).status == "active"
+    fake.script = [refused]
+    fake.refresh_error = "invalid_refresh_token"
+    with as_service(), pytest.raises(oauth.ConnectionRequired, match="connect it again"):
+        await connectors.execute("slack", "who_am_i", {}, "service")
+    assert (await connection(app, "slack")).status == "reconnect"
+
+
+async def test_an_ordinary_refusal_leaves_the_connection_alone(app, cclient, monkeypatch):  # noqa: F811
+    fake = provider_for(monkeypatch, "slack")
+    await enable(cclient, "slack")
+    await connect(cclient, fake, "slack", service=True)
+    fake.script = [{"request": WHO_AM_I[0]["request"], "response": {"json": {"ok": False, "error": "missing_scope"}}}]
+    with as_service(), pytest.raises(connectors.ConnectorError, match="missing_scope"):
+        await connectors.execute("slack", "who_am_i", {}, "service")
+    assert (await connection(app, "slack")).status == "active"
+
+
+@pytest.mark.parametrize(("status", "answer"), [
+    (200, {"ok": False, "error": "invalid_refresh_token"}),  # Slack
+    (200, {"error": "bad_refresh_token", "error_description": "The refresh token passed is incorrect or expired."}),
+    (400, {"status": "BAD_REFRESH_TOKEN", "message": "missing or invalid refresh token"}),  # HubSpot
+])  # fmt: skip
+async def test_a_renewal_refused_in_the_provider_s_own_words_asks_to_reconnect(
+    app, cclient, monkeypatch, status, answer  # noqa: F811
+):  # fmt: skip
+    fake = provider_for(monkeypatch, "github")
+    await enable(cclient, "github")
+    await connect(cclient, fake, "github", service=True)
+    fake.expire()
+    monkeypatch.setattr(fake, "token", lambda request: httpx.Response(status, json=answer))
+    fake.script = [{"request": {"method": "GET", "url": "https://api.github.com/user"}, "response": {"json": {}}}]
+    with as_service(), pytest.raises(oauth.ConnectionRequired, match="connect it again"):
+        await connectors.execute("github", "who_am_i", {}, "service")
+    assert (await connection(app, "github")).status == "reconnect"

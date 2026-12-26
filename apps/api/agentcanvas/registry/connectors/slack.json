@@ -21,6 +21,7 @@
   "error_ok_path": "ok",
   "error_message_path": "error",
   "error_code_path": "error",
+  "error_signin": ["token_expired", "token_revoked", "invalid_auth", "account_inactive", "not_authed"],
   "error_unsure": ["fatal_error", "internal_error", "service_unavailable"],
   "test": "who_am_i",
   "actions": [

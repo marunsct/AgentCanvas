@@ -1467,6 +1467,14 @@
       "description": "where such an answer says which error it is, as a code (Slack's error)",
       "title": "Error Code Path"
     },
+    "error_signin": {
+      "description": "codes that refuse the token itself (Slack's token_revoked), as a 401 does elsewhere: it is renewed, or the connection asks to be made again",
+      "items": {
+        "type": "string"
+      },
+      "title": "Error Signin",
+      "type": "array"
+    },
     "error_unsure": {
       "description": "codes of failures that may come after the work was done, in part or whole (Slack's fatal_error); a write refused with any other code did nothing, so it may be tried again",
       "items": {

@@ -551,8 +551,9 @@ async def _post_form(
     if not isinstance(body, dict):
         raise UpstreamError(f"{urlsplit(url).netloc} answered {r.status_code} with no token")
     if r.status_code >= 400 or "error" in body:
-        err = str(body.get("error", r.status_code))[:80]
-        raise TokenRefused(err, f"{urlsplit(url).netloc} refused: {err} {str(body.get('error_description', ''))[:200]}")
+        err = str(body.get("error") or body.get("status") or r.status_code)[:80]  # HubSpot's older answers: `status`
+        why = str(body.get("error_description") or body.get("message") or "")[:200]
+        raise TokenRefused(err, f"{urlsplit(url).netloc} refused: {err} {why}")
     return body
 
 
@@ -600,6 +601,12 @@ def _store(
 
 
 # --- tokens at run time -------------------------------------------------------------------------------------------
+
+
+# a renewal refused for good: RFC 6749's codes, and what Slack, GitHub and HubSpot say instead
+GONE = {"invalid_grant", "invalid_token", "unauthorized_client", "invalid_client",
+        "invalid_refresh_token", "token_expired", "token_revoked", "invalid_client_id", "bad_client_secret",
+        "bad_refresh_token", "incorrect_client_credentials"}  # fmt: skip
 
 
 class ConnectionTokens:
@@ -667,7 +674,7 @@ class ConnectionTokens:
                     basic=meta.get("token_auth") == "basic", token_types=meta.get("token_types"),
                 )  # fmt: skip
             except TokenRefused as exc:
-                if exc.error in ("invalid_grant", "invalid_token", "unauthorized_client", "invalid_client"):
+                if exc.error.lower() in GONE:
                     row.status = "reconnect"
                     await s.commit()
                     raise ConnectionRequired(

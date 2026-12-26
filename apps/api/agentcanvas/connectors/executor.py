@@ -447,7 +447,8 @@ class Calls:
                     await r.aclose()
             except (httpx.HTTPError, OSError) as exc:
                 raise self._no_answer(host or "", exc, write=not retry_503) from None
-            if r.status_code == 401 and signed and cred.renew is not None and not renewed and not spec.may_refuse:
+            signed_out = r.status_code == 401 or self._signed_out(r.status_code, bytes(content))
+            if signed_out and signed and cred.renew is not None and not renewed and not spec.may_refuse:
                 secret, renewed = await cred.renew(secret), True
                 cred.secret = secret
                 continue
@@ -470,6 +471,16 @@ class Calls:
             except ValueError:
                 body = None
             return Answer(r.status_code, r.headers, bytes(content), body)
+
+    def _signed_out(self, status: int, content: bytes) -> bool:
+        """Whether an answer without a 401 refuses the token all the same (Slack: 200 with `token_revoked`)."""
+        if not self.manifest.error_signin or not self.manifest.error_code_path or status not in (200, 400):
+            return False
+        try:
+            body = httpx.Response(200, content=content).json()
+        except ValueError:
+            return False
+        return pick(body, self.manifest.error_code_path) in self.manifest.error_signin
 
     def _refused(self, ans: Answer) -> bool | None:
         """`ConnectorError.sent` of an error in an answer that says 200: refused, so nothing was done, unless its code

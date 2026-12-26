@@ -533,6 +533,11 @@ class Manifest(_Strict):
     error_code_path: str | None = Field(
         None, pattern=PATH, description="where such an answer says which error it is, as a code (Slack's error)"
     )
+    error_signin: list[str] = Field(
+        default_factory=list,
+        description="codes that refuse the token itself (Slack's token_revoked), as a 401 does elsewhere: it is "
+        "renewed, or the connection asks to be made again",
+    )
     error_unsure: list[str] = Field(
         default_factory=list,
         description="codes of failures that may come after the work was done, in part or whole (Slack's fatal_error); "
