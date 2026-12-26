@@ -857,7 +857,7 @@ ul.cards, .wizard-questions { list-style: none; padding: 0; margin: 0; }
 .help-drawer dt { font-weight: 600; margin-top: 6px; }
 .help-drawer dd { margin: 0 0 0 12px; color: var(--muted); }
 .help-drawer ol, .help-drawer ul { padding-left: 20px; margin: 4px 0; }
-.help-drawer .help-close { margin-left: auto; }
+.help-drawer .help-close { margin-left: auto; width: auto; flex: none; }
 @media (max-width: 700px) {
   /* phones: the guide and the guided build dock at the bottom, inside the screen (the guide sat off screen, so its
      close button could not be reached and it opened again on every visit) */
@@ -1483,6 +1483,7 @@ ul.plain.files { max-height: none; }
 .publish-done p { margin: 0 0 4px; }
 .next-steps { margin: 0; padding-left: 18px; }
 .next-steps li { margin: 2px 0; }
+.next-steps button.link { display: inline; width: auto; color: var(--accent); } /* a link in a sentence, not a line of its own */
 /* HELP-10: the schedule's and a new test case's input form */
 .schedule-input, .new-test-case { display: grid; gap: 6px; margin: 6px 0; }
 .new-test-case > summary { cursor: pointer; }

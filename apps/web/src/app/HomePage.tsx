@@ -10,7 +10,8 @@ import { projectRole, useCan, useMe } from "../api/session";
 import type { TemplateInfo } from "../api/types";
 import { rich, t as tr, useT } from "../i18n";
 import { FileImport, FORMAT_LABELS, type ImportOut } from "../release/Import";
-import { resumeTarget, startTour, TOUR_NAME } from "../tutor/Tutor";
+import { guidedWorkflow } from "../tutor/start";
+import { startTour } from "../tutor/Tutor";
 import { QueryStatus } from "../ui/QueryStatus";
 import { PageHeader } from "../ui/PageHeader";
 import { kitNote } from "./gallery";
@@ -77,15 +78,11 @@ export function HomePage() {
   });
 
   const tour = useMutation({
-    // the guided build under way, or the workflow an earlier one made: never another "My first workflow" per click
-    mutationFn: async () => {
-      const id = resumeTarget(workflows.data?.items ?? []);
-      return id ? { id } : apiFetch<{ id: string }>(`/projects/${PROJECT_ID}/workflows`, { method: "POST", json: { name: TOUR_NAME } });
-    },
-    onSuccess: (wf) => {
-      startTour(wf.id); // the editor gives the empty workflow the guided build's ready-to-run starter
+    mutationFn: () => guidedWorkflow(workflows.data?.items ?? []),
+    onSuccess: (id) => {
+      startTour(id); // the editor gives the empty workflow the guided build's ready-to-run starter
       void qc.invalidateQueries({ queryKey: ["workflows"] });
-      navigate(`/workflows/${wf.id}`);
+      navigate(`/workflows/${id}`);
     },
   });
   // the guided build runs a model in its first step: without one, ask to set it up first

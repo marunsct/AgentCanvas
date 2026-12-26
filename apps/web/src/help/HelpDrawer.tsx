@@ -1,9 +1,14 @@
 /** The beginner guide: what an agentic workflow is, the words on the canvas, and a first build — no AI knowledge assumed. */
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
+import { useNavigate } from "react-router";
+import { apiFetch } from "../api/client";
+import { PROJECT_ID } from "../api/queries";
 import { useCopilot } from "../copilot/copilot";
 import { useEditor } from "../editor/store";
 import { useUi } from "../editor/ui";
 import { NextSteps } from "../guide/NextSteps";
+import { guidedWorkflow } from "../tutor/start";
 import { startTour, tourFor } from "../tutor/Tutor";
 
 const SEEN = "agentcanvas.helpSeen";
@@ -25,24 +30,47 @@ export function useFirstVisitHelp() {
   }, [empty, wfId]);
 }
 
+function dismiss() {
+  try { localStorage.setItem(SEEN, "1"); } catch { /* ignore */ }
+  useUi.getState().setHelp(false);
+}
+
 export function HelpDrawer() {
   const open = useUi((s) => s.help);
   const wf = useEditor((s) => s.wf);
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  useEffect(() => { // Escape closes it, unless a dialog or menu over it is what Escape is for
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector("[role=dialog], [role=menu]")) dismiss();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+  // the guided build says "this workflow is ready: Start → Ask AI → Finish": in a workflow that is something else it
+  // was wrong from the first step on, so it opens its own
+  const elsewhere = useMutation({
+    mutationFn: async () => guidedWorkflow((await apiFetch<{ items: { id: string; name: string }[] }>(`/projects/${PROJECT_ID}/workflows`)).items),
+    onSuccess: (id) => {
+      startTour(id);
+      dismiss();
+      void qc.invalidateQueries({ queryKey: ["workflows"] });
+      navigate(`/workflows/${id}`);
+    },
+  });
   if (!open) return null;
-  const close = () => {
-    try { localStorage.setItem(SEEN, "1"); } catch { /* ignore */ }
-    useUi.getState().setHelp(false);
-  };
   const tour = () => {
     if (!wf) return;
+    if (tourFor() !== wf.id && (wf.nodes.length || wf.resources.length)) { elsewhere.mutate(); return; }
     startTour(wf.id);
-    close();
+    dismiss();
   };
   return (
     <aside className="help-drawer" aria-label="beginner guide" data-testid="help-drawer">
       <div className="row gap">
         <h3>Welcome! Here is how this works</h3>
-        <button type="button" className="link help-close" onClick={close} aria-label="close the guide">✕</button>
+        <button type="button" className="link help-close" onClick={dismiss} aria-label="close the guide">✕</button>
       </div>
 
       <h4>What you are building</h4>
@@ -89,7 +117,7 @@ export function HelpDrawer() {
       </ol>
 
       <h4>Make it do real work</h4>
-      <NextSteps compact onPublish={(tab) => { close(); useUi.getState().setPublish(tab); }} />
+      <NextSteps compact onPublish={(tab) => { dismiss(); useUi.getState().setPublish(tab); }} />
 
       <h4>Getting unstuck</h4>
       <ul>
@@ -102,9 +130,10 @@ export function HelpDrawer() {
       </ul>
 
       <div className="row gap">
-        <button type="button" className="primary" onClick={tour} data-testid="help-tour">Guide me step by step</button>
-        <button type="button" onClick={close}>Got it</button>
+        <button type="button" className="primary" onClick={tour} disabled={elsewhere.isPending} data-testid="help-tour">Guide me step by step</button>
+        <button type="button" onClick={dismiss}>Got it</button>
       </div>
+      {elsewhere.error && <p className="error-text small" role="alert">{(elsewhere.error as Error).message}</p>}
       <p className="muted small">You can reopen this guide any time with <b>❓ Help</b> at the top.</p>
     </aside>
   );
