@@ -12,7 +12,7 @@ from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
 from langchain_core.runnables import RunnableConfig
 from langgraph._internal._constants import CONFIG_KEY_STRICT_RESUME  # no public name yet (1.2.20)
@@ -456,6 +456,11 @@ class LangChainAdapter:
         async for snap in graph.aget_state_history(self._config(wf, thread_id), before=older, limit=limit):
             meta = snap.metadata or {}
             writes = {names.get(t.name) or t.name: jsonable(t.result) for t in snap.tasks if t.result is not None}
+            unfinished: dict[str, Literal["failed", "waiting"]] = {
+                names.get(t.name) or t.name: "failed" if t.error else "waiting"
+                for t in snap.tasks
+                if t.result is None and (t.error or t.interrupts)
+            }
             out.append(
                 CheckpointInfo(
                     checkpoint_id=snap.config["configurable"]["checkpoint_id"],
@@ -466,6 +471,7 @@ class LangChainAdapter:
                     writes=writes or None,
                     created_at=snap.created_at,
                     values=jsonable(snap.values or {}) if include_values else None,
+                    unfinished=unfinished or None,
                 )
             )
         return out

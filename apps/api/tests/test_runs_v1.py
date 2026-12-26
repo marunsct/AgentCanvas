@@ -516,6 +516,21 @@ async def test_explain_mode_narrates_steps_and_router_decisions(triage_api):
     assert "values" not in (await api.get("/v1/threads/th_high_x/history")).json()[0]
 
 
+async def test_explain_mode_tells_a_failed_step_from_a_waiting_one(triage_api):
+    """A failed step read "is waiting (paused)", also in the summary page sent to people outside."""
+    api = triage_api
+    wf = await make(api, linear(script("n_bad", "examples.scripts:picky"), channels=("who", "out")))
+    await api.post(f"/v1/workflows/{wf}/runs/stream", json={"input": {"who": "fail"}, "thread_id": "th_failed"})
+    (step,) = (await api.get("/v1/threads/th_failed/explain")).json()
+    assert step["text"] == "Step 1: bad ran. bad failed." and step["ran"][0]["state"] == "failed"
+
+    # stopped before a router, which has chosen nothing yet
+    body = {"input": {"ticket": "Q"}, "thread_id": "th_low_bp", "mode": "debug", "breakpoints": {"before": ["n_rt"]}}
+    await api.post(f"/v1/workflows/{api.wf_id}/runs/stream", json=body)
+    last = (await api.get("/v1/threads/th_low_bp/explain")).json()[-1]
+    assert last["text"].startswith("Step 2: the run stopped at ") and "chose" not in last["text"]
+
+
 async def test_research_template_map_reduce_and_deep_agent_memory(app, api_client):
     """Sprint 5 demo: parallel research per topic, then a Deep Agent saves findings in the user's /memories/."""
     from agentcanvas.testing import DemoResources
