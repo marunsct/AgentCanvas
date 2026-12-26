@@ -56,6 +56,9 @@ class BatchOut(BaseModel):
     status: str = Field(description="running, done (every row started and none runs) or cancelled")
     total: int
     counts: dict[str, int] = Field(description="rows by state: queued, running, waiting, success, error, cancelled")
+    never_started: int = Field(
+        0, description="of the rows in error, those whose run never started: they did nothing, so a retry is safe"
+    )
     concurrency: int = Field(description="the most rows that run at once")
     note: str | None = Field(default=None, description="why its rows wait, or why it stopped")
     waiting_until: datetime | None = Field(default=None, description="its rows wait for a limit or a hold until then")
@@ -84,9 +87,10 @@ class BatchRowPage(BaseModel):
 
 
 async def _out(session: AsyncSession, b: BatchRun, title: str) -> BatchOut:
+    counts, never_started = await batch_runs.counts(session, b.id)
     return BatchOut(
         id=b.id, app_id=b.deployment_id, title=title, name=b.name, status=b.status, total=b.total,
-        counts=await batch_runs.counts(session, b.id), concurrency=b.concurrency, note=b.note,
+        counts=counts, never_started=never_started, concurrency=b.concurrency, note=b.note,
         waiting_until=b.not_before if b.status == "running" else None, started_by=b.created_by,
         created_at=b.created_at, ended_at=b.ended_at,
     )  # fmt: skip
@@ -258,6 +262,34 @@ async def cancel_batch(
     stay in the Inbox."""
     f, b = await _own(request, session, user, app_id, app_batch_id)
     await _stop(request, session, b)
+    return await _out(session, b, _title(f))
+
+
+class RetryIn(BaseModel):
+    repeat_started: bool = Field(
+        False,
+        description="also the rows whose run started and failed: what their steps did before the error "
+        "(a message sent, a record written) is done again",
+    )
+
+
+@router.post("/apps/{app_id}/batches/{app_batch_id}/retry", response_model=BatchOut)
+async def retry_batch(
+    app_id: str,
+    app_batch_id: str,
+    request: Request,
+    body: RetryIn | None = None,
+    session: AsyncSession = Depends(get_session),
+    user: CurrentUser = Depends(current_user),
+) -> BatchOut:
+    """Run the failed rows of one of your ended bulk runs again, in the same bulk run and with the app as it is now;
+    the other rows keep their results. Rows whose run never started are always repeated. Rows whose run failed on the
+    way are only repeated with `repeat_started`, since nobody can tell what they did before the error; when there are
+    no others the answer is 409 and says so. 409 too while the bulk run is running, or when no row failed."""
+    f, b = await _own(request, session, user, app_id, app_batch_id)
+    fresh, started = await BatchService(session).retry(b, body.repeat_started if body else False)
+    request.app.state.batches.wake()
+    note(request, app=f.dep.id, batch=b.id, rows=fresh + started, started_before=started)
     return await _out(session, b, _title(f))
 
 

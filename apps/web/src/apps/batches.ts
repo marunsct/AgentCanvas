@@ -34,6 +34,12 @@ export function cancelBatch(id: string, batchId: string): Promise<BatchOut> {
   return apiFetch<BatchOut>(`${path(id)}/batches/${encodeURIComponent(batchId)}/cancel`, { method: "POST" });
 }
 
+/** Run the failed rows again, in the same bulk run. `repeatStarted`: also those whose run failed on the way, which may do
+ * again what they did before the error. */
+export function retryBatch(id: string, batchId: string, repeatStarted: boolean): Promise<BatchOut> {
+  return apiFetch<BatchOut>(`${path(id)}/batches/${encodeURIComponent(batchId)}/retry`, { method: "POST", json: { repeat_started: repeatStarted } });
+}
+
 export type FileKind = "csv" | "xlsx";
 
 /** The kind of file someone who uploaded `name` most likely wants back. */

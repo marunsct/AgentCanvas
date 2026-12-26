@@ -331,6 +331,7 @@ def test_the_apps_prefix_holds_only_running_apps(app):
         ("GET", "/v1/apps/{app_id}/batches/{app_batch_id}"),
         ("GET", "/v1/apps/{app_id}/batches/{app_batch_id}/rows"),
         ("POST", "/v1/apps/{app_id}/batches/{app_batch_id}/cancel"),
+        ("POST", "/v1/apps/{app_id}/batches/{app_batch_id}/retry"),
         ("GET", "/v1/apps/{app_id}/batches/{app_batch_id}/results"),
         # links to the summary of one of the caller's own runs, for the organisation only (HELP-7)
         ("POST", "/v1/apps/{app_id}/runs/{app_run_id}/summary-links"),

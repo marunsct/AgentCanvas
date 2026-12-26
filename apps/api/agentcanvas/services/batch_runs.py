@@ -23,6 +23,12 @@ row has started and none is still running; rows waiting for an approval wait in 
 
 Stopping a batch starts no more rows and stops the rows still running; rows waiting for an approval stay in the
 Inbox, where their approvers can reject them.
+
+**Failed rows again** (`BatchService.retry`), in the same batch once it has ended, so its results file has every row
+once: the row goes back in the queue and gets a new conversation, with the deployment's version of now. A row whose
+run never started did nothing, so it is safe to repeat. One whose run failed may have sent or written something in the
+steps before the error, which nobody can tell from here: it is only repeated when the person says so
+(`repeat_started`).
 """
 
 from __future__ import annotations
@@ -47,7 +53,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas import i18n, observability
 from agentcanvas.db.models import BatchItem, BatchRun, Deployment, DeploymentApp, Membership, Run, WorkflowRow
-from agentcanvas.errors import DomainError, InvalidInput, NotFound, TooManyRequests, Unavailable
+from agentcanvas.errors import Conflict, DomainError, InvalidInput, NotFound, TooManyRequests, Unavailable
 from agentcanvas.ids import new_id
 from agentcanvas.ir.contract import contract
 from agentcanvas.ir.files import file_refs
@@ -295,12 +301,14 @@ async def rows(
     return out
 
 
-async def counts(s: AsyncSession, batch_id: str) -> dict[str, int]:
-    """How many rows are in each state."""
+async def counts(s: AsyncSession, batch_id: str) -> tuple[dict[str, int], int]:
+    """How many rows are in each state; and of those that failed, how many never started."""
     found = {k: 0 for k in WORDS}
+    never = 0
     for r in await rows(s, batch_id):
         found[r.state] += 1
-    return found
+        never += r.state == "error" and r.run_id is None
+    return found, never
 
 
 async def in_flight(s: AsyncSession, batch_id: str) -> int:
@@ -383,11 +391,7 @@ class BatchService:
         mapping: dict[str, str], concurrency: int,
     ) -> BatchRun:  # fmt: skip
         """A new batch of `values` (one run input a row), running from now on. Commits."""
-        q = select(func.count(BatchRun.id)).where(
-            BatchRun.deployment_id == dep.id, BatchRun.created_by == user_id, BatchRun.status == "running"
-        )
-        if (await self.s.scalar(q) or 0) >= MAX_OPEN:
-            raise TooManyRequests(i18n.said("bulk.tooMany", n=MAX_OPEN), retry_after=60)
+        await self._room(dep.id, user_id)
         batch = BatchRun(
             id=new_id("bat"), deployment_id=dep.id, org_id=org_id, created_by=user_id, name=name[:200],
             total=len(values), concurrency=concurrency, mapping=mapping,
@@ -400,6 +404,44 @@ class BatchService:
         await self.s.commit()
         await self.s.refresh(batch)
         return batch
+
+    async def _room(self, dep_id: str, user_id: str) -> None:
+        q = select(func.count(BatchRun.id)).where(
+            BatchRun.deployment_id == dep_id, BatchRun.created_by == user_id, BatchRun.status == "running"
+        )
+        if (await self.s.scalar(q) or 0) >= MAX_OPEN:
+            raise TooManyRequests(i18n.said("bulk.tooMany", n=MAX_OPEN), retry_after=60)
+
+    async def retry(self, batch: BatchRun, repeat_started: bool) -> tuple[int, int]:
+        """Queue the failed rows of an ended batch again: those that never started and, with `repeat_started`, those
+        whose run failed. Returns how many of each. Commits."""
+        if batch.status == "running":
+            raise Conflict(i18n.said("bulk.retryRunning"))
+        failed = [r for r in await rows(self.s, batch.id) if r.state == "error"]
+        fresh = [r.position for r in failed if r.run_id is None]
+        started = [r.position for r in failed if r.run_id is not None]
+        if not failed:
+            raise Conflict(i18n.said("bulk.retryNone"))
+        if not fresh and not repeat_started:
+            raise Conflict(i18n.said("bulk.retryStarted", n=len(started)))
+        await self._room(batch.deployment_id, batch.created_by)
+        again = await self.s.execute(  # two clicks: one of them wins
+            update(BatchRun)
+            .where(BatchRun.id == batch.id, BatchRun.status != "running")
+            .values(status="running", note=None, ended_at=None, not_before=None, lease_until=None)
+        )
+        if again.rowcount != 1:  # type: ignore[attr-defined]
+            raise Conflict(i18n.said("bulk.retryRunning"))
+        chosen = fresh + (started if repeat_started else [])
+        for at in range(0, len(chosen), 500):
+            await self.s.execute(
+                update(BatchItem)
+                .where(BatchItem.batch_id == batch.id, BatchItem.position.in_(chosen[at : at + 500]))
+                .values(status="queued", thread_id=None, error=None, started_at=None)
+            )
+        await self.s.commit()
+        await self.s.refresh(batch)
+        return len(fresh), len(started) if repeat_started else 0
 
     async def own(self, dep_id: str, user_id: str, batch_id: str) -> BatchRun:
         """One of the person's batches of this app; another's, or another app's, is the same 404 as a missing one."""

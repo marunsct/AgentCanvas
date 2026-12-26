@@ -4590,6 +4590,18 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /**
+   * Retry Batch (`POST /v1/apps/{app_id}/batches/{app_batch_id}/retry`).
+   *
+   * Run the failed rows of one of your ended bulk runs again, in the same bulk run and with the app as it is now;
+   * the other rows keep their results. Rows whose run never started are always repeated. Rows whose run failed on the
+   * way are only repeated with `repeat_started`, since nobody can tell what they did before the error; when there are
+   * no others the answer is 409 and says so. 409 too while the bulk run is running, or when no row failed.
+   */
+  retryBatch(appId: string, appBatchId: string, body?: S.RetryIn | null, options: CallOptions = {}): Promise<S.BatchOut> {
+    return this.request("POST", "/v1/apps/{app_id}/batches/{app_batch_id}/retry", { ...options, path: { app_id: appId, app_batch_id: appBatchId }, body, bodyKind: "json" });
+  }
+
+  /**
    * Review Examples (`POST /v1/datasets/{ds_id}/examples/review`).
    *
    * Approve generated examples (experiments and release gates use them from then on) and remove rejected ones,

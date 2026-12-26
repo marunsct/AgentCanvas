@@ -2609,6 +2609,12 @@
             "title": "Name",
             "type": "string"
           },
+          "never_started": {
+            "default": 0,
+            "description": "of the rows in error, those whose run never started: they did nothing, so a retry is safe",
+            "title": "Never Started",
+            "type": "integer"
+          },
           "note": {
             "anyOf": [
               {
@@ -28088,6 +28094,18 @@
         "title": "RetiringUseOut",
         "type": "object"
       },
+      "RetryIn": {
+        "properties": {
+          "repeat_started": {
+            "default": false,
+            "description": "also the rows whose run started and failed: what their steps did before the error (a message sent, a record written) is done again",
+            "title": "Repeat Started",
+            "type": "boolean"
+          }
+        },
+        "title": "RetryIn",
+        "type": "object"
+      },
       "RetryPolicySpec": {
         "additionalProperties": false,
         "properties": {
@@ -43516,6 +43534,108 @@
           }
         ],
         "summary": "Get Batch Results",
+        "tags": [
+          "apps"
+        ]
+      }
+    },
+    "/v1/apps/{app_id}/batches/{app_batch_id}/retry": {
+      "post": {
+        "description": "Run the failed rows of one of your ended bulk runs again, in the same bulk run and with the app as it is now;\nthe other rows keep their results. Rows whose run never started are always repeated. Rows whose run failed on the\nway are only repeated with `repeat_started`, since nobody can tell what they did before the error; when there are\nno others the answer is 409 and says so. 409 too while the bulk run is running, or when no row failed.",
+        "operationId": "retry_batch_v1_apps__app_id__batches__app_batch_id__retry_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "app_id",
+            "required": true,
+            "schema": {
+              "title": "App Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "app_batch_id",
+            "required": true,
+            "schema": {
+              "title": "App Batch Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/RetryIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Retry Batch",
         "tags": [
           "apps"
         ]

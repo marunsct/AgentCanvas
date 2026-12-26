@@ -556,6 +556,8 @@ class BatchOut(TypedDict):
     id: str
     #: the uploaded file's name
     name: str
+    #: of the rows in error, those whose run never started: they did nothing, so a retry is safe
+    never_started: NotRequired[int]
     #: why its rows wait, or why it stopped
     note: NotRequired[str | None]
     #: the member whose runs these are
@@ -5771,6 +5773,11 @@ class RetiringUseOut(TypedDict):
     workflow_name: str
 
 
+class RetryIn(TypedDict):
+    #: also the rows whose run started and failed: what their steps did before the error (a message sent, a record written) is done again
+    repeat_started: NotRequired[bool]
+
+
 class RetryPolicySpec(TypedDict):
     backoff_factor: NotRequired[float]
     initial_interval: NotRequired[float]
@@ -8746,6 +8753,7 @@ __all__ = [
     "RetiringProjectOut",
     "RetiringReportOut",
     "RetiringUseOut",
+    "RetryIn",
     "RetryPolicySpec",
     "ReviewIn",
     "RoleChange",

@@ -551,6 +551,7 @@ An audio part.
 | `ended_at` | string (date-time) or null |  |  |
 | `id` | string | yes |  |
 | `name` | string | yes | the uploaded file's name |
+| `never_started` | integer |  | of the rows in error, those whose run never started: they did nothing, so a retry is safe Default `0`. |
 | `note` | string or null |  | why its rows wait, or why it stopped |
 | `started_by` | string | yes | the member whose runs these are |
 | `status` | string | yes | running, done (every row started and none runs) or cancelled |
@@ -5616,6 +5617,12 @@ An answer to one interrupt, sent on the run that continues from it.
 | `project_name` | string | yes |  |
 | `workflow_id` | string | yes |  |
 | `workflow_name` | string | yes |  |
+
+## RetryIn { #retryin }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `repeat_started` | boolean |  | also the rows whose run started and failed: what their steps did before the error (a message sent, a record written) is done again Default `false`. |
 
 ## RetryPolicySpec { #retrypolicyspec }
 

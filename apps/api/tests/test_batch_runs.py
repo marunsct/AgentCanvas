@@ -17,6 +17,7 @@ from test_project_access import act
 from agentcanvas import i18n
 from agentcanvas.api.deps import current_user
 from agentcanvas.db.models import BatchItem, BatchRun, Run, Thread
+from agentcanvas.errors import InvalidInput
 from agentcanvas.services import batch_runs
 from agentcanvas.services.batch_runs import BatchJob, read_csv
 
@@ -297,6 +298,70 @@ async def test_stopping_a_batch_starts_no_more_rows_and_stops_running_ones(app, 
     lines = list(csv.reader(io.StringIO((await api_client.get(
         f"/v1/apps/{member_app}/batches/{batch['id']}/results")).text.lstrip("\ufeff"))))  # fmt: skip
     assert [line[1] for line in lines[1:]] == ["running", "stopped", "stopped"]
+
+
+async def test_failed_rows_run_again_in_the_same_batch_and_started_ones_only_when_asked(
+    app, api_client, member_app, as_user, monkeypatch
+):
+    """A bulk run with failed rows could only be repeated whole. A row that never started did nothing, so it is safe to
+    repeat; one that failed on the way may have sent something, so it takes the person's word."""
+    dep, runner = member_app, app.state.runner
+    url = f"/v1/apps/{dep}/batches"
+    real = runner.start
+
+    async def start(*a, **kw):
+        if "Bo" in str(a) + str(kw):
+            raise InvalidInput("the policy refuses Bo")
+        return await real(*a, **kw)
+
+    monkeypatch.setattr(runner, "start", start)
+    batch = (await upload(api_client, dep)).json()["id"]
+    r = await api_client.post(f"{url}/{batch}/retry")
+    assert r.status_code == 409 and "still going" in r.text
+    await settle(app, batch)
+    monkeypatch.setattr(runner, "start", real)
+
+    async def fails(position: int) -> str:
+        async with app.state.db.sessionmaker() as s:
+            thread = await s.scalar(
+                select(BatchItem.thread_id).where(BatchItem.batch_id == batch, BatchItem.position == position)
+            )
+            await s.execute(update(Run).where(Run.thread_id == thread).values(status="error", error="mail server gone"))
+            await s.commit()
+            return await s.scalar(select(Run.id).where(Run.thread_id == thread))
+
+    async def state() -> tuple[dict, list]:
+        one = (await api_client.get(f"{url}/{batch}")).json()
+        items = (await api_client.get(f"{url}/{batch}/rows")).json()["items"]
+        return one, [(i["status"], i["run_id"]) for i in items]
+
+    third = await fails(3)
+    one, before = await state()
+    assert one["counts"]["error"] == 2 and one["never_started"] == 1
+
+    as_user("usr_v", "user")
+    assert (await api_client.post(f"{url}/{batch}/retry")).status_code == 404  # another person's
+    as_user("usr_u", "user")
+
+    r = await api_client.post(f"{url}/{batch}/retry")  # only Bo, whose run never started
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "running" and r.json()["ended_at"] is None and r.json()["counts"]["queued"] == 1
+    assert (await settle(app, batch))["status"] == "done"
+    one, after = await state()
+    assert after[0] == before[0] and after[1][0] == "success" and after[2] == ("error", third)
+    assert one["counts"]["error"] == 1 and one["never_started"] == 0
+
+    r = await api_client.post(f"{url}/{batch}/retry")
+    assert r.status_code == 409 and "would be done again" in r.text
+    assert (await state())[1] == after  # nothing was queued
+    r = await api_client.post(f"{url}/{batch}/retry", json={"repeat_started": True})
+    assert r.status_code == 200, r.text
+    await settle(app, batch)
+    one, last = await state()
+    assert last[:2] == after[:2] and last[2][0] == "success" and last[2][1] != third
+    assert one["counts"]["success"] == 3 and one["total"] == 3
+    r = await api_client.post(f"{url}/{batch}/retry", json={"repeat_started": True})
+    assert r.status_code == 409 and "no row" in r.text
 
 
 async def test_each_person_sees_only_their_own_batches_and_builders_see_the_projects(app, api_client, member_app,

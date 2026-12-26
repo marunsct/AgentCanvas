@@ -1146,6 +1146,10 @@ export type Id28 = string;
  */
 export type Name19 = string;
 /**
+ * of the rows in error, those whose run never started: they did nothing, so a retry is safe
+ */
+export type NeverStarted = number;
+/**
  * why its rows wait, or why it stopped
  */
 export type Note1 = string | null;
@@ -8975,6 +8979,10 @@ export type Models5 = RetiringModelOut[];
  */
 export type Workflows4 = number;
 /**
+ * also the rows whose run started and failed: what their steps did before the error (a message sent, a record written) is done again
+ */
+export type RepeatStarted = boolean;
+/**
  * these become usable
  *
  * @maxItems 10000
@@ -12060,6 +12068,7 @@ export interface ApiSchemas {
   RetiringProjectOut?: RetiringProjectOut;
   RetiringReportOut?: RetiringReportOut;
   RetiringUseOut?: RetiringUseOut;
+  RetryIn?: RetryIn;
   RetryPolicySpec?: RetryPolicySpec;
   ReviewIn?: ReviewIn;
   RoleChange?: RoleChange;
@@ -13686,6 +13695,7 @@ export interface BatchOut {
   ended_at?: EndedAt2;
   id: Id28;
   name: Name19;
+  never_started?: NeverStarted;
   note?: Note1;
   started_by: StartedBy;
   status: Status7;
@@ -19722,6 +19732,13 @@ export interface RetiringUseOut {
 export interface RetiringReportOut {
   models: Models5;
   workflows: Workflows4;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "RetryIn".
+ */
+export interface RetryIn {
+  repeat_started?: RepeatStarted;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
