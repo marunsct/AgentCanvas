@@ -42,7 +42,7 @@ export function useAfterDecision() {
 export function FailedAfterDecision({ after }: { after: ReturnType<typeof useAfterDecision> }) {
   const t = useT();
   return after.failed.map(({ item, run, error }) => (
-    <div key={run} className="callout warn" role="alert" data-testid="inbox-then-failed">
+    <div key={run} className="callout warn boxed" role="alert" data-testid="inbox-then-failed">
       <p>{rich("inbox.thenFailed", { workflow: <b>{item.workflow_name ?? t("inbox.workflow")}</b>, step: <b>{item.node_label ?? t("inbox.aStep")}</b> })}</p>
       {error && <p className="error-text">{error}</p>}
       <ErrorFix message={error} />

@@ -100,6 +100,7 @@ export function InboxPage() {
     <div className="page">
       <PageHeader title={t("inbox.title")} description={t("inbox.intro")} />
       <QueryStatus q={inbox} what={t("inbox.what")} />
+      <FailedAfterDecision after={after} />
       <NoticeOffer />
       {gone && <p className="callout small" data-testid="inbox-gone">{t("inbox.gone")}</p>}
       {linkedWithdrawn && (
@@ -136,7 +137,6 @@ export function InboxPage() {
           <Link to="/inbox">{t("inbox.batch.all")}</Link>
         </p>
       )}
-      <FailedAfterDecision after={after} />
       <TogetherBar together={together} />
       <div className="inbox-list">
         {shown.map((item) => (
