@@ -562,6 +562,14 @@
           "title": "Token Url",
           "type": "string"
         },
+        "old_token_urls": {
+          "description": "addresses `token_url` had before (without settings in them): connections made then renew at `token_url` too",
+          "items": {
+            "type": "string"
+          },
+          "title": "Old Token Urls",
+          "type": "array"
+        },
         "revoke_url": {
           "anyOf": [
             {

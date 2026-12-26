@@ -666,6 +666,9 @@ class ConnectionTokens:
                 raise ConnectionRequired(
                     f"{whose} to {host_of(resource)} expired and cannot be renewed: connect it again"
                 )
+            from agentcanvas.connectors.auth import token_address  # connectors import this module
+
+            endpoint = token_address(row.resource, row.token_endpoint)
             meta = row.meta or {}
             form = {"grant_type": "refresh_token", "refresh_token": fernet.decrypt(row.refresh_token_enc).decode(),
                     "client_id": row.client_id}  # fmt: skip
@@ -674,7 +677,7 @@ class ConnectionTokens:
             secret = fernet.decrypt(row.client_secret_enc).decode() if row.client_secret_enc else None
             try:
                 tokens = await _token_call(
-                    row.token_endpoint, form, secret, _public(self, row.resource),
+                    endpoint, form, secret, _public(self, row.resource),
                     basic=meta.get("token_auth") == "basic", token_types=meta.get("token_types"),
                 )  # fmt: skip
             except TokenRefused as exc:
@@ -685,7 +688,7 @@ class ConnectionTokens:
                         f"{whose} to {host_of(resource)} was revoked or expired: connect it again"
                     ) from None
                 raise
-            _store(row, tokens, fernet, row.token_endpoint, row.issuer, row.client_id, row.client_secret_enc)
+            _store(row, tokens, fernet, endpoint, row.issuer, row.client_id, row.client_secret_enc)
             await s.commit()
             return str(tokens["access_token"])
 

@@ -400,3 +400,23 @@ async def test_a_renewal_refused_in_the_provider_s_own_words_asks_to_reconnect(
     with as_service(), pytest.raises(oauth.ConnectionRequired, match="connect it again"):
         await connectors.execute("github", "who_am_i", {}, "service")
     assert (await connection(app, "github")).status == "reconnect"
+
+
+async def test_a_connection_made_at_hubspot_s_old_token_address_renews_at_the_new_one(app, cclient, monkeypatch):  # noqa: F811
+    """HubSpot switches /oauth/v1/token off on 2027-02-16; a connection keeps the address it was made with."""
+    fake = provider_for(monkeypatch, "hubspot")  # answers at the manifest's present address only
+    assert "/v1/" not in builtin()["hubspot"].auth.token_url
+    await enable(cclient, "hubspot")
+    await connect(cclient, fake, "hubspot", service=True)
+    row = await connection(app, "hubspot")
+    async with app.state.db.sessionmaker() as s:
+        kept = await s.get(OAuthConnection, row.id)
+        kept.token_endpoint = "https://api.hubapi.com/oauth/v1/token"
+        await s.commit()
+    fake.expire()
+    m = builtin()["hubspot"]
+    test = m.action(m.test)
+    fake.script = [{"request": {"method": "GET", "url": m.base_url + test.request.path}, "response": {"json": {}}}]
+    with as_service():
+        await connectors.execute("hubspot", m.test, {}, "service")
+    assert fake.script == [] and (await connection(app, "hubspot")).token_endpoint == m.auth.token_url

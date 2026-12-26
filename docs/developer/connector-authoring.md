@@ -53,6 +53,8 @@ Organisations can do the same without a release (`POST /v1/org/connectors/from-o
   parameter only where the provider insists) or `basic` (user name and password, as Twilio's API key SID and secret).
   Admins enter OAuth client credentials per connector; several connectors may share one OAuth app (Google's four,
   Microsoft's four, Jira and Confluence).
+- **`auth.old_token_urls`**: when the app moves its token address, put the new one in `token_url` and the old one here.
+  A connection keeps the address it was made with, so without this it would go on renewing at the old one.
 - **`params`** are an organisation's settings (a subdomain, a tenant, Twilio's Account SID). Each has an anchored
   `pattern` and an `example`, because a parameter may go into a host name: `{{ params.subdomain }}.zendesk.com`.
 - **`allowed_hosts`** is the whole list of hosts requests may go to (`*.example.com` for any subdomain). Keep it to a

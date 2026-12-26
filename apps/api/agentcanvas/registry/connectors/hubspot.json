@@ -9,7 +9,8 @@
     "type": "oauth2",
     "issuer": "https://app.hubspot.com",
     "authorize_url": "https://app.hubspot.com/oauth/authorize",
-    "token_url": "https://api.hubapi.com/oauth/v1/token",
+    "token_url": "https://api.hubapi.com/oauth/2026-09/token",
+    "old_token_urls": ["https://api.hubapi.com/oauth/v1/token"],
     "scopes": [
       "oauth"
     ],

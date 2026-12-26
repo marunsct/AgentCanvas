@@ -94,6 +94,11 @@ class OAuth2(_Strict):
     issuer: str = Field(description="the provider's sign-in server, as admins' client credentials are keyed")
     authorize_url: str
     token_url: str
+    old_token_urls: list[str] = Field(
+        default_factory=list,
+        description="addresses `token_url` had before (without settings in them): connections made then renew at "
+        "`token_url` too",
+    )
     revoke_url: str | None = None
     scopes: list[str] = Field(default_factory=list, description="asked for always; each action adds its own")
     scope_separator: str = " "
