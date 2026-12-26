@@ -19,6 +19,11 @@ describe("Wait block settings", () => {
     expect(describeTime("2020-01-01T00:00Z").text).toContain("already past");
     expect(describeTime("2999-01-01T09:00", "Europe/Berlin")).toEqual({ text: "in Europe/Berlin", ok: true });
     expect(describeTime("next week").ok).toBe(false);
+    for (const never of ["2999-02-30T09:00", "2999-13-01T09:00", "2999-01-01T24:30", "2999-01-01T09:60"]) { // read as another day
+      expect(describeTime(never).ok, never).toBe(false);
+      expect(describeTime(never, "Europe/Berlin").ok, never).toBe(false);
+    }
+    expect(describeTime("2996-02-29").ok).toBe(true); // a leap year
     expect(inWords(93600)).toBe("1 day 2 hours");
   });
 
