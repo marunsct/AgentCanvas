@@ -57,6 +57,7 @@ Every page, menu and option was used in the browser, with a scripted and with a 
 - Playground: instructions, model, tools and name are kept with the chat in the browser tab; a failed message goes back into
   the box.
 - Guide in the app: search, grouped pages, working section links, and links to the documentation site.
+  In a narrow window its pages are behind a button, as in Settings.
 - Guided build: a leftover arrow no longer counts as done; restarting a finished one opens a fresh workflow.
 - The workflow list on Home, and its status, run and trigger badges, are translated into German.
 - Tab titles and the More button name the page shown; Language is also in Settings › Appearance.

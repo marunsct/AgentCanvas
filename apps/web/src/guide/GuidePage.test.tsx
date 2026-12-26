@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -31,6 +31,19 @@ describe("the guide in the app", () => {
     expect(screen.getByRole("group", { name: "More" }).textContent).toContain("A new page");
     expect(screen.queryByRole("group", { name: "Ship" })).toBeNull(); // none of its pages is there
     expect(document.title).toBe("Deploy and operate · AgentCanvas");
+  });
+
+  it("keeps its pages behind a button in a narrow window, and closes them once one is picked", async () => {
+    window.scrollTo = vi.fn();
+    show();
+    const button = await screen.findByRole("button", { name: /Guide › Deploy and operate/ });
+    const list = document.getElementById(button.getAttribute("aria-controls")!)!;
+    expect(button.nextElementSibling).toBe(list); // the style that hides it needs the button before it
+    expect(list.classList.contains("open")).toBe(false);
+    fireEvent.click(button);
+    expect([list.classList.contains("open"), button.getAttribute("aria-expanded")]).toEqual([true, "true"]);
+    fireEvent.click(await screen.findByRole("link", { name: "Models and API keys" }));
+    await waitFor(() => expect(list.classList.contains("open")).toBe(false));
   });
 
   it("finds a section by words, and says so when there is none", async () => {

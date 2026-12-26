@@ -20,3 +20,21 @@ test("the user guide opens from the person menu, and its links lead to a page's 
   await page.goto("/guide/nope");
   await expect(guide).toContainText(/Could not load|not found|no guide page/i);
 });
+
+test("on a narrow window the guide's pages are behind a button, and the operator's pages stay in sight", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 900 });
+  await page.goto("/guide/canvas");
+  const pages = page.getByRole("navigation", { name: "guide pages" });
+  const button = page.getByRole("button", { name: /Guide › Building on the canvas/ });
+  await expect(button).toBeVisible();
+  await expect(pages).toBeHidden();
+  await button.click();
+  await expect(pages.getByLabel("search the guide")).toBeVisible();
+  await pages.getByRole("link", { name: "Models and API keys" }).click();
+  await expect(page).toHaveURL(/\/guide\/models$/);
+  await expect(pages).toBeHidden();
+  await expect(page.getByTestId("guide").locator("h1")).toBeInViewport();
+
+  await page.goto("/operator"); // the same list, without a button to open it
+  await expect(page.getByRole("navigation", { name: "operator console" })).toBeVisible();
+});

@@ -36,6 +36,8 @@ export function GuidePage() {
   const doc = useQuery({ queryKey: ["guide", page], queryFn: () => apiFetch<Page>(`/guide/${page}`), staleTime: Infinity });
   usePageTitle(doc.data?.title);
   const [typed, setTyped] = useState("");
+  const [menu, setMenu] = useState(false); // in a narrow window the pages are behind a button, as in Settings
+  useEffect(() => setMenu(false), [page, hash]);
   const q = useDebounced(typed.trim(), 250);
   const found = useQuery({
     queryKey: ["guide-search", q], enabled: q !== "", staleTime: Infinity,
@@ -50,7 +52,10 @@ export function GuidePage() {
   return (
     <div className="page guide-page">
       <div className="settings-layout">
-        <nav className="settings-rail" aria-label="guide pages">
+        <button type="button" className="settings-menu" aria-expanded={menu} aria-controls="guide-rail" onClick={() => setMenu(!menu)}>
+          <span>Guide › <b>{doc.data?.title ?? "Pages"}</b></span><span aria-hidden="true">▾</span>
+        </button>
+        <nav id="guide-rail" className={`settings-rail${menu ? " open" : ""}`} aria-label="guide pages">
           <input type="search" placeholder="Search the guide" aria-label="search the guide" value={typed} maxLength={200}
             onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") setTyped(""); }} />
           {typed.trim() ? (
