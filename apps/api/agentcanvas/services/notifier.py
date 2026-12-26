@@ -53,6 +53,7 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas import i18n, observability
+from agentcanvas.adapters.langchain.actions import stamp
 from agentcanvas.db.models import (
     ApprovalNotice,
     AppUser,
@@ -417,6 +418,8 @@ def send_email(settings: Settings, to: list[str], subject: str, text: str) -> No
         raise DeliveryError("the server has no mail server (AGENTCANVAS_SMTP_HOST and AGENTCANVAS_SMTP_FROM)")
     msg = EmailMessage()
     msg["From"], msg["To"], msg["Subject"] = settings.smtp_from, "undisclosed-recipients:;", _one_line(subject)
+    stamp(msg, settings.smtp_from)
+    msg["Auto-Submitted"] = "auto-generated"  # no out-of-office reply to it, and no e-mail trigger runs it
     msg.set_content(text)
     context = ssl.create_default_context()
     try:

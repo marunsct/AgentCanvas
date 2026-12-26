@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from datetime import UTC, datetime
 from typing import Any, ClassVar
 
 import httpx
@@ -270,6 +271,9 @@ async def test_an_email_is_sent_through_its_connection_with_threading_and_attach
     [(msg, to)] = smtp.sent
     assert to == ["ada@example.com", "boss@example.com"] and smtp.logins == [("support", "pw_s3cret")]
     assert msg["From"] == "Support team <support@example.com>" and msg["Subject"] == "Re: About Ada"
+    sent_at = msg["Date"].datetime
+    assert sent_at.utcoffset() is not None and abs((datetime.now(UTC) - sent_at).total_seconds()) < 60
+    assert msg["Message-ID"] == result["message_id"] and msg["Message-ID"].endswith("@example.com>")
     assert msg["In-Reply-To"] == "<abc@mail.example.com>" and msg["References"] == "<abc@mail.example.com>"
     [part] = list(msg.iter_attachments())
     assert part.get_filename() == "invoice.txt" and part.get_content() == "Hello"

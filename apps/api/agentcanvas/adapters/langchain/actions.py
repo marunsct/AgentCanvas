@@ -40,8 +40,9 @@ import threading
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from email.message import EmailMessage
-from email.utils import formataddr, make_msgid
+from email.utils import format_datetime, formataddr, make_msgid
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
@@ -861,6 +862,14 @@ def domain_allowed(address: str, domains: Sequence[str]) -> bool:
     return not domains or _host_allowed(address.rsplit("@", 1)[-1], domains)
 
 
+def stamp(msg: EmailMessage, sender: str) -> str:
+    """Give an e-mail the date and the id every message carries (mail servers count one without as junk, and people's
+    programs sort it wrong). Returns the id."""
+    message_id = make_msgid(domain=sender.rsplit("@", 1)[-1].strip("> ") or None)
+    msg["Date"], msg["Message-ID"] = format_datetime(datetime.now(UTC)), message_id
+    return message_id
+
+
 class EmailAction(ActionProvider):
     kind, label = "email", "Send email"
     connection_kinds = ("smtp",)
@@ -964,8 +973,7 @@ class EmailAction(ActionProvider):
         if p["reply_to"]:
             msg["Reply-To"] = ", ".join(p["reply_to"])
         msg["Subject"] = p["subject"]
-        message_id = make_msgid(domain=sender.rsplit("@", 1)[-1].strip(">") or None)
-        msg["Message-ID"] = message_id
+        message_id = stamp(msg, sender)
         if p["thread"]:
             msg["In-Reply-To"] = p["thread"]
             msg["References"] = p["thread"]
