@@ -438,7 +438,7 @@ def facts(
             provider = model.partition(":")[0]
             f.models.append({"resource": r.name, "model": model, "config": cfg})
             secret_key = _secret_names(cfg.get("api_key"))
-            if provider in PROVIDER_KEYS and not secret_key:
+            if provider in PROVIDER_KEYS and not secret_key and not cfg.get("base_url"):  # never to another address
                 var, label = PROVIDER_KEYS[provider]
                 env.setdefault(var, {"name": var, "kind": "model_key", "required": True,
                                      "where": f"an API key from your {label} account"})  # fmt: skip

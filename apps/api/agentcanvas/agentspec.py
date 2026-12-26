@@ -133,17 +133,15 @@ class _Exporter:
             provider, _, model_id = model.partition(":")
             url = r.config.get("base_url") or _LOCAL.get(provider)
             meta = {"agentcanvas": {"model": model, "resource": r.name}}
-            if provider == "openai":
+            if provider == "openai" and not url:  # OpenAI's own API: a loader ignores any address written here
                 cfg = self.comp("OpenAiConfig", r.id, r.name, model_id=model_id)
-                if url:
-                    cfg["url"] = url
             elif provider == "ollama":
                 cfg = self.comp("OllamaConfig", r.id, r.name, model_id=model_id, url=url)
             elif provider == "vllm":
                 cfg = self.comp("VllmConfig", r.id, r.name, model_id=model_id, url=url)
             else:
                 cfg = self.comp("OpenAiCompatibleConfig", r.id, r.name, model_id=model_id, url=url or "")
-                if provider not in ("lmstudio", "llamacpp", "openai_compatible"):
+                if provider not in ("openai", "lmstudio", "llamacpp", "openai_compatible"):
                     self.report.append(
                         f"Model '{r.name}' ({model}): Agent Spec has no {provider} config, so it is written as an "
                         "OpenAI-compatible one; the original model id is kept in its metadata."

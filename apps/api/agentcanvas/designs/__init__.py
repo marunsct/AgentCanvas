@@ -123,6 +123,23 @@ KEY_ENVS = {
 }
 
 
+def model_address(provider: str, base_url: str | None) -> str | None:
+    """Where an export reaches a model block over the OpenAI API: its own address when it has one, and never anywhere
+    else; else its provider's. None: nowhere (the export must stop)."""
+    url = base_url or OPENAI_URLS.get(provider)
+    if url and provider == "ollama" and not url.rstrip("/").endswith("/v1"):
+        url = url.rstrip("/") + "/v1"  # the block names the server, Ollama's OpenAI-compatible API is under /v1
+    return url
+
+
+def model_key_env(provider: str, base_url: str | None, api_key: Any) -> str:
+    """The variable holding a model block's key in an export: the secret the block names, else its provider's key. A
+    block with an address of its own never gets the provider's key (it is for the provider's API, as in runs)."""
+    if isinstance(api_key, dict) and api_key.get("$secret"):
+        return str(api_key["$secret"])
+    return "MODEL_API_KEY" if base_url else KEY_ENVS.get(provider, "MODEL_API_KEY")
+
+
 # ------------------------------------------------------------------ the design ----
 @dataclass
 class ModelChoice:
@@ -132,10 +149,11 @@ class ModelChoice:
     base_url: str | None = None
     temperature: float | None = None
     max_tokens: int | None = None
+    api_key: Any = None  # the block's own key, as a secret reference
 
     @property
     def key_env(self) -> str:
-        return KEY_ENVS.get(self.provider, "MODEL_API_KEY")
+        return model_key_env(self.provider, self.base_url, self.api_key)
 
 
 @dataclass
@@ -191,7 +209,7 @@ def design_for(wf: Workflow, node: Node) -> AgentDesign:
         # W020: no temperature for a model that refuses it (the provider would answer with a 400)
         kept, _ = without_sampling(str(r.config.get("model", "")), {"temperature": r.config.get("temperature")})
         model = ModelChoice(r.name, provider, name, r.config.get("base_url"), kept.get("temperature"),
-                            r.config.get("max_tokens"))  # fmt: skip
+                            r.config.get("max_tokens"), r.config.get("api_key"))  # fmt: skip
     tools = [ToolChoice(r.name, r.type, dict(r.config)) for r in wired.get("tools", []) if r.type in TOOL_TYPES]
     cfg = node.config
     return AgentDesign(
@@ -357,9 +375,9 @@ def generate(framework: str, design: AgentDesign) -> str:
     m = design.model or ModelChoice("model", "openai", "gpt-5.5")
     structured = design.output_schema is not None and fw.structured_output and not schema_problem(design.output_schema)
     if fw.api == "anthropic":
-        base_url = ANTHROPIC_URL
+        base_url = m.base_url or ANTHROPIC_URL
     else:
-        base_url = m.base_url or OPENAI_URLS.get(m.provider) or "http://localhost:8000/v1"
+        base_url = model_address(m.provider, m.base_url) or "http://localhost:8000/v1"
     code = _WRITERS[framework](_Ctx(m, structured, bool(design.tools)))
     settings = [f"TEMPERATURE = {m.temperature!r}"] if m.temperature is not None else []
     settings += [f"MAX_TOKENS = {m.max_tokens!r}"] if m.max_tokens is not None else []

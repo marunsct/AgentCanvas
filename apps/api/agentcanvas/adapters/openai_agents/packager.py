@@ -61,8 +61,8 @@ def _spec(block: str, model: str, base_url: Any, key: Any) -> dict[str, Any]:
         )
     return {
         "model": name,
-        "base_url": base_url or designs.OPENAI_URLS[provider],
-        "key_env": key["$secret"] if isinstance(key, dict) else designs.KEY_ENVS.get(provider, "MODEL_API_KEY"),
+        "base_url": designs.model_address(provider, base_url),
+        "key_env": designs.model_key_env(provider, base_url, key),
     }
 
 
