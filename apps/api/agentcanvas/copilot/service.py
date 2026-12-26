@@ -43,8 +43,8 @@ Mode = Literal["build", "ask"]
 MAX_STEPS = 24  # model calls per turn: a local model sends one block per call, and a whole workflow must fit
 WRAP_UP = 3  # with this many calls left, the model is told to finish: a turn cut off ends without an answer
 NUDGE_END = (
-    f"(AgentCanvas: this turn has {WRAP_UP} replies left. Fix what is still broken in your proposal, test nothing more, "
-    "and end with your short summary for the person: what it does, what is not finished, and what they must do.)"
+    f"(AgentCanvas: this turn has {WRAP_UP} replies left. Fix what is still broken in your proposal, test nothing "
+    "more, and end with your short summary for the person: what it does, what is not finished, and what they must do.)"
 )
 HISTORY = 24  # earlier messages sent with each turn (fewer when they do not fit the model's window)
 MAX_EARLIER = 4_000  # characters of an earlier message, but the last one, sent with a turn

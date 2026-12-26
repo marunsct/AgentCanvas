@@ -365,3 +365,21 @@ async def test_a_long_turn_keeps_renewing_its_lease(app, api_client, monkeypatch
     assert of(events, "text")[-1]["text"] == "Here it is."
     async with app.state.db.sessionmaker() as s:  # given back when the turn ends
         assert (await s.get(CopilotConversation, conv_id)).busy_until is None  # type: ignore[union-attr]
+
+
+async def test_a_list_sent_as_a_string_of_json_is_read():
+    """A local model (Qwen) quoted its whole list of commands: it was refused as "send a non-empty list", sent the
+    same way again, and the turn ran out of steps."""
+    from agentcanvas.copilot.tools import ToolContext, run_tool
+    from agentcanvas.ir.models import Workflow
+    from agentcanvas.registry import default_registry
+
+    async def check(_wf):
+        return []
+
+    ctx = ToolContext(Workflow(id="wf_q", name="q"), default_registry(), {}, check)
+    commands = [{"op": "UpdateMeta", "name": "Triage"}]
+    out = await run_tool(ctx, "propose_changes", {"commands": json.dumps(commands)}, ["propose_changes"])
+    assert out["ok"] and ctx.workflow.name == "Triage", out
+    out = await run_tool(ctx, "propose_changes", {"commands": '[{"op": "UpdateMeta", '}, ["propose_changes"])
+    assert not out["ok"] and "`commands` is a string that is not valid JSON" in out["error"], out

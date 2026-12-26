@@ -1182,6 +1182,28 @@ TOOLS: dict[str, Tool] = {
 READ_ONLY = [name for name, t in TOOLS.items() if not t.writes]
 
 
+def _unquoted(tool: Tool, args: dict[str, Any]) -> tuple[dict[str, Any], str | None]:
+    """`args` with every list or object the model sent as a string of JSON read (local models often do: a long list
+    of commands in quotes was refused as "empty", and the model sent it the same way again), or what is wrong with
+    such a string."""
+    out = dict(args)
+    for key, spec in tool.parameters.get("properties", {}).items():
+        kind = {"array": list, "object": dict}.get(spec.get("type"))
+        given = out.get(key)
+        if kind is None or not isinstance(given, str) or given.lstrip()[:1] not in ("[", "{"):
+            continue
+        try:
+            value = json.loads(given)
+        except ValueError as exc:
+            return (
+                out,
+                f"`{key}` is a string that is not valid JSON ({exc}): send it as a JSON {spec['type']}, not in quotes",
+            )
+        if isinstance(value, kind):
+            out[key] = value
+    return out, None
+
+
 async def run_tool(ctx: ToolContext, name: str, args: dict[str, Any], allowed: list[str]) -> dict[str, Any]:
     tool = TOOLS.get(name)
     if tool is None or name not in allowed:
@@ -1194,8 +1216,11 @@ async def run_tool(ctx: ToolContext, name: str, args: dict[str, Any], allowed: l
                 "the person can ask you to test more",
             }
         ctx.test_runs += 1
+    args, wrong = _unquoted(tool, args if isinstance(args, dict) else {})
+    if wrong:
+        return {"ok": False, "error": wrong}
     try:
-        return await tool.run(ctx, args if isinstance(args, dict) else {})
+        return await tool.run(ctx, args)
     except Exception as exc:  # noqa: BLE001 - a tool bug must not end the conversation; the model sees it
         return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
 
