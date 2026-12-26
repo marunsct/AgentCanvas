@@ -8,8 +8,10 @@ import type { AlertOut, BackfillOut, BucketOut, DeploymentOut, EvaluatorOut, Onl
 import { can } from "../api/session";
 import { confirmDialog } from "../ui/dialog";
 import { QueryStatus, errorText } from "../ui/QueryStatus";
+import { useSubmitOnce } from "../ui/useSubmitOnce";
 import { fmt, pct } from "./compare";
 import { CalibrationBadge } from "./Calibration";
+import { numberIn, pairs } from "./rules";
 import { ScoreBadge } from "./ScoreBadge";
 
 const usd = (v: number) => (v ? `$${v.toFixed(v < 0.01 ? 4 : 2)}` : "—");
@@ -53,6 +55,8 @@ function DeploymentScores({ wfId, dep }: { wfId: string; dep: DeploymentOut }) {
   const key = ["online", dep.id];
   const list = useQuery({ queryKey: key, queryFn: () => apiFetch<OnlineOut[]>(`/deployments/${dep.id}/online-evaluators`) });
   const evaluators = useQuery({ queryKey: ["evaluators", wfId], queryFn: () => apiFetch<EvaluatorOut[]>(`/workflows/${wfId}/evaluators`) });
+  // a pairwise judge needs two targets and a red team's evaluator an attack: neither can score a caller's run
+  const usable = evaluators.data?.filter((e) => e.kind !== "pairwise" && e.kind !== "red_team") ?? [];
   const [bucket, setBucket] = useState<"hour" | "day">("hour");
   const summary = useQuery({
     queryKey: ["scores", dep.id, bucket],
@@ -63,20 +67,21 @@ function DeploymentScores({ wfId, dep }: { wfId: string; dep: DeploymentOut }) {
   const [form, setForm] = useState({ evaluator_id: "", sampling: "10", status: "", metadata: "", alert_below: "", alert_drop: "" });
   const add = useMutation({
     mutationFn: () => {
-      const metadata = Object.fromEntries(form.metadata.split(",").map((p) => p.split("=").map((s) => s.trim())).filter((p) => p.length === 2 && p[0]));
+      const metadata = Object.fromEntries(pairs(form.metadata, "=", "tier=gold"));
       return apiFetch<OnlineOut>(`/deployments/${dep.id}/online-evaluators`, {
         method: "POST",
         json: {
-          evaluator_id: form.evaluator_id || evaluators.data?.[0]?.id,
-          sampling: Number(form.sampling) / 100,
+          evaluator_id: form.evaluator_id || usable[0]?.id,
+          sampling: (numberIn(form.sampling, "sample %", 0, 100) ?? 100) / 100,
           filter: { status: form.status ? [form.status] : null, metadata },
-          alert_below: form.alert_below.trim() ? Number(form.alert_below) : null,
-          alert_drop: form.alert_drop.trim() ? Number(form.alert_drop) : null,
+          alert_below: numberIn(form.alert_below, "alert below", 0, 1),
+          alert_drop: numberIn(form.alert_drop, "alert drop", 0, 1),
         },
       });
     },
     onSuccess: () => void qc.invalidateQueries({ queryKey: key }),
   });
+  const once = useSubmitOnce(() => add.mutateAsync());
   const remove = useMutation({ mutationFn: (id: string) => apiFetch(`/online-evaluators/${id}`, { method: "DELETE" }), onSuccess: () => void qc.invalidateQueries({ queryKey: key }) });
   // AIQ-08a: queue the last week's runs the evaluators have not scored (one added later, runs a full backlog left out)
   const backfill = useMutation({
@@ -136,10 +141,10 @@ function DeploymentScores({ wfId, dep }: { wfId: string; dep: DeploymentOut }) {
       )}
       {backfill.error && <p role="alert" className="error-text">{errorText(backfill.error)}</p>}
       {can("builder") && (
-        <form className="policy-form" onSubmit={(e) => { e.preventDefault(); add.mutate(); }} data-testid="online-form">
+        <form className="policy-form" {...once} data-testid="online-form">
           <div className="row gap">
             <select aria-label="online evaluator" value={form.evaluator_id} onChange={set("evaluator_id")}>
-              {evaluators.data?.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
+              {usable.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
             </select>
             <label className="row small">sample %<input aria-label="sampling percent" value={form.sampling} onChange={set("sampling")} style={{ width: 50 }} /></label>
             <select aria-label="run status filter" value={form.status} onChange={set("status")}>
@@ -149,7 +154,7 @@ function DeploymentScores({ wfId, dep }: { wfId: string; dep: DeploymentOut }) {
             <input aria-label="metadata filter" placeholder="metadata, e.g. tier=gold" value={form.metadata} onChange={set("metadata")} style={{ width: 170 }} />
             <input aria-label="alert below" placeholder="alert below" value={form.alert_below} onChange={set("alert_below")} style={{ width: 90 }} />
             <input aria-label="alert drop" placeholder="alert drop" value={form.alert_drop} onChange={set("alert_drop")} style={{ width: 90 }} />
-            <button type="submit" disabled={add.isPending || !evaluators.data?.length}>Score runs</button>
+            <button type="submit" disabled={add.isPending || !usable.length}>Score runs</button>
           </div>
           {add.error && <p role="alert" className="error-text">{errorText(add.error)}</p>}
         </form>

@@ -3,6 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "../api/client";
 import { PROJECT_ID } from "../api/queries";
 import type { WorkflowLiveOut } from "../api/generated";
+import { msg, t } from "../i18n";
+import { formatDateTime } from "../i18n/format";
 import type { Tone } from "../ui/Badge";
 
 export type WorkflowLive = WorkflowLiveOut;
@@ -20,40 +22,49 @@ export function useLive() {
 /** A workflow's publishing state in a few words: "Draft", "Live 1.2.0", "Live 1.2.0 · edited", "Switched off". */
 export function publishState(w: Pick<WorkflowLive, "deployments"> | undefined): { label: string; tone: Tone; title: string } {
   const deps = w?.deployments ?? [];
-  if (!deps.length) return { label: "Draft", tone: "neutral", title: "Not published: only you and your team can run it here" };
+  if (!deps.length) return { label: t("live.draft"), tone: "neutral", title: t("live.draftTitle") };
   const on = deps.filter((d) => d.active);
-  if (!on.length) return { label: "Switched off", tone: "warn", title: "Published, but its endpoints are switched off" };
+  if (!on.length) return { label: t("live.switchedOff"), tone: "warn", title: t("live.switchedOffTitle") };
   const main = on.find((d) => d.environment === "prod") ?? on[0];
   const env = main.environment === "prod" ? "" : ` (${main.environment})`;
   const more = on.length > 1 ? ` +${on.length - 1}` : "";
+  const version = `${main.semver}${env}${more}`;
   return main.draft_changed
-    ? { label: `Live ${main.semver}${env}${more} · edited`, tone: "ok",
-        title: `Version ${main.semver} is live; the draft has changes that are not published yet` }
-    : { label: `Live ${main.semver}${env}${more}`, tone: "ok", title: `Version ${main.semver} is live and matches the draft` };
+    ? { label: t("live.edited", { version }), tone: "ok", title: t("live.editedTitle", { version: main.semver }) }
+    : { label: t("live.live", { version }), tone: "ok", title: t("live.liveTitle", { version: main.semver }) };
 }
 
 const RUN_TONES: Record<string, Tone> = { success: "ok", error: "err", interrupted: "warn", running: "running", cancelled: "neutral" };
 const RUN_LABELS: Record<string, string> = {
-  success: "Succeeded", error: "Failed", interrupted: "Waiting", running: "Running", cancelled: "Cancelled",
+  success: msg("live.run.success"), error: msg("live.run.error"), interrupted: msg("live.run.interrupted"),
+  running: msg("live.run.running"), cancelled: msg("live.run.cancelled"),
 };
 
 /** A run status as a word and a colour ("Failed", err). */
 export function runState(status: string): { label: string; tone: Tone } {
-  return { label: RUN_LABELS[status] ?? status, tone: RUN_TONES[status] ?? "neutral" };
+  return { label: RUN_LABELS[status] ? t(RUN_LABELS[status]) : status, tone: RUN_TONES[status] ?? "neutral" };
 }
 
-/** The badges a workflow's triggers make: one per kind, "Schedule" and "Webhook", noting when all are off. */
+const TRIGGER_NAMES: Record<LiveTrigger["kind"], string> = {
+  cron: msg("live.trigger.cron"), webhook: msg("live.trigger.webhook"), form: msg("live.trigger.form"),
+  email: msg("live.trigger.email"), app: msg("live.trigger.app"),
+};
+
+/** What starts a workflow, by kind. */
+export const triggerName = (kind: LiveTrigger["kind"]) => t(TRIGGER_NAMES[kind]);
+
+/** The badges a workflow's triggers make: one per kind, "Schedule", "Webhook", "Form"…, noting when all are off. */
 export function triggerBadges(triggers: LiveTrigger[] | undefined): { kind: string; label: string; on: boolean; title: string }[] {
   const out = [];
-  for (const kind of ["cron", "webhook"] as const) {
-    const of = (triggers ?? []).filter((t) => t.kind === kind);
+  for (const kind of Object.keys(TRIGGER_NAMES) as LiveTrigger["kind"][]) {
+    const of = (triggers ?? []).filter((x) => x.kind === kind);
     if (!of.length) continue;
-    const on = of.some((t) => t.enabled);
-    const label = kind === "cron" ? "Schedule" : "Webhook";
-    const next = of.filter((t) => t.next_run).map((t) => t.next_run!).sort()[0];
+    const on = of.some((x) => x.enabled);
+    const label = triggerName(kind);
+    const next = of.filter((x) => x.next_run).map((x) => x.next_run!).sort()[0];
     out.push({
       kind, on, label: of.length > 1 ? `${label} ×${of.length}` : label,
-      title: !on ? `${label}: switched off` : next ? `${label}: next run ${new Date(next).toLocaleString()}` : `${label}: on`,
+      title: !on ? t("live.trigger.off", { label }) : next ? t("live.trigger.next", { label, when: formatDateTime(next) }) : t("live.trigger.on", { label }),
     });
   }
   return out;

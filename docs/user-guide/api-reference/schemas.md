@@ -1474,6 +1474,7 @@ Debug-run aids; never part of the workflow or its exported code.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `breakpoints` | [`Breakpoints`](#breakpoints) or null |  |  |
 | `dry_run` | boolean |  | Default `false`. |
 | `mocks` | object of array of any or null |  |  |
 | `pins` | object of object or null |  |  |
@@ -1626,6 +1627,7 @@ Instructions from the application developer.
 |---|---|---|---|
 | `code` | string | yes |  |
 | `edge_id` | string or null |  |  |
+| `field` | string or null |  |  |
 | `hint` | string or null |  |  |
 | `message` | string | yes |  |
 | `node_id` | string or null |  |  |
@@ -2047,7 +2049,7 @@ plants its text this way.
 | `concurrency` | integer |  | Default `4`. |
 | `dataset_id` | string | yes |  |
 | `dataset_version` | integer or null |  | default: the latest version |
-| `evaluator_ids` | array of string or null |  | default: every evaluator of the workflow |
+| `evaluator_ids` | array of string or null |  | default: every evaluator of the workflow (a red team's only on a dataset of attacks) |
 | `name` | string or null |  |  |
 | `repetitions` | integer |  | runs per example and target: more than one reports pass@k, pass^k and flaky examples Default `1`. |
 | `simulation` | [`Simulation`](#simulation) or null |  | chat workflows: a simulated user holds a conversation per example |
@@ -2302,8 +2304,12 @@ the part as it drops any part it cannot use.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `as_node` | string or null |  |  |
+| `breakpoints` | [`Breakpoints`](#breakpoints) or null |  |  |
 | `checkpoint_id` | string | yes |  |
+| `dry_run` | boolean |  | Default `false`. |
+| `mocks` | object of array of any or null |  |  |
 | `mode` | one of `"branch"`, `"copy"` |  | Default `"branch"`. |
+| `pins` | object of object or null |  |  |
 | `stream` | boolean |  | Default `true`. |
 | `values` | object or null |  |  |
 
@@ -2427,6 +2433,7 @@ see `attachments`).
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `name` | string | yes |  |
+| `workflow_id` | string or null |  | the workflow the test case is meant for: a run of another one is refused |
 
 ## FromRunsIn { #fromrunsin }
 
@@ -2862,6 +2869,16 @@ What a built-in provider looks for; the others take their settings from their co
 | `outcome` | one of `"pass"`, `"flagged"`, `"redacted"`, `"blocked"`, `"error"` | yes |  |
 | `reasons` | array of string | yes |  |
 | `text` | string | yes | the text as it would go on (with what was found hidden, when it redacts) |
+
+## GuideHit { #guidehit }
+
+A section of the guide found by a search.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `page` | string | yes |  |
+| `section` | string | yes |  |
+| `title` | string | yes |  |
 
 ## GuidePage { #guidepage }
 
@@ -4636,6 +4653,7 @@ What the person exporting a pack says about it.
 | `environments` | array of string | yes | enforce only when publishing to these, and in their runs; 'draft' names the runs of a draft, a trigger's that names no environment included (empty: always, also in the editor) |
 | `id` | string | yes |  |
 | `match` | string | yes | CEL: which elements the policy is about |
+| `missing_environments` | array of string | yes | those of `environments` the organisation does not have (any more): nothing is checked there |
 | `name` | string | yes |  |
 | `require` | string | yes | CEL: what must hold for each of them |
 | `runtime` | one of `"off"`, `"warn"`, `"block"` | yes | when a run starts: block refuses a run that breaks it, warn lets the run go on and notes the breach, off leaves it to the editor and publishing. Policies from before run-start checks warn |
@@ -5070,6 +5088,7 @@ A model provider: the `provider:` prefix of a model id, its integration and wher
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `addresses` | object of string |  | item: for a field that also takes the thing's web address, a pattern whose first group is the id |
 | `connection_kinds` | array of string |  | connection: the kinds that fit |
 | `connector` | string or null |  | item: the app it is in |
 | `default` | string or null |  |  |
@@ -5552,6 +5571,7 @@ An answer to one interrupt, sent on the run that continues from it.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `breakpoints` | [`Breakpoints`](#breakpoints) or null |  |  |
 | `dry_run` | boolean |  | Default `false`. |
 | `interrupt_id` | string or null |  | the pause this answers (an id from the run's interrupts); may be left out only while one waits |
 | `mocks` | object of array of any or null |  |  |
@@ -6681,6 +6701,7 @@ Fields left out keep their value; `null` for a limit removes it.
 |---|---|---|---|
 | `alerts` | array of [`SpendCapAlertOut`](#spendcapalertout) | yes | the latest alerts, newest first |
 | `organisation` | [`ScopeCaps`](#scopecaps) | yes |  |
+| `own_warn_percent` | integer or null |  | the organisation's own share; null: the server's applies |
 | `projects` | array of [`ScopeCaps`](#scopecaps) | yes |  |
 | `server` | object of number | yes | the server's caps for every organisation (0: none) |
 | `warn_percent` | integer | yes | the share of a cap, in percent, at which an alert is raised |
@@ -7157,12 +7178,13 @@ Instructions from the system.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `actions` | array of string |  | what its steps that act do, e.g. 'sends an e-mail (after a person approves)'; test runs only preview them |
+| `actions` | array of string |  | what its steps that act do, e.g. 'sends an e-mail (after a person approves)'; dry runs and saved tests only preview them |
 | `approvals` | integer |  | steps that pause for a person: approvals, questions, tools Default `0`. |
 | `apps` | array of string |  | business apps to switch on and connect (Settings &gt; Connectors) |
 | `connections` | array of string |  | connections to add in Settings &gt; Mailboxes and webhooks first, e.g. "'Team channel': a Slack, Teams or webhook connection" |
 | `connectors` | array of string |  | app connectors (MCP servers) it connects to |
 | `knowledge` | array of string |  | 'a knowledge base', 'memory' |
+| `knowledge_bases` | array of string |  | the knowledge bases it searches, by name: a run fails without them |
 | `models` | array of string |  | the chat models it comes with (provider:model) |
 | `secrets` | array of string |  | project secrets it reads |
 | `setup` | array of string |  | anything else to set up, from the gallery metadata |
@@ -7255,6 +7277,7 @@ A text part.
 | `last_error` | string or null |  |  |
 | `last_run_id` | string or null |  |  |
 | `last_started_at` | string (date-time) or null |  |  |
+| `last_status` | string or null |  | how its last run ended: a conversation whose run was stopped is idle, and this is cancelled |
 | `runs` | integer |  | Default `0`. |
 | `source` | string |  | where the conversation came from, by its first run: editor, api, trigger, event, test, share, ag-ui, mcp, a2a, app, slack, teams or shadow (a staged rollout's dry run of its candidate) (the Runs page's From column) Default `"editor"`. |
 | `status` | string | yes |  |

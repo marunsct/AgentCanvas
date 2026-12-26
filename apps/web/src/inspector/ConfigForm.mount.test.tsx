@@ -19,6 +19,7 @@ describe("ConfigForm (W-11)", () => {
     render(<ConfigForm element={el} manifest={manifests.get(type)!} isResource={false} />);
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     expect(dispatch).not.toHaveBeenCalled(); // the form filling in its defaults used to be a save and an undo step
+    expect(screen.queryByRole("button", { name: "Submit" })).toBeNull(); // every change is saved: it did nothing
   });
 
   it("still saves what the person changes", async () => {
@@ -31,5 +32,27 @@ describe("ConfigForm (W-11)", () => {
     expect(dispatch).toHaveBeenCalledTimes(1);
     expect(dispatch.mock.calls[0][0][0]).toMatchObject({ op: "UpdateNode", id: "x", patch: { config: { run_limit: 5 } } });
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  const ask = (config: Record<string, unknown>) => ({ id: "x", type: "core.llm", name: "x", config }) as never;
+  const red = (c: HTMLElement) => [...c.querySelectorAll(".has-error")].map((e) => [e.querySelector("label")?.textContent, e.querySelector(".error-detail")?.textContent]);
+
+  it("marks what a new block still needs as soon as it is opened, and no longer once it is filled in", () => {
+    useEditor.setState({ wf: triage(), dispatch: vi.fn(), diagnostics: [], pending: [], inflight: false });
+    const { container, rerender } = render(<ConfigForm element={ask({})} manifest={manifests.get("core.llm")!} isResource={false} />);
+    // the help says "fill in the setting marked in red": nothing was red before the first change
+    expect(red(container)).toEqual([["Instructions for the AI (prompt)*", "Fill this in."], ["Save the reply in*", "Fill this in."]]);
+    rerender(<ConfigForm element={ask({ prompt: "Hi", output: "reply" })} manifest={manifests.get("core.llm")!} isResource={false} />);
+    expect(red(container)).toEqual([]);
+  });
+
+  it("marks a setting the server found wrong, unless an edit is on its way", () => {
+    const diagnostics = [{ code: "E004", severity: "error" as const, node_id: "x", path: "config.prompt", message: "'x': not this" }];
+    useEditor.setState({ wf: triage(), dispatch: vi.fn(), diagnostics, pending: [], inflight: false });
+    const { container } = render(<ConfigForm element={ask({ prompt: "Hi", output: "reply" })} manifest={manifests.get("core.llm")!} isResource={false} />);
+    expect(red(container)).toEqual([["Instructions for the AI (prompt)*", "not this"]]);
+    act(() => useEditor.setState({ inflight: true }));
+    expect(red(container)).toEqual([]);
+    useEditor.setState({ diagnostics: [], inflight: false });
   });
 });

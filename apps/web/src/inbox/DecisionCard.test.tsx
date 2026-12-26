@@ -125,6 +125,27 @@ describe("what is sent back", () => {
     expect(sent).toHaveBeenCalledWith({ approved: true, value: { a: 1, b: null } });
   });
 
+  it.each(["1.50", "null", '"quoted"', "12345678901234567890", "[draft]", " yes "])("sends the answer %j to a question as it was typed", (text) => {
+    const sent = card({ kind: "input", prompt: "Which?" }, "input");
+    type(box("answer"), text);
+    fireEvent.submit(box("answer").form!); // Enter
+    expect(sent).toHaveBeenCalledWith(text);
+  });
+
+  it("sends a JSON object or list as one, as the box offers", () => {
+    const sent = card({ kind: "input", prompt: "Which?" }, "input");
+    type(box("answer"), '{"size": "M"}');
+    press("Send answer");
+    expect(sent).toHaveBeenCalledWith({ size: "M" });
+  });
+
+  it("sends no empty answer", () => {
+    const sent = card({ kind: "input", prompt: "Which?" }, "input");
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Send answer" }).disabled).toBe(true);
+    fireEvent.submit(box("answer").form!);
+    expect(sent).not.toHaveBeenCalled();
+  });
+
   it("sends only the edited tool call as edited", () => {
     const calls = [{ name: "pay", args: { amount: 5 } }, { name: "mail", args: { to: "x" } }];
     const sent = card({ action_requests: calls }, "tool_approval");

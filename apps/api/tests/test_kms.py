@@ -125,9 +125,9 @@ def _stub_gcp(monkeypatch, kms: types.ModuleType | None) -> None:
 
 
 def test_cloud_master_keys_build_their_clients_from_the_installed_packages(monkeypatch):
-    made: list[str] = []
+    made: list[tuple[str, str | None]] = []
     boto3 = types.ModuleType("boto3")
-    boto3.client = lambda service: made.append(service) or "aws-client"  # type: ignore[attr-defined]
+    boto3.client = lambda service, region_name: made.append((service, region_name)) or "aws-client"  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "boto3", boto3)
     kms = types.ModuleType("google.cloud.kms")
     kms.KeyManagementServiceClient = lambda: "gcp-client"  # type: ignore[attr-defined]
@@ -135,7 +135,8 @@ def test_cloud_master_keys_build_their_clients_from_the_installed_packages(monke
 
     aws = master_key("aws:arn:aws:kms:eu-west-1:1:key/k", "dev")
     gcp = master_key("gcp:projects/p/locations/l/keyRings/r/cryptoKeys/k", "dev")
-    assert isinstance(aws, AwsKmsKey) and aws._kms == "aws-client" and made == ["kms"]
+    assert isinstance(aws, AwsKmsKey) and aws._kms == "aws-client"
+    assert made == [("kms", "eu-west-1")]  # the key's own region: a server without AWS_REGION could not use it
     assert isinstance(gcp, GcpKmsKey) and gcp._kms == "gcp-client"
 
 

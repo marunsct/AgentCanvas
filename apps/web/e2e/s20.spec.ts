@@ -20,8 +20,9 @@ test("the badges, the framework picker and a block's own framework", async ({ pa
   // an AI agent is a LangGraph block: Echo cannot run it, and its badge leads to it
   await page.getByTestId("palette-core.agent").dragTo(page.locator(".react-flow__pane"), { targetPosition: { x: 330, y: 180 } });
   const echo = badges.getByRole("button", { name: /^Echo \(demo engine\): 1 block it cannot run/ });
-  await expect(echo).toBeVisible();
   await page.locator(".react-flow__pane").click({ position: { x: 20, y: 20 } });
+  await expect(echo).toHaveCount(0); // the list closed with the first press outside it
+  await page.getByTestId("framework-more").click();
   await echo.click();
   await expect(page.getByLabel("block name")).toHaveValue(/agent/);
 

@@ -60,3 +60,45 @@ describe("Workflow settings: node defaults and trace redaction", () => {
     expect(box.value).toBe("");
   });
 });
+
+describe("Number settings", () => {
+  const open = () => {
+    useEditor.setState({ wf: triage(), workflowId: null, pending: [], notice: null });
+    render(<QueryClientProvider client={new QueryClient()}><WorkflowPanel /></QueryClientProvider>);
+  };
+  const type = (el: HTMLElement, value: string) => fireEvent.change(el, { target: { value } });
+  const settings = () => useEditor.getState().wf!.settings;
+
+  it("can be emptied to type another recursion limit, and show the saved one again when left empty", () => {
+    open();
+    const limit = screen.getByLabelText("Recursion limit") as HTMLInputElement;
+    type(limit, "");
+    expect(limit.value).toBe(""); // it snapped back to 50, so typing 100 gave 50100
+    expect(settings().recursion_limit ?? 50).toBe(50);
+    type(limit, "100");
+    expect(settings().recursion_limit).toBe(100);
+    type(limit, "");
+    fireEvent.blur(limit);
+    expect(limit.value).toBe("100");
+    type(limit, "20000");
+    expect(screen.getByRole("alert").textContent).toBe("Recursion limit must be a whole number from 1 to 10000. It is still 100.");
+    expect(settings().recursion_limit).toBe(100);
+  });
+
+  it.each([
+    ["Retries (max attempts)", "0", "must be a whole number from 1 to 20"], ["Timeout (seconds)", "0", "must be a number above 0"],
+    ["Cache TTL (seconds)", "0", "must be a whole number of 1 or more"], ["budget Tokens per run", "1.5", "must be a whole number of 1 or more"],
+    ["budget USD per run", "-5", "must be a number above 0"],
+  ])("say why %s cannot be %s instead of sending it", (label, value, why) => {
+    open();
+    const field = screen.getByLabelText(label);
+    const before = JSON.stringify(settings());
+    type(field, value);
+    fireEvent.blur(field);
+    expect(screen.getByRole("alert").textContent).toContain(`${why}. It is still not set.`);
+    expect(JSON.stringify(settings())).toBe(before); // the server refused the edit in its own words
+    type(field, "3");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(JSON.stringify(settings())).not.toBe(before);
+  });
+});

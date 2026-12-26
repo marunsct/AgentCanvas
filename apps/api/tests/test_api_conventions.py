@@ -23,6 +23,7 @@ SHORT: dict[str, str] = {
     "/v1/org/draft-triggers": "a to-do list, shown whole: triggers left to bind to an environment",
     "/v1/node-types": "the catalogue of node types",
     "/v1/models": "the model catalogue",
+    "/v1/guide/search": "the best 12 matches in the guide",
     "/v1/recipes": "the outcome wizards shipped with the server (HELP-8)",
     "/v1/model-providers": "the catalogue of model providers",
     "/v1/mcp-connectors": "the catalogue of MCP connectors",

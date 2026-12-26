@@ -101,9 +101,9 @@ def usable_path(path: Iterable[str | int]) -> bool:
 
 @dataclass(frozen=True)
 class Ref:
-    """A value of the run: a field, and the way into it. `loose`: a test run only previews what sends something, so
-    the answer is then not there; the template gives nothing instead of stopping the run, and a rule first checks
-    `guard` (by default that the first step of the way is there)."""
+    """A value of the run: a field, and the way into it. `loose`: a dry run or a saved test only previews what sends
+    something, so the answer is then not there; the template gives nothing instead of stopping the run, and a rule
+    first checks `guard` (by default that the first step of the way is there)."""
 
     channel: str
     path: tuple[str | int, ...] = ()

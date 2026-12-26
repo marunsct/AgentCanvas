@@ -761,7 +761,7 @@ export class AgentCanvasClient extends BaseClient {
   /**
    * Continue Thread (`POST /v1/threads/{thread_id}/continue`).
    *
-   * Continue after a breakpoint (input None).
+   * Continue after a breakpoint (input None), as far as the next one of `breakpoints`.
    */
   continueThread(threadId: string, body?: S.DebugOptions | null, options: CallOptions & { query?: { stream?: boolean } } = {}): Promise<unknown> {
     return this.request("POST", "/v1/threads/{thread_id}/continue", { ...options, path: { thread_id: threadId }, body, bodyKind: "json" });
@@ -4799,10 +4799,11 @@ export class AgentCanvasClient extends BaseClient {
    * Save File (`PUT /v1/projects/{project_id}/files/{path}`).
    *
    * Save a file. With If-Match, a file changed (or deleted) since that version is refused with 409 and its current
-   * `version`, rather than silently undoing the other change; without it the save is unconditional.
+   * `version`, rather than silently undoing the other change. With `If-None-Match: *` the file must be new: one that
+   * is there already is refused with 409, its `path` and `version`. Without either the save is unconditional.
    */
-  saveFile(projectId: string, path: string, body: S.FileSave, options: CallOptions & { ifMatch?: string | null } = {}): Promise<S.SavedFile> {
-    return this.request("PUT", "/v1/projects/{project_id}/files/{path}", { ...options, path: { project_id: projectId, path: path }, headers: { ...options.headers, "If-Match": options.ifMatch }, body, bodyKind: "json" });
+  saveFile(projectId: string, path: string, body: S.FileSave, options: CallOptions & { ifMatch?: string | null; ifNoneMatch?: string | null } = {}): Promise<S.SavedFile> {
+    return this.request("PUT", "/v1/projects/{project_id}/files/{path}", { ...options, path: { project_id: projectId, path: path }, headers: { ...options.headers, "If-Match": options.ifMatch, "If-None-Match": options.ifNoneMatch }, body, bodyKind: "json" });
   }
 
   /** Schemas (`GET /scim/v2/Schemas`). */
@@ -4835,6 +4836,15 @@ export class AgentCanvasClient extends BaseClient {
    */
   scoredRuns(depId: string, options: CallOptions & { query?: { limit?: number } } = {}): Promise<S.ScoredRunOut[]> {
     return this.request("GET", "/v1/deployments/{dep_id}/scored-runs", { ...options, path: { dep_id: depId } });
+  }
+
+  /**
+   * Search Guide (`GET /v1/guide/search`).
+   *
+   * The sections that best match the words of `q`, best first (the search the Copilot uses).
+   */
+  searchGuide(options: CallOptions & { query: { q: string } }): Promise<S.GuideHit[]> {
+    return this.request("GET", "/v1/guide/search", { ...options });
   }
 
   /**

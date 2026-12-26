@@ -110,7 +110,7 @@
     },
     "E021": {
       "what": "A step uses a data field that does not exist yet.",
-      "fix": "Click empty canvas, then add the field (\u201c+ Data field\u201d) with the exact name from the message, or pick an existing field in the step's settings."
+      "fix": "Click the button under this problem to add the field, or pick an existing field in the step's settings. All fields are listed on empty canvas, under Data fields."
     },
     "E022": {
       "what": "\u201cRepeat for each item\u201d runs copies at the same time, and they overwrite the same field.",
@@ -118,7 +118,7 @@
     },
     "E023": {
       "what": "A step reads a data field that does not exist.",
-      "fix": "Add the field (click empty canvas, \u201c+ Data field\u201d) or correct its name in the step."
+      "fix": "Click the button under this problem to add the field, or correct its name in the step."
     },
     "E024": {
       "what": "This AI model runs in your own cloud account (AWS Bedrock or Google Vertex AI) and needs a region: the place its prompts are sent to and processed in. It always uses the provider's own address.",
@@ -190,7 +190,7 @@
     },
     "E071": {
       "what": "This memory is kept per user, but the workflow does not know who the user is.",
-      "fix": "In the workflow settings (click empty canvas), add a context field such as user_id with source \u201cuser\u201d, or share the memory per workflow instead."
+      "fix": "Click \u201cAdd user_id\u201d under this problem: each run is then told who it is for (you in a test run, your end user once published). Or share the memory per workflow instead (\u201cShared per\u201d)."
     },
     "E080": {
       "what": "The Python function is not in your Workspace.",
@@ -389,6 +389,18 @@
       "what": "This AI model runs in your own cloud account, but no credentials for it were found: neither project secrets nor an identity of the server's.",
       "fix": "Add the project secrets the message names (Settings \u203a Secrets), or ask whoever runs the server to give it a cloud identity (an IAM role on AWS, Workload Identity on Google Cloud)."
     },
+    "W031": {
+      "what": "There are more steps in a row than one run may take (the recursion limit), so a run stops before it reaches Finish.",
+      "fix": "Click empty canvas and raise Recursion limit in the workflow settings to at least the number of steps, or do more in each step."
+    },
+    "W035": {
+      "what": "Ask AI sends only its prompt. This one holds no data field, so the AI never sees what the run was started with or what earlier steps found, and answers every run alike.",
+      "fix": "Click the step and insert the data field the prompt is about, for example: Write a polite reply to this message: {{ state.message }}. If the answer is not meant to depend on any data, you can leave it."
+    },
+    "W034": {
+      "what": "This step only holds the place of one that could not be imported. A run does not do that step\u2019s work: it passes a TODO text on to the next steps.",
+      "fix": "Add a block that does the work, connect it in this step\u2019s place, and delete this one."
+    },
     "W033": {
       "what": "This AI model's provider needs an API key, and none is set up for this project (no project secret, no server variable), so its calls would fail.",
       "fix": "Add the key the message names in Settings \u203a Secrets (Settings \u203a Models saves it for you), or pick a model that is set up here.",
@@ -416,14 +428,14 @@
     },
     "W130": {
       "what": "A step that sends (Send email, HTTP request, Post message, Add row to a webhook) sends text an AI step wrote, and nobody checks it first: whatever the AI writes goes out as it is.",
-      "fix": "Add an Approval step between the AI step and this one, so a person reads it before it is sent. Test runs never send, so you can try the flow safely first."
+      "fix": "Add an Approval step between the AI step and this one, so a person reads it before it is sent. A dry run (tick Dry run in the Run panel) and a saved test never send, so you can try the flow safely first."
     },
     "W131": {
       "what": "An HTTP request step signs in with a connection over plain http://, so its key or password travels unencrypted.",
       "fix": "Change the address to https:// if the service offers it."
     },
     "W132": {
-      "what": "A step that sends (Send email, HTTP request, Post message, Add row) names a connection this project does not have yet. Test runs only preview the step and say the connection is missing; a real run would fail, and publishing waits until it is added.",
+      "what": "A step that sends (Send email, HTTP request, Post message, Add row) names a connection this project does not have yet. Dry runs and saved tests only preview the step and say the connection is missing; a live run would fail, and publishing waits until it is added.",
       "fix": "Add the connection under Settings \u203a Connections with the name the step shows (a template names the one it needs), or pick another one in the step.",
       "link": {"to": "/settings/action-connections", "label": "Open Connections"}
     },
@@ -507,9 +519,9 @@
       "fix": "Run again; if it keeps happening, raise Timeout on the AI model block or simplify the prompt."
     },
     {
-      "pattern": "recursion limit|GraphRecursionError",
-      "what": "The workflow went round a loop too many times.",
-      "fix": "Add a \u201cChoose a path\u201d step with a way out of the loop, or a limit add-on on the agent."
+      "pattern": "recursion limit|GraphRecursionError|without reaching END",
+      "what": "The run took more steps than the workflow allows (its recursion limit) and was stopped: it went round a loop too many times, or has more steps in a row than the limit.",
+      "fix": "In a loop, add a \u201cChoose a path\u201d step with a way out of it, or a limit add-on on the agent. A long workflow: click empty canvas and raise Recursion limit in the workflow settings."
     },
     {
       "pattern": "undefined|UndefinedError|KeyError|has no attribute",

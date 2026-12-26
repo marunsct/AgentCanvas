@@ -6,6 +6,7 @@ import { useState } from "react";
 import { apiFetch } from "../api/client";
 import type { GeneratedOut, KnowledgeBaseOut } from "../api/generated";
 import { errorText } from "../ui/QueryStatus";
+import { useSubmitOnce } from "../ui/useSubmitOnce";
 
 export type Source = "description" | "knowledge" | "examples" | "runs";
 export const MAX_GENERATE = 50; // the API's limit a request
@@ -69,11 +70,12 @@ export function GenerateExamples({ dsId, workflowId, onDone }: { dsId: string; w
     mutationFn: () => apiFetch<GeneratedOut>(`/datasets/${dsId}/generate`, { method: "POST", json: generateBody(d) }),
     onSuccess: (out) => { setDone(reportLine(out.generation)); onDone(); },
   });
+  const once = useSubmitOnce(() => { setDone(null); return run.mutateAsync(); });
   const set = (patch: Partial<GenerateDraft>) => setD({ ...d, ...patch });
   return (
     <details className="generate-examples" data-testid="generate-examples">
       <summary className="small">Generate examples with a model</summary>
-      <form className="stack small" onSubmit={(e) => { e.preventDefault(); setDone(null); run.mutate(); }}>
+      <form className="stack small" {...once}>
         <p className="muted">
           A model writes new examples. They are marked <i>pending review</i>: experiments and release gates leave them out
           until you approve them. The model's calls count against the spending caps.

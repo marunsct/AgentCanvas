@@ -16,7 +16,7 @@ const { PoliciesPage } = await import("./PoliciesPage");
 
 const policy = (id: string, extra: object = {}) => ({
   id, name: `Rule ${id}`, description: "", scope: "workflow", match: "true", require: "false", severity: "error", environments: [],
-  enabled: true, runtime: "warn", created_at: "2026-10-01T12:00:00Z", runtime_since: "2026-12-24T12:00:00Z", ...extra,
+  enabled: true, runtime: "warn", created_at: "2026-10-01T12:00:00Z", runtime_since: "2026-12-24T12:00:00Z", missing_environments: [], ...extra,
 });
 const POLICIES = [
   policy("old"), policy("fine"), policy("soft", { severity: "warning" }), policy("new", { runtime: "block" }), policy("off", { enabled: false }),
@@ -40,7 +40,8 @@ async function show() {
 }
 
 beforeEach(() => {
-  apiFetch.mockImplementation(async (path: string) => (path.endsWith("/blocking-preview") ? PREVIEW : POLICIES));
+  apiFetch.mockImplementation(async (path: string) =>
+    path === "/org/settings" ? { offered_environments: ["dev", "prod"] } : path.endsWith("/blocking-preview") ? PREVIEW : POLICIES);
 });
 afterEach(() => { cleanup(); apiFetch.mockReset(); admin.is = true; });
 
@@ -77,8 +78,41 @@ describe("Settings › Policies: policies that only warn at run start", () => {
     expect(screen.queryByTestId("blocking-old")).toBeNull();
     cleanup();
     admin.is = true;
-    apiFetch.mockImplementation(async () => [policy("old", { runtime: "block" })]);
+    apiFetch.mockImplementation(async (path: string) => (path === "/org/settings" ? { offered_environments: [] } : [policy("old", { runtime: "block" })]));
     await show();
     expect(apiFetch.mock.calls.some(([p]) => String(p).endsWith("/blocking-preview"))).toBe(false);
   });
+});
+
+describe("Settings › Policies: the environments of a policy", () => {
+  it("are ticked from the organisation's own, so two of them are two", async () => {
+    await show();
+    const form = within(screen.getByRole("form", { name: "New policy" }));
+    fireEvent.change(form.getByLabelText("policy name"), { target: { value: "Two places" } });
+    fireEvent.change(form.getByLabelText("require"), { target: { value: "true" } });
+    fireEvent.click(await form.findByRole("checkbox", { name: "dev" }));
+    fireEvent.click(form.getByRole("checkbox", { name: "prod" }));
+    expect(form.getByRole("checkbox", { name: "draft" })).toBeTruthy();
+    await act(async () => { fireEvent.click(form.getByRole("button", { name: "Add policy" })); });
+    const [, init] = apiFetch.mock.calls.find(([, i]) => i?.method === "POST")!;
+    expect(init.json.environments).toEqual(["dev", "prod"]);
+  });
+
+  it("says plainly when a policy names one the organisation does not have", async () => {
+    const gone = policy("old", { runtime: "block", environments: ["moon"], missing_environments: ["moon"] });
+    const part = policy("part", { runtime: "block", environments: ["prod", "moon"], missing_environments: ["moon"] });
+    apiFetch.mockImplementation(async (path: string) => (path === "/org/settings" ? { offered_environments: ["dev", "prod"] } : [gone, part]));
+    await show();
+    expect(screen.getByTestId("missing-old").textContent).toBe("This policy protects nothing: the organisation has no environment “moon”.");
+    expect(screen.getByTestId("missing-part").textContent).toContain("Checks nothing in part of what it names");
+    fireEvent.click(screen.getAllByRole("button", { name: "Edit" })[0]);
+    expect((await screen.findByRole("checkbox", { name: /^moon/ }) as HTMLInputElement).checked).toBe(true); // can be unticked
+  });
+});
+
+it("tells someone who is not an admin who changes the policies, and offers them nothing to change", async () => {
+  admin.is = false;
+  await show();
+  expect(screen.getByText(/an admin can add, change and delete them/)).toBeTruthy();
+  expect(screen.queryByRole("button")).toBeNull();
 });

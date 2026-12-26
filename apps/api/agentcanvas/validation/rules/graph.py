@@ -78,6 +78,48 @@ def loops_have_exits(ctx: ValidationContext) -> Iterator[Diagnostic]:
     yield from dfs("START", ["START"])
 
 
+# how these frameworks bound a run: each step may run `recursion_limit` times, so a long chain is no trouble there. The
+# others count every round of steps; LangGraph also counts the round that finds nothing left to run.
+LIMIT_PER_STEP = {"google_adk", "crewai"}
+
+
+@rule
+def path_fits_the_step_limit(ctx: ValidationContext) -> Iterator[Diagnostic]:
+    """W031: a way through the workflow longer than the recursion limit always stops before END (loops add to it, and
+    are not counted: W001 is about those)."""
+    limit = ctx.wf.settings.recursion_limit
+    if ctx.wf.framework in LIMIT_PER_STEP or len(ctx.wf.nodes) + 1 <= limit:
+        return
+    steps = _longest_path(ctx.successors)
+    needed = steps + 1 if ctx.wf.framework == "langchain" else steps
+    if needed > limit:
+        yield warning(
+            "W031",
+            f"the longest way from START to END is {steps} steps, but a run stops at the recursion limit of {limit}",
+            hint=f"set the recursion limit to {needed} or more in the workflow settings (click empty canvas)",
+        )
+
+
+def _longest_path(succ: dict[str, set[str]]) -> int:
+    """The number of steps on the longest way from START, leaving out the edges that close a loop. Iterative: a long
+    chain is just what this looks for."""
+    longest: dict[str, int] = {}  # id -> steps on the longest way that begins there; set once its branches are done
+    open_: set[str] = {"START"}
+    stack = [("START", iter(sorted(succ.get("START", ()))))]
+    while stack:
+        node, targets = stack[-1]
+        for t in targets:
+            if t != "END" and t not in longest and t not in open_:
+                open_.add(t)
+                stack.append((t, iter(sorted(succ.get(t, ())))))
+                break
+        else:
+            stack.pop()
+            open_.discard(node)
+            longest[node] = (node != "START") + max((longest.get(t, 0) for t in succ.get(node, ())), default=0)
+    return longest["START"]
+
+
 @rule
 def parallel_write_conflicts(ctx: ValidationContext) -> Iterator[Diagnostic]:
     """E020: branches that run in the same super-step must not both write a `replace` channel."""
@@ -224,6 +266,9 @@ def subgraphs(ctx: ValidationContext) -> Iterator[Diagnostic]:
         except ValidationError as exc:
             yield error("E018", f"subgraph '{n.name}' is not a valid workflow: {exc.errors()[0]['msg']}", node_id=n.id)
             continue
+        # the steps inside count against the limit of the run they are part of, not one of their own
+        limit = ctx.wf.settings.recursion_limit
+        inner.settings = inner.settings.model_copy(update={"recursion_limit": limit})
         for d in validate(
             inner, ctx.registry, edition=ctx.edition, allow_local_mcp=ctx.allow_local_mcp, isolated=ctx.isolated,
             sandbox_mcp=ctx.sandbox_mcp, javascript=ctx.javascript,

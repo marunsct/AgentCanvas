@@ -46,6 +46,14 @@ async def test_builder_builds_but_cannot_manage_members(api_client, app, as_role
     assert r.status_code == 403
 
 
+async def test_someone_who_only_uses_apps_reads_the_guide_too(api_client, as_role):
+    """Their menu has the guide's link, which answered "your role 'user' cannot do this"."""
+    as_role("user")
+    assert (await api_client.get("/v1/guide")).status_code == 200
+    assert (await api_client.get("/v1/guide/apps")).status_code == 200
+    assert (await api_client.get("/v1/projects/prj_default/workflows")).status_code in (403, 404)
+
+
 def test_policy_table():
     assert required_role("GET", "/v1/workflows/{wf_id}") == "viewer"
     assert required_role("POST", "/v1/inbox/{interrupt_id}/decision") == "reviewer"
@@ -89,8 +97,9 @@ async def test_reviewers_resume_without_debug_aids(api_client, app, as_role):
     )
     assert run.status_code == 200, run.text
     as_role("reviewer")
-    r = await api_client.post("/v1/threads/th_rev/resume", json={"value": 1, "mocks": {"llm": ["x"]}})
-    assert r.status_code == 403 and "debug" in r.json()["detail"]
+    for aid in ({"mocks": {"llm": ["x"]}}, {"breakpoints": {"before": ["n_a"]}}):
+        r = await api_client.post("/v1/threads/th_rev/resume", json={"value": 1, **aid})
+        assert r.status_code == 403 and "debug" in r.json()["detail"]
 
 
 class TestInvitationInOidcMode:

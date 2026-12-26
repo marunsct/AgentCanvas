@@ -20,10 +20,17 @@ export function Menu({ label, title, testId, className = "", align = "right", ch
   const list = useRef<HTMLDivElement>(null);
   const byKey = useRef(false); // opened by keyboard: start in the list (a click leaves the focus where it was)
   useLayoutEffect(() => { // a menu opened near the window's right edge moves left until it fits
-    const r = list.current?.getBoundingClientRect();
-    if (at?.left !== undefined && r && r.right > window.innerWidth - 8) {
-      setAt({ top: at.top, left: Math.max(8, window.innerWidth - 8 - r.width) });
-    }
+    const el = list.current;
+    if (at?.left === undefined || !el) return;
+    const fit = () => {
+      const r = el.getBoundingClientRect();
+      if (r.right > window.innerWidth - 8) setAt({ top: at.top, left: Math.max(8, window.innerWidth - 8 - r.width) });
+    };
+    fit();
+    if (typeof ResizeObserver === "undefined") return;
+    const grown = new ResizeObserver(fit); // and again when a list that was still loading makes it wider
+    grown.observe(el);
+    return () => grown.disconnect();
   }, [at]);
   const open = Boolean(at);
   useEffect(() => { if (open && byKey.current) items(list.current)[0]?.focus(); }, [open]);

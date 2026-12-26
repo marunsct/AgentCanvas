@@ -5,6 +5,7 @@ import { useState } from "react";
 import { maturaMode } from "../api/auth";
 import { apiDownload, apiFetch } from "../api/client";
 import { orgPortalUrl, useMe, usePermission } from "../api/session";
+import { latestError } from "../settings/latest";
 import { roleOptions, useRoles } from "../settings/OrgRoles";
 import { QueryStatus } from "../ui/QueryStatus";
 import type { MemberOut as Member } from "../api/generated";
@@ -30,6 +31,20 @@ export function MembersPage() {
     mutationFn: (body: { email: string; role: string }) => apiFetch<Member>("/org/members", { method: "PUT", json: body }),
     onSuccess: () => { setEmail(""); done(); },
   });
+  /** Inviting is also how the API changes a role: for someone already here, say so and ask first. */
+  const invite = async () => {
+    const to = email.trim();
+    const there = members.data?.find((m) => m.email.toLowerCase() === to.toLowerCase());
+    if (there) {
+      const has = there.custom_role ?? there.role;
+      if (has === role) { toast(`${there.email} is already here as ${has}`, "info"); return; }
+      if (!(await confirmDialog({
+        title: `${there.email} is already ${there.invited ? "invited" : "a member"}`,
+        body: `Their role is ${has}. Change it to ${role}?`, confirm: "Change the role",
+      }))) return;
+    }
+    set.mutate({ email: to, role }, { onSuccess: () => toast(there ? `${to} is now ${role}` : `Invited ${to} as ${role}`) });
+  };
   const remove = useMutation({
     mutationFn: (id: string) => apiFetch(`/org/members/${id}`, { method: "DELETE" }),
     onSuccess: done,
@@ -72,7 +87,7 @@ export function MembersPage() {
   // who manages members: admins, or a custom role with that permission (the API refuses what is above them)
   const admin = usePermission("members.manage") && !maturaMode();
   const portal = orgPortalUrl("members");
-  const error = (set.error ?? remove.error ?? erase.error ?? exportData.error ?? signOutMember.error) as Error | null;
+  const error = latestError(set, remove, erase, exportData, signOutMember);
   return (
     <section className="settings-card members">
       <h2>Members</h2>
@@ -85,8 +100,8 @@ export function MembersPage() {
         </p>
       )}
       {admin && (
-        <form className="row gap" onSubmit={(e) => { e.preventDefault(); set.mutate({ email: email.trim(), role }); }}>
-          <input type="email" required placeholder="name@example.com" value={email} onChange={(e) => setEmail(e.target.value)} aria-label="email" />
+        <form className="row gap" onSubmit={(e) => { e.preventDefault(); void invite(); }}>
+          <input type="email" required pattern="[^@\s]+@[^@\s]+\.[^@\s]+" title="An address like name@example.com" placeholder="name@example.com" value={email} onChange={(e) => setEmail(e.target.value)} aria-label="email" />
           <select value={role} onChange={(e) => setRole(e.target.value)} aria-label="role">
             {choices.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}
           </select>

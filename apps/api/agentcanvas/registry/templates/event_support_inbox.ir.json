@@ -94,12 +94,12 @@
       {
         "name": "sent",
         "io": "out",
-        "description": "What Send the reply did (a test run only says what it would send)"
+        "description": "What Send the reply did (a dry run or a saved test only says what it would send)"
       },
       {
         "name": "logged",
         "io": "out",
-        "description": "The row added to the Support log (a test run only says what it would add)"
+        "description": "The row added to the Support log (a dry run or a saved test only says what it would add)"
       },
       {
         "name": "status",

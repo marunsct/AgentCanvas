@@ -118,7 +118,13 @@ async def test_cancel(app, api_client):
     app.state.experiments.launch = lambda exp_id: None  # nothing runs: cancel it while it waits
     exp = (await api_client.post(f"/v1/workflows/{wf}/experiments", json={"dataset_id": ds["id"]})).json()
     assert (await api_client.delete(f"/v1/experiments/{exp['id']}")).status_code == 409
+
+    async def rows() -> list[str]:
+        return [r["status"] for r in (await api_client.get(f"/v1/experiments/{exp['id']}/results")).json()]
+
+    assert await rows() == ["pending"] * 3
     cancelled = (await api_client.post(f"/v1/experiments/{exp['id']}/cancel")).json()
+    assert await rows() == ["cancelled"] * 3  # they stayed "running" and "pending" for ever
     assert cancelled["status"] == "cancelled" and cancelled["summary"][0]["completed"] == 0
     later = datetime.now(UTC) + timedelta(minutes=5)
     assert await ExperimentJob(app.state.db, app.state.runner).tick(later) == []  # never taken over

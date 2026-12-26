@@ -12,7 +12,7 @@ export function PinPanel({ node }: { node: IRNode }) {
   const setPin = useEditor((s) => s.setPin);
   if (UNPINNABLE.has(node.type)) return null;
   return (
-    <div className="debug-aid" aria-label="pinned output">
+    <div className="debug-aid" role="group" aria-label="pinned output">
       {pinned ? (
         <>
           <h4>📌 Pinned output <small className="muted">debug runs replay it instead of running this node</small></h4>
@@ -45,7 +45,7 @@ export function MockPanel({ resource }: { resource: IRResource }) {
   const setMock = useEditor((s) => s.setMock);
   const [draft, setDraft] = useState(() => (replies ?? []).map((r) => (typeof r === "string" ? r : JSON.stringify(r))).join("\n"));
   return (
-    <div className="debug-aid" aria-label="mock model">
+    <div className="debug-aid" role="group" aria-label="mock model">
       <label>
         Mock replies for debug runs {replies?.length ? <span className="badge warn">on</span> : null}
         <textarea className="mono" rows={3} value={draft} aria-label="mock replies" spellCheck={false}

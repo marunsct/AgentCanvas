@@ -3,7 +3,7 @@
  * or any webhook. Secrets (passwords, tokens, webhook addresses) are write-only: a connection shows which are set,
  * never their values. Test signs in (or checks the address) without sending anything. */
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { apiFetch } from "../api/client";
 import type { ActionConnectionOut, ActionConnectionTest } from "../api/generated";
 import { PROJECT_ID, useEnvironments } from "../api/queries";
@@ -12,6 +12,7 @@ import { ACTION_CONNECTIONS, useActionConnections } from "../inspector/ActionFie
 import { confirmDialog, toast } from "../ui/dialog";
 import { QueryStatus } from "../ui/QueryStatus";
 import { msg, t, useT } from "../i18n";
+import { latest } from "./latest";
 import { WhichPage } from "./WhichPage";
 
 export type Kind = "smtp" | "imap" | "http_auth" | "slack_webhook" | "slack_bot" | "teams_webhook" | "webhook";
@@ -57,6 +58,14 @@ export function kindDefaults(kind: Kind): Partial<Draft> {
   if (kind === "imap") return { kind, port: "993", security: "tls" };
   if (kind === "smtp") return { kind, port: "587", security: "starttls" };
   return { kind };
+}
+
+const PORTS: Partial<Record<Kind, Record<string, string>>> = { smtp: { starttls: "587", tls: "465", none: "25" }, imap: { tls: "993", starttls: "143" } };
+
+/** Another encryption, with its usual port, unless a port of the person's own is typed. */
+export function withSecurity(d: Draft, security: string): Partial<Draft> {
+  const usual = PORTS[d.kind] ?? {};
+  return !d.port.trim() || Object.values(usual).includes(d.port.trim()) ? { security, port: usual[security] ?? d.port } : { security };
 }
 
 /** The draft as the API takes it: only the settings of its kind (and of its sign-in scheme), the secret if typed. */
@@ -137,7 +146,9 @@ export function ActionConnections() {
     mutationFn: (c: ActionConnectionOut) => apiFetch(`${base}/${c.id}`, { method: "DELETE" }),
     onSuccess: (_, c) => { toast(t("connection.deleted", { name: c.name })); refresh(); },
   });
-  const edit = (c: ActionConnectionOut | null) => { setEditing(c); setDraft(c ? toDraft(c) : { ...EMPTY }); save.reset(); };
+  const clear = () => { save.reset(); test.reset(); remove.reset(); };
+  const edit = (c: ActionConnectionOut | null) => { setEditing(c); setDraft(c ? toDraft(c) : { ...EMPTY }); clear(); };
+  const last = latest(save, test, remove);
   return (
     <section className="settings-card" aria-label={t("connection.list")}>
       <h2>{t("settings.nav.action-connections")}</h2>
@@ -173,15 +184,15 @@ export function ActionConnections() {
           </tbody>
         </table>
       )}
-      {test.error && <p className="error-text small" role="alert">{t("connection.testFailed", { why: (test.error as Error).message })}</p>}
-      {remove.error && <p className="error-text small" role="alert">{t("connection.deleteFailed", { why: (remove.error as Error).message })}</p>}
+      {last === test && test.error && <p className="error-text small" role="alert">{t("connection.testFailed", { why: (test.error as Error).message })}</p>}
+      {last === remove && remove.error && <p className="error-text small" role="alert">{t("connection.deleteFailed", { why: (remove.error as Error).message })}</p>}
       {!canBuild && <p className="muted small">{t("connection.readOnly")}</p>}
       {canBuild && !draft && <button type="button" className="primary" onClick={() => edit(null)}>{t("connection.add")}</button>}
       {canBuild && draft && (
         <ConnectionForm draft={draft} setDraft={setDraft} editing={editing} pending={save.isPending}
-          onSave={() => save.mutate(draft)} onCancel={() => { setDraft(null); setEditing(null); }} />
+          onSave={() => save.mutate(draft)} onCancel={() => { setDraft(null); setEditing(null); clear(); }} />
       )}
-      {save.error && <p className="error-text small" role="alert">{t("connection.saveFailed", { why: (save.error as Error).message })}</p>}
+      {last === save && save.error && <p className="error-text small" role="alert">{t("connection.saveFailed", { why: (save.error as Error).message })}</p>}
     </section>
   );
 }
@@ -214,8 +225,20 @@ export function ConnectionForm({ draft, setDraft, editing, pending, onSave, onCa
         onChange={(e) => set({ [k]: e.target.value })} />
     </label>
   );
+  const box = useRef<HTMLDivElement>(null);
+  const canSave = Boolean(draft.name.trim()) && !pending;
+  const submit = () => {
+    if (!canSave) return;
+    const wrong = box.current?.querySelector<HTMLInputElement>("input:invalid"); // an e-mail address that is none
+    if (wrong) wrong.reportValidity(); else onSave();
+  };
+  // not a <form>: a wizard shows this inside its own, and a browser answers a form in a form by reloading the page
   return (
-    <form className="stack gap" aria-label={t("connection.form")} onSubmit={(e) => { e.preventDefault(); onSave(); }}>
+    <div ref={box} className="stack gap" role="form" aria-label={t("connection.form")} onKeyDown={(e) => {
+      if (e.key !== "Enter" || e.nativeEvent.isComposing || !(e.target instanceof HTMLInputElement)) return;
+      e.preventDefault(); // Enter saves this, not the wizard around it
+      submit();
+    }}>
       <div className="row gap wrap">
         {text("name", t("common.name"), t("connection.nameExample"))}
         <label className="stack">
@@ -255,7 +278,7 @@ export function ConnectionForm({ draft, setDraft, editing, pending, onSave, onCa
             {text("port", t("connection.port"), "993")}
             <label className="stack">
               <span>{t("connection.encryption")}</span>
-              <select aria-label={t("connection.encryption")} value={draft.security} onChange={(e) => set({ security: e.target.value })}>
+              <select aria-label={t("connection.encryption")} value={draft.security} onChange={(e) => set(withSecurity(draft, e.target.value))}>
                 <option value="tls">{t("connection.tls", { port: "993" })}</option>
                 <option value="starttls">{t("connection.starttls", { port: "143" })}</option>
               </select>
@@ -270,7 +293,7 @@ export function ConnectionForm({ draft, setDraft, editing, pending, onSave, onCa
           {text("port", t("connection.port"), "587")}
           <label className="stack">
             <span>{t("connection.encryption")}</span>
-            <select aria-label={t("connection.encryption")} value={draft.security} onChange={(e) => set({ security: e.target.value })}>
+            <select aria-label={t("connection.encryption")} value={draft.security} onChange={(e) => set(withSecurity(draft, e.target.value))}>
               <option value="starttls">{t("connection.starttls", { port: "587" })}</option>
               <option value="tls">{t("connection.tls", { port: "465" })}</option>
               <option value="none">{t("connection.noTls")}</option>
@@ -299,9 +322,9 @@ export function ConnectionForm({ draft, setDraft, editing, pending, onSave, onCa
         <p className="muted small">{t("connection.keyOnly")}</p>
       )}
       <div className="row gap">
-        <button type="submit" className="primary" disabled={!draft.name.trim() || pending}>{editing ? t("common.save") : t("connection.addThis")}</button>
+        <button type="button" className="primary" disabled={!canSave} onClick={submit}>{editing ? t("common.save") : t("connection.addThis")}</button>
         <button type="button" onClick={onCancel}>{t("common.cancel")}</button>
       </div>
-    </form>
+    </div>
   );
 }

@@ -1462,6 +1462,7 @@ class DatasetsPushIn(TypedDict):
 class DebugOptions(TypedDict):
     r"""Debug-run aids; never part of the workflow or its exported code."""
 
+    breakpoints: NotRequired['Breakpoints | None']
     dry_run: NotRequired[bool]
     mocks: NotRequired[dict[str, list[Any]] | None]
     pins: NotRequired[dict[str, dict[str, Any]] | None]
@@ -1611,6 +1612,7 @@ class DeveloperMessage(TypedDict):
 class Diagnostic(TypedDict):
     code: str
     edge_id: NotRequired[str | None]
+    field: NotRequired[str | None]
     hint: NotRequired[str | None]
     message: str
     node_id: NotRequired[str | None]
@@ -2022,7 +2024,7 @@ class ExperimentIn(TypedDict):
     dataset_id: str
     #: default: the latest version
     dataset_version: NotRequired[int | None]
-    #: default: every evaluator of the workflow
+    #: default: every evaluator of the workflow (a red team's only on a dataset of attacks)
     evaluator_ids: NotRequired[list[str] | None]
     name: NotRequired[str | None]
     #: runs per example and target: more than one reports pass@k, pass^k and flaky examples
@@ -2267,8 +2269,12 @@ class FolderOut(TypedDict):
 
 class ForkRequest(TypedDict):
     as_node: NotRequired[str | None]
+    breakpoints: NotRequired['Breakpoints | None']
     checkpoint_id: str
+    dry_run: NotRequired[bool]
+    mocks: NotRequired[dict[str, list[Any]] | None]
     mode: NotRequired[Literal["branch", "copy"]]
+    pins: NotRequired[dict[str, dict[str, Any]] | None]
     stream: NotRequired[bool]
     values: NotRequired[dict[str, Any] | None]
 
@@ -2401,6 +2407,8 @@ class FromOpenAPIOut(TypedDict):
 
 class FromRunIn(TypedDict):
     name: str
+    #: the workflow the test case is meant for: a run of another one is refused
+    workflow_id: NotRequired[str | None]
 
 
 class FromRunsIn(TypedDict):
@@ -2868,6 +2876,14 @@ class Guardrail(TypedDict):
     detail: NotRequired[str]
     label: str
     name: str
+
+
+class GuideHit(TypedDict):
+    r"""A section of the guide found by a search."""
+
+    page: str
+    section: str
+    title: str
 
 
 class GuidePage(TypedDict):
@@ -4770,6 +4786,8 @@ class PolicyOut(TypedDict):
     id: str
     #: CEL: which elements the policy is about
     match: str
+    #: those of `environments` the organisation does not have (any more): nothing is checked there
+    missing_environments: list[str]
     name: str
     #: CEL: what must hold for each of them
     require: str
@@ -5197,6 +5215,8 @@ class PushTriggerOut(TypedDict):
 
 
 class QuestionOut(TypedDict):
+    #: item: for a field that also takes the thing's web address, a pattern whose first group is the id
+    addresses: NotRequired[dict[str, str]]
     #: connection: the kinds that fit
     connection_kinds: NotRequired[list[str]]
     #: item: the app it is in
@@ -5704,6 +5724,7 @@ class ResumeEntry(TypedDict):
 
 
 class ResumeRequest(TypedDict):
+    breakpoints: NotRequired['Breakpoints | None']
     dry_run: NotRequired[bool]
     #: the pause this answers (an id from the run's interrupts); may be left out only while one waits
     interrupt_id: NotRequired[str | None]
@@ -6970,6 +6991,8 @@ class SpendingCapsOut(TypedDict):
     #: the latest alerts, newest first
     alerts: 'list[SpendCapAlertOut]'
     organisation: 'ScopeCaps'
+    #: the organisation's own share; null: the server's applies
+    own_warn_percent: NotRequired[int | None]
     projects: 'list[ScopeCaps]'
     #: the server's caps for every organisation (0: none)
     server: dict[str, float]
@@ -7364,7 +7387,7 @@ class TemplateInfo(TypedDict):
 
 
 class TemplateNeeds(TypedDict):
-    #: what its steps that act do, e.g. 'sends an e-mail (after a person approves)'; test runs only preview them
+    #: what its steps that act do, e.g. 'sends an e-mail (after a person approves)'; dry runs and saved tests only preview them
     actions: NotRequired[list[str]]
     #: steps that pause for a person: approvals, questions, tools
     approvals: NotRequired[int]
@@ -7376,6 +7399,8 @@ class TemplateNeeds(TypedDict):
     connectors: NotRequired[list[str]]
     #: 'a knowledge base', 'memory'
     knowledge: NotRequired[list[str]]
+    #: the knowledge bases it searches, by name: a run fails without them
+    knowledge_bases: NotRequired[list[str]]
     #: the chat models it comes with (provider:model)
     models: NotRequired[list[str]]
     #: project secrets it reads
@@ -7464,6 +7489,8 @@ class ThreadOut(TypedDict):
     last_error: NotRequired[str | None]
     last_run_id: NotRequired[str | None]
     last_started_at: NotRequired[str | None]
+    #: how its last run ended: a conversation whose run was stopped is idle, and this is cancelled
+    last_status: NotRequired[str | None]
     runs: NotRequired[int]
     #: where the conversation came from, by its first run: editor, api, trigger, event, test, share, ag-ui, mcp, a2a, app, slack, teams or shadow (a staged rollout's dry run of its candidate) (the Runs page's From column)
     source: NotRequired[str]
@@ -8476,6 +8503,7 @@ __all__ = [
     "GuardTryIn",
     "GuardTryOut",
     "Guardrail",
+    "GuideHit",
     "GuidePage",
     "GuidePageRef",
     "HeaderRule",

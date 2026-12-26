@@ -1,12 +1,13 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { lazy, Suspense, useState } from "react";
-import { createBrowserRouter, createRoutesFromElements, Link, Navigate, Outlet, Route, RouterProvider, useLocation } from "react-router";
+import { createBrowserRouter, createRoutesFromElements, Navigate, Outlet, Route, RouterProvider, useLocation } from "react-router";
 import { DialogHost } from "../ui/dialog";
 import { GlobalErrors } from "../ui/GlobalErrors";
 import { shouldRetry } from "../api/retry";
 import { AppShell, RouteBoundary } from "./AppShell";
 import { AuthGate } from "./AuthGate";
 import { HomePage } from "./HomePage";
+import { KnownWorkflow, NotFound } from "./KnownWorkflow";
 import { runOnly } from "../api/session";
 import { ShortcutKey } from "./ShortcutKey";
 
@@ -45,10 +46,6 @@ const UsageExport = lazy(() => import("../operator/UsageExport").then((m) => ({ 
 // one retry: an unreachable API shows its error (with a Retry button) in seconds, not after three back-offs
 const queryClient = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false, retry: shouldRetry } } });
 
-function NotFound() {
-  return <div className="page"><h2>Page not found</h2><Link to="/">Go home</Link></div>;
-}
-
 /** Home: the workflows, or for someone who only runs apps (the `user` role, HELP-6) the Apps gallery. */
 function Home() {
   return runOnly() ? <Navigate to="/apps" replace /> : <HomePage />;
@@ -83,10 +80,10 @@ const routes = createRoutesFromElements(
       <Route path="/" element={<Home />} />
       <Route path="/apps" element={<AppsPage />} />
       <Route path="/apps/:id" element={<AppPage />} />
-      <Route path="/workflows/:id/evaluation" element={<EvaluationPage />} />
+      <Route path="/workflows/:id/evaluation" element={<KnownWorkflow><EvaluationPage /></KnownWorkflow>} />
       <Route path="/workflows/:id/go-live" element={<GoLivePage />} />
       <Route path="/evaluation" element={<EvaluationIndex />} />
-      <Route path="/workflows/:id/workspace" element={<WorkspacePage />} />
+      <Route path="/workflows/:id/workspace" element={<KnownWorkflow><WorkspacePage /></KnownWorkflow>} />
       <Route path="/settings/:section?" element={<SettingsPage />} />
       <Route path="/oauth/callback" element={<OAuthCallback />} />
       <Route path="/playground" element={<PlaygroundPage />} />

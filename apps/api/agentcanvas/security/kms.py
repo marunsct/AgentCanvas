@@ -144,7 +144,9 @@ class AwsKmsKey:
         if client is None:
             import boto3  # type: ignore[import-not-found]  # the kms-aws extra
 
-            client = boto3.client("kms")
+            # the region the key is in (arn:aws:kms:<region>:…), so the server needs no AWS_REGION, or another one
+            parts = arn.split(":")
+            client = boto3.client("kms", region_name=(parts[3] if len(parts) > 3 else "") or None)
         self.id, self.arn, self._kms = "aws:" + arn, arn, client
         self._extra: dict[str, Any] = {"EncryptionContext": context} if context else {}
 
@@ -452,7 +454,7 @@ class Keyring:
         else:
             try:
                 target = self.org_master(spec, org_id)
-            except (ValueError, RuntimeError) as e:
+            except Exception as e:  # what we refuse, or a cloud client that cannot be made (no credentials, no region)
                 raise ValueError(describe(e)) from e
         await self._probe(target)
         try:

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { confirmDialog, DialogHost, promptDialog, toast } from "./dialog";
+import { confirmDialog, DialogHost, noticeDialog, promptDialog, toast } from "./dialog";
 
 afterEach(cleanup);
 
@@ -37,6 +37,19 @@ describe("confirmDialog", () => {
     act(() => screen.getByRole("button", { name: "Cancel" }).click());
     expect(await b).toBe(false);
   });
+});
+
+it("noticeDialog has one button, and a stray Enter or click outside does not put it away", async () => {
+  render(<DialogHost />);
+  let closed = false;
+  act(() => { void noticeDialog({ title: "Your key", body: <button type="button">Copy</button>, confirm: "Done" }).then(() => { closed = true; }); });
+  const dialog = screen.getByRole("dialog", { name: "Your key" });
+  expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Copy" }));
+  act(() => { fireEvent.mouseDown(dialog.parentElement!); });
+  expect(screen.getByRole("dialog")).toBe(dialog);
+  await act(async () => screen.getByRole("button", { name: "Done" }).click());
+  expect(closed).toBe(true);
 });
 
 describe("promptDialog", () => {

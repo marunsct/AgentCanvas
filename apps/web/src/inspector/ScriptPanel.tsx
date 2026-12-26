@@ -35,7 +35,7 @@ export function ScriptPanel({ node }: { node: IRNode }) {
   };
 
   return (
-    <div className="debug-aid" aria-label="script file">
+    <div className="debug-aid" role="group" aria-label="script file">
       {file ? (
         <Link to={`/workflows/${workflowId}/workspace?file=${encodeURIComponent(file)}`} data-testid="open-script">
           ✎ Open {file.split("/").pop()} in the Workspace

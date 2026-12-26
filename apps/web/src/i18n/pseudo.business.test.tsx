@@ -116,7 +116,7 @@ describe("a business user's screens in the pseudo-locale", () => {
     await act(async () => { fireEvent.click(await screen.findByTestId("wizard-create")); });
     await screen.findByTestId("wizard-done");
     await act(async () => { fireEvent.click(screen.getByTestId("wizard-sample")); });
-    await screen.findByTestId("wizard-sample-ok");
+    await screen.findByTestId("wizard-outcome");
     expect(leftovers(container, ["http://localhost:3000/api/v1/hooks/1", "http://localhost:3000/f/1"])).toEqual([]);
   });
 

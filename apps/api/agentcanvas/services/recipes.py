@@ -187,6 +187,10 @@ class Recipe(BaseModel):
 class QuestionOut(RecipeQuestion):
     picking: dict[str, Any] | None = Field(default=None, description="item: its picker, as for a step's field")
     fields: list[str] = Field(default_factory=list, description="item: every field the answer gives")
+    addresses: dict[str, str] = Field(
+        default_factory=dict,
+        description="item: for a field that also takes the thing's web address, a pattern whose first group is the id",
+    )
 
 
 class RecipeOut(BaseModel):
@@ -327,7 +331,9 @@ def _question_out(q: RecipeQuestion) -> QuestionOut:
     m = builtin()[q.connector or ""]
     act = m.action(q.owner or "") or m.trigger(q.owner or "")
     assert act is not None
-    return QuestionOut(**q.model_dump(), picking=m.picking(act)[q.field or ""], fields=item_fields(q))
+    picking, fields = m.picking(act), item_fields(q)
+    addresses = {f: a for f in fields if (a := picking.get(f, {}).get("address"))}
+    return QuestionOut(**q.model_dump(), picking=picking[q.field or ""], fields=fields, addresses=addresses)
 
 
 # ------------------------------------------------------------------------------------------------ answers ---
@@ -699,6 +705,8 @@ def build(
             _write_in(doc, node_id, i18n.t("recipe.writeIn", locale))
     if r.guard_first:
         _guard_first(doc, r.guard_first, say)
+    if r.template:  # what this job does, not what its template did: the report no longer comes from "your Python code"
+        doc["description"] = localized(r, locale).outcome
     meta = doc.setdefault("metadata", {})
     kit = meta.get("kit")
     if isinstance(kit, dict):

@@ -23,7 +23,10 @@ async def test_production_run_becomes_a_regression_test(app, api_client):
     ).json()  # fmt: skip
     assert res["status"] == "success", res
 
-    case = await api_client.post(f"/v1/runs/{res['run_id']}/test-case", json={"name": "login question"})
+    record = f"/v1/runs/{res['run_id']}/test-case"
+    wrong = await api_client.post(record, json={"name": "login question", "workflow_id": "wf_other"})
+    assert wrong.status_code == 422 and "a run of another workflow, 'Desk'" in wrong.json()["detail"]
+    case = await api_client.post(record, json={"name": "login question", "workflow_id": wf["id"]})
     assert case.status_code == 201, case.text
     tc = case.json()
     assert tc["input"] == {"ticket": "How do I log in?"}

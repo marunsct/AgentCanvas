@@ -93,6 +93,21 @@ describe("presence in the editor", () => {
     expect(usePresence.getState().peers).toEqual([]);
   });
 
+  it("says goodbye when the page is reloaded or closed too, in a request that outlives it (T2-17)", async () => {
+    function Host({ id }: { id: string }) { usePresenceChannel(id); return null; }
+    const { unmount } = render(<Host id="wf1" />);
+    const session = usePresence.getState().session;
+    window.dispatchEvent(new Event("pagehide"));
+    expect(apiFetch).toHaveBeenLastCalledWith(`/workflows/wf1/presence/${session}`, { method: "DELETE", keepalive: true });
+    const beats = apiFetch.mock.calls.length;
+    window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })); // Back: the page was kept
+    expect(apiFetch.mock.calls.length).toBe(beats + 1);
+    unmount();
+    const calls = apiFetch.mock.calls.length;
+    window.dispatchEvent(new Event("pagehide"));
+    expect(apiFetch.mock.calls.length).toBe(calls);
+  });
+
   it("closes the stream while the tab is hidden and opens it again when it is shown", async () => {
     // over HTTP/1.1 a browser has 6 connections per site for all its tabs: a hidden editor must not hold one
     function Host({ id }: { id: string }) { usePresenceChannel(id); return null; }

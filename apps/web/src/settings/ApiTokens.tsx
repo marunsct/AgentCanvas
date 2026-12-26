@@ -7,6 +7,7 @@ import { apiFetch } from "../api/client";
 import type { OrgSettingsOut, TokenCreated, TokenOut } from "../api/generated";
 import { useCanOrg, useMe, type Role } from "../api/session";
 import { confirmDialog, toast } from "../ui/dialog";
+import { ShownOnce } from "../ui/ShownOnce";
 import { QueryStatus } from "../ui/QueryStatus";
 import { ago, exact } from "../ui/time";
 import { describeLimits, NO_LIMITS, TokenLimits, type Limits } from "./tokenLimits";
@@ -100,14 +101,9 @@ export function ApiTokens() {
         permissions, projects and environments. Removing you from the organisation stops your tokens.
       </p>
       {made && (
-        <div className="callout" role="status" aria-label="new token">
-          <p><strong>Copy your new token now.</strong> It is not shown again.</p>
-          <div className="row gap">
-            <code className="mono" data-testid="new-token">{made.token}</code>
-            <button type="button" onClick={() => void navigator.clipboard?.writeText(made.token).then(() => toast("Copied"))}>Copy</button>
-            <button type="button" className="link small" onClick={() => setMade(null)}>Done</button>
-          </div>
-        </div>
+        <ShownOnce value={made.token} label="new token" valueTestId="new-token" onDone={() => setMade(null)}>
+          <strong>Copy your new token now.</strong>
+        </ShownOnce>
       )}
       <form className="row gap wrap" onSubmit={(e) => { e.preventDefault(); if (name.trim()) create.mutate(); }}>
         <input placeholder="What it is for, e.g. CI pipeline" value={name} maxLength={100} aria-label="token name"

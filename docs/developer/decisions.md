@@ -10,6 +10,129 @@ Merging, deleting branches and anything outward-facing stay with you: work is de
 - No version bump or tag (yours to decide); `CHANGELOG.md` "Unreleased" and `HARDENING.md` are kept current.
 - Prefer checks that grow with the product (driven by the OpenAPI document or the template list) over lists to maintain.
 
+## 2026-12-26 (end-to-end browser test)
+
+Judgment calls made while fixing what the browser test found, on `claude/e2e-pass`.
+
+### E2E-1: the Copilot tests on a local model without asking
+Its test runs ask for permission because they use the project's keys and cost money. A model on the project's own local
+address does neither, so it no longer asks. Cloud models, and any address the project did not set itself, still ask.
+Reverse: `unaccepted_risks` and the permission check in `copilot/tools.py`.
+
+### E2E-2: a paused Copilot test run is withdrawn
+Its question was in the Inbox of everyone who may answer, about a run nobody started. The run is withdrawn when the test
+ends and the Copilot reads what it paused on. Reverse: `withdraw_questions` in `copilot/runs.py`.
+
+### E2E-3: 24 steps for a Copilot turn, and a word before the last three
+A local model sends one block per call and ran out of 16 with a finished proposal and no answer. More steps can cost more
+on a cloud model; the conversation's token limit still holds. The Deep Agents engine has the 24 steps but not the word.
+Reverse: `MAX_STEPS` and `WRAP_UP` in `copilot/service.py`.
+
+### E2E-4: runs, debugging and the Inbox
+- **Typed answers:** only a valid JSON object or list is parsed; numbers, `true` and `null` stay text, because "0042" was
+  being changed. Reverse: `typedAnswer` in `apps/web/src/inbox/value.ts`.
+- **Forks from the Timeline** carry pins, mocks, dry run and breakpoints, like a run. Reverse: `forkRun` in
+  `apps/web/src/run/session.ts`.
+- **Statuses `done` and `stopped`** come from the last run while the thread stays idle, which avoids a migration. Reverse:
+  `last_status` and the two filter values in `api/v1/runs.py`.
+- **"This run is real"** uses the server's blast radius: any web request counts, also a GET; pinned steps do not. The
+  default stays a real run. Reverse: `LiveRunNote`.
+- **App actions that only read** no longer count as writing, in the blast radius and so in the policy "Writes need
+  approval"; one the server does not know still counts as a write. Reverse: `validation/blast.py`.
+- **A run that goes on or waits** is remembered per browser tab. Reverse: `reattach` in `session.ts`.
+
+### E2E-5: block settings
+- **Memory shared per user** (E071) gets a one-click fix, not an editor for context fields: the smallest change that makes
+  it work. A `user_id` that callers fill in is never reused (the new field is `user_id_2`), since a caller could name
+  anyone. Reverse: the E071 branch in `inspector/DiagnosticFix.tsx`.
+- **Renaming a field that is hidden from traces** hides the new name and keeps the old one hidden, which may also be a key
+  inside a tool's answer. Reverse: `renameStateRefs`.
+- **The inspector checks the saved settings** and adds the server's E004, instead of the form library's live validation,
+  which says nothing when a block opens. Reverse: `liveValidate` in `ConfigForm.tsx`.
+- **`Diagnostic` has a new optional `field`** (the missing data field, E021 and E023), so that the editor does not parse
+  messages. Additive. Reverse: remove it, then `make schema` and `pnpm gen`.
+
+### E2E-6: publishing and sharing
+- **A breaking contract change** is a warning, not a refusal: the API and the command line keep working, and a person
+  confirms. Reverse: `agreeToBreak`, or `ok=False` in `contract_check` to refuse everywhere.
+- **The first key of an approved release** is shown to the approver: it exists only in that answer. Reverse:
+  `noticeDialog` in `ApprovalSection`.
+- **New triggers** run prod when it is live; dev was a silent surprise. Reverse: the default in `TriggersSection`.
+- **Schedules that never run** are refused in the editor only; the API still takes them. Reverse: `never` in
+  `ScheduleTrigger`.
+- **The share chat renders Markdown**, as apps do: links, no HTML and no images. Reverse: plain text in `SharePage`.
+
+### E2E-7: evaluation
+- **"Held up"** (a red team's evaluator) is used by default only on a dataset with attacks: it cannot score anything else,
+  and what is not scored fails. Reverse: `gates.fitting`.
+- **Duplicate dataset names** are refused in code, without a database constraint, to avoid a migration; two requests at
+  the same moment could still both pass. Reverse: the check in `DatasetService`.
+- **Comparing frameworks** leaves out echo and stops at 10, the API's limit. Reverse: `MAX_TARGETS`.
+- **An evaluator's new name** goes into composites and queue rules, not into gates, which measure with their saved copy.
+  Reverse: `_rename` in `api/v1/evaluators.py`.
+- **An empty training export** is an error: an empty file looks like success. Reverse: `api/v1/finetune.py`.
+
+### E2E-8: Workspace, Knowledge and Memory
+- **New file on an existing path** opens the file rather than asking to replace it: replacing is never what New file means.
+  The server answers 409, not HTTP's 412, like this endpoint's If-Match conflict. A PUT with neither header still saves
+  unconditionally: scripts and API clients rely on it. Reverse: `create` in `WorkspacePage.tsx`, `save_file`.
+- **Pictures are accepted** in Knowledge even where the server has no OCR; its refusal says why. Reverse: `ACCEPT` in
+  `knowledge.ts`.
+- **Memory names only workflows of the open project**, from the list the person may read, so no name leaks. Reverse:
+  resolve names on the server.
+- **A missing `ruff`** is a note on the file, and is hidden from the Copilot, which would try to fix it. Reverse:
+  `UNCHECKED` in `workspace/store.py`.
+
+### E2E-9: the canvas
+- **"Group of steps" is out of the palettes**: added empty, it has errors nobody can fix. Reverse: the `GROUP_TYPE` filter
+  in `editor/simple.ts`.
+- **Copied blocks are kept in the browser's localStorage**, so they survive a reload and reach other tabs; they are cleared
+  on sign-out and on switching account or organisation. Reverse: `saveClip` and `loadClip` in `canvas/clipboard.ts`.
+- **Shift-click adds to the selection** (Shift-drag still draws a box). Reverse: `MULTI_SELECT` in `Canvas.tsx`.
+- **The minimap is hidden at 701-1000 px**, where it covered the zoom buttons. Reverse: one media rule in `styles.css`.
+- **A path longer than the recursion limit** (W031) is a warning, not an error: branches may take a shorter way. Reverse:
+  `path_fits_the_step_limit` in `rules/graph.py`.
+
+### E2E-10: home, wizards and the guide
+- **The connection form is a `role="form"` box, not a `<form>`**: a browser answers a form inside the wizard's form by
+  reloading the page. Reverse: `ConnectionForm`.
+- **The guided build uses a workflow of its own**, and a fresh one once the last is finished. Reverse: `tutor/`.
+- **Guide links the app cannot open** go to the public documentation site, which an offline server cannot reach. The guide's
+  groups are a copy of the `mkdocs.yml` order, compared by a test; `GET /guide/search` is the Copilot's guide search.
+  Reverse: `guide/`.
+- **The Playground's draft and settings** stay in the browser tab, per person, organisation and project. Reverse:
+  `playground/`.
+- **Imported drawings** are stretched up to three times and blocks on one spot are stacked. Reverse: `importers/`.
+- **The Gmail recipe** fills `thread_id` with an empty default in its template; the adapter still seeds defaults only for in
+  and inout fields. Reverse: `recipes/support_inbox.json`.
+
+### E2E-11: Settings
+- **A policy's environments** must be offered by the organisation, be `draft`, or have a deployment; names already stored are
+  kept. A policy with a mistyped name looked on and protected nothing. Reverse: `check_policy_environments` in
+  `services/environments.py`.
+- **"This tab is here" calls are not audited**: they drowned the real changes. Reverse: `SKIPPED` in `api/audit.py`.
+- **Removing an environment that a release rule needs** is refused (409). Reverse: `ReleaseService.check_removal`.
+- **E-mail domains need a dot**, except `localhost`, because typing errors silently blocked mail; this also refuses intranet
+  domains of one word. Reverse: `DOMAIN` in `services/org_settings.py`.
+- **A report date** is refused only once it is past today in every time zone (14 hours): the web app sends noon UTC. Reverse:
+  `_not_yet` in `api/v1/incidents.py`.
+- **The Settings menu folds at 900 px**, not 760: its tables need the room. Reverse: the media query in `styles.css`.
+
+### E2E-12: found while checking the merged fixes
+- **A field that a step fills** is not asked of the person: when the Copilot finishes a proposal, a new `inout` field that is
+  filled on every way before any step can read it becomes `out`, since what the person typed would be overwritten unread. The
+  guide says so too, but the local model did not follow it. Fields that may be read first, have a default, or get a value
+  from a saved test or trigger stay as they are. Reverse: `results_not_questions` in `copilot/asked.py`.
+- **A model with no key here** is refused once a turn in a Copilot proposal, only when the project has a model of its own;
+  sent again it is taken, since the person may have named it. Reverse: `_keyless` in `copilot/tools.py`.
+- **An Ask AI prompt with no data field** is a warning (W035), not an error: a step may be meant to answer alike every
+  time. It is silent when the workflow takes no input or has a file field. Reverse: `prompts_get_the_data` in
+  `validation/rules/config.py`.
+- **A workflow made by a wizard** carries the wizard's own description, not its template's. Reverse: `build` in
+  `services/recipes.py`.
+- **"Use it anyway"** on a template preview uses the template at once. Reverse: `onAnyway` in `TemplatePreview.tsx`.
+- **The first one or two workflows** stand at the top of Home. Reverse: `few` in `HomePage.tsx`.
+
 ## 2026-12-24 (enterprise readiness)
 
 The work packages that answer the [enterprise review of 2026-12-23](enterprise-review-2026-12-23.md), built in their own

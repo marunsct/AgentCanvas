@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { apiFetch } from "../api/client";
 import type * as G from "../api/generated";
 import { PROJECT_ID, useModels, useSecretNames } from "../api/queries";
-import { can } from "../api/session";
+import { useCan } from "../api/session";
 import { toast } from "../ui/dialog";
 import { QueryStatus } from "../ui/QueryStatus";
 
@@ -14,6 +14,7 @@ export function CopilotSettings() {
   const qc = useQueryClient();
   const models = useModels();
   const secrets = useSecretNames();
+  const canBuild = useCan("builder");
   const q = useQuery({
     queryKey: ["copilot-settings", PROJECT_ID],
     queryFn: () => apiFetch<Settings>(`/projects/${PROJECT_ID}/copilot-settings`),
@@ -63,6 +64,8 @@ export function CopilotSettings() {
         The Copilot chats with you in the editor and proposes changes you accept or reject. It can use the same model as
         your workflows, or a separate one (for example a stronger model for building, or a local one for privacy).
       </p>
+      {!canBuild && <p className="muted small">Your role can see these settings; a builder or admin can change them.</p>}
+      <fieldset disabled={!canBuild} className="setup-form">
       <label><input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> Turn on the Copilot</label>
       <label><input type="radio" name="copilot-source" checked={source === "workflow"} onChange={() => setSource("workflow")} />
         {" "}Use the project's model{q.data.resolved?.origin === "project default" ? ` (${q.data.resolved.model})` : ""}
@@ -98,10 +101,11 @@ export function CopilotSettings() {
         onChange={(e) => setWindow(e.target.value)} />
       <span className="muted small">The Copilot fits what it sends into this for a model the catalogue does not know
         (a llama.cpp, LM Studio or Ollama server: its context size). Smaller sends a shorter product guide.</span>
-      <div className="row gap">
-        <button type="button" className="primary" disabled={!can("builder") || save.isPending || (source === "separate" && !model.trim())}
+      </fieldset>
+      {canBuild && <div className="row gap">
+        <button type="button" className="primary" disabled={save.isPending || (source === "separate" && !model.trim())}
           onClick={() => save.mutate()}>Save Copilot settings</button>
-      </div>
+      </div>}
       {save.error && <p className="error-text small">{(save.error as Error).message}</p>}
     </section>
   );

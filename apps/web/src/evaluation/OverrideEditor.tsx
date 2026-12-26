@@ -1,11 +1,12 @@
 /** An experiment variant's changes as rows: which block, which of its settings, the new value (a model, a prompt, a
  * temperature...), instead of typing `{"llm": {"model": "..."}}`. The value field shows the current one. */
 import { useManifests } from "../api/queries";
-import { readValue } from "./ExampleForm";
+import { isText, readValue } from "./ExampleForm";
 
 export type Overrides = Record<string, Record<string, unknown>>;
 interface Element { id: string; name: string; label?: string | null; type: string; config?: Record<string, unknown> }
-interface Row { element: string; field: string; value: string }
+/** `text`: the setting only takes text, so its value stays as typed. */
+export interface Row { element: string; field: string; value: string; text?: boolean }
 
 const show = (v: unknown) => (v === undefined ? "" : typeof v === "string" ? v : JSON.stringify(v));
 
@@ -16,8 +17,9 @@ export function toRows(o: Overrides): Row[] {
 export function fromRows(rows: Row[]): Overrides {
   const out: Overrides = {};
   for (const r of rows) {
-    if (!r.element || !r.field) continue;
-    (out[r.element] ??= {})[r.field] = readValue(r.value);
+    if (!r.element) continue; // a row just added
+    if (!r.field) throw new Error(`${r.element}: choose the setting to change`);
+    (out[r.element] ??= {})[r.field] = r.text ? r.value : readValue(r.value);
   }
   return out;
 }
@@ -26,12 +28,9 @@ export function OverrideEditor({ elements, rows, onChange, label }: {
   elements: Element[]; rows: Row[]; onChange: (rows: Row[]) => void; label: string;
 }) {
   const manifests = useManifests();
-  const fieldsOf = (name: string) => {
-    const el = elements.find((e) => e.name === name);
-    if (!el) return [];
-    const schema = manifests.get(el.type)?.config_schema as { properties?: Record<string, unknown> } | undefined;
-    return [...new Set([...Object.keys(schema?.properties ?? {}), ...Object.keys(el.config ?? {})])];
-  };
+  const propsOf = (el: Element | undefined) =>
+    (el && (manifests.get(el.type)?.config_schema as { properties?: Record<string, unknown> } | undefined)?.properties) ?? {};
+  const fieldsOf = (el: Element | undefined) => [...new Set([...Object.keys(propsOf(el)), ...Object.keys(el?.config ?? {})])];
   const set = (i: number, patch: Partial<Row>) => onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   return (
     <div className="override-editor" role="group" aria-label={label}>
@@ -45,9 +44,9 @@ export function OverrideEditor({ elements, rows, onChange, label }: {
               {elements.map((e) => <option key={e.id} value={e.name}>{e.label || e.name}</option>)}
             </select>
             <select aria-label={`${label} change ${i + 1} setting`} value={r.field} disabled={!r.element}
-              onChange={(e) => set(i, { field: e.target.value, value: show(el?.config?.[e.target.value]) })}>
+              onChange={(e) => set(i, { field: e.target.value, value: show(el?.config?.[e.target.value]), text: isText(propsOf(el)[e.target.value]) })}>
               <option value="">setting…</option>
-              {fieldsOf(r.element).map((f) => <option key={f} value={f}>{f}</option>)}
+              {fieldsOf(el).map((f) => <option key={f} value={f}>{f}</option>)}
             </select>
             <span className="muted">to</span>
             <input aria-label={`${label} change ${i + 1} value`} value={r.value} disabled={!r.field} placeholder={show(el?.config?.[r.field])}

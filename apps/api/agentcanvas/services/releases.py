@@ -196,7 +196,8 @@ async def live_of(s: AsyncSession, wf_id: str, environment: str) -> tuple[Deploy
 
 
 async def contract_check(s: AsyncSession, wf_id: str, environment: str, wf: Workflow) -> Check:
-    """Informational (FR-X-14): breaking contract changes against what this environment serves now."""
+    """Breaking contract changes against what this environment serves now (FR-X-14): `items`. A warning, never a
+    refusal: the editor asks before it releases them, the API and the command line say them and go ahead."""
     _, live = await live_of(s, wf_id, environment)
     if live is None:
         return Check(name="contract", ok=True, detail="first publish of this environment")
@@ -421,7 +422,7 @@ class ReleaseService:
             seen, at = {env}, source
             while at is not None:  # prod from staging, staging from prod: neither could ever be released
                 if at in seen:
-                    raise InvalidInput(f"'{env}' and '{at}' would each wait for the other: no version could arrive")
+                    raise InvalidInput(f"'{env}' and '{source}' would each wait for the other: no version could arrive")
                 seen.add(at)
                 upstream = await self.s.get(EnvironmentRule, (org_id, at))
                 at = upstream.must_come_from if upstream is not None else None
@@ -439,6 +440,17 @@ class ReleaseService:
         await self.s.commit()
         await self.s.refresh(row)
         return _rule(row, env)
+
+    async def check_removal(self, org_id: str, environments: list[str]) -> None:
+        """Refuse a new list of environments ([]: no list, any name) that leaves one taking its versions from an
+        environment no longer on it: nothing could be released there any more."""
+        for rule in await self.rules(org_id) if environments else []:
+            source = rule.must_come_from
+            if rule.environment in environments and source is not None and source not in environments:
+                raise Conflict(
+                    f"'{source}' cannot be removed: {rule.environment} takes its versions from it. Change or remove "
+                    f"the release rule of {rule.environment} first"
+                )
 
     async def delete_rule(self, org_id: str, environment: str) -> None:
         row = await self.s.get(EnvironmentRule, (org_id, environment))

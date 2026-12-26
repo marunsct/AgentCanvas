@@ -25,23 +25,27 @@ from agentcanvas.copilot.pack import block_summary
 from agentcanvas.copilot.runs import RunAccess, RunFinder
 from agentcanvas.errors import InvalidInput, NotFound
 from agentcanvas.ir.commands import Command, CommandError, CommandList, UpdateResource, apply_batch, parse_commands
-from agentcanvas.ir.models import Workflow
+from agentcanvas.ir.models import CachePolicySpec, NodePolicies, RetryPolicySpec, TimeoutPolicySpec, Workflow
 from agentcanvas.registry import Registry
 from agentcanvas.registry import adapters as adapter_manifests
 from agentcanvas.services.knowledge import used_knowledge_bases
 from agentcanvas.services.testcases import Expect
-from agentcanvas.services.workflows import PROJECT_MODEL, without_gallery
+from agentcanvas.services.workflows import PROJECT_MODEL, with_default_model, with_project_model, without_gallery
 from agentcanvas.validation import Diagnostic
 from agentcanvas.validation.blast import RISKY, stubbed_in_dry_run
 from agentcanvas.validation.help import diagnostic_help
 from agentcanvas.validation.policies import CODES as POLICY_CODES
-from agentcanvas.workspace.store import Workspace, WorkspaceError
+from agentcanvas.workspace.store import UNCHECKED, Workspace, WorkspaceError
 
 MAX_COMMANDS = 80  # per proposal: a whole workflow fits, a runaway loop does not
 MAX_RESULT = 12_000  # characters of one tool result sent back to the model
 MAX_TRIGGERS = 5  # what starts a workflow, in one proposal
 MAX_CALLS_PER_REPLY = 8  # tool calls run from one model reply; the rest are refused (a runaway reply runs no more)
 MAX_TEST_RUNS = 6  # run_test and reproduce_run calls per turn: each runs the workflow, which may call models
+POLICY_FIELDS = {
+    name: list(spec.model_fields)
+    for name, spec in (("retry", RetryPolicySpec), ("timeout", TimeoutPolicySpec), ("cache", CachePolicySpec))
+}
 TOO_MANY_CALLS = f"not run: one reply runs at most {MAX_CALLS_PER_REPLY} tool calls; send the rest in your next reply"
 
 
@@ -78,6 +82,7 @@ class ToolContext:
     runs: RunAccess | None = None  # past runs, test runs, reproductions (S15)
     run_finder: RunFinder | None = None  # the project's runs by filters and topic (search_runs)
     secret_names: list[str] = field(default_factory=list)  # names only, never values
+    project_model: dict[str, Any] | None = None  # Settings > Models: what a block that follows the project runs on
     events: list[dict[str, Any]] = field(default_factory=list)  # brief/proposal updates for the stream
     allow_real_runs: bool = False  # the person allowed test runs that call real models in this conversation
     sources: list[dict[str, str]] = field(default_factory=list)  # guide sections this turn read: the answer cites them
@@ -87,6 +92,7 @@ class ToolContext:
     go_live: GoLiveReader | None = None  # what is left before the workflow goes live (HELP-8)
     apps: AppsAccess | None = None  # the project's connections and the organisation's business apps (FIX-10)
     exported: Exporter | None = None  # export_plan reads the workflow as the Export box would export it
+    keyless_told: bool = False  # a model with no key here was refused once this turn (`_keyless`)
     test_runs: int = 0  # run_test and reproduce_run calls this turn (each runs the workflow): see MAX_TEST_RUNS
     result_limit: int = MAX_RESULT  # characters of one tool result: less for a model with a small context window
 
@@ -265,26 +271,29 @@ async def propose_changes(ctx: ToolContext, args: dict[str, Any]) -> dict[str, A
         return {"ok": False, "error": "send a non-empty list of commands"}
     if len(ctx.proposal.commands) + len(raw) > MAX_COMMANDS:
         return {"ok": False, "error": f"a proposal holds at most {MAX_COMMANDS} commands; propose less at once"}
+    if ctx.project_model:  # a new block that follows the project's model keeps a copy of that model, not of a guess
+        raw = with_default_model(raw, ctx.project_model, only_following=True)
     try:
         commands = parse_commands(raw)
     except ValidationError as exc:
-        errors = "; ".join(f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors()[:8])
-        return {"ok": False, "error": f"commands are not valid: {errors}"}
+        return {"ok": False, "error": f"commands are not valid: {_command_errors(exc)}"}
     if leaked := _literal_secrets(commands):
         return {
             "ok": False,
             "error": f'never put secrets in config ({", ".join(leaked)}): use {{"$secret": "NAME"}} references',
         }
-    commands, unfollowed = _own_model(ctx.workflow, commands)
+    commands, unfollowed = _own_model(ctx.workflow, _without_gone(ctx.workflow, commands))
     try:
         new, _ = apply_batch(ctx.workflow, commands)
     except CommandError as exc:
         return {"ok": False, "error": str(exc)}
+    diags = await ctx.validate(new)
+    if keyless := await _keyless(ctx, diags):
+        return {"ok": False, "error": keyless}
     ctx.workflow = new
     ctx.proposal.commands.extend(c.model_dump(mode="json", exclude_none=True) for c in commands)  # a patch keeps null
     if summary := str(args.get("summary") or "").strip():
         ctx.proposal.summary.append(summary)
-    diags = await ctx.validate(new)
     errors = [d for d in diags if d.severity == "error"]
     out: dict[str, Any] = {
         "ok": True,
@@ -300,6 +309,54 @@ async def propose_changes(ctx: ToolContext, args: dict[str, Any]) -> dict[str, A
             "leave a block's model unchanged"
         )
     return out
+
+
+async def _keyless(ctx: ToolContext, diags: list[Diagnostic]) -> str | None:
+    """Refuse, once a turn, a new model with no key here while the project has a model that works: a local model wrote
+    Claude into a step of its own, and the person accepted a workflow whose first run failed. Sent again, it is taken:
+    the person may have named that model and add the key later."""
+    own = str((ctx.project_model or {}).get("model") or "")
+    if not own or ctx.keyless_told or not any(d.code == "W033" for d in diags):
+        return None
+    before = {d.message for d in await ctx.validate(ctx.workflow) if d.code == "W033"}
+    new = [d.message for d in diags if d.code == "W033" and d.message not in before]
+    if not new:
+        return None
+    ctx.keyless_told = True
+    return (
+        f"{'; '.join(new)}. The project's own model `{own}` works without it: use that for every AI step, also where a "
+        "second model is wanted (another prompt does the checking). Only if the person named this model themselves, "
+        "send the same commands again and tell them which key to add"
+    )
+
+
+def _without_gone(wf: Workflow, commands: list[Command]) -> list[Command]:
+    """`commands` without disconnecting an arrow that removing its block, earlier in the list, already took away:
+    models tidy up after themselves, and the whole batch was refused for it."""
+    gone: set[str] = set()
+    kept: list[Command] = []
+    for c in commands:
+        if c.op == "Disconnect" and c.id in gone:
+            continue
+        if c.op == "RemoveNode":
+            gone |= {e.id for e in wf.edges if c.id in (e.source.node, e.target.node)}
+        kept.append(c)
+    return kept
+
+
+def _command_errors(exc: ValidationError) -> str:
+    """What is wrong with the commands, with the settings a policy takes: a model that wrote `"timeout": 30` was only
+    told that a dictionary was expected, and guessed the names in it one try at a time."""
+    out = []
+    for e in exc.errors()[:8]:
+        text = f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}"
+        policy = next((str(k) for before, k in zip(e["loc"], e["loc"][1:], strict=False) if before == "policies"), None)
+        if policy and (takes := POLICY_FIELDS.get(policy)):
+            text += f" (`{policy}` takes {{{', '.join(takes)}}})"
+        elif policy:
+            text += f" (`policies` takes {', '.join(NodePolicies.model_fields)})"
+        out.append(text)
+    return "; ".join(out)
 
 
 def _own_model(wf: Workflow, commands: list[Command]) -> tuple[list[Command], list[str]]:
@@ -373,13 +430,24 @@ async def _runnable(ctx: ToolContext) -> str | None:
     errors = [d for d in await ctx.validate(ctx.workflow) if d.severity == "error" and d.code not in POLICY_CODES]
     if errors:
         return f"fix the {len(errors)} validation error(s) first: {errors[0].code} {errors[0].message}"
-    if ctx.runs is not None and (risks := unaccepted_risks(ctx.runs.workflow, ctx.workflow, ctx.registry)):
+    if ctx.runs is not None and (risks := _risks(ctx, ctx.runs.workflow)):
         return (
             "a test run only runs what the person has accepted for "
             + ", ".join(risks[:3])
             + ": propose the change, and test it after it is accepted"
         )
     return None
+
+
+def _risks(ctx: ToolContext, saved: Workflow) -> list[str]:
+    """`unaccepted_risks`, with the blocks that follow the project's model as a run has them, before and after: that
+    model's address and key are the project's own (Settings > Models), not something the Copilot chose."""
+    default = ctx.project_model
+    kept = {"id": "project", "type": "model.chat", "name": "", "config": {PROJECT_MODEL: True}}
+    return unaccepted_risks(
+        with_project_model(saved, default), with_project_model(ctx.workflow, default), ctx.registry,
+        own=with_default_model(kept, default, only_following=True)["config"] if default else None,
+    )  # fmt: skip
 
 
 def _flat(wf: Workflow) -> tuple[list[Any], list[Any]]:
@@ -397,11 +465,12 @@ def _flat(wf: Workflow) -> tuple[list[Any], list[Any]]:
 ENDPOINT_KEYS = ("base_url", "url", "headers", "endpoint", "azure_endpoint", "command", "args")
 
 
-def unaccepted_risks(saved: Workflow, working: Workflow, registry: Any) -> list[str]:
+def unaccepted_risks(saved: Workflow, working: Workflow, registry: Any, own: dict[str, Any] | None = None) -> list[str]:
     """What the working copy would run that the person has not accepted and a dry run does not stub: new or changed
     code (script steps, Python tools, custom code steps, local MCP server commands), secrets sent to a new or
     changed address, and anything else that talks to a new or changed address (an app connector's URL, a model's
-    base URL): a test run must not send what it reads somewhere nobody chose."""
+    base URL): a test run must not send what it reads somewhere nobody chose.
+    `own`: the settings of a block that follows the project's model."""
     old_nodes = {n.id: n for n in _flat(saved)[0]}
     old_resources = {r.name: r for r in _flat(saved)[1]}
     out: list[str] = []
@@ -422,6 +491,8 @@ def unaccepted_risks(saved: Workflow, working: Workflow, registry: Any) -> list[
         old = old_resources.get(r.name)
         if old is not None and old.type == r.type and old.config == r.config:
             continue
+        if own and r.type == "model.chat" and r.config.get(PROJECT_MODEL) and _sends(r.config) == _sends(own):
+            continue  # it talks to the project's model and nowhere else
         if r.type == "tool.python":
             out.append(f"the new or changed Python tool '{r.name}'")
         elif r.type == "mcp.server" and r.config.get("transport") == "stdio":
@@ -431,6 +502,11 @@ def unaccepted_risks(saved: Workflow, working: Workflow, registry: Any) -> list[
         elif _new_address(r.config, old.config if old else {}) and not _stubbed_tool(r, registry):
             out.append(f"'{r.name}', which talks to a new address")
     return out
+
+
+def _sends(config: dict[str, Any]) -> tuple[list[Any], set[str]]:
+    """Where a block's settings send what it reads, and the secrets they send there."""
+    return _endpoint(config), secret_refs(config)
 
 
 def _new_address(config: dict[str, Any], old: dict[str, Any]) -> bool:
@@ -459,6 +535,26 @@ def _endpoint(config: dict[str, Any]) -> list[Any]:
     return [config.get(k) for k in ENDPOINT_KEYS]
 
 
+def _scripted(wf: Workflow, given: Any) -> tuple[dict[str, list[Any]], str | None]:
+    """`mocks` as the runner takes them, or what is wrong with them. A name that is no model of the workflow (a step's
+    name, most often) was ignored without a word: the run called the real model, or answered with nothing, and the
+    Copilot spent its turn guessing the format."""
+    if not given:
+        return {}, None
+    resources = _flat(wf)[1]
+    models = sorted(r.name for r in resources if r.type == "model.chat")
+    unknown = sorted({str(k) for k in given} - {r.name for r in resources}) if isinstance(given, dict) else []
+    if unknown or not isinstance(given, dict):
+        example = json.dumps({models[0] if models else "model": ["the reply"]})
+        return {}, (
+            (f"no model block is named {', '.join(map(repr, unknown))}. " if unknown else "")
+            + f"`mocks` maps a model BLOCK's name ({', '.join(models) or 'this workflow has none'}), not a step's, to "
+            f"its replies: {example}. Every step that uses the block starts at its first reply; steps that need "
+            "different replies need a model block each, or a run with the real model"
+        )
+    return {str(k): v if isinstance(v, list) else [v] for k, v in given.items()}, None
+
+
 async def run_test(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     if ctx.runs is None:
         return {"ok": False, "error": "test runs are not available here"}
@@ -467,9 +563,10 @@ async def run_test(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(args.get("input"), dict):
         return {"ok": False, "error": 'input must be an object of channel values, e.g. {"question": "..."}'}
     expect = args.get("expect") if isinstance(args.get("expect"), dict) else None
-    given = args.get("mocks")
-    mocks: dict[str, Any] = given if isinstance(given, dict) else {}
-    if not ctx.allow_real_runs and (real := real_models(ctx.workflow, mocks)):
+    mocks, wrong = _scripted(ctx.workflow, args.get("mocks"))
+    if wrong:
+        return {"ok": False, "error": wrong}
+    if not ctx.allow_real_runs and (real := real_models(ctx, mocks)):
         # a run that calls real models costs money and time: the person allows it once per conversation
         ctx.events.append({"type": "permission", "kind": "real_runs", "models": real})
         return {
@@ -482,12 +579,15 @@ async def run_test(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     return await ctx.runs.test(ctx.workflow, args["input"], mocks=mocks or None, expect=expect)
 
 
-def real_models(wf: Workflow, mocks: dict[str, Any]) -> list[str]:
-    """The workflow's chat models a test run would call for real (those without scripted replies in `mocks`),
-    subgraphs' included."""
-    return sorted(
-        {str(r.config.get("model") or r.name) for r in _flat(wf)[1] if r.type == "model.chat" and r.name not in mocks}
-    )
+def real_models(ctx: ToolContext, mocks: dict[str, Any]) -> list[str]:
+    """The models a test run would call for real and that someone pays for: those without scripted replies in
+    `mocks`, subgraphs' included, a block that follows the project's model with that model. A model on the
+    organisation's own computers (Ollama, llama.cpp, vLLM…) costs nothing per call, so it needs no permission."""
+    wf = with_project_model(ctx.workflow, ctx.project_model)
+    names = {
+        str(r.config.get("model") or r.name) for r in _flat(wf)[1] if r.type == "model.chat" and r.name not in mocks
+    }
+    return sorted(n for n in names if not ((p := ctx.registry.provider(n.partition(":")[0])) and p.local))
 
 
 async def reproduce_run(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
@@ -497,7 +597,7 @@ async def reproduce_run(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any
         return {"ok": False, "error": problem}
     run_id = str(args.get("run_id") or "")
     replies = await ctx.runs.recorded_replies(run_id)
-    if replies is not None and not ctx.allow_real_runs and (real := real_models(ctx.workflow, replies)):
+    if replies is not None and not ctx.allow_real_runs and (real := real_models(ctx, replies)):
         # the models the recording has no replies for are called for real, on the run's real input
         ctx.events.append({"type": "permission", "kind": "real_runs", "models": real})
         return {
@@ -544,16 +644,24 @@ async def list_models(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     providers = [
         {"id": p.id, "label": p.label, "key_secret": p.key_env, "local": p.local} for p in ctx.registry.providers()
     ]
-    return {"ok": True, "models": models, "providers": providers, "secrets_set": ctx.secret_names}
+    out = {"ok": True, "models": models, "providers": providers, "secrets_set": ctx.secret_names}
+    if ctx.project_model and (model := ctx.project_model.get("model")):
+        out = {
+            "ok": True, "project_model": model,
+            "note": f"use the project's model unless the person asks for another: a model block with `{PROJECT_MODEL}: "
+            "true` runs on it and needs no key from the person", **out,
+        }  # fmt: skip
+    return out
 
 
 # ------------------------------------------- the project: secrets, knowledge, export ----
 async def list_secrets(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     """The project's secret names, the ones the workflow refers to, and the API key each model needs. Values never
     reach the Copilot: they are not in its context to begin with."""
-    used = sorted(secret_refs(ctx.workflow.model_dump(mode="json")))
+    wf = with_project_model(ctx.workflow, ctx.project_model)
+    used = sorted(secret_refs(wf.model_dump(mode="json")))
     keys = []
-    for r in _flat(ctx.workflow)[1]:
+    for r in _flat(wf)[1]:
         if r.type != "model.chat" or secret_refs(r.config.get("api_key")):
             continue  # a key named in the model's settings is one of `used`
         model = str(r.config.get("model") or "")
@@ -766,7 +874,7 @@ async def propose_file(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]
     ctx.proposal.files.append({"path": path, "content": content, "before": before})
     if summary := " ".join(str(args.get("summary") or "").split()):
         ctx.proposal.summary.append(summary[:200])
-    found = [f"line {d['line']}: {d['code']} {d['message']}" for d in problems[:20]]
+    found = [f"line {d['line']}: {d['code']} {d['message']}" for d in problems[:20] if d["code"] != UNCHECKED]
     note = "fix these problems with another propose_file" if found else "written when the person accepts"
     return {"ok": True, "path": path, "new": before is None, "problems": found, "note": note}
 
@@ -1005,7 +1113,8 @@ TOOLS: dict[str, Tool] = {
         Tool(
             "run_test",
             "Run the workflow as it would be with your proposal, once, as a dry run (risky tools are stubbed). "
-            "`mocks` maps a model resource name to scripted replies to avoid model calls; `expect` is "
+            "`mocks` maps a model block's name (not a step's) to a list of scripted replies, to avoid model calls; "
+            "every step that uses the block starts at the first reply. `expect` is "
             '{"status", "channels": {name: value}, "route": [node ids]}.',
             {
                 "type": "object",
@@ -1109,6 +1218,29 @@ TOOLS: dict[str, Tool] = {
 READ_ONLY = [name for name, t in TOOLS.items() if not t.writes]
 
 
+def _unquoted(tool: Tool, args: dict[str, Any]) -> tuple[dict[str, Any], str | None]:
+    """`args` with every list or object the model sent as a string of JSON read (local models often do: a long list
+    of commands in quotes was refused as "empty", and the model sent it the same way again), or what is wrong with
+    such a string."""
+    out = dict(args)
+    for key, spec in tool.parameters.get("properties", {}).items():
+        kind = {"array": list, "object": dict}.get(spec.get("type"))
+        given = out.get(key)
+        if kind is None or not isinstance(given, str) or given.lstrip()[:1] not in ("[", "{"):
+            continue
+        try:
+            value = json.loads(given)
+        except json.JSONDecodeError as exc:  # with the text at the fault: told only its position, a model sent it again
+            at = f"{given[max(0, exc.pos - 60) : exc.pos]}<HERE>{given[exc.pos : exc.pos + 30]}"
+            return out, (
+                f"`{key}` is not valid JSON ({exc.msg} at <HERE>, often a missing or extra closing bracket before it): "
+                f"…{at}… Send it as a JSON {spec['type']}, not in quotes; a long one is safer in two or three calls"
+            )
+        if isinstance(value, kind):
+            out[key] = value
+    return out, None
+
+
 async def run_tool(ctx: ToolContext, name: str, args: dict[str, Any], allowed: list[str]) -> dict[str, Any]:
     tool = TOOLS.get(name)
     if tool is None or name not in allowed:
@@ -1121,8 +1253,11 @@ async def run_tool(ctx: ToolContext, name: str, args: dict[str, Any], allowed: l
                 "the person can ask you to test more",
             }
         ctx.test_runs += 1
+    args, wrong = _unquoted(tool, args if isinstance(args, dict) else {})
+    if wrong:
+        return {"ok": False, "error": wrong}
     try:
-        return await tool.run(ctx, args if isinstance(args, dict) else {})
+        return await tool.run(ctx, args)
     except Exception as exc:  # noqa: BLE001 - a tool bug must not end the conversation; the model sees it
         return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
 

@@ -215,7 +215,8 @@ async def test_a_scoped_token_does_only_what_its_scopes_name(client):
     assert me["scopes"] == ["run.start", "workspace.read"] and set(me["permissions"]) == {"run.start", "workspace.read"}
     assert (await client.get("/v1/projects", headers=h)).status_code == 200
     r = await client.post("/v1/projects", json={"name": "nope"}, headers=h)
-    assert r.status_code == 403 and "workflow.edit" in r.json()["detail"], r.text
+    assert r.status_code == 403, r.text
+    assert r.json()["detail"] == "this API token is limited to some permissions, and 'workflow.edit' is not one of them"
     wf = await make_greeter(client)
     r = await client.post(f"/v1/workflows/{wf}/publish", json={}, headers=h)
     assert r.status_code == 403 and "deployment.publish" in r.json()["detail"]

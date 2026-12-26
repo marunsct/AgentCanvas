@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { accessToken, initAuth, maturaMode, portalUrl, signInAgain, signInEnabled, type AuthConfig } from "./auth";
 import { apiFetch, authFetch } from "./client";
+import * as dialog from "../ui/dialog";
 
 // the identity provider, for the tests that get as far as it
 const idp = vi.hoisted(() => ({
@@ -215,6 +216,25 @@ describe("a sign-in server that is down", () => {
       await expect(initAuth(cfg)).rejects.toThrow("invalid_client");
     } finally {
       idp.down = null;
+    }
+  });
+
+  it("tells someone whose session ended while it is down, and tries again when asked (it was only a console error)", async () => {
+    const said: string[] = [];
+    const asked = vi.spyOn(dialog, "confirmDialog").mockImplementation(async (d) => { said.push(String(d.body)); idp.down = null; return true; });
+    idp.stored = { access_token: "t", expired: false };
+    idp.redirects.length = 0;
+    sessionStorage.clear();
+    try {
+      await initAuth({ mode: "oidc", issuer: "https://idp.test:6002/realms/a", client_id: "web" });
+      idp.down = new TypeError("Failed to fetch");
+      expect(signInAgain()).toBe(true);
+      await vi.waitFor(() => expect(idp.redirects).toHaveLength(1));
+      expect(said).toEqual([expect.stringContaining("The sign-in server (idp.test:6002) does not answer")]);
+    } finally {
+      idp.down = null;
+      idp.stored = null;
+      asked.mockRestore();
     }
   });
 });

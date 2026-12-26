@@ -3,6 +3,7 @@ import { useEditor } from "../editor/store";
 import { findElement } from "../ir/model";
 import { diagnosticHelp } from "../help/diagnostics";
 import { HelpText } from "../help/HelpText";
+import { DiagnosticFix } from "../inspector/DiagnosticFix";
 import { useCopilot } from "../copilot/copilot";
 
 const ICON = { error: "⛔", warning: "⚠", info: "ℹ" } as const;
@@ -26,7 +27,10 @@ export function ProblemsPanel() {
           </button>
         )}
       </div>
-      {counts.error + counts.warning === 0 && <p className="muted ok-text">No problems — the workflow can run.</p>}
+      {wf && wf.nodes.length === 0
+        // not an error (a new workflow is not wrong), but Run refuses it
+        ? <p className="muted">Nothing to run yet: add a first step and connect it from Start to Finish.</p>
+        : counts.error + counts.warning === 0 && <p className="muted ok-text">No problems — the workflow can run.</p>}
       {diagnostics.length > 0 && (
         <ul>
           {diagnostics.map((d, i) => {
@@ -47,6 +51,7 @@ export function ProblemsPanel() {
                   </button>
                 )}
                 <HelpText help={diagnosticHelp(d)} />
+                <DiagnosticFix d={d} />
               </li>
             );
           })}

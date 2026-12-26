@@ -7,6 +7,7 @@ import type { Command } from "../ir/commands";
 import { normalize, type WF } from "../ir/model";
 import { type CommandResult, useEditor } from "../editor/store";
 import { postStream } from "../run/sse";
+import { errorText } from "../ui/QueryStatus";
 import { dependencies, preview, type ReviewDiff, toggle } from "./review";
 
 /** A conversation's or an answer's tokens; `input_tokens` includes what was read from or written to the prompt cache. */
@@ -105,7 +106,9 @@ interface CopilotState {
   conversation: Conversation | null;
   busy: boolean;
   live: Live | null; // the answer being streamed
+  deciding: boolean; // a proposal is being accepted or rejected: a second press (panel or canvas) does nothing
   error: string | null;
+  resend: boolean; // the error is a message that got no answer: sending it again is the way on
   last: { text: string; mode: Mode } | null; // the last message sent, for Retry
   realRuns: boolean; // the person allowed test runs that call real models, for this conversation
   asking: string[] | null; // models the Copilot wanted to run for real, waiting for the person's yes
@@ -193,7 +196,9 @@ export const useCopilot = create<CopilotState>((set, get) => ({
   conversation: null,
   busy: false,
   live: null,
+  deciding: false,
   error: null,
+  resend: false,
   last: null,
   cost: null,
   realRuns: false,
@@ -259,7 +264,7 @@ export const useCopilot = create<CopilotState>((set, get) => ({
     try {
       await useEditor.getState().flush(); // the Copilot reads the saved draft
     } catch (e) {
-      set({ busy: false, error: (e as Error).message });
+      set({ busy: false, error: errorText(e), resend: true, last: { text, mode } });
       return;
     }
     if (get().workflowId !== workflowId) return; // another workflow was opened meanwhile
@@ -282,7 +287,7 @@ export const useCopilot = create<CopilotState>((set, get) => ({
         case "brief": if (c) set({ conversation: { ...c, brief: e.brief } }); break;
         case "usage": case "done": if (c) set({ conversation: { ...c, usage: e.usage }, cost: e.cost_usd ?? get().cost }); break;
         case "proposal": { const selection = allOf(e.proposal); set({ selection, ghost: ghostOf(e.proposal, selection) }); break; }
-        case "error": set({ error: e.message }); break;
+        case "error": set({ error: e.message, resend: true }); break;
       }
     };
     copilotStream?.abort();
@@ -290,7 +295,7 @@ export const useCopilot = create<CopilotState>((set, get) => ({
     try {
       await postStream(`/workflows/${workflowId}/copilot/messages`, { text, mode, allow_real_runs: get().realRuns }, onEvent as never, mine.signal);
     } catch (e) {
-      if (get().workflowId === workflowId && !mine.signal.aborted) set({ error: (e as Error).message });
+      if (get().workflowId === workflowId && !mine.signal.aborted) set({ error: errorText(e), resend: true });
     } finally {
       if (copilotStream === mine) copilotStream = null;
       if (get().workflowId === workflowId) {
@@ -319,17 +324,18 @@ export const useCopilot = create<CopilotState>((set, get) => ({
   },
 
   accept: async () => {
-    const { conversation, workflowId, selection } = get();
+    const { conversation, workflowId, selection, deciding } = get();
     const p = conversation?.pending;
-    if (!p || !workflowId) return;
+    if (!p || !workflowId || deciding) return;
     const editor = useEditor.getState();
     if (editor.workflowId !== workflowId) return;
     const keep = selection ?? allOf(p)!;
     const sorted = (s: Set<number>) => [...s].sort((a, b) => a - b);
+    set({ deciding: true }); // a second press was refused as a change by someone else, though the first had gone through
     try {
       await editor.flush(); // earlier edits first: the server applies the proposal to the draft as it is saved
     } catch (e) {
-      set({ error: `Could not accept: ${(e as Error).message}` });
+      set({ deciding: false, error: `Could not accept: ${errorText(e)}`, resend: false });
       return;
     }
     // one request: the ticked changes, tests, notes and files are saved together, or nothing is (a refused file
@@ -340,22 +346,31 @@ export const useCopilot = create<CopilotState>((set, get) => ({
         json: { commands: sorted(keep.changes), tests: sorted(keep.tests), notes: keep.notes, files: sorted(keep.files), triggers: sorted(keep.triggers) },
       });
       if (out.workflow) useEditor.getState().adopt(workflowId, out.workflow);
-      set({ ghost: null, selection: null });
+      const { conversation: c, workflowId: open } = get();
+      if (open === workflowId) set({ ghost: null, selection: null, conversation: c && { ...c, pending: null } });
     } catch (e) {
-      set({ error: `Could not accept: ${(e as Error).message}` }); // the proposal stays open, nothing was saved
+      set({ error: `Could not accept: ${errorText(e)}`, resend: false }); // the proposal stays open, nothing was saved
       // the draft changed elsewhere: load the latest, so Accept can be pressed again on it
       if (e instanceof ApiError && e.status === 409) await useEditor.getState().load(workflowId).catch(() => undefined);
     }
-    await get().load(workflowId, true);
+    await get().load(workflowId, true).catch(() => undefined); // until it is shown as decided, a press is the same one
+    set({ deciding: false });
   },
 
   reject: async () => {
-    const { conversation, workflowId } = get();
+    const { conversation, workflowId, deciding } = get();
     const p = conversation?.pending;
-    if (!p || !workflowId) return;
-    set({ ghost: null, selection: null });
-    await apiFetch(`/workflows/${workflowId}/copilot/proposals/${p.id}`, { method: "POST", json: { status: "rejected" } });
-    await get().load(workflowId);
+    if (!p || !workflowId || deciding) return;
+    set({ deciding: true, ghost: null, selection: null });
+    try {
+      await apiFetch(`/workflows/${workflowId}/copilot/proposals/${p.id}`, { method: "POST", json: { status: "rejected" } });
+      await get().load(workflowId);
+    } catch (e) {
+      set({ error: `Could not reject: ${errorText(e)}`, resend: false });
+      await get().load(workflowId, true).catch(() => undefined); // still open: back on the canvas
+    } finally {
+      set({ deciding: false });
+    }
   },
 
   openThread: async (id) => {

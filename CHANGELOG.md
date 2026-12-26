@@ -7,6 +7,149 @@ All notable changes to AgentCanvas. Versions follow [semver](https://semver.org)
 The product pass ([PLAN.md](docs/developer/history/product-plan-2026-10.md): one app shell, Settings, the Copilot), the hardening passes and the deep
 review of 2026-10-29 ([HARDENING.md](docs/developer/hardening.md)); no version has been tagged for them yet.
 
+### End-to-end browser test of 2026-12-26
+
+Every page, menu and option was used in the browser, with a scripted and with a real local model; these are the fixes.
+
+#### Copilot, start and sign-in
+- The Copilot makes a field that a step fills (a category, a draft) a result, so the run form no longer asks a person for it.
+- A model without an API key here is refused once when the project has a model that works, so an accepted proposal does not
+  fail on its first run. The Copilot can still use it when the person named it.
+- A new warning (W035) for an Ask AI step whose prompt holds no data field: the AI never sees the input, and every run gets
+  the same answer. The Copilot is shown it too.
+- The conversation stays at its end when the window or panel gets smaller.
+- The Copilot's proposal, its permission question and its errors are part of the conversation and scroll with it; on a
+  laptop they left it a few lines.
+- Blocks the Copilot adds carry the project's own model, and it is told about that model first; it no longer writes about
+  a Claude model the project does not use.
+- A Copilot test run on a local model needs no permission: it costs nothing. Cloud models still ask first.
+- A Copilot test run that pauses for a person leaves nothing in the Inbox.
+- A long build gets 24 steps instead of 16, and is told to finish before it is cut off.
+- A list of changes that a local model sends in quotes is read instead of refused as empty; refusals say the right format.
+- The "Set up a model first" notice comes into view when it opens below what is on screen.
+- A session that ends while the sign-in server is down says so, with Sign in again, and keeps the page.
+
+#### Runs, debugging and the Inbox
+- Every breakpoint stops the run, also after an approval, Continue or a fork. A run paused at one, or whose question a
+  state edit removed, can be continued.
+- A stopped run says *stopped* on the canvas, in Run history and on Runs, which can filter for it; a failed step reads
+  *failed* in Explain and summaries.
+- The Run tab says when a run is real, and names the steps that can send or change something.
+- Results and streamed text are readable, with Copy; JSON is one click away. Totals count the whole run after an approval.
+- The Run tab keeps its mode, JSON, files and unsent message, and after a reload shows a run that still goes on or waits.
+- Answers to "Ask a person" are sent as typed ("0042" stays "0042"), Enter sends, and empty answers are not sent. Each
+  approval names its step, and "See the run" opens the decision.
+- Chat follows new messages and is offered only for workflows that take messages.
+- The Inbox, approval links and forms say in words when the server cannot be reached, instead of "Failed to fetch".
+- Runs and Inbox filters survive a reload; Timeline and Explain show the trajectory on frameworks without history.
+- Fixed: cut trajectory names, no gap between Trajectory and Delete, card numbers over port labels, mixed text of parallel
+  steps, a blank page for a mangled approval link, an error on saving a file without ruff, a 404 on opening Publish.
+
+#### Home, wizards and the guide
+- Wizards: adding a connection no longer reloads the page and loses the answers; a pasted spreadsheet link is accepted;
+  Support inbox works with Gmail.
+- Texts say what only previews: dry runs, saved tests and experiments. A run from the Run panel is real.
+- The first workflows stand at the top of Home; they were below every template until there were three.
+- A template preview opens at its title even when it warns that no model is set up, and "Use it anyway" uses the template at
+  once. A wizard's workflow is described as the wizard described it.
+- Home: Back returns to the same page, search and order; template previews open at the top and warn when the knowledge base
+  they search is missing; errors show where they were caused. New project stays open and says why it failed.
+- Playground: instructions, model, tools and name are kept with the chat in the browser tab; a failed message goes back into
+  the box.
+- Guide in the app: search, grouped pages, working section links, and links to the documentation site.
+  In a narrow window its pages are behind a button, as in Settings.
+- Guided build: a leftover arrow no longer counts as done; restarting a finished one opens a fresh workflow.
+- The workflow list on Home, and its status, run and trigger badges, are translated into German.
+- Tab titles and the More button name the page shown; Language is also in Settings › Appearance.
+- Evaluation and workspace pages of an unknown workflow say "not found"; go-live times say UTC; imported blocks no longer
+  overlap; a gallery search with no match says so.
+
+#### Canvas and toolbar
+- Pasted or added blocks are selected alone, so Delete no longer removes the originals too, and a second paste no longer
+  lands on the first. Cut, duplicate, select all, Shift/Ctrl-click selection and Ctrl+Y are new, and copied blocks can be
+  pasted into another workflow, another tab or after a reload.
+- Undo also covers moving blocks and Tidy. Tidy and Go to in the command palette work on a workflow just opened.
+- Problems no longer calls an empty workflow ready, and warns when the steps exceed the recursion limit (W031) or an
+  import left a placeholder (W034).
+- In a narrow window the top bar's items move into More; the guided build's card sits under the palette and folds; the
+  Copilot's preview bar stays compact; the minimap covers neither blocks nor the zoom buttons.
+- The palette says when a search finds nothing; the frameworks list closes with Escape or a click elsewhere. "Group of
+  steps" is no longer in the palette, where it could never be filled: select steps and choose Subgraph.
+- After a reload you no longer see yourself as another person editing.
+
+#### Block settings
+- Lists in a block's settings (rules, choices, tools) stand one below the other again, and the Submit button that did
+  nothing is gone.
+- What a block still needs is marked in red as soon as it is opened, and problems name settings as the inspector does.
+- Numbers that cannot be used say why under the field; the recursion limit can be cleared and retyped.
+- A block's label and the workflow's description are saved while typing.
+- Renaming a data field offers to update every place that uses it.
+- "Add the data field …" and "Add user_id" solve those problems in one click; memory shared per user now works from the
+  editor alone.
+- A new app connector without an address asks for its Server URL.
+- The Code tab says when the server failed, instead of blaming the workflow.
+- The Data fields panel shows types and in/out in full.
+
+#### Publishing and sharing
+- Publishing, promoting or starting a canary with a change that breaks callers lists it and asks first; the command line
+  prints a warning.
+- Keys and secrets shown once scroll into view with a Copy button. Promoting or approving a first release shows its key.
+- Admins can promote past a failed release gate, with a reason.
+- Forms can ask for files, and saving a form keeps its file field.
+- New triggers run prod when it is live. Unpublish says what stops. A new webhook or e-mail secret is asked about first.
+  Schedules that never run are refused.
+- Chat apps reopen old conversations. The share chat shows formatted answers and says when a daily limit ends.
+- Test cases can run against a saved version; version compare shows before and after.
+- Share and app settings no longer say "Saved." after a failed save, and a limit of 0 is refused.
+
+#### Evaluation
+- A red-team run no longer makes every later experiment and release gate fail. Save again a gate whose saved copy includes
+  "held up".
+- A refused form says which field is wrong and why, everywhere, instead of "1 invalid field(s)".
+- A double click makes one dataset, evaluator, experiment, queue or recorded test.
+- "Compare on the other frameworks" stops at 10 targets and names those left out.
+- Unreadable filters, alerts, rules and minimums are refused, not ignored; number-like text stays text.
+- Renaming an evaluator updates its composites and queue rules; one a composite uses cannot be deleted.
+- Evaluator forms offer the workflow's fields and evaluators and take a full JSON Schema; the open tab is in the address.
+- API: duplicate dataset names are refused (409); an empty fine-tuning export and an empty JSON Schema evaluator are
+  refused (422); `POST /runs/{id}/test-case` takes an optional `workflow_id`.
+
+#### Workspace, Knowledge, Memory and Tables
+- Workspace: New file with the path of an existing file opens it; it used to replace the code with starter code. API:
+  `If-None-Match: *` on the file `PUT` only makes new files.
+- Workspace: people who cannot change code see it read-only, without buttons that would be refused; a save no longer
+  reports a server error after the file was written when `ruff` is missing.
+- Copilot: a double click on Accept counts once; Try again appears only for a message that got no answer; proposed code is
+  shown in full; the model menu stays inside the window.
+- Knowledge: pictures can be uploaded (read with OCR); a failed upload of several files says that none went in; wrong
+  addresses are said in words.
+- Browse tools names the missing secret or variable.
+- Memory shows workflow names and says when others' memories are hidden. Tables: removing a row asks first.
+- Long values no longer widen Memory, Tables, Workspace or app results.
+
+#### Settings
+- A requested deletion of the organisation can be taken back after a reload: an admin gets a page to take it back, export the
+  data and see legal holds.
+- Policies: environments are ticked from a list, unknown names are refused, and a policy whose environment is gone says it
+  protects nothing. The form has labelled fields.
+- The audit log no longer gets an entry every few seconds from an open editor; its action filter takes the words shown.
+- An environment that another takes its versions from cannot be removed.
+- Saving one card or spending row keeps what is typed in the others. The spending alert share can be cleared.
+- AWS KMS keys are reached in their own region; a key that cannot be used says why.
+- Inviting an existing member asks before changing their role.
+- Settings has a search box. On windows up to 900 px the section list is behind a button, and wide tables scroll inside
+  their card.
+- Viewers see read-only Copilot settings and policies, with who can change them. A limited API token is told its own limit,
+  not its role.
+- AI incidents: empty lists say so; a report date cannot be in the future.
+- Model server addresses and e-mail domains are checked.
+- A new webhook secret, a duplicate webhook address and unsaved prompt text are asked about first.
+- Switching a connector on saves its typed settings; choosing mail encryption sets the port; old errors disappear on Cancel
+  or a later success.
+
+#### Access
+- People who only use apps can read the user guide. Keyboard focus can be seen on tick boxes, radio buttons and blocks.
+
 ### Product review of 2026-12-23
 
 Fixes from the seven-angle review ([product-review-2026-12-23.md](docs/developer/product-review-2026-12-23.md)).

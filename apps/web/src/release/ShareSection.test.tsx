@@ -5,9 +5,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DeploymentOut, ShareOut } from "../api/generated";
 import { ShareSection } from "./ShareSection";
 
-const server: { share: ShareOut } = { share: {} as ShareOut };
+const server: { share: ShareOut; refuse?: string } = { share: {} as ShareOut };
 vi.mock("../api/client", () => ({
   apiFetch: vi.fn(async (_path: string, init?: { method?: string; json?: Record<string, unknown> }) => {
+    if (init?.method === "PUT" && server.refuse) throw new Error(server.refuse);
     if (init?.method === "PUT") server.share = { ...server.share, ...init.json } as ShareOut;
     return server.share;
   }),
@@ -15,7 +16,7 @@ vi.mock("../api/client", () => ({
 
 const deployment = { id: "d1", environment: "prod" } as DeploymentOut;
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); server.refuse = undefined; });
 
 describe("ShareSection (S23)", () => {
   it("switches voice on and says what it depends on (COMP-12)", async () => {
@@ -46,6 +47,24 @@ describe("ShareSection (S23)", () => {
     await act(async () => { fireEvent.click(screen.getByTestId("share-enabled")); });
     await waitFor(() => expect((screen.getByTestId("share-enabled") as HTMLInputElement).checked).toBe(true));
     expect(title.value).toBe("Typed, not saved");
+  });
+
+  it("says how a save went beside its button, and not that the last one worked when this one failed", async () => {
+    server.share = {
+      deployment_id: "d1", enabled: true, greeting: "", input: { field: "q", chat: false }, input_field: "q", inputs: ["q"],
+      path: "/s/t", suggestions: [], title: "T", token: "t", frame_origins: [], ai_notice: "An AI answers.",
+    } as unknown as ShareOut;
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={qc}><ShareSection deployment={deployment} /></QueryClientProvider>);
+    const save = await screen.findByRole("button", { name: "Save" });
+    await act(async () => { fireEvent.click(save); });
+    expect((await screen.findByRole("status")).textContent).toBe("Saved.");
+    server.refuse = "write each site as https://example.com";
+    await act(async () => { fireEvent.click(save); });
+    const said = await screen.findByRole("alert");
+    expect(said.textContent).toBe(server.refuse);
+    expect(save.compareDocumentPosition(said) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy(); // after the button, not above the form
+    expect(screen.queryByText("Saved.")).toBeNull();
   });
 
   it("saves the sites allowed to frame the chat page, one per line", async () => {

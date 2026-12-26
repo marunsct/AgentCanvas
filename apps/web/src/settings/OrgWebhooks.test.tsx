@@ -4,7 +4,9 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const apiFetch = vi.hoisted(() => vi.fn());
+const confirmDialog = vi.hoisted(() => vi.fn<(o: { title: string }) => Promise<boolean>>(async () => true));
 vi.mock("../api/client", () => ({ ApiError: class extends Error {}, apiFetch }));
+vi.mock("../ui/dialog", () => ({ toast: vi.fn(), confirmDialog }));
 
 const HOOK = { id: "ewh_1", url: "https://example.com/events", types: ["run.failed"], project_id: null, active: true, description: "",
   created_at: "2027-01-15T08:00:00Z", updated_at: "2027-01-15T08:00:00Z" };
@@ -21,7 +23,7 @@ apiFetch.mockImplementation(async (path: string, init?: { method?: string; json?
 
 const { OrgWebhooks } = await import("./OrgWebhooks");
 
-afterEach(() => { cleanup(); apiFetch.mockClear(); });
+afterEach(() => { cleanup(); apiFetch.mockClear(); confirmDialog.mockClear(); });
 
 describe("Settings › Organisation › Event webhooks (DEV-4)", () => {
   it("adds an address with the events picked and shows its secret once", async () => {
@@ -33,6 +35,22 @@ describe("Settings › Organisation › Event webhooks (DEV-4)", () => {
       method: "POST", json: { url: "https://example.com/new", types: ["run.failed", "deployment.published"] },
     });
     expect((await screen.findByTestId("org-webhook-secret")).textContent).toBe("whsec_once");
+  });
+
+  it("asks before a new secret stops the old one, and before an address is added twice", async () => {
+    render(<QueryClientProvider client={new QueryClient()}><OrgWebhooks /></QueryClientProvider>);
+    confirmDialog.mockResolvedValueOnce(false);
+    await act(async () => { fireEvent.click(await screen.findByRole("button", { name: "New secret" })); });
+    expect(confirmDialog.mock.calls[0][0].title).toBe("Make a new signing secret?");
+    expect(apiFetch.mock.calls.some(([, init]) => init?.method === "PATCH")).toBe(false);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "New secret" })); });
+    expect(apiFetch).toHaveBeenCalledWith("/org/webhooks/ewh_1", { method: "PATCH", json: { new_secret: true } });
+
+    fireEvent.change(screen.getByLabelText("webhook address"), { target: { value: "https://example.com/events/" } });
+    confirmDialog.mockResolvedValueOnce(false);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Add" })); });
+    expect(confirmDialog.mock.calls.at(-1)![0].title).toBe("Add this address again?");
+    expect(apiFetch.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
   });
 
   it("shows each delivery and sends one again", async () => {

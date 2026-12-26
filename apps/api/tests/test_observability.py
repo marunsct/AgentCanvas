@@ -55,10 +55,12 @@ async def test_metrics_can_be_switched_off(settings):
         assert (await c.get("/metrics")).status_code == 404
 
 
-async def test_requests_are_traced_with_their_request_id_and_logs_carry_the_trace():
+async def test_requests_are_traced_with_their_request_id_and_logs_carry_the_trace(request):
     from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
     exporter = InMemorySpanExporter()
+    # tracing stays on for the process: left open, this kept every later test's spans, 6 GB by the end of the suite
+    request.addfinalizer(lambda: (exporter.shutdown(), exporter.clear()))
     app = FastAPI()
     seen: dict = {}
 

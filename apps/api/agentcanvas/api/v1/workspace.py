@@ -191,12 +191,19 @@ async def save_file(
     request: Request,
     ws: Workspace = Depends(workspace),
     if_match: str | None = Header(None, alias="If-Match", description="the `version` the edit started from"),
+    if_none_match: str | None = Header(None, alias="If-None-Match", description="`*`: only make a new file"),
 ) -> SavedFile:
     """Save a file. With If-Match, a file changed (or deleted) since that version is refused with 409 and its current
-    `version`, rather than silently undoing the other change; without it the save is unconditional."""
+    `version`, rather than silently undoing the other change. With `If-None-Match: *` the file must be new: one that
+    is there already is refused with 409, its `path` and `version`. Without either the save is unconditional."""
     base = if_match.strip().removeprefix("W/").strip('"') if if_match else None
+    if if_none_match and if_none_match.strip() != "*":
+        raise InvalidInput("If-None-Match takes only * here (make a new file, never replace one)")
 
     def write() -> tuple[Any, str]:
+        if if_none_match and (there := ws.resolve(path)).is_file():
+            rel = there.relative_to(ws.root).as_posix()
+            raise Conflict(f"'{rel}' already exists", path=rel, version=_version(ws.read(rel)))
         if base is not None:  # checked and written under the workspace's lock: no save slips in between
             try:
                 current: str | None = _version(ws.read(path))

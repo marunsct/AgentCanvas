@@ -3,13 +3,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { apiFetch } from "../api/client";
-import type { CaseResult, TestCaseIn, TestCaseOut, TestRunOut } from "../api/generated";
+import type { CaseResult, TestCaseIn, TestCaseOut, TestRunOut, VersionOut } from "../api/generated";
 import { useCan } from "../api/session";
 import { useEditor } from "../editor/store";
 import type { WF } from "../ir/model";
 import { InputModeToggle, useInputForm } from "../run/InputForm";
 import { confirmDialog, toast } from "../ui/dialog";
 import { QueryStatus } from "../ui/QueryStatus";
+import { useSubmitOnce } from "../ui/useSubmitOnce";
 
 export function TestsPanel() {
   const wf = useEditor((s) => s.wf);
@@ -17,10 +18,14 @@ export function TestsPanel() {
   const qc = useQueryClient();
   const key = ["test-cases", wf?.id];
   const cases = useQuery({ queryKey: key, enabled: Boolean(wf), queryFn: () => apiFetch<TestCaseOut[]>(`/workflows/${wf!.id}/test-cases`) });
+  const versions = useQuery({
+    queryKey: ["versions", wf?.id], enabled: Boolean(wf) && canBuild, queryFn: () => apiFetch<VersionOut[]>(`/workflows/${wf!.id}/versions`),
+  });
+  const [version, setVersion] = useState(""); // what the tests run: a saved version, or the draft
   const run = useMutation({
     mutationFn: async () => {
       await useEditor.getState().flush();
-      return apiFetch<TestRunOut>(`/workflows/${wf!.id}/test-cases/run`, { method: "POST", json: {} });
+      return apiFetch<TestRunOut>(`/workflows/${wf!.id}/test-cases/run`, { method: "POST", json: version ? { version } : {} });
     },
     onSettled: () => void qc.invalidateQueries({ queryKey: key }),
   });
@@ -30,9 +35,10 @@ export function TestsPanel() {
   });
   const [runId, setRunId] = useState("");
   const record = useMutation({
-    mutationFn: () => apiFetch(`/runs/${runId.trim()}/test-case`, { method: "POST", json: { name: `recorded ${runId.trim().slice(-6)}` } }),
+    mutationFn: () => apiFetch(`/runs/${runId.trim()}/test-case`, { method: "POST", json: { name: `recorded ${runId.trim().slice(-6)}`, workflow_id: wf!.id } }),
     onSuccess: () => { setRunId(""); void qc.invalidateQueries({ queryKey: key }); },
   });
+  const recordOnce = useSubmitOnce(async () => { if (runId.trim()) await record.mutateAsync(); });
   if (!wf) return null;
   const list = cases.data ?? [];
   return (
@@ -43,6 +49,12 @@ export function TestsPanel() {
           <button type="button" className="primary" disabled={list.length === 0 || run.isPending} onClick={() => run.mutate()}>
             {run.isPending ? "Running…" : "▶ Run tests"}
           </button>
+        )}
+        {canBuild && (versions.data ?? []).length > 0 && (
+          <select aria-label="run the tests against" value={version} onChange={(e) => { setVersion(e.target.value); run.reset(); }}>
+            <option value="">the draft</option>
+            {versions.data!.map((v) => <option key={v.id} value={v.id}>v{v.semver}</option>)}
+          </select>
         )}
         {run.data && (
           <span className={`badge ${run.data.failed ? "err" : "ok"}`} data-testid="test-summary">
@@ -56,7 +68,7 @@ export function TestsPanel() {
         <p className="muted">{canBuild ? "Run the workflow, then “Save as test case” in the Run tab." : "No test cases yet."}</p>
       )}
       {canBuild && (
-        <form className="row gap" onSubmit={(e) => { e.preventDefault(); if (runId.trim()) record.mutate(); }}>
+        <form className="row gap" {...recordOnce}>
           <input placeholder="run_… (e.g. a production run)" value={runId} onChange={(e) => setRunId(e.target.value)} aria-label="record run id" />
           <button type="submit" className="small">Record as test</button>
         </form>

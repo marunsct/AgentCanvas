@@ -13,7 +13,7 @@ Every memory belongs to a **space** (a name you choose, e.g. `knowledge` or `pre
 
 | Shared per | Meaning |
 |---|---|
-| `user` (default) | Each end user has their own memories. Needs a context field with source `user` so the run knows who the user is. API callers pass `user_id`; it is stored as `api:<deployment>:<user_id>` so API users never mix with organisation members. MCP and A2A callers with a deployment key share one end user (the deployment); a person signed in with [OAuth](publish.md#sign-in-with-oauth) is `oidc:<issuer>:<subject>`. |
+| `user` (default) | Each end user has their own memories. Needs a context field with source `user` so the run knows who the user is: click **Add user_id** under the problem the editor shows (`E071`), once per workflow. In a test run that is you, on a [share page](publish.md) each visitor, in a deployment your end user. API callers pass `user_id`; it is stored as `api:<deployment>:<user_id>` so API users never mix with organisation members. MCP and A2A callers with a deployment key share one end user (the deployment); a person signed in with [OAuth](publish.md#sign-in-with-oauth) is `oidc:<issuer>:<subject>`. |
 | `workflow` | One set of memories for everyone using the workflow. |
 | `thread` | Memories that last for one conversation. |
 
@@ -36,7 +36,8 @@ preferences. The *Q&A from memory* template answers from facts saved in the `kno
 ## The Memory page
 
 **Memory** in the top bar lists what has been remembered, per space and owner (for example
-`memories/user/usr_dev`). Pick a namespace to see its items, search within it, delete single items, or erase the
+`memories/user/usr_dev`; a space of a workflow in this project shows the workflow's name). Administrators see every
+space, everyone else only their own memories. Pick a namespace to see its items, search within it, delete single items, or erase the
 whole namespace (for example everything one end user asked you to forget).
 
 ## Semantic search

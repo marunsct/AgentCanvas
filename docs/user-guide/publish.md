@@ -2,8 +2,9 @@
 
 Shipping starts in the editor: saved test cases on the **Test cases** tab, version history on the **Versions** tab,
 and everything that takes the workflow out of the editor under **Publish** in the top bar. Publish opens a panel with
-four tabs: **Publish & API** (deployments, keys and the pre-publish checklist), **Share & embed** (a chat page and a
-website widget), **Triggers & schedules** (webhooks, cron, e-mail and forms) and **Export**.
+five tabs: **Publish & API** (deployments, keys and the pre-publish checklist), **Share & embed** (a chat page and a
+website widget), **Triggers & schedules** (webhooks, cron, e-mail and forms), **Results & alerts** (where results and
+failures are sent) and **Export**.
 
 ## Tests before you ship
 
@@ -72,7 +73,7 @@ policies and approved packages, and event handlers, which belong to the project.
   (HTTP 409) and the audit log gets a `run_code_missing` entry; the live files are never used in its place. Publish the
   workflow again, or restore a workspace that has the commit.
 
-Publishing first runs a checklist, and refuses on a failure:
+Publishing first runs a checklist, and refuses on a failure (a warning, ⚠️, does not refuse):
 
 | Check | Passes when |
 |---|---|
@@ -81,7 +82,7 @@ Publishing first runs a checklist, and refuses on a failure:
 | secrets | every `{"$secret": …}` reference has a value in the environment published to (its own, or the value for every environment) |
 | variables | every `{"$var": …}` reference has a value in that environment (only when the workflow uses variables) |
 | tests | the saved test cases pass |
-| contract | no breaking change against the live version (or it is the first publish) |
+| contract | always: a breaking change against the live version is a warning that lists what breaks. The editor asks you before it publishes, promotes or starts a canary with one; the API and the command line say it in the checklist and go ahead |
 | release gate | the evaluation meets the environment's gate, if one is set |
 | system record | always (a reminder, never a refusal): lists the notes of the environment's [AI-system record](#ai-system-record), once someone has filled it in |
 

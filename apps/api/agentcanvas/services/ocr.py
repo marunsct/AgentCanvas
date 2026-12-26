@@ -87,7 +87,7 @@ def read_image(eng: Engine, image) -> str:  # type: ignore[no-untyped-def]
 
 def read_file(eng: Engine, data: bytes) -> str:
     """The text in a picture file (PNG, JPEG, TIFF, BMP, WebP); a multi-page TIFF gives one page per frame."""
-    from PIL import Image, ImageSequence
+    from PIL import Image, ImageSequence, UnidentifiedImageError
 
     # Pillow's own limit stays as it is (it is the whole process's); each frame is checked by its header before it
     # is decoded, and read one at a time, so a many-frame file never holds every decoded frame at once (RT-9)
@@ -101,6 +101,8 @@ def read_file(eng: Engine, data: bytes) -> str:
                         f"{MAX_PIXELS * 4:,} per page)"
                     )
                 texts.append(read_image(eng, frame))
+    except UnidentifiedImageError:  # its own words name an object in memory
+        raise InvalidInput("the file is damaged, or not a picture") from None
     except (OSError, Image.DecompressionBombError, ValueError) as exc:
         raise InvalidInput(f"the picture could not be read: {exc}") from None
     return "\f".join(texts)

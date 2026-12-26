@@ -407,7 +407,7 @@ def required(method: str, path: str) -> str | None:
     for prefix, perm in _AREAS:
         if path.startswith(prefix):
             return perm
-    if path == "/me" or path.startswith("/me/"):
+    if path in ("/me", "/guide") or path.startswith(("/me/", "/guide/")):  # the user guide says the same to everyone
         return None
     if path in ("/apps", "/waiting") or path.startswith(("/apps/", "/waiting/")):  # /waiting: what names the caller
         return "apps.use"

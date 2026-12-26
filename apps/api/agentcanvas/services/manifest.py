@@ -204,7 +204,7 @@ class Hooks:
 
     workflows: Callable[[], Any]  # a WorkflowService
     keyring: Any
-    snapshot_gate: Callable[[list[Evaluator], dict[str, float]], Awaitable[list[dict[str, Any]]]]
+    snapshot_gate: Callable[[list[Evaluator], dict[str, float], list[dict[str, Any]]], Awaitable[list[dict[str, Any]]]]
     forget_conversations: Callable[[str], Awaitable[None]]
     secrets_changed: Callable[[], Awaitable[None]]
     rules_changed: Callable[[], None]
@@ -1429,16 +1429,16 @@ class GateKind(Kind):
         evaluators = await _evaluators(ctx, wf_id)
         if unknown := sorted(set(spec["min_scores"]) - {e.name for e in evaluators}):
             raise InvalidInput(f"gate {item.name}: '{unknown[0]}' is not an evaluator of '{wf}'")
-        if not spec["min_scores"] and not evaluators:
-            raise InvalidInput(f"gate {item.name}: add an evaluator to '{wf}' before gating a release on it")
         # the version the file names, when the project has it; else the latest, whose examples the files carry
         number = await self._pinned(ctx, found[0].id, item.after)
         version = await DatasetService(ctx.session).version(found[0].id, number)
+        if not spec["min_scores"] and not gates.fitting(evaluators, version.examples):
+            raise InvalidInput(f"gate {item.name}: add an evaluator to '{wf}' before gating a release on it")
         if gate is None:
             gate = ReleaseGate(id=new_id("gate"), workflow_id=wf_id, environment=env)
             ctx.session.add(gate)
         rules = GateSpec.model_validate(spec if item.before else item.after)
-        measures = await ctx.hooks.snapshot_gate(evaluators, spec["min_scores"])
+        measures = await ctx.hooks.snapshot_gate(evaluators, spec["min_scores"], version.examples)
         gates.check_bounds(rules, measures)
         gates.set_rules(gate, rules)
         gate.dataset_id, gate.dataset_version, gate.evaluators = found[0].id, version.number, measures
@@ -1643,6 +1643,7 @@ class PolicyKind(Kind):
 
     async def apply(self, ctx: Ctx, item: Item) -> str | None:
         from agentcanvas.expr import ExpressionError
+        from agentcanvas.services.environments import check_policy_environments
         from agentcanvas.validation.policies import check_policy
 
         repo = PolicyRepo(ctx.session)
@@ -1656,8 +1657,14 @@ class PolicyKind(Kind):
             check_policy(spec["match"], spec["require"])
         except ExpressionError as exc:
             raise InvalidInput(f"policy '{item.name}': {exc}") from None
-        await repo.save(ctx.org_id, {"name": item.name, **spec}, policy_id=found.id if found else None,
-                        created_by=ctx.user_id)  # fmt: skip
+        try:
+            environments = await check_policy_environments(
+                ctx.session, ctx.org_id, spec["environments"], found.environments if found else ()
+            )
+        except InvalidInput as exc:
+            raise InvalidInput(f"policy '{item.name}': {exc.detail}") from None
+        await repo.save(ctx.org_id, {"name": item.name, **spec, "environments": environments},
+                        policy_id=found.id if found else None, created_by=ctx.user_id)  # fmt: skip
         return None
 
 

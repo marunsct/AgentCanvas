@@ -90,6 +90,8 @@ class CheckpointInfo:
     writes: dict[str, Any] | None  # {canvas_node_id: update} written by the tasks that ran *after* this checkpoint
     created_at: str | None
     values: dict[str, Any] | None = None  # state at this checkpoint (only when requested)
+    # of the steps after this checkpoint that wrote nothing: which failed and which wait for an answer
+    unfinished: dict[str, Literal["failed", "waiting"]] | None = None
 
 
 def interrupt_kind(payload: Any) -> InterruptKind:

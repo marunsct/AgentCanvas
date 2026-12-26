@@ -61,7 +61,8 @@ On **Home**, click **Start the guided build**. It opens a ready-to-run workflow 
 your model plugged in) and a card with four steps: run it, add a data field and use it in the instructions, add a
 **Choose a path** step, and put a human approval before Finish. Each step ticks itself off as the real canvas takes
 shape. It is the fastest way to learn the editor. Your progress is kept: leave the editor and come back (or click
-**Guided build** again) and it carries on at the step you reached, in the same workflow rather than a new one.
+**Guided build** again) and it carries on at the step you reached, in the same workflow rather than a new one. Once you
+have built all of it and closed the card, **Guided build** starts again with a fresh workflow.
 
 ## Option B: describe it to the Copilot
 
@@ -149,4 +150,4 @@ the **Live** page.
   experiments and red team ([Evaluation Studio](evaluation.md)).
 - Let the [Copilot](copilot.md) build or fix a workflow from a plain description, try a model in the
   [Playground](settings.md#the-top-bar), and follow every run on the **Runs** page
-  ([Settings and moving around](settings.md#your-workflows-and-the-runs-page)).
+  ([Settings and moving around](settings.md#your-workflows-live-and-the-runs-page)).

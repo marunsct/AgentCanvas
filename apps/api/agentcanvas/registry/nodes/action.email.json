@@ -5,7 +5,7 @@
   "category": "Actions",
   "icon": "mail",
   "color": "#0F766E",
-  "description": "Sends an e-mail as a step of the flow, for example the reply an AI step wrote once a person approved it. Test runs only say what it would send. Put an “Ask for approval” step before it when AI writes the text.",
+  "description": "Sends an e-mail as a step of the flow, for example the reply an AI step wrote once a person approved it. Dry runs and saved tests only say what it would send. Put an “Ask for approval” step before it when AI writes the text.",
   "outputs": [
     {
       "name": "next",
@@ -74,7 +74,7 @@
         "title": "Save the result in",
         "format": "channel",
         "default": "email_result",
-        "description": "Gets {ok, status, message_id, recipients, summary}: status is sent, preview (a test run), duplicate (not sent twice) or failed."
+        "description": "Gets {ok, status, message_id, recipients, summary}: status is sent, preview (a dry run or a saved test), duplicate (not sent twice) or failed."
       },
       "on_error": {
         "enum": ["stop", "continue"],

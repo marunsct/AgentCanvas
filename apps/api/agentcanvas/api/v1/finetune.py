@@ -80,6 +80,9 @@ async def finetune_export(
             FinetunePreview(examples=len(out.examples), skipped=out.skipped[:100]).model_dump_json(),
             media_type="application/json",
         )
+    if not out.examples:
+        why = f" ({len(out.skipped)} left out: {out.skipped[0].reason})" if out.skipped else ""
+        raise InvalidInput(f"no training examples to export{why}: the preview says what counts")
     name = f"finetune-{body.source}-{body.format}.jsonl"
     headers = {**attachment(name), "X-Examples": str(len(out.examples)), "X-Skipped": str(len(out.skipped))}
     return Response(to_jsonl(out.examples), media_type="application/x-ndjson", headers=headers)

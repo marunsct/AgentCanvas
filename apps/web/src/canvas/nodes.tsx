@@ -15,7 +15,7 @@ const ICONS: Record<string, string> = {
   filter: "🔎", file: "📄", database: "🗄", "message-square": "💬", "git-fork": "🔱", merge: "⛙", plug: "🔌", globe: "🌐", layers: "🗂",
   "book-open": "📚", users: "👥", "clipboard-check": "📋", hourglass: "⏳", table: "📊",
 };
-const STATUS_LABEL: Record<string, string> = { running: "running", ok: "done", error: "error", interrupted: "waiting" };
+const STATUS_LABEL: Record<string, string> = { running: "running", ok: "done", error: "error", interrupted: "waiting", stopped: "stopped" };
 
 export const EFFECT_ICONS: Record<string, [string, string]> = {
   external_write: ["✎", "writes to external systems"],
@@ -115,9 +115,9 @@ export const WidgetNode = memo(function WidgetNode({ id, data, selected }: NodeP
       </header>
       {data.breakpoint && <span className="bp-dot" title="breakpoint: debug runs pause before this block" />}
       {data.pinned && <span className="pin" title="pinned output: debug runs replay it" data-testid={`pinned-${data.name}`}>📌</span>}
-      <div className="subtitle">
-        {data.name}{data.disabled ? " · bypassed" : ""}
-        {data.metrics && <span className="metrics" data-testid={`metrics-${data.name}`}> · {data.metrics}</span>}
+      <div className="subtitle" title={data.metrics ? `${data.name} · ${data.metrics}` : undefined}>
+        <span className="node-name">{data.name}{data.disabled ? " · bypassed" : ""}</span>
+        {data.metrics && <span className="metrics" data-testid={`metrics-${data.name}`}>&nbsp;· {data.metrics}</span>}
       </div>
       {wiring.map((p, i) => (
         <div key={p.name} className="port-row in" style={{ top: HEAD + i * ROW }}>

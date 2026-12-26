@@ -6,6 +6,7 @@ import { apiFetch } from "../api/client";
 import type * as G from "../api/generated";
 import { maturaMode } from "../api/auth";
 import { canOrg, orgPortalUrl } from "../api/session";
+import { latestError } from "../settings/latest";
 import { QueryStatus } from "../ui/QueryStatus";
 import { ApprovedLists } from "./ApprovedLists";
 import { DraftTriggers } from "./DraftTriggers";
@@ -38,11 +39,32 @@ const EXAMPLES: PolicyIn[] = [
   },
 ];
 
+/** Where the policy counts: the organisation's environments and the runs of a draft. A name the policy has and the
+ * organisation does not (removed since) stays until it is unticked. */
+function EnvironmentChecks({ offered, chosen, onChange }: { offered: string[]; chosen: string[]; onChange: (v: string[]) => void }) {
+  const known = [...offered, "draft"];
+  return (
+    <fieldset className="stack">
+      <legend>Environments (none ticked: always, also in the editor)</legend>
+      <div className="row gap wrap">
+        {[...new Set([...known, ...chosen])].map((e) => (
+          <label key={e} className="row gap small fit">
+            <input type="checkbox" checked={chosen.includes(e)}
+              onChange={(ev) => onChange(ev.target.checked ? [...chosen, e] : chosen.filter((x) => x !== e))} />
+            {e}{offered.length > 0 && !known.includes(e) && <span className="muted"> (not on the organisation's list)</span>}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
 export function PoliciesPage() {
   const qc = useQueryClient();
   const policies = useQuery({ queryKey: ["policies"], queryFn: () => apiFetch<G.PolicyOut[]>("/org/policies") });
   const [draft, setDraft] = useState<PolicyIn>(EMPTY);
   const [editing, setEditing] = useState<string | null>(null); // the policy the form edits; null = a new one
+  const settings = useQuery({ queryKey: ["org-settings"], queryFn: () => apiFetch<G.OrgSettingsOut>("/org/settings") });
   const done = () => void qc.invalidateQueries({ queryKey: ["policies"] });
   const create = useMutation({
     mutationFn: (body: PolicyIn) => apiFetch<G.PolicyOut>("/org/policies", { method: "POST", json: body }),
@@ -59,7 +81,7 @@ export function PoliciesPage() {
   const admin = canOrg("admin");
   const warns = (p: G.PolicyOut) => p.enabled && p.runtime === "warn";
   const preview = useBlockingPreview(admin && !!policies.data?.some((p) => warns(p) && p.severity === "error"));
-  const error = (create.error ?? update.error ?? remove.error) as Error | null;
+  const error = latestError(create, update, remove);
   const edit = (patch: Partial<PolicyIn>) => setDraft((d) => ({ ...d, ...patch }));
   const portal = orgPortalUrl();
   return (
@@ -74,11 +96,12 @@ export function PoliciesPage() {
       )}
       <p className="small muted">
         Each policy checks every step, resource or workflow its <b>match</b> picks and requires <b>require</b> to hold.
-        Policies for named environments block publishing there and show as warnings in the editor.
+        Policies for named environments block publishing there and show as warnings in the editor.{" "}
         {rich("policies.draftEnvironment", { draft: <code>draft</code> })}{" "}
         Names: <code>node</code> (<code>type</code>, <code>config</code>, <code>effects</code>, <code>ungated</code>,{" "}
         <code>models</code>, <code>tools</code>), <code>resource</code>, <code>workflow</code>, <code>env</code>.
       </p>
+      {!admin && <p className="muted small">Your role can see the policies; an admin can add, change and delete them.</p>}
       {admin && (
         <form className="policy-form" aria-label={editing ? "Edit policy" : "New policy"}
           onSubmit={(e) => { e.preventDefault(); if (editing) update.mutate({ ...draft, id: editing }); else create.mutate(draft); }}>
@@ -86,29 +109,42 @@ export function PoliciesPage() {
             Start from:
             {EXAMPLES.map((x) => <button key={x.name} type="button" className="link small" onClick={() => setDraft(x)}>{x.name}</button>)}
           </div>
-          <div className="row gap">
-            <input required placeholder="Name" aria-label="policy name" value={draft.name} onChange={(e) => edit({ name: e.target.value })} />
-            <select aria-label="scope" value={draft.scope} onChange={(e) => edit({ scope: e.target.value as Scope })}>
-              <option value="node">each step</option><option value="resource">each resource</option><option value="workflow">the workflow</option>
-            </select>
-            <select aria-label="severity" value={draft.severity} onChange={(e) => edit({ severity: e.target.value as PolicyIn["severity"] })}>
-              <option value="error">error</option><option value="warning">warning</option>
-            </select>
-            <input placeholder="environments (empty: always)" aria-label="environments" value={draft.environments.join(", ")}
-              onChange={(e) => edit({ environments: e.target.value.split(",").map((s) => s.trim()).filter(Boolean) })} />
-            <select aria-label="when a run starts" title="What the policy does when a run starts" value={draft.runtime}
-              onChange={(e) => edit({ runtime: e.target.value as PolicyIn["runtime"] })}>
-              <option value="block">at run start: block</option><option value="warn">at run start: warn</option>
-              <option value="off">at run start: off</option>
-            </select>
+          <label>Name
+            <input required aria-label="policy name" value={draft.name} onChange={(e) => edit({ name: e.target.value })} />
+          </label>
+          <div className="policy-choices">
+            <label>Checks
+              <select aria-label="scope" value={draft.scope} onChange={(e) => edit({ scope: e.target.value as Scope })}>
+                <option value="node">each step</option><option value="resource">each resource</option><option value="workflow">the workflow</option>
+              </select>
+            </label>
+            <label>A breach is
+              <select aria-label="severity" value={draft.severity} onChange={(e) => edit({ severity: e.target.value as PolicyIn["severity"] })}>
+                <option value="error">an error</option><option value="warning">a warning</option>
+              </select>
+            </label>
+            <label>When a run starts
+              <select aria-label="when a run starts" value={draft.runtime}
+                onChange={(e) => edit({ runtime: e.target.value as PolicyIn["runtime"] })}>
+                <option value="block">refuse the run</option><option value="warn">let it run and note it</option>
+                <option value="off">do nothing</option>
+              </select>
+            </label>
           </div>
-          <input placeholder="match (CEL)" aria-label="match" value={draft.match} onChange={(e) => edit({ match: e.target.value })} />
-          <input required placeholder="require (CEL)" aria-label="require" value={draft.require} onChange={(e) => edit({ require: e.target.value })} />
-          <input placeholder="What it means (shown with every breach)" aria-label="description" value={draft.description}
-            onChange={(e) => edit({ description: e.target.value })} />
+          <EnvironmentChecks offered={settings.data?.offered_environments ?? []} chosen={draft.environments}
+            onChange={(environments) => edit({ environments })} />
+          <label><span>Match: which of them it checks (CEL; <code>true</code>: all)</span>
+            <input className="mono" aria-label="match" value={draft.match} onChange={(e) => edit({ match: e.target.value })} />
+          </label>
+          <label>Require: what must hold (CEL)
+            <input className="mono" required aria-label="require" value={draft.require} onChange={(e) => edit({ require: e.target.value })} />
+          </label>
+          <label>What it means (shown with every breach)
+            <input aria-label="description" value={draft.description} onChange={(e) => edit({ description: e.target.value })} />
+          </label>
           <div className="row gap">
             <button type="submit" className="primary" disabled={create.isPending || update.isPending}>{editing ? "Save policy" : "Add policy"}</button>
-            {editing && <button type="button" onClick={() => { setEditing(null); setDraft(EMPTY); }}>Cancel</button>}
+            {editing && <button type="button" onClick={() => { setEditing(null); setDraft(EMPTY); update.reset(); create.reset(); remove.reset(); }}>Cancel</button>}
           </div>
         </form>
       )}
@@ -123,6 +159,12 @@ export function PoliciesPage() {
                 <b>{p.name}</b> <span className="muted small">{p.enabled ? "" : "off · "}{p.severity}{p.environments.length ? ` · ${p.environments.join(", ")}` : ""} · {RUNTIME[p.runtime]}</span>
                 {p.description && <div className="small">{p.description}</div>}
                 <div className="small muted"><code>{p.scope}</code>{p.match !== "true" && <> where <code>{p.match}</code></>}: <code>{p.require}</code></div>
+                {p.missing_environments.length > 0 && (
+                  <div className="error-text small" role="note" data-testid={`missing-${p.id}`}>
+                    {p.missing_environments.length === p.environments.length ? "This policy protects nothing: " : "Checks nothing in part of what it names: "}
+                    the organisation has no environment {p.missing_environments.map((e) => `“${e}”`).join(", ")}.
+                  </div>
+                )}
                 {admin && warns(p) && (
                   <PolicyBlocking policy={p} preview={preview} busy={update.isPending} onBlock={() => update.mutate({ ...p, runtime: "block" })} />
                 )}
@@ -135,7 +177,7 @@ export function PoliciesPage() {
               </td>
               <td className="row gap">{admin && (<>
                 <button type="button" className="link small" onClick={() => {
-                  const { id: _id, created_at: _at, runtime_since: _since, ...body } = p;
+                  const { id: _id, created_at: _at, runtime_since: _since, missing_environments: _missing, ...body } = p;
                   setDraft(body);
                   setEditing(p.id);
                 }}>Edit</button>

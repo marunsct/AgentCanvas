@@ -48,6 +48,9 @@ def test_every_sample_imports_without_errors(name):
     assert wf.metadata["imported_from"] == kind
     assert not [d for d in validate(wf) if d.severity == "error"]
     assert layout and set(layout) <= {n.id for n in wf.nodes}
+    at = list(layout.values())  # no block lies on another: they are wider here than in the other builders
+    assert not [(a, b) for i, a in enumerate(at) for b in at[i + 1 :]
+                if abs(a["x"] - b["x"]) < 230 and abs(a["y"] - b["y"]) < 80]  # fmt: skip
 
 
 def test_detect():
@@ -162,6 +165,9 @@ def test_flowise_agentflow():
         ("check_reply_answer", "route:reject", "rejected"),
     } <= _flows(wf)
     assert any("customFunctionAgentflow" in r and "placeholder" in r for r in report)
+    # the report is gone once the workflow is open, and its Problems said it could run (T1-11)
+    (todo,) = [d for d in validate(wf) if d.code == "W034"]
+    assert "customFunctionAgentflow" in todo.message and todo.node_id
 
 
 def test_langflow_1_13_loop_imports_without_its_loop_back():

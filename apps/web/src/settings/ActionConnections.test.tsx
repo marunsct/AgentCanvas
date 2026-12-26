@@ -16,7 +16,7 @@ const KEPT = { id: "acn_1", name: "Tickets", kind: "http_auth", kind_label: "Web
 apiFetch.mockImplementation(async (path: string, init?: { method?: string }) =>
   init?.method === "POST" && path.endsWith("/test") ? { ok: true, error: null } : init?.method ? KEPT : [KEPT]);
 
-const { ActionConnections, toBody, EMPTY, kindDefaults } = await import("./ActionConnections");
+const { ActionConnections, toBody, EMPTY, kindDefaults, withSecurity } = await import("./ActionConnections");
 
 afterEach(() => { cleanup(); apiFetch.mockClear(); builder.is = true; });
 
@@ -51,6 +51,28 @@ describe("Settings › Mailboxes and webhooks", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save" })); });
     expect(apiFetch).toHaveBeenCalledWith("/projects/prj_default/action-connections/acn_1", { method: "PATCH", json: {
       name: "Tickets", config: { scheme: "bearer", hosts: ["api.example.com", "eu.example.com"] } } });
+  });
+
+  it("forgets a refusal when the form is closed, and when something else works", async () => {
+    const answer = apiFetch.getMockImplementation()!;
+    const refuse = async (path: string, init?: { method?: string }) => {
+      if (init?.method === "POST" && !path.endsWith("/test")) throw new Error("the name is taken");
+      return answer(path, init);
+    };
+    try {
+      apiFetch.mockImplementation(refuse);
+      renderIt();
+      fireEvent.click(await screen.findByRole("button", { name: "Add a connection" }));
+      fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Tickets" } });
+      fireEvent.click(screen.getByRole("button", { name: "Add connection" }));
+      expect((await screen.findByRole("alert")).textContent).toContain("the name is taken");
+      fireEvent.click(screen.getByRole("button", { name: "test Tickets" }));
+      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+      fireEvent.click(screen.getByRole("button", { name: "Add connection" }));
+      await screen.findByRole("alert");
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    } finally { apiFetch.mockImplementation(answer); }
   });
 
   it("deletes after asking", async () => {
@@ -94,6 +116,13 @@ describe("Settings › Mailboxes and webhooks", () => {
     expect(toBody({ ...EMPTY, name: "K", kind: "http_auth", scheme: "api_key", header: "X-Key", hosts: "A.example.com", username: "u", secret: "k" }))
       .toEqual({ name: "K", kind: "http_auth", config: { scheme: "api_key", header: "X-Key", hosts: ["a.example.com"] }, secret: { token: "k" } });
     expect(toBody({ ...EMPTY, name: "B", kind: "http_auth", scheme: "basic", hosts: "h.example.com", username: "u", secret: "p" }).secret).toEqual({ password: "p" });
+  });
+
+  it("picks the usual port with the encryption, and leaves another one alone", () => {
+    const smtp = { ...EMPTY, ...kindDefaults("smtp") };
+    expect(withSecurity(smtp, "tls")).toEqual({ security: "tls", port: "465" });
+    expect(withSecurity({ ...smtp, port: "2525" }, "tls")).toEqual({ security: "tls" });
+    expect(withSecurity({ ...EMPTY, ...kindDefaults("imap") }, "starttls")).toEqual({ security: "starttls", port: "143" });
   });
 
   it("a connection can be one environment's only", () => {

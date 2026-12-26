@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { useInbox, useNodeTypes } from "../api/queries";
 import { Canvas } from "../canvas/Canvas";
+import { isTyping } from "../canvas/keys";
 import { Palette } from "../canvas/Palette";
 import { CodePanel } from "../code/CodePanel";
 import { CopilotPanel } from "../copilot/CopilotPanel";
@@ -16,7 +17,7 @@ import { VersionsPanel } from "../release/VersionsPanel";
 import { ExplainView } from "../run/ExplainView";
 import { RunPanel } from "../run/RunPanel";
 import { useRun } from "../run/runStore";
-import { stopStreaming } from "../run/session";
+import { reattach, stopStreaming } from "../run/session";
 import { Timeline } from "../run/Timeline";
 import { RunHistory } from "../run/RunHistory";
 import { ErrorBoundary, QueryStatus } from "../ui/QueryStatus";
@@ -27,7 +28,8 @@ import { HelpText } from "../help/HelpText";
 import { FrameworkBadges } from "./Frameworks";
 import { NewerVersionNotice, PresenceBar } from "./PresenceBar";
 import { usePresenceChannel } from "./presence";
-import { MoreMenu } from "./MoreMenu";
+import { MoreMenu, useHistory } from "./MoreMenu";
+import { IN_MORE, useBarLevel } from "./barLevel";
 import { HelpDrawer, useFirstVisitHelp } from "../help/HelpDrawer";
 import { useEditor } from "./store";
 import { recallView } from "./viewMemory";
@@ -53,14 +55,12 @@ export function SaveState({ saving, unsaved, retrying = null }: { saving: boolea
 
 /** Undo and Redo, off when there is nothing to undo or redo (or the person cannot edit). */
 export function HistoryButtons({ canBuild }: { canBuild: boolean }) {
-  // an edit still being saved can be undone too: the press waits for the save (its step joins the stack then)
-  const canUndo = useEditor((s) => s.undoStack.length > 0 || s.pending.length > 0 || s.inflight);
-  const canRedo = useEditor((s) => s.redoStack.length > 0);
+  const { canUndo, canRedo } = useHistory();
   return (
     <div className="toolbar-group" role="group" aria-label="History">
       <button type="button" onClick={() => useEditor.getState().undo()} title="Undo (Ctrl/⌘+Z)" aria-label="Undo"
         disabled={!canBuild || !canUndo}>↶</button>
-      <button type="button" onClick={() => useEditor.getState().redo()} title="Redo (Ctrl/⌘+Shift+Z)" aria-label="Redo"
+      <button type="button" onClick={() => useEditor.getState().redo()} title="Redo (Ctrl/⌘+Shift+Z, or Ctrl+Y)" aria-label="Redo"
         disabled={!canBuild || !canRedo}>↷</button>
     </div>
   );
@@ -124,6 +124,8 @@ export function EditorPage() {
   const inbox = useInbox();
   const pendingDecisions = inbox.data?.length ?? 0;
   useFirstVisitHelp();
+  const [bar, setBar] = useState<HTMLElement | null>(null);
+  const level = useBarLevel(bar); // on a narrow window, what does not fit on the bar moves into More
   const copilotRequest = useCopilot((s) => s.request);
   useEffect(() => { if (copilotRequest) { useUi.getState().setPublish(null); setSideTab("copilot"); } }, [copilotRequest]);
   const sideRequest = useUi((s) => s.side);
@@ -161,15 +163,14 @@ export function EditorPage() {
     if (thread) {
       useRun.getState().setThread(thread);
       useUi.getState().setDock("timeline");
-    }
+    } else reattach(id); // a run left going on, or waiting, by a reload
     return () => { current = false; };
   }, [id]);
 /* oxlint-enable react-hooks/exhaustive-deps */
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement;
-      if (target.closest("input, textarea, select, .code-view")) return;
+      if (isTyping(e.target)) return;
       const mod = e.metaKey || e.ctrlKey;
       if (mod && e.key.toLowerCase() === "k") {
         e.preventDefault();
@@ -180,6 +181,10 @@ export function EditorPage() {
         e.preventDefault();
         if (e.shiftKey) useEditor.getState().redo();
         else useEditor.getState().undo();
+      }
+      if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === "y") { // Windows' redo
+        e.preventDefault();
+        useEditor.getState().redo();
       }
       if (mod && e.key.toLowerCase() === "g") {
         e.preventDefault();
@@ -196,7 +201,7 @@ export function EditorPage() {
 
   return (
     <div className="editor">
-      <header className="topbar">
+      <header ref={setBar} className="topbar">
         <Link to="/" className="brand">AgentCanvas</Link>
         <span className="crumb" title={wf.name}>/ {wf.name}</span>
         {canBuild
@@ -205,24 +210,24 @@ export function EditorPage() {
         <FrameworkBadges />
         <PresenceBar />
         <span className="spacer" />
-        <div className="toolbar-group" role="group" aria-label="Editor mode">
+        {level < IN_MORE.mode && <div className="toolbar-group" role="group" aria-label="Editor mode">
           <button type="button" className={simple ? "active" : ""} aria-pressed={simple} data-testid="simple-toggle"
             onClick={() => useUi.getState().setSimple(true)}
             title="Only the blocks and panels a first workflow needs">Simple</button>
           <button type="button" className={simple ? "" : "active"} aria-pressed={!simple} data-testid="full-toggle"
             onClick={() => useUi.getState().setSimple(false)} title="Every block, panel and tool">Full</button>
-        </div>
-        <Link to={`/workflows/${wf.id}/evaluation`} className="inbox-link" data-testid="evaluation-link"
-          title="Datasets, evaluators and experiments: check this workflow's answers before you publish">Evaluate</Link>
-        <Link to="/inbox" className="inbox-link" data-testid="inbox-link">
+        </div>}
+        {level < IN_MORE.evaluate && <Link to={`/workflows/${wf.id}/evaluation`} className="inbox-link" data-testid="evaluation-link"
+          title="Datasets, evaluators and experiments: check this workflow's answers before you publish">Evaluate</Link>}
+        {level < IN_MORE.inbox && <Link to="/inbox" className="inbox-link" data-testid="inbox-link">
           Inbox{pendingDecisions > 0 && <span className="badge warn">{pendingDecisions}</span>}
-        </Link>
-        <div className="toolbar-group" role="group" aria-label="Canvas tools">
+        </Link>}
+        {level < IN_MORE.tools && <div className="toolbar-group" role="group" aria-label="Canvas tools">
           <button type="button" onClick={() => useUi.getState().openPalette()} title="Command palette (Ctrl/⌘+K)">⌘K</button>
           <button type="button" onClick={() => void useEditor.getState().tidy?.()} title="Auto-layout (ELK)">Tidy</button>
-        </div>
-        <MoreMenu wfId={wf.id} blast={blast} simple={simple} />
-        <HistoryButtons canBuild={canBuild} />
+        </div>}
+        <MoreMenu wfId={wf.id} blast={blast} simple={simple} level={level} pending={pendingDecisions} canBuild={canBuild} />
+        {level < IN_MORE.history && <HistoryButtons canBuild={canBuild} />}
         <EditorActions onTab={setTab} />
       </header>
       <NewerVersionNotice />
@@ -232,7 +237,11 @@ export function EditorPage() {
           {" "}<button type="button" className="link" onClick={() => useEditor.getState().setNotice(null)}>dismiss</button>
         </div>
       )}
-      <Palette />
+      {/* the guided build's card stands under the palette: over the canvas or the dock it covered what its steps use */}
+      <div className="editor-left">
+        <Palette />
+        <Tutor />
+      </div>
       <main className="stage">
         <ReactFlowProvider>
           <Canvas />
@@ -267,7 +276,6 @@ export function EditorPage() {
         </TabPanel>
       </footer>
       <CommandPalette onRun={() => setTab("run")} onCopilot={() => setTab("copilot")} />
-      <Tutor />
       <HelpDrawer />
       <PublishDrawer />
     </div>

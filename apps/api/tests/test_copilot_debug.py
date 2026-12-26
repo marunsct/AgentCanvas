@@ -485,3 +485,22 @@ async def test_real_model_runs_need_the_persons_permission(app, api_client):
     script(app, mocked, "Done.")
     events = await ask(api_client, wf, "try it with scripted replies")
     assert not any(e["type"] == "permission" for e in events)
+
+
+async def test_a_test_run_that_pauses_leaves_nothing_in_the_inbox(app, api_client):
+    """The Copilot tried its own proposal: the approval step's question waited in the person's Inbox for good, for a
+    workflow they had not accepted, and answering it did nothing they could see."""
+    from sqlalchemy import select
+    from test_copilot import new_workflow
+
+    from agentcanvas.db.models import Run
+
+    await separate_model(api_client)
+    wf = await new_workflow(api_client, template="approval_workflow")
+    models = [r["name"] for r in wf["ir"]["resources"] if r["type"] == "model.chat"]
+    script(app, call("run_test", input={"brief": "news"}, mocks={m: ["A draft"] for m in models}), "It pauses.")
+    events = await ask(api_client, wf["id"], "try it")
+    assert [t["ok"] for t in of(events, "tool")] == [True], events
+    async with app.state.db.sessionmaker() as s:
+        assert [r.status for r in await s.scalars(select(Run))] == ["interrupted"]
+    assert (await api_client.get("/v1/inbox")).json() == []

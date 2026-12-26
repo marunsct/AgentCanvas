@@ -35,6 +35,7 @@ class Diagnostic(BaseModel):
     edge_id: str | None = None
     path: str | None = None  # config path, e.g. "config.cases[0].when"
     hint: str | None = None
+    field: str | None = None  # E021, E023: the data field that is missing, so the editor can offer to add it
 
 
 @dataclass

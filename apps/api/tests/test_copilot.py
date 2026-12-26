@@ -383,13 +383,37 @@ def test_a_large_workflow_loses_whole_blocks_in_the_turn_context():
     assert "truncated" not in json.loads(workflow_text(wf))
 
 
-@pytest.mark.parametrize("steps", [17])
-async def test_a_runaway_loop_stops(app, api_client, steps):
+async def test_a_runaway_loop_stops(app, api_client):
+    from agentcanvas.copilot.service import MAX_STEPS
+
     wf_id = (await new_workflow(api_client, template="ticket_triage"))["id"]
-    script(app, *[call("get_workflow") for _ in range(steps)])
+    script(app, *[call("get_workflow") for _ in range(MAX_STEPS + 1)])
     events = await ask(api_client, wf_id, "loop")
-    assert len(of(events, "tool")) == 16 and "too many steps" in of(events, "error")[0]["message"]
+    assert len(of(events, "tool")) == MAX_STEPS and "too many steps" in of(events, "error")[0]["message"]
     assert events[-1]["type"] == "done"
+
+
+async def test_a_long_turn_is_told_to_finish_before_it_is_cut_off(app, api_client, settings, monkeypatch):
+    """A local model that adds one block per call used up its steps and was cut off without an answer: the person
+    saw only an error under a proposal nobody explained. With a few calls left it is now told to finish."""
+    from agentcanvas.copilot.service import MAX_STEPS, NUDGE_END, WRAP_UP
+
+    settings.copilot_engine = "loop"
+    sent: list[list[dict]] = []
+    models = app.state.models
+    chat = models.chat
+
+    async def heard(resources, model, messages, *a, **kw):
+        sent.append([dict(m) for m in messages])
+        return await chat(resources, model, messages, *a, **kw)
+
+    monkeypatch.setattr(models, "chat", heard)
+    wf_id = (await new_workflow(api_client, template="ticket_triage"))["id"]
+    script(app, *[call("get_problems") for _ in range(MAX_STEPS - WRAP_UP)], "It sorts tickets.")
+    events = await ask(api_client, wf_id, "a long one")
+    assert not of(events, "error") and of(events, "text")[-1]["text"] == "It sorts tickets."
+    told = [any(m["content"] == NUDGE_END for m in messages) for messages in sent]
+    assert told == [False] * (MAX_STEPS - WRAP_UP) + [True]
 
 
 async def test_eval_harness_scores_a_case(engine):

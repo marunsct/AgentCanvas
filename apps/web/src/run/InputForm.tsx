@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import { create } from "zustand";
 import { msg, useT } from "../i18n";
 import type { WF } from "../ir/model";
+import { keepRunTab, useRunTab } from "./runTab";
 import { buildInput, type Draft, draftsFrom, type FieldKind, initialDrafts, type InputField, inputFields } from "./inputForm";
 
 const KEY = "agentcanvas.inputDrafts";
@@ -59,7 +60,11 @@ export function useInputForm(wf: WF, { json, id = "run", label = "run input", em
   const edited = useInputDrafts((s) => s.byWf[wf.id] ?? NO_DRAFTS);
   const built = buildInput(fields, initial, edited);
   const t = useT();
-  const [text, setText] = useState<string | null>(null); // null: the form's input, until the JSON is edited
+  // the edited JSON (null: the form's input, until it is edited); the Run tab's is kept while another tab is looked at
+  const kept = useRunTab((s) => s.byWf[wf.id]?.json ?? null);
+  const [local, setLocal] = useState<string | null>(null);
+  const text = id === "run" ? kept : local;
+  const setText = (v: string | null) => (id === "run" ? keepRunTab(wf.id, { json: v }) : setLocal(v));
   const [unread, setUnread] = useState<string | null>(null); // JSON that could not become the form's values
   const [wasJson, setWasJson] = useState(json);
   if (json !== wasJson) { // back from JSON: the form takes what the JSON says

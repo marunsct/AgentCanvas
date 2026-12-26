@@ -10,10 +10,11 @@ import { useEditor } from "../editor/store";
 import { rich, useT } from "../i18n";
 import { useBusinessConnectors } from "../settings/businessConnectors";
 import { confirmDialog } from "../ui/dialog";
+import { ShownOnce } from "../ui/ShownOnce";
 import { AppRow, NewAppTrigger } from "./AppTrigger";
 import { describeCron } from "./cron";
 import { EmailRow, NewEmailTrigger, SOURCES, type Source } from "./EmailTrigger";
-import { FormRow, NewFormTrigger } from "./FormTrigger";
+import { FormRow, formLink, NewFormTrigger } from "./FormTrigger";
 import { InstantMark } from "./InstantTrigger";
 import { TriggerNotify } from "./NotifySection";
 import { ScheduleTimes, ScheduleTrigger } from "./ScheduleTrigger";
@@ -38,9 +39,10 @@ export function TriggersSection({ wfId }: { wfId: string }) {
   // whether a trigger may run the draft here, and the environments one can run (N1: release rules, the organisation)
   const rule = useQuery({ queryKey: ["trigger-rule", wfId], queryFn: () => apiFetch<TriggerRuleOut>(`/workflows/${wfId}/trigger-rule`) });
   const served = rule.data?.environments ?? [];
-  const [picked, setPicked] = useState<string | null>(null); // the environment a new trigger runs; null: the first
+  const [picked, setPicked] = useState<string | null>(null); // the environment a new trigger runs; null: prod, or the first
   const active = (deps.data ?? []).filter((d) => d.active);
-  const published = active.find((d) => d.environment === picked) ?? active[0];
+  const published = active.find((d) => d.environment === picked) ?? active.find((d) => d.environment === "prod") ?? active[0];
+  const gone = (t: TriggerOut) => (deps.data ?? []).some((d) => d.id === t.deployment_id && !d.active); // unpublished
   const open = useEditor((s) => s.wf); // the workflow in the editor: its input form asks for a schedule's input
   const editing = open?.id === wfId ? open : null;
   const apps = useBusinessConnectors();
@@ -110,7 +112,7 @@ export function TriggersSection({ wfId }: { wfId: string }) {
       <NewAppTrigger onCreate={(config, kind) => create(kind ?? "app", config)} wf={editing} />
       {error && <p className="error-text small" role="alert">{error}</p>}
       {created && created.kind === "form" && created.form_url && (
-        <div className="key-box small" data-testid="form-created">{rich("triggers.formMade", { link: <code>{location.origin}{created.form_url}</code> })}</div>
+        <ShownOnce again value={formLink(created.form_url)} label={tr("formTrigger.link")} testId="form-created">{tr("triggers.formMade")}</ShownOnce>
       )}
       {created && created.kind !== "form" && (created.secret || created.secret_url || created.kind === "webhook") && <CreatedWebhook t={created} />}
       <ul className="version-list">
@@ -120,8 +122,7 @@ export function TriggersSection({ wfId }: { wfId: string }) {
               <b>{tr("triggers.kind", { kind: t.kind })}</b> {t.kind === "cron"
                 ? <><span className="small">{describeCron(String(t.config.schedule))}</span>{" "}
                   <code>{String(t.config.schedule)}</code> <span className="small muted">{String(t.config.timezone ?? "UTC")}</span></>
-                : t.kind === "email" ? <span className="small muted">{tr(SOURCES[String(t.config.source) as Source] ?? "")}</span>
-                : t.kind === "webhook" && t.url && <code className="small">{t.url}</code>}
+                : t.kind === "email" && <span className="small muted">{tr(SOURCES[String(t.config.source) as Source] ?? "")}</span>}
               {!t.enabled && <span className="badge warn">{tr("triggers.off")}</span>}
               <span className="spacer" />
               <button type="button" className="small" onClick={() => void toggle(t)}>{t.enabled ? tr("triggers.disable") : tr("triggers.enable")}</button>
@@ -134,7 +135,9 @@ export function TriggersSection({ wfId }: { wfId: string }) {
             {t.kind === "form" && <FormRow t={t} act={act} onShown={setCreated} wf={editing} />}
             {t.kind === "app" && <AppRow t={t} act={act} wf={editing} apps={apps.data?.connectors} />}
             {t.deployment_id
-              ? t.environment && <p className="small muted">{rich("triggers.runsEnvironment", { environment: <b>{t.environment}</b> })}</p>
+              ? gone(t)
+                ? <p className="small warn-text" role="status" data-testid={`trigger-gone-${t.id}`}>⚠ {tr("triggers.unpublished", { environment: t.environment ?? "" })}</p>
+                : t.environment && <p className="small muted">{rich("triggers.runsEnvironment", { environment: <b>{t.environment}</b> })}</p>
               : <DraftBound trigger={t} rule={rule.data} served={served} onBind={(env) => bind(t.id, env)} />}
             {(t.warnings ?? []).map((w) => <p key={w} className="small warn-text" role="note">⚠ {w}</p>)}
             {t.kind === "cron" && t.last_error && (

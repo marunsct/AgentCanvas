@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type BlockerFunction, Link, useBlocker, useParams, useSearchParams } from "react-router";
 import { ApiError, apiFetch } from "../api/client";
 import { PROJECT_ID } from "../api/queries";
+import { useCan } from "../api/session";
 import { CodeEditor, type EditorApi, type LintItem } from "./CodeEditor";
 import { CodeHelp } from "./CodeHelp";
 import { FileTree } from "./FileTree";
@@ -34,10 +35,11 @@ interface Base { path: string; version?: string; content: string }
 export function WorkspacePage() {
   const qc = useQueryClient();
   const { id: workflowId = null } = useParams();
+  const canBuild = useCan("builder"); // viewers and reviewers read the code
   const [params, setParams] = useSearchParams();
   const selected = params.get("file");
   const workflow = useQuery({
-    queryKey: ["workflow-name", workflowId], enabled: Boolean(workflowId),
+    queryKey: ["workflow", workflowId], enabled: Boolean(workflowId),
     queryFn: () => apiFetch<{ name: string }>(`/workflows/${workflowId}`),
   });
   const files = useQuery({
@@ -111,9 +113,20 @@ export function WorkspacePage() {
     save.reset();
   };
   const create = useMutation({
-    mutationFn: ({ path, content = "" }: { path: string; content?: string }) =>
-      apiFetch(`${base()}/files/${enc(path)}`, { method: "PUT", json: { content } }),
-    onSuccess: (_, { path }) => {
+    mutationFn: async ({ path, content = "" }: { path: string; content?: string }) => {
+      if (path.split("/").some((part) => part === "." || part === "..")) { // the browser drops them from the address
+        throw new Error("A path starts at the workspace's root and has no . or .. in it, e.g. scripts/new_step.py");
+      }
+      try { // only ever a new file: starter code must not replace the code that is there
+        await apiFetch<SavedFile>(`${base()}/files/${enc(path)}`, { method: "PUT", json: { content }, headers: { "If-None-Match": "*" } });
+        return { path, made: true };
+      } catch (e) {
+        if (!(e instanceof ApiError) || e.status !== 409) throw e;
+        return { path: typeof e.problem.path === "string" ? e.problem.path : path, made: false };
+      }
+    },
+    onSuccess: ({ path, made }) => {
+      if (!made) toast(`${path} exists already: opened as it is`, "info");
       setNewPath("");
       void qc.invalidateQueries({ queryKey: ["files", PROJECT_ID] });
       void qc.invalidateQueries({ queryKey: ["workspace-catalog"] });
@@ -174,14 +187,18 @@ export function WorkspacePage() {
   }, [blocker.state]);
   const open = async (path: string) => { if (path !== selected && await leave()) setParams({ file: path }); };
   const doSave = () => {
-    if (selected && draft !== null && dirty && !save.isPending && origin?.path === selected) {
+    if (!readOnly && selected && draft !== null && dirty && !save.isPending && origin?.path === selected) {
       save.mutate({ path: selected, content: draft, version: origin.version });
     }
   };
-  const newFile = async (path: string) => { if (await leave()) create.mutate({ path, content: starter(path) }); };
+  const newFile = async (typed: string) => {
+    const path = typed.trim().split("/").filter(Boolean).join("/");
+    if (path && await leave()) create.mutate({ path, content: starter(path) });
+  };
   const prefix = folder ? `${folder}/` : "";
   // the organisation library's pinned copy (DEV-9b): read here, changed only by pinning another version
-  const readOnly = Boolean(selected?.startsWith(LIBRARY_DIR));
+  const inLibrary = Boolean(selected?.startsWith(LIBRARY_DIR));
+  const readOnly = inLibrary || !canBuild;
 
   return (
     <div className="page workspace-page">
@@ -190,17 +207,21 @@ export function WorkspacePage() {
         description={workflowId ? "This workflow's own code (scripts, tools, custom blocks), next to the project's shared code." : "The project's code: scripts, tools, custom blocks and event handlers that workflows use."} />
       <div className="workspace-layout">
         <aside aria-label="workspace files">
-          <form className="row gap new-file" onSubmit={(e) => { e.preventDefault(); if (newPath.trim()) void newFile(newPath.trim()); }}>
-            <input placeholder={`${prefix}scripts/new_step.py`} value={newPath} onChange={(e) => setNewPath(e.target.value)} aria-label="new file path" />
-            <button type="submit">New file</button>
-          </form>
-          <div className="row gap wrap" role="group" aria-label="start a new file">
-            {(["scripts", "tools", "nodes"] as const).map((k) => (
-              <button type="button" key={k} className="chip" onClick={() => setNewPath(`${prefix}${k}/`)}
-                title={`Start a ${KIND_LABEL[k].toLowerCase()} in ${prefix || "the shared "}${k}/`}>+ {KIND_LABEL[k]}</button>
-            ))}
-          </div>
-          {create.error && <p className="error-text small">{(create.error as Error).message}</p>}
+          {canBuild && (
+            <>
+              <form className="row gap new-file" onSubmit={(e) => { e.preventDefault(); void newFile(newPath); }}>
+                <input placeholder={`${prefix}scripts/new_step.py`} value={newPath} onChange={(e) => setNewPath(e.target.value)} aria-label="new file path" />
+                <button type="submit" disabled={create.isPending}>New file</button>
+              </form>
+              <div className="row gap wrap" role="group" aria-label="start a new file">
+                {(["scripts", "tools", "nodes"] as const).map((k) => (
+                  <button type="button" key={k} className="chip" onClick={() => setNewPath(`${prefix}${k}/`)}
+                    title={`Start a ${KIND_LABEL[k].toLowerCase()} in ${prefix || "the shared "}${k}/`}>+ {KIND_LABEL[k]}</button>
+                ))}
+              </div>
+            </>
+          )}
+          {create.error && <p className="error-text small" role="alert">{(create.error as Error).message}</p>}
           <QueryStatus q={files} what="workspace files" />
           {folder && (
             <>
@@ -212,16 +233,18 @@ export function WorkspacePage() {
           <FileTree label={folder ? "shared files" : "workspace files"} files={shared} selected={selected} onOpen={(path) => void open(path)} />
           <LibraryPanel />
           <p className="muted small secrets-moved">API keys and passwords for this code are under <Link to="/settings/secrets" data-testid="secrets-link">Settings › Secrets</Link>.
-            What it may reach is the sandbox policy: <Link to="/settings/sandbox">Settings › Sandbox</Link>, or
-            {" "}<button type="button" className="link" onClick={() => void openPolicy()} aria-label="sandbox.json: open the sandbox policy as a file">sandbox.json</button> as a file.</p>
+            What it may reach is the sandbox policy: <Link to="/settings/sandbox">Settings › Sandbox</Link>
+            {(canBuild || files.data?.files.some((f) => f.path === POLICY)) && <>, or{" "}
+              <button type="button" className="link" onClick={() => void openPolicy()} aria-label="sandbox.json: open the sandbox policy as a file">sandbox.json</button> as a file</>}.</p>
         </aside>
         <section aria-label="editor">
           {selected && !file.data && <QueryStatus q={file} what={selected} />}
           {selected && file.data && origin?.path === selected ? (
             <>
-              <div className="row gap">
+              <div className="row gap wrap">
                 <code>{selected}</code>{dirty && <span className="badge warn">unsaved</span>}
-                {readOnly && <span className="badge" data-testid="library-read-only">organisation library · read-only</span>}
+                {inLibrary && <span className="badge" data-testid="library-read-only">organisation library · read-only</span>}
+                {!inLibrary && !canBuild && <span className="badge" data-testid="file-read-only" title="Changing code needs the builder role">read-only</span>}
                 <span className="spacer" />
                 {!readOnly && publishable(selected) && <PublishToLibrary path={selected} />}
                 {!readOnly && (
@@ -234,7 +257,7 @@ export function WorkspacePage() {
                   </>
                 )}
               </div>
-              {readOnly && (
+              {inLibrary && (
                 <p className="muted small" data-testid="library-note">This file is the organisation library&apos;s, in the version this
                   project pins. It changes when another version is pinned (Organisation library, on the left). To change the code,
                   copy it into your own folders and publish a new version from there.</p>
@@ -246,7 +269,7 @@ export function WorkspacePage() {
                   <button type="button" onClick={keepMine} title="Save then replaces the new version with yours">Keep mine</button>
                 </div>
               )}
-              <CodeEditor path={selected} value={origin.content} diagnostics={diagnostics} onChange={(text) => setEdit({ path: selected, text })} onSave={doSave} api={editorApi} />
+              <CodeEditor path={selected} value={origin.content} diagnostics={diagnostics} onChange={(text) => setEdit({ path: selected, text })} onSave={doSave} readOnly={readOnly} api={editorApi} />
               <ul className="lint-list" data-testid="lint">
                 {diagnostics.map((d, i) => <li key={i}><b>{d.code}</b> line {d.line}: {d.message}</li>)}
                 {diagnostics.length === 0 && <li className="muted">{selected.endsWith(".py") ? "ruff: no problems" : "no problems"}</li>}
@@ -260,7 +283,7 @@ export function WorkspacePage() {
               )}
             </>
           ) : (
-            <p className="muted">Pick a file, or start one with the buttons on the left.{" "}
+            <p className="muted">{canBuild ? "Pick a file, or start one with the buttons on the left." : "Pick a file to read it."}{" "}
               {folder ? <>This workflow's own code goes in <code>{folder}/</code>; code in the shared folders is used by every workflow.{" "}</> : null}
               Scripts go in <code>scripts/</code>, tools in <code>tools/</code>, custom blocks in{" "}
               <code>nodes/</code> and event handlers in <code>events/</code>. Your organisation&apos;s shared library, in the

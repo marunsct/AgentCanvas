@@ -8,6 +8,7 @@ import shutil
 import pytest
 from test_knowledge import _pdf
 
+from agentcanvas.errors import InvalidInput
 from agentcanvas.services import knowledge as kn
 from agentcanvas.services import ocr
 from agentcanvas.settings import get_settings
@@ -63,6 +64,14 @@ def _png(img) -> bytes:
     out = io.BytesIO()
     img.save(out, format="PNG")
     return out.getvalue()
+
+
+def test_a_damaged_picture_is_named_among_the_files_uploaded_with_it(monkeypatch):
+    """It said "cannot identify image file <_io.BytesIO object at 0x…>", and not which file."""
+    monkeypatch.setattr(ocr, "engine", lambda: ocr.Engine("tesseract", "eng", 100, 5))
+    with pytest.raises(InvalidInput) as said:
+        kn.extract("scan.png", b"not a picture")
+    assert said.value.detail == "'scan.png': the file is damaged, or not a picture"
 
 
 def test_reading_a_picture_leaves_pillows_limit_and_checks_each_frame(monkeypatch):

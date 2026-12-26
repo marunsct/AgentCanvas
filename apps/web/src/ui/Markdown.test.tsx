@@ -43,6 +43,13 @@ describe("Markdown", () => {
     expect(links).toEqual([["/settings", null], ["/%5Cok", null], ["https://example.com/a", "_blank"]]);
     expect(container.textContent).toContain("x");
   });
+  it("reads the marks inside others: a link in bold, code in a link", () => {
+    const { container } = render(<Markdown text={"**[Deploy](/guide/deploy) first**, *see `x`*, [the `make` target](/a)"} />);
+    expect(container.querySelector("strong a")?.getAttribute("href")).toBe("/guide/deploy");
+    expect(container.querySelector("em code")?.textContent).toBe("x");
+    expect(container.querySelector("a code")?.textContent).toBe("make");
+    expect(container.textContent).toBe("Deploy first, see x, the make target");
+  });
   it("gives code blocks a Copy button", () => {
     const { getByRole } = render(<Markdown text={"```json\n{}\n```"} />);
     expect(getByRole("button", { name: "Copy" })).toBeTruthy();

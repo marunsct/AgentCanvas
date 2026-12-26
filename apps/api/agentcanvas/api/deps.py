@@ -618,8 +618,8 @@ def required_role(method: str, path: str) -> str:
         return "admin"
     if path.startswith("/org/connectors/") and "/connections" in path:  # the organisation's app accounts, who uses them
         return "admin"
-    # your own account, the apps shared with you, what waits for you by name
-    if path in ("/me", "/apps", "/waiting") or path.startswith(("/me/", "/apps/", "/waiting/")):
+    # your own account, the apps shared with you, what waits for you by name, the user guide
+    if path in ("/me", "/apps", "/waiting", "/guide") or path.startswith(("/me/", "/apps/", "/waiting/", "/guide/")):
         return "user"
     if path.startswith("/operator/"):  # the service's operators, whatever their role (api/v1/operator.py checks)
         return "user"
@@ -666,6 +666,8 @@ async def role_policy(
     user.permissions = perms
     if needed is None or needed in (perms or frozenset()):
         return
+    if user.scopes is not None and needed not in user.scopes:  # a token's own limit, whatever its role
+        raise Forbidden(i18n.said("role.token", needed=needed))
     role = user.role if in_project else user.org_role
     name = user.custom_role if user.custom_role and role == user.org_role else role  # a project's own role: its base
     where = "project" if in_project else "org"

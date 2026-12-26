@@ -46,13 +46,13 @@ not receive file fields yet.
 | Block | What it does |
 |---|---|
 | **Ask for approval** (`core.approval`) | Pauses until a person approves or rejects, optionally editing the value shown. The decision (true/false) goes to a data field. **Who may decide** names roles, groups or people ([Run and debug](run-and-debug.md#who-may-decide)). |
-| **Ask a person** (`core.human_input`) | Pauses and asks a person a question (a form when a response schema is set); the answer goes to a data field. **Who may answer** works like an approval's. |
+| **Ask a person** (`core.human_input`) | Pauses and asks a person a question (a form when a response schema is set, else a line of text, sent as typed; a JSON object or list is sent as one); the answer goes to a data field. **Who may answer** works like an approval's. |
 
 ## Actions
 
 | Block | What it does |
 |---|---|
-| **Send email** (`action.email`) | Sends an e-mail through a project connection or the server's mail server: To, Cc, Bcc, subject and message from the run's data, attachments from file fields, a reply in an existing conversation. Test runs only preview it; a retried run does not send it twice ([Steps that act](actions.md)). |
+| **Send email** (`action.email`) | Sends an e-mail through a project connection or the server's mail server: To, Cc, Bcc, subject and message from the run's data, attachments from file fields, a reply in an existing conversation. Dry runs and saved tests only preview it; a retried run does not send it twice ([Steps that act](actions.md)). |
 | **Post message** (`action.message`) | Posts to a Slack channel (an incoming webhook or a bot), a Microsoft Teams channel (an Adaptive Card) or any webhook: a title, the text, details and a button, from the run's data. Same preview and send-once rules ([Steps that act](actions.md#post-message)). |
 | **Add row** (`action.add_row`) | Adds a row (columns from the run's data) to a table of the project, shown under **Tables** and downloadable as CSV, or sends it to a webhook that adds it to a spreadsheet. Same rules ([Steps that act](actions.md#add-row)). |
 | **HTTP request** (`action.http`) | Calls a web service (POST, PUT, PATCH, GET or DELETE) with fields built from the run's data, signing in with a project connection, and saves the answer in a data field. Same preview and send-once rules ([Steps that act](actions.md)). |
@@ -66,7 +66,7 @@ not receive file fields yet.
 | **Repeat for each item** (`core.map`) | Runs the step connected to `each` once per list item, in parallel. Results must go to an `append` (list) field. |
 | **Wait for all** (`core.join`) | Waits until every incoming branch has finished, then continues. |
 | **Wait** (`core.wait`) | Pauses the run **for a while** (`3d`, `2h 30m`, `PT45M`), **until a time** (`2026-12-01T09:00` in a time zone you pick, UTC by default), or **until an event arrives**, with a time limit. Each can be a template, so an earlier step can choose it (`{{ state.follow_up_in }}`). The run then continues on its own; see [Waiting runs](run-and-debug.md#waiting-runs). LangGraph only. |
-| **Group of steps** (`core.subgraph`) | A small workflow with its own data, run as one step. Double-click it to look inside. |
+| **Group of steps** (`core.subgraph`) | A small workflow with its own data, run as one step. It is not in the palette: select steps and choose **⧉ Subgraph** under **More** (Ctrl/⌘+G). Double-click it to look inside. |
 
 ### Wait
 

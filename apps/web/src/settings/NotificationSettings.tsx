@@ -8,6 +8,7 @@ import { apiFetch } from "../api/client";
 import type { NotificationsOut, NotificationsSaved, TestResult } from "../api/generated";
 import { msg, rich, useT } from "../i18n";
 import { toast } from "../ui/dialog";
+import { ShownOnce } from "../ui/ShownOnce";
 import { QueryStatus } from "../ui/QueryStatus";
 import { CHANNEL } from "./YourNotices";
 
@@ -117,14 +118,9 @@ export function NotificationSettings() {
       </p>
       <input aria-label={t("notify.webhook.label")} value={hook} placeholder={EXAMPLE.webhook} onChange={(e) => setHook(e.target.value)} />
       {secret && (
-        <div className="callout" role="status" aria-label={t("notify.webhook.secretLabel")}>
-          <p>{rich("notify.webhook.copyNow", { copy: <strong>{t("notify.webhook.copyStrong")}</strong> })}</p>
-          <div className="row gap">
-            <code className="mono" data-testid="webhook-secret">{secret}</code>
-            <button type="button" onClick={() => void navigator.clipboard?.writeText(secret).then(() => toast(t("result.copied")))}>{t("common.copy")}</button>
-            <button type="button" className="link small" onClick={() => setSecret(null)}>{t("notify.webhook.done")}</button>
-          </div>
-        </div>
+        <ShownOnce value={secret} label={t("notify.webhook.secretLabel")} valueTestId="webhook-secret" onDone={() => setSecret(null)}>
+          <strong>{t("notify.webhook.copyStrong")}</strong>
+        </ShownOnce>
       )}
 
       <h3>{t("notify.actions.title")}</h3>
@@ -142,7 +138,7 @@ export function NotificationSettings() {
       <div className="row gap">
         <button type="button" className="primary" disabled={save.isPending || !Object.keys(changed).length}
           onClick={() => save.mutate(changed)}>{t("common.save")}</button>
-        <button type="button" disabled={test.isPending || !(d.email.enabled || d.slack || d.teams || d.webhook_url)}
+        <button type="button" disabled={test.isPending || !((d.email.enabled && d.email.available) || d.slack || d.teams || d.webhook_url)}
           onClick={() => test.mutate()}>{t("notify.test")}</button>
       </div>
       {save.error && <p className="error-text small" role="alert">{(save.error as Error).message}</p>}

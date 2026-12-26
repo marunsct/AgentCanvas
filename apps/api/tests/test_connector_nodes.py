@@ -21,7 +21,7 @@ from agentcanvas.connectors import blocks
 from agentcanvas.services.triggers import person_connectors
 from agentcanvas.testing import scripted, tool_call
 from agentcanvas.validation import validate
-from agentcanvas.validation.blast import dry_run_tools
+from agentcanvas.validation.blast import blast_radius, dry_run_tools
 
 
 @pytest.fixture
@@ -236,3 +236,10 @@ def test_the_system_record_lists_business_apps_and_their_default_approvals():
     assert tools["post"].type == "connector.action" and tools["post"].address == "slack.com"
     (agent,) = approvals_of(wf, default_registry())
     assert agent.step == "agent" and "github_create_issue" in agent.what
+
+
+def test_a_step_that_only_reads_from_its_app_does_not_count_as_one_that_acts():
+    """The Run tab names the steps that send or change something; a read was named too."""
+    read = {"connector": "slack", "action": "list_channels", "arguments": {}, "output": "posted"}
+    assert [n.name for n in blast_radius(step_wf(SLACK_POST)).nodes] == ["post"]
+    assert blast_radius(step_wf(read)).nodes == []

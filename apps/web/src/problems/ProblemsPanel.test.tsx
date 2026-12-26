@@ -28,4 +28,15 @@ describe("ProblemsPanel (W-6)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove this connection" }));
     expect(dispatch).toHaveBeenCalledWith([{ op: "Disconnect", id: "e3" }]);
   });
+
+  it("does not say that an empty workflow can run (T2-7)", () => {
+    useEditor.setState({ wf: { ...triage(), nodes: [], edges: [] }, diagnostics: [] });
+    render(<ProblemsPanel />);
+    expect(screen.queryByText(/the workflow can run/)).toBeNull(); // Run answers "no steps yet"
+    expect(screen.getByText(/Nothing to run yet/)).toBeTruthy();
+    cleanup();
+    useEditor.setState({ wf: triage() });
+    render(<ProblemsPanel />);
+    expect(screen.getByText(/the workflow can run/)).toBeTruthy();
+  });
 });

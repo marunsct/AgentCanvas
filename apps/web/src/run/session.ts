@@ -4,8 +4,9 @@ import { errorText } from "../ui/QueryStatus";
 import { can } from "../api/session";
 import { useEditor } from "../editor/store";
 import { useUi } from "../editor/ui";
-import type { InterruptInfo, RunEvent } from "./events";
-import { useRun } from "./runStore";
+import type { InterruptInfo, RunEvent, Usage } from "./events";
+import { plus, stopped, useRun } from "./runStore";
+import { keepRunTab, useRunTab } from "./runTab";
 import { getStream, postStream } from "./sse";
 
 /** Most events held back for one frame; a longer queue is applied at once. */
@@ -55,6 +56,7 @@ export const POLL_MS = 3000;
  * the orphan sweep picks it up): Run and the History rows are usable again, and the panel says where to look. */
 export const POLL_FOR_MS = 15 * 60_000;
 
+const LOST_CODE = "connection_lost"; // the steps going on keep their colour: only the panel stopped following
 const LOST = "Connection lost — the run goes on on the server. Reopen the workflow to see how it ended.";
 
 /** `ms`, or less when `signal` aborts (then false). */
@@ -67,7 +69,7 @@ function sleep(ms: number, signal: AbortSignal): Promise<boolean> {
   });
 }
 
-type RunOutLike = { id: string; status: string; error?: string | null; tokens_in?: number; tokens_out?: number; cost_usd?: number };
+type RunOutLike = { id: string; status: string; error?: string | null; started_at?: string; ended_at?: string | null; tokens_in?: number; tokens_out?: number; cost_usd?: number };
 
 /** The end of a run that streams on another server (or ended before it could be followed again), read from the run and
  * its conversation once the run has finished: the events the stream would have ended with. */
@@ -84,7 +86,7 @@ async function followByPolling(runId: string, threadId: string, push: (e: RunEve
     }
     if (signal.aborted) return false;
     if (run.status !== "running") {
-      const usage = { input_tokens: run.tokens_in ?? 0, output_tokens: run.tokens_out ?? 0, cost_usd: run.cost_usd ?? 0, priced: true };
+      const usage = usageOf(run);
       if (run.status === "error") push({ type: "RUN_ERROR", message: run.error || "The run failed", usage });
       else if (run.status === "cancelled") push({ type: "RUN_ERROR", message: run.error || "Stopped: the run was cancelled", usage });
       else {
@@ -168,7 +170,7 @@ async function stream(path: string, body: unknown): Promise<void> {
       active = null;
       useRun.setState({ reconnecting: false });
       // the run could not be followed again: the panel used to stay "Running…" with Run, chat and Stop dead
-      if (useRun.getState().running) run.apply({ type: "RUN_ERROR", message: LOST });
+      if (useRun.getState().running) run.apply({ type: "RUN_ERROR", message: LOST, code: LOST_CODE });
     }
   }
 }
@@ -183,6 +185,14 @@ export function debugAids(): { pins?: Record<string, unknown>; mocks?: Record<st
   const p = Object.fromEntries(Object.entries(pins).filter(([id]) => known.has(id)));
   const m = Object.fromEntries(Object.entries(mocks).filter(([name]) => models.has(name)));
   return { ...(Object.keys(p).length ? { pins: p } : {}), ...(Object.keys(m).length ? { mocks: m } : {}) , ...(useUi.getState().dryRun ? { dry_run: true } : {}) };
+}
+
+/** The breakpoints set in this browser, for a run going on (Continue, an answer, a fork): each is sent with every one of
+ * them, or only the first breakpoint of a workflow ever worked. */
+function stops(): { breakpoints?: { before: string[] } } {
+  const { wf, breakpoints } = useEditor.getState();
+  const before = breakpoints.filter((id) => wf?.nodes.some((n) => n.id === id));
+  return can("builder") && before.length > 0 ? { breakpoints: { before } } : {};
 }
 
 /** Run `body` unless a run is already being started: a double-click on Run, Send, Approve, Continue or Fork sent two
@@ -216,6 +226,9 @@ export async function startRun(input: Record<string, unknown>, opts: { continueT
   });
 }
 
+/** What the paused run took until now: its summary then counts the whole run, not only the part after the pause. */
+const soFar = () => ({ usage: useRun.getState().usage, ms: useRun.getState().durationMs ?? 0 });
+
 export async function resumeRun(value: unknown, interruptId?: string) {
   const { threadId } = useRun.getState();
   if (!threadId) return;
@@ -223,8 +236,8 @@ export async function resumeRun(value: unknown, interruptId?: string) {
     useRun.getState().setInput(null);
     // the Output shown is the paused run's, not a result: with a real model the run goes on for seconds before its
     // first event, and the panel looked finished in between
-    useRun.setState({ finalOutput: null });
-    await stream(`/threads/${threadId}/resume`, { value, interrupt_id: interruptId, ...debugAids() });
+    useRun.setState({ finalOutput: null, carried: soFar() });
+    await stream(`/threads/${threadId}/resume`, { value, interrupt_id: interruptId, ...debugAids(), ...stops() });
   });
 }
 
@@ -233,8 +246,8 @@ export async function continueRun() {
   if (!threadId) return;
   await once(async () => {
     useRun.getState().setInput(null);
-    useRun.setState({ finalOutput: null }); // as for an answer: the paused run's Output is not this run's
-    await stream(`/threads/${threadId}/continue`, debugAids());
+    useRun.setState({ finalOutput: null, carried: soFar() }); // as for an answer: the paused run's Output is not this run's
+    await stream(`/threads/${threadId}/continue`, { ...debugAids(), ...stops() });
   });
 }
 
@@ -254,6 +267,42 @@ export async function cancelRun(): Promise<boolean> {
   }
 }
 
+const usageOf = (run: RunOutLike) =>
+  ({ input_tokens: run.tokens_in ?? 0, output_tokens: run.tokens_out ?? 0, cost_usd: run.cost_usd ?? 0, priced: true });
+
+/** The tokens and time of a run that waits, from its parts: each answer or Continue is a run of its own to the server. */
+function tookUntilPause(runs: RunOutLike[]): { usage: Usage | null; durationMs: number | null } {
+  let usage: Usage | null = null;
+  let ms = 0;
+  for (const run of [...runs].reverse()) {
+    if (run.status !== "interrupted") break;
+    usage = plus(usage, usageOf(run));
+    ms += run.started_at && run.ended_at ? Math.max(0, Date.parse(run.ended_at) - Date.parse(run.started_at)) : 0;
+  }
+  return { usage, durationMs: ms || null };
+}
+
+interface ThreadLike {
+  status?: string; next?: string[]; interrupts?: InterruptInfo[]; state_available?: boolean; workflow_id?: string;
+}
+
+/** Where a conversation stopped, read from the server: the decisions it waits for, or, with none, the steps Continue
+ * goes on with (a breakpoint, or a state edit that took a question away). */
+async function readPause(threadId: string): Promise<void> {
+  const t = await apiFetch<ThreadLike>(`/threads/${threadId}`);
+  let interrupts = Array.isArray(t.interrupts) ? t.interrupts : [];
+  if (t.state_available === false && t.workflow_id) { // a framework that saves no state: its question is in the Inbox
+    const waiting = await apiFetch<(InterruptInfo & { thread_id: string })[]>(`/inbox?workflow_id=${encodeURIComponent(t.workflow_id)}`);
+    if (Array.isArray(waiting)) interrupts = waiting.filter((i) => i.thread_id === threadId);
+  }
+  const next = Array.isArray(t.next) ? t.next : [];
+  const s = useRun.getState();
+  if (s.threadId !== threadId || s.running || s.starting) return; // another one was opened, or a run began, meanwhile
+  const goesOn = interrupts.length === 0 && next.length > 0;
+  // a run stopped at a breakpoint keeps its conversation waiting; one whose question an edit took away does not
+  useRun.setState({ interrupts, interrupt: interrupts[0] ?? null, next, breakpoint: goesOn, edited: goesOn && t.status !== "interrupted" });
+}
+
 /** How the last run of a conversation opened from Runs or History ended, shown as for a run started here: why it failed
  * or stopped (with what that means and "Ask the Copilot why"), the decisions it waits for; opening one used to show
  * nothing. A conversation whose last run still goes on is followed live, with Stop. */
@@ -270,10 +319,9 @@ export async function showOutcome(threadId: string): Promise<void> {
   if (last.status === "error") useRun.setState({ runId: last.id, error: last.error || "The run failed" });
   else if (last.status === "cancelled") useRun.setState({ runId: last.id, error: last.error || "Stopped: the run was cancelled" });
   else if (last.status === "running") await follow(last.id, threadId);
-  else if (last.status === "interrupted") { // waiting for a person: the decision cards, as at the end of a run here
-    const t = await apiFetch<{ interrupts?: InterruptInfo[] }>(`/threads/${threadId}`).catch(() => ({ interrupts: [] }));
-    const interrupts = Array.isArray(t.interrupts) ? t.interrupts : [];
-    if (useRun.getState().threadId === threadId && !useRun.getState().running) useRun.setState({ runId: last.id, interrupts, interrupt: interrupts[0] ?? null });
+  else if (last.status === "interrupted") { // its decision cards, or Continue, as at the end of a run here
+    useRun.setState({ runId: last.id, ...tookUntilPause(runs) });
+    await readPause(threadId).catch(() => undefined); // the Timeline says when the conversation cannot be loaded
   } else useRun.setState({ runId: last.id });
 }
 
@@ -304,6 +352,22 @@ async function follow(runId: string, threadId: string): Promise<void> {
   }
 }
 
+// a run that goes on or waits is remembered in this browser tab: after a reload the panel said nothing about it, and
+// starting it again was the only thing left to do
+useRun.subscribe((s, prev) => {
+  if (s.running === prev.running && s.threadId === prev.threadId && s.interrupts === prev.interrupts && s.breakpoint === prev.breakpoint) return;
+  const { workflowId } = useEditor.getState();
+  if (!workflowId) return; // the editor is opening a workflow: what is remembered is about to be read
+  const live = s.threadId && (s.running || s.interrupts.length > 0 || s.breakpoint) ? s.threadId : null;
+  if ((useRunTab.getState().byWf[workflowId]?.live ?? null) !== live) keepRunTab(workflowId, { live });
+});
+
+/** Open the run that went on, or waited, in this browser tab when the page was left. */
+export function reattach(workflowId: string): void {
+  const live = useRunTab.getState().byWf[workflowId]?.live;
+  if (live) useRun.getState().setThread(live);
+}
+
 // a conversation opened from Runs, History or a link (`setThread`): say how its last run ended
 useRun.subscribe((s, prev) => {
   if (s.opened !== prev.opened && s.threadId) void showOutcome(s.threadId);
@@ -315,7 +379,7 @@ export async function stopWaiting() {
   if (!runId) return;
   try {
     const { cancelled } = await apiFetch<{ cancelled: boolean }>(`/runs/${runId}/cancel`, { method: "POST" });
-    useRun.setState({ interrupts: [], interrupt: null, error: cancelled ? "Stopped: the run's wait was cancelled" : "This run is no longer waiting" });
+    useRun.setState((s) => ({ interrupts: [], interrupt: null, status: stopped(s.status), error: cancelled ? "Stopped: the run's wait was cancelled" : "This run is no longer waiting" }));
   } catch (e) {
     useRun.setState((s) => ({ warnings: [...s.warnings, `Could not stop the wait: ${(e as Error).message}`] }));
   }
@@ -330,6 +394,7 @@ export async function forkRun(checkpointId: string, opts: { values?: Record<stri
     useRun.getState().reset();
     return stream(`/threads/${threadId}/fork`, {
       checkpoint_id: checkpointId, values: opts.values, as_node: opts.asNode, mode: opts.copy ? "copy" : "branch",
+      ...debugAids(), ...stops(),
     });
   });
 }
@@ -337,8 +402,13 @@ export async function forkRun(checkpointId: string, opts: { values?: Record<stri
 export async function editState(checkpointId: string | undefined, values: Record<string, unknown>, asNode?: string) {
   const { threadId } = useRun.getState();
   if (!threadId) return;
-  await apiFetch(`/threads/${threadId}/state`, {
+  const { withdrawn } = (await apiFetch<{ withdrawn?: string[] } | undefined>(`/threads/${threadId}/state`, {
     method: "POST", json: { values, as_node: asNode, checkpoint_id: checkpointId },
+  })) ?? {};
+  // the question the run waited with is no longer asked: its card stayed, refused every answer, and nothing led on
+  useRun.setState((s) => {
+    const interrupts = s.interrupts.filter((i) => !withdrawn?.includes(i.id));
+    return { runSeq: s.runSeq + 1, interrupts, interrupt: interrupts[0] ?? null };
   });
-  useRun.setState((s) => ({ runSeq: s.runSeq + 1 }));
+  await readPause(threadId).catch(() => undefined); // saved all the same; opening the conversation again reads it
 }

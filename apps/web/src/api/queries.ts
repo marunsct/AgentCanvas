@@ -209,9 +209,9 @@ export function useTemplates() {
   return useQuery({ queryKey: ["templates"], queryFn: () => apiFetch<TemplateInfo[]>("/templates"), staleTime: 60_000 });
 }
 
-export function useWorkflows() {
+export function useWorkflows(enabled = true) {
   return useQuery({
-    queryKey: ["workflows", PROJECT_ID],
+    queryKey: ["workflows", PROJECT_ID], enabled,
     queryFn: async (): Promise<WorkflowPage> => { // every page: the home list finds, filters and pages them itself
       const items: WorkflowPage["items"] = [];
       let cursor: string | null | undefined;

@@ -1459,6 +1459,7 @@ export interface DatasetsPushIn {
 
 /** Debug-run aids; never part of the workflow or its exported code. */
 export interface DebugOptions {
+  breakpoints?: Breakpoints | null;
   dry_run?: boolean;
   mocks?: { [key: string]: unknown[] } | null;
   pins?: { [key: string]: { [key: string]: unknown } } | null;
@@ -1608,6 +1609,7 @@ export interface DeveloperMessage {
 export interface Diagnostic {
   code: string;
   edge_id?: string | null;
+  field?: string | null;
   hint?: string | null;
   message: string;
   node_id?: string | null;
@@ -2016,7 +2018,7 @@ export interface ExperimentIn {
   dataset_id: string;
   /** default: the latest version */
   dataset_version?: number | null;
-  /** default: every evaluator of the workflow */
+  /** default: every evaluator of the workflow (a red team's only on a dataset of attacks) */
   evaluator_ids?: string[] | null;
   name?: string | null;
   /** runs per example and target: more than one reports pass@k, pass^k and flaky examples */
@@ -2260,8 +2262,12 @@ export interface FolderOut {
 
 export interface ForkRequest {
   as_node?: string | null;
+  breakpoints?: Breakpoints | null;
   checkpoint_id: string;
+  dry_run?: boolean;
+  mocks?: { [key: string]: unknown[] } | null;
   mode?: "branch" | "copy";
+  pins?: { [key: string]: { [key: string]: unknown } } | null;
   stream?: boolean;
   values?: { [key: string]: unknown } | null;
 }
@@ -2394,6 +2400,8 @@ export interface FromOpenAPIOut {
 
 export interface FromRunIn {
   name: string;
+  /** the workflow the test case is meant for: a run of another one is refused */
+  workflow_id?: string | null;
 }
 
 export interface FromRunsIn {
@@ -2857,6 +2865,13 @@ export interface Guardrail {
   detail?: string;
   label: string;
   name: string;
+}
+
+/** A section of the guide found by a search. */
+export interface GuideHit {
+  page: string;
+  section: string;
+  title: string;
 }
 
 export interface GuidePage {
@@ -4746,6 +4761,8 @@ export interface PolicyOut {
   id: string;
   /** CEL: which elements the policy is about */
   match: string;
+  /** those of `environments` the organisation does not have (any more): nothing is checked there */
+  missing_environments: string[];
   name: string;
   /** CEL: what must hold for each of them */
   require: string;
@@ -5175,6 +5192,8 @@ export interface PushTriggerOut {
 }
 
 export interface QuestionOut {
+  /** item: for a field that also takes the thing's web address, a pattern whose first group is the id */
+  addresses?: { [key: string]: string };
   /** connection: the kinds that fit */
   connection_kinds?: string[];
   /** item: the app it is in */
@@ -5675,6 +5694,7 @@ export interface ResumeEntry {
 }
 
 export interface ResumeRequest {
+  breakpoints?: Breakpoints | null;
   dry_run?: boolean;
   /** the pause this answers (an id from the run's interrupts); may be left out only while one waits */
   interrupt_id?: string | null;
@@ -6938,6 +6958,8 @@ export interface SpendingCapsOut {
   /** the latest alerts, newest first */
   alerts: SpendCapAlertOut[];
   organisation: ScopeCaps;
+  /** the organisation's own share; null: the server's applies */
+  own_warn_percent?: number | null;
   projects: ScopeCaps[];
   /** the server's caps for every organisation (0: none) */
   server: { [key: string]: number };
@@ -7332,7 +7354,7 @@ export interface TemplateInfo {
 }
 
 export interface TemplateNeeds {
-  /** what its steps that act do, e.g. 'sends an e-mail (after a person approves)'; test runs only preview them */
+  /** what its steps that act do, e.g. 'sends an e-mail (after a person approves)'; dry runs and saved tests only preview them */
   actions?: string[];
   /** steps that pause for a person: approvals, questions, tools */
   approvals?: number;
@@ -7344,6 +7366,8 @@ export interface TemplateNeeds {
   connectors?: string[];
   /** 'a knowledge base', 'memory' */
   knowledge?: string[];
+  /** the knowledge bases it searches, by name: a run fails without them */
+  knowledge_bases?: string[];
   /** the chat models it comes with (provider:model) */
   models?: string[];
   /** project secrets it reads */
@@ -7432,6 +7456,8 @@ export interface ThreadOut {
   last_error?: string | null;
   last_run_id?: string | null;
   last_started_at?: string | null;
+  /** how its last run ended: a conversation whose run was stopped is idle, and this is cancelled */
+  last_status?: string | null;
   runs?: number;
   /** where the conversation came from, by its first run: editor, api, trigger, event, test, share, ag-ui, mcp, a2a, app, slack, teams or shadow (a staged rollout's dry run of its candidate) (the Runs page's From column) */
   source?: string;

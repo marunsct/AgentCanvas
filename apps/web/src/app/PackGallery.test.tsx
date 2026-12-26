@@ -51,6 +51,16 @@ describe("packs and the gallery (COMP-10)", () => {
     expect(screen.getAllByText("Remove")).toHaveLength(1);
   });
 
+  it("says that no pack matches a search, not that there are none", async () => {
+    wrap(<PackGallery projectId="prj_1" />);
+    await screen.findByTestId("gallery-gal_1");
+    fireEvent.change(screen.getByLabelText("search the gallery"), { target: { value: "zzz" } });
+    expect(screen.getByTestId("gallery-no-match").textContent).toContain("No pack matches “zzz”.");
+    expect(screen.queryByTestId("gallery-own-empty")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show all packs" }));
+    expect(screen.getByTestId("gallery-gal_1")).toBeTruthy();
+  });
+
   it("shows the packs that come with the server, and no public gallery when none is named", async () => {
     const before = gallery;
     gallery = { items: [entry("included:hello", "included")], public: null, public_error: null };

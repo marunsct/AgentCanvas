@@ -15,13 +15,16 @@ from __future__ import annotations
 import json
 import math
 import re
+from collections import Counter
 from dataclasses import dataclass, field
+from itertools import islice
 from typing import Any
 from urllib.parse import urlparse
 
 from agentcanvas.agentspec import ident
 from agentcanvas.importers.steps import clean_url, without_secrets
 from agentcanvas.sampling import refuses
+from agentcanvas.validation.analysis import PLACEHOLDER
 
 CHAT_INPUT = "{{ state.messages[-1].content }}"  # the person's latest chat message
 AGENT_REPLY = "{{ state.messages[-1].content }}"  # an agent's answer: the last message of the chat
@@ -153,7 +156,7 @@ class Builder:
         """A stand-in step for something AgentCanvas cannot run (a Set values step that writes a TODO); `instead`
         names what to replace it with, when that is known, and `why` why it did not map though its kind does."""
         out = self.channel(f"{name}_result")
-        st = self.step(key, "core.set", name, {"values": {out: f"TODO: replace this step ({what})"}}, label=label,
+        st = self.step(key, "core.set", name, {"values": {out: f"{PLACEHOLDER} ({what})"}}, label=label,
                        position=position)  # fmt: skip
         with_ = f" with {instead}" if instead else ""
         because = f"could not be mapped ({why})" if why else "has no counterpart in AgentCanvas"
@@ -280,7 +283,36 @@ class Builder:
             ir["settings"] = {"output_channels": list(dict.fromkeys((["messages"] if self.chat else []) + outs))}
         if self.triggers:
             ir["metadata"][TRIGGERS] = self.triggers
-        return without_secrets(ir), without_secrets(self.report), layout
+        return without_secrets(ir), without_secrets(self.report), _roomy(layout)
+
+
+BLOCK = (260.0, 110.0)  # a block on the canvas with the space around it
+
+
+def _roomy(layout: dict[str, dict[str, float]]) -> dict[str, dict[str, float]]:
+    """The file's drawing, stretched where its smaller blocks stood closer than AgentCanvas's have room for (at most
+    three times); blocks on one spot go below each other. The shape of the drawing stays."""
+    if any(abs(v) > 1e9 for p in layout.values() for v in p.values()):  # not a drawing; and three times it may be inf
+        return layout
+    grow = {"x": 1.0, "y": 1.0}
+    on: Counter[tuple[float, float]] = Counter()
+    spread: dict[str, dict[str, float]] = {}
+    for k, p in layout.items():
+        spot = (p["x"], p["y"])
+        spread[k] = {"x": p["x"], "y": p["y"] + on[spot] * BLOCK[1]}
+        on[spot] += 1
+    at = sorted(spread.values(), key=lambda p: p["x"])
+    for i, a in enumerate(at):
+        for b in islice(at, i + 1, None):
+            dx, dy = b["x"] - a["x"], abs(a["y"] - b["y"])
+            if dx >= BLOCK[0]:
+                break
+            if dy < BLOCK[1]:
+                fx, fy = BLOCK[0] / max(dx, 1), BLOCK[1] / max(dy, 1)
+                axis, factor = ("x", fx) if fx <= fy else ("y", fy)
+                if factor <= 3:
+                    grow[axis] = max(grow[axis], factor)
+    return {k: {"x": round(p["x"] * grow["x"], 1), "y": round(p["y"] * grow["y"], 1)} for k, p in spread.items()}
 
 
 def _wire(res: str, node: str, port: str) -> dict[str, Any]:

@@ -1,5 +1,6 @@
 /** Pure helpers for the Evaluation page: the results grid and the comparison of two experiments. */
 import type { ExperimentOut, ExperimentResultOut } from "../api/generated";
+import { CATEGORIES } from "./RedTeam";
 
 export interface GridRow {
   key: string; // the example, and which run of it when an experiment repeats its examples
@@ -81,10 +82,24 @@ export function compare(
 export const fmt = (v: number | null | undefined, digits = 2) => (v == null ? "—" : v.toFixed(digits));
 export const pct = (v: number | null | undefined) => (v == null ? "—" : `${Math.round(v * 100)}%`);
 
-/** Convert and compare (S25): one target per installed framework the experiment does not run on yet. */
+/** The dataset offered first: the newest that is not a red-team run's attacks (every example's split is the category
+ * it attacks with), so the attacks one run leaves behind do not become the default everywhere. */
+export function firstDataset<T extends { splits: Record<string, number> }>(datasets: T[] = []): T | undefined {
+  const attacks = (d: T) => {
+    const splits = Object.keys(d.splits);
+    return splits.length > 0 && splits.every((s) => s in CATEGORIES);
+  };
+  return datasets.find((d) => !attacks(d)) ?? datasets[0];
+}
+
+/** The most targets the API takes in one experiment. */
+export const MAX_TARGETS = 10;
+
+/** Convert and compare (S25): one target per installed framework the experiment does not run on yet. Not the demo
+ * engine (echo): it calls no model, and it would take a real framework's place. */
 export function frameworksToCompare<T extends { framework: string }>(
   frameworks: { id: string }[], own: string, targets: T[], blank: () => Omit<T, "framework">,
 ): T[] {
-  const covered = new Set(targets.map((t) => t.framework || own));
+  const covered = new Set(["echo", ...targets.map((t) => t.framework || own)]);
   return frameworks.filter((f) => !covered.has(f.id)).map((f) => ({ ...blank(), framework: f.id }) as T);
 }

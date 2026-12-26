@@ -55,6 +55,8 @@ async def test_admins_write_incidents_down_and_close_a_serious_one_once_it_was_r
     assert closing.status_code == 422 and "reported" in closing.json()["detail"]
     dismissing = await api_client.patch(url, json={"status": "dismissed"})
     assert dismissing.status_code == 422  # opened: closed, not dismissed
+    future = await api_client.patch(url, json={"reported_at": "2099-01-01T12:00:00Z"})
+    assert future.status_code == 422 and "in the future" in future.json()["detail"]
     reported = datetime.now(UTC).isoformat()
     r = await api_client.patch(url, json={"status": "closed", "reported_at": reported, "authority_ref": "MSA-7"})
     assert r.status_code == 200, r.text

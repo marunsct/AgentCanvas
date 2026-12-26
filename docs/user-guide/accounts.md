@@ -408,7 +408,9 @@ Policies are organisation rules the editor and publishing enforce. Each policy h
 - a **match** (CEL): which steps or resources it applies to, e.g. `resource.type == "model.chat"`;
 - a **require** (CEL): what must hold, e.g. `resource.config.model in ["anthropic:claude-sonnet-5-5"]`;
 - a **severity**: *error* or *warning*;
-- optional **environments**: limit the rule to publishing to, e.g., `prod`.
+- optional **environments**, ticked from the organisation's own and `draft`: limit the rule to publishing to, e.g.,
+  `prod`. A name the organisation does not have is refused; when an environment is removed later, the policies that
+  name it say so in the list, because they no longer check anything there.
 
 Two presets get you started:
 

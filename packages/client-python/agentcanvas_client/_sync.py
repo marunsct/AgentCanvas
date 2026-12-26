@@ -630,7 +630,7 @@ class SyncOperations(SyncBase):
     def continue_thread(self, thread_id: str, *, stream: bool | None = None, body: m.DebugOptions | None | None = None, timeout: float | None = None) -> Any:
         r"""Continue Thread (`POST /v1/threads/{thread_id}/continue`).
 
-        Continue after a breakpoint (input None).
+        Continue after a breakpoint (input None), as far as the next one of `breakpoints`.
         """
         return self._request("POST", "/v1/threads/{thread_id}/continue", path={"thread_id": thread_id}, query={"stream": stream}, json=body, timeout=timeout)
 
@@ -3847,13 +3847,14 @@ class SyncOperations(SyncBase):
         """
         return self._request("GET", "/v1/auth/saml/slo", timeout=timeout)
 
-    def save_file(self, project_id: str, path: str, body: m.FileSave, *, if_match: str | None = None, timeout: float | None = None) -> m.SavedFile:
+    def save_file(self, project_id: str, path: str, body: m.FileSave, *, if_match: str | None = None, if_none_match: str | None = None, timeout: float | None = None) -> m.SavedFile:
         r"""Save File (`PUT /v1/projects/{project_id}/files/{path}`).
 
         Save a file. With If-Match, a file changed (or deleted) since that version is refused with 409 and its current
-        `version`, rather than silently undoing the other change; without it the save is unconditional.
+        `version`, rather than silently undoing the other change. With `If-None-Match: *` the file must be new: one that
+        is there already is refused with 409, its `path` and `version`. Without either the save is unconditional.
         """
-        return self._request("PUT", "/v1/projects/{project_id}/files/{path}", path={"project_id": project_id, "path": path}, headers={"If-Match": if_match}, json=body, timeout=timeout)
+        return self._request("PUT", "/v1/projects/{project_id}/files/{path}", path={"project_id": project_id, "path": path}, headers={"If-Match": if_match, "If-None-Match": if_none_match}, json=body, timeout=timeout)
 
     def schemas(self, *, timeout: float | None = None) -> Any:
         r"""Schemas (`GET /scim/v2/Schemas`)."""
@@ -3879,6 +3880,13 @@ class SyncOperations(SyncBase):
         The deployment's latest scored runs, newest first, with their scores.
         """
         return self._request("GET", "/v1/deployments/{dep_id}/scored-runs", path={"dep_id": dep_id}, query={"limit": limit}, timeout=timeout)
+
+    def search_guide(self, *, q: str, timeout: float | None = None) -> list[m.GuideHit]:
+        r"""Search Guide (`GET /v1/guide/search`).
+
+        The sections that best match the words of `q`, best first (the search the Copilot uses).
+        """
+        return self._request("GET", "/v1/guide/search", query={"q": q}, timeout=timeout)
 
     def search_knowledge(self, kb_id: str, body: m.SearchIn, *, timeout: float | None = None) -> m.SearchOut:
         r"""Search Knowledge (`POST /v1/knowledge/{kb_id}/search`).

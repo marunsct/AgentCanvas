@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const admin = vi.hoisted(() => ({ is: true }));
 const apiFetch = vi.hoisted(() => vi.fn());
 vi.mock("../api/client", () => ({ ApiError: class extends Error {}, apiFetch }));
-vi.mock("../api/session", () => ({ can: () => admin.is, canOrg: () => admin.is, useCan: () => admin.is, useCanOrg: () => admin.is, ME: { role: "admin" } }));
+vi.mock("../api/session", () => ({ can: () => admin.is, canOrg: () => admin.is, useCan: () => admin.is, useCanOrg: () => admin.is, usePermission: () => admin.is, ME: { role: "admin" } }));
 vi.mock("../ui/dialog", () => ({ toast: vi.fn(), confirmDialog: vi.fn(async () => true) }));
 
 const OPTIONS = {
@@ -54,6 +54,17 @@ function renderIt() {
 }
 
 describe("Settings › Organisation › Safety", () => {
+  it("asks for what the guards decided only for who may read it", async () => {
+    renderIt();
+    expect(await screen.findByRole("region", { name: "guard decisions" })).toBeTruthy();
+    cleanup(); apiFetch.mockClear();
+    admin.is = false;
+    renderIt();
+    expect(await screen.findByText(/Your role can see the guards/)).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "guard decisions" })).toBeNull();
+    expect(apiFetch.mock.calls.some(([p]) => String(p).startsWith("/org/guards/events"))).toBe(false);
+  });
+
   it("adds a guard from pickers, no JSON", async () => {
     renderIt();
     fireEvent.click(await screen.findByRole("button", { name: "Add a guard" }));

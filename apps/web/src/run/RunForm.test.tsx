@@ -22,6 +22,8 @@ vi.mock("./inputForm", async (original) => {
 const { RunPanel } = await import("./RunPanel");
 const { useRun } = await import("./runStore");
 const { useEditor } = await import("../editor/store");
+const { useUi } = await import("../editor/ui");
+const { keepRunTab, useRunTab } = await import("./runTab");
 const { useInputDrafts } = await import("./InputForm");
 
 const brief = (channels: Channel[]) => normalize({
@@ -41,6 +43,7 @@ beforeEach(() => {
   useEditor.setState({ wf: brief(CHANNELS), diagnostics: [], pending: [], inflight: false, breakpoints: [], pins: {}, mocks: {} });
   useRun.setState({ threadId: null, runId: null, running: false, starting: false, stopping: false, error: null, output: {}, finalOutput: null, warnings: [] });
   session.startRun.mockClear();
+  useRunTab.setState({ byWf: {} });
   useInputDrafts.setState({ byWf: {} }); // what an earlier test typed
 });
 afterEach(cleanup);
@@ -54,6 +57,31 @@ describe("the run input form", () => {
     fireEvent.change(screen.getByLabelText(/^topics/), { target: { value: "tea\ncoffee\n" } });
     fireEvent.click(screen.getByRole("button", { name: "▶ Run" }));
     expect(session.startRun).toHaveBeenCalledWith({ question: "Which energy grows fastest?", topics: ["tea", "coffee"] }, { continueThread: false });
+  });
+
+  it("brings the result, or the question of a paused run, into view when the run stops", () => {
+    const seen: string[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) { seen.push(this.getAttribute("data-testid") ?? ""); }; // jsdom has none
+    useRun.setState({ running: true, interrupts: [] });
+    mount();
+    expect(seen).toEqual([]);
+    act(() => useRun.setState({ running: false, finalOutput: { out: "x" } }));
+    act(() => useRun.setState({ running: true, finalOutput: null }));
+    act(() => useRun.setState({ running: false, interrupts: [{ id: "i1", kind: "approval", canvas_node_id: null, payload: {} }] }));
+    expect(seen).toEqual(["run-output", "run-pause"]);
+    useRun.setState({ interrupts: [] });
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
+  });
+
+  it("offers Chat only where a message reaches the workflow", () => {
+    keepRunTab("wf_1", { mode: "chat" }); // left from before its messages field was removed
+    mount();
+    expect(screen.queryByRole("radio", { name: "Chat" })).toBeNull(); // it failed in the first prompt
+    expect(screen.getByLabelText(/^question/)).toBeTruthy();
+    cleanup();
+    useEditor.setState({ wf: brief([...CHANNELS, { name: "messages", reducer: "add_messages" }]) });
+    mount();
+    expect((screen.getByRole("radio", { name: "Chat" }) as HTMLInputElement).getAttribute("aria-checked")).toBe("true");
   });
 
   it("keeps what was typed when switching to JSON and back", () => {
@@ -75,6 +103,24 @@ describe("the run input form", () => {
     mount();
     expect((screen.getByLabelText(/^question/) as HTMLTextAreaElement).value).toBe("Is wind cheaper than coal?");
     expect(JSON.parse(sessionStorage.getItem("agentcanvas.inputDrafts") ?? "{}").wf_1.question).toBe("Is wind cheaper than coal?");
+  });
+
+  it("keeps the mode, the edited JSON, the files and an unsent message while another tab is looked at", () => {
+    const file = { kind: "file", id: "f_1", name: "bill.pdf", media_type: "application/pdf", size: 10 };
+    useEditor.setState({ wf: brief([...CHANNELS, { name: "messages", reducer: "add_messages" }, { name: "bill", type: { type: "object", format: "file" }, io: "in" }]) });
+    mount();
+    fireEvent.click(screen.getByRole("radio", { name: "JSON" }));
+    fireEvent.change(screen.getByLabelText("run input"), { target: { value: '{"question": "half' } });
+    act(() => keepRunTab("wf_1", { files: { bill: [file as never] } }));
+    cleanup();
+    mount();
+    expect((screen.getByLabelText("run input") as HTMLTextAreaElement).value).toBe('{"question": "half');
+    expect(screen.getByText(/bill\.pdf/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: "Chat" }));
+    fireEvent.change(screen.getByLabelText("chat message"), { target: { value: "not sent yet" } });
+    cleanup();
+    mount();
+    expect((screen.getByLabelText("chat message") as HTMLInputElement).value).toBe("not sent yet");
   });
 
   it("follows a state field added after it was shown", () => {
@@ -134,5 +180,34 @@ describe("New conversation during a run", () => {
     mount();
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Stop and start a new conversation" })));
     expect(useRun.getState().threadId).toBe("t1");
+  });
+});
+
+describe("a run of a workflow that acts", () => {
+  const acting = { nodes: [
+    { node_id: "n_1", name: "send_reply", capabilities: [{ effect: "message_send", source: "send_reply", gated: true }] },
+    { node_id: "n_2", name: "draft", capabilities: [{ effect: "spend", source: "draft", gated: false }] },
+  ] };
+  beforeEach(() => {
+    apiFetch.mockImplementation((async (path: string) => (path.endsWith("/blast-radius") ? acting : { values: { messages: [] } })) as never);
+    const wf = brief(CHANNELS);
+    useEditor.setState({ wf: { ...wf, nodes: [{ id: "n_1", type: "action.email", name: "send_reply", label: "Send reply" }] as never } });
+  });
+  afterEach(() => { useUi.setState({ dryRun: false }); apiFetch.mockImplementation(async () => ({ values: { messages: [] } })); });
+
+  it("says so beside Dry run, naming the steps that send, until Dry run is ticked", async () => {
+    mount();
+    expect((await screen.findByTestId("live-run")).textContent)
+      .toBe("This run is real: “Send reply” can send or change things outside. Tick Dry run to only see what it would do.");
+    fireEvent.click(screen.getByLabelText("dry run"));
+    expect(screen.queryByTestId("live-run")).toBeNull();
+  });
+
+  it("says nothing when the only one is pinned: it is replayed", async () => {
+    useEditor.setState({ pins: { n_1: { sent: true } } });
+    mount();
+    await vi.waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/workflows/wf_1/blast-radius"));
+    await act(async () => {});
+    expect(screen.queryByTestId("live-run")).toBeNull();
   });
 });

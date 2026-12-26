@@ -16,7 +16,7 @@ stopped local server shows here, before the run, rather than as its error.
   tab, opening the Publish drawer or another panel loses nothing, and a new schedule or test case starts from it.
 - **JSON** mode: the same input as JSON, for lists of objects or values the form does not cover; switching between
   Form and JSON keeps what you typed.
-- **Chat** mode: for workflows built around the `messages` data field. Type a message and **Send**; each message
+- **Chat** mode: offered for workflows that take the `messages` data field. Type a message and **Send**; each message
   continues the same conversation (thread). A template's chat starts with its sample message in the box.
 - **File and image inputs**: a workflow input typed *file* or *image* ([File and image fields](canvas.md#file-and-image-fields))
   gets a box under the input: **Attach a file** or drop one on it. Images show a preview; the box refuses a file that is
@@ -26,9 +26,13 @@ stopped local server shows here, before the run, rather than as its error.
 - **Dry run (stub risky tools)**: every tool that can write, send, execute or spend is replaced by a recorder, so
   the run has no side effects. The output shows what would have been called.
 
-While a run streams, each card shows its status (running, *done*, interrupted, failed) and, when finished, its
+While a run streams, each card shows its status (running, *done*, waiting, *stopped*, error) and, when finished, its
 tokens and time. The Run tab shows streamed output, the run's totals (tokens, latency, cost when the model has
-catalog prices), and the final state as JSON.
+catalog prices; a run you approved or continued counts from its start), and what it gave: each output field as text
+with **Copy**, a conversation by its last answer, and all of it under **As JSON**.
+
+After a reload, or when you come back to the workflow in the same browser tab, a run that still goes on or waits is
+shown again.
 
 **■ Stop** reads *Stopping…* until the run has ended. In chat, **New conversation** during a run reads **Stop and
 start a new conversation**: the run is stopped first. If the connection to the server drops during a run, the Run
@@ -111,8 +115,8 @@ was edited (`POST /v1/threads/{id}/state`), it went back to an earlier point (`P
 - A state edit withdraws at once (its answer lists them in `withdrawn`, and its audit entry names them). A replay or
   a new message withdraws when its run ends with the questions the conversation asks now. If something else moved the
   conversation on, the first answer finds out: LangGraph refuses it, and the item is withdrawn then.
-- **⏵ Continue** after a state edit runs the step again, which asks anew as a new Inbox item. A Wait step left
-  behind the same way is cancelled.
+- **⏵ Continue** in the Run tab (there after a state edit) runs the step again, which asks anew as a new Inbox item. A
+  Wait step left behind the same way is cancelled.
 
 ### Who may decide
 
@@ -195,16 +199,18 @@ member of the organisation).
 ## Breakpoints
 
 Select a step and click **○ Add breakpoint** in the Inspector. A run pauses *before* that step
-(*Paused at a breakpoint before …*); inspect the state, then **⏵ Continue**.
+(*Paused at a breakpoint before …*); inspect the state, then **⏵ Continue**, which goes on to the next breakpoint.
+Every breakpoint counts, also after an approval or a fork. A run paused at one can be left and continued later: open it
+from **Run history**.
 
 ## Run history
 
 The **Run history** tab of the editor's dock lists this workflow's past conversations, newest first, with their
-status; click one (or Tab to its name and press Enter) to open it in the **Timeline**. A failed or stopped run shows
+status (one you stopped says *stopped*); click one (or Tab to its name and press Enter) to open it in the **Timeline**. A failed or stopped run shows
 its error at the top of the Timeline and in the Run tab, with what it means, how to fix it and **✦ Ask the Copilot
 why**; a run waiting for a decision shows its decision cards in the Run tab, and a run still going on is followed
 live, with **■ Stop**. The project's conversations of every workflow are on the **Runs** page
-([Settings and moving around](settings.md#your-workflows-and-the-runs-page)), which reads its list again every few
+([Settings and moving around](settings.md#your-workflows-live-and-the-runs-page)), which reads its list again every few
 seconds while a conversation in it is running, and has **↻ Refresh**.
 
 ## Timeline: time travel and fork
@@ -224,7 +230,8 @@ under a step the model replies and tool calls, the **helper agents** a Planning 
 own replies and tools), agents of other frameworks that answered, steps inside subflows, and the frames you drew
 around steps. Each row shows its time, tokens and a bar placed on the run's timeline; click a row's name to show
 that step on the canvas, and the arrow to open arguments, replies and results. Runs are kept with their events,
-so the tree works for past runs too; runs from before this version show a note instead.
+so the tree works for past runs too; runs from before this version show a note instead. On a framework that saves no
+checkpoints, the **Timeline** and **Explain** tabs show this tree.
 
 ## Find conversations by meaning
 

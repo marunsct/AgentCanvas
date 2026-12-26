@@ -12,7 +12,8 @@ import { can } from "../api/session";
 import { msg, rich, useT } from "../i18n";
 import { confirmDialog, promptDialog, toast } from "../ui/dialog";
 import { ago, exact } from "../ui/time";
-import { CheckList } from "./ApprovalSection";
+import { CheckList, onlyGateFailed } from "./ApprovalSection";
+import { agreeToBreak } from "./Breaking";
 import { DEFAULT_RULES, describe, parseSteps, pct, rulesOf, rulesText, type RulesForm } from "./rollout";
 
 export const ROLLING = ["pending", "active"];
@@ -35,16 +36,19 @@ export function RolloutSection({ deployment, wfId }: { deployment: DeploymentOut
   const t = useT();
   const qc = useQueryClient();
   const key = ["rollout", deployment.id];
-  const current = useQuery({
-    queryKey: key, queryFn: () => latest(deployment.id),
-    refetchInterval: (q) => (q.state.data && ROLLING.includes(q.state.data.status) ? POLL_MS : false),
-  });
   const history = useInfiniteQuery({
     queryKey: ["rollouts", deployment.id],
     queryFn: ({ pageParam }) => apiFetch<RolloutPage>(`/deployments/${deployment.id}/rollouts?limit=10${pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : ""}`),
     initialPageParam: "",
     getNextPageParam: (last) => last.next_cursor ?? undefined,
   });
+  // asked only when there is one: without, the server answers 404, which the browser logs as an error
+  const had = (history.data?.pages[0]?.items.length ?? 0) > 0;
+  const current = useQuery({
+    queryKey: key, queryFn: () => latest(deployment.id), enabled: had,
+    refetchInterval: (q) => (q.state.data && ROLLING.includes(q.state.data.status) ? POLL_MS : false),
+  });
+  const failed = (history.error ?? current.error) as Error | null;
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: key });
     void qc.invalidateQueries({ queryKey: ["rollouts", deployment.id] });
@@ -63,8 +67,8 @@ export function RolloutSection({ deployment, wfId }: { deployment: DeploymentOut
           canary: <b>{t("rollout.introCanary")}</b>, shadow: <b>{t("rollout.introShadow")}</b>,
         })}
       </p>
-      {current.error && <p className="error-text" role="alert">{(current.error as Error).message}</p>}
-      {current.isPending ? <p className="muted" role="status">{t("common.loading")}</p>
+      {failed && <p className="error-text" role="alert">{failed.message}</p>}
+      {history.isPending || (had && current.isPending) ? <p className="muted" role="status">{t("common.loading")}</p>
         : ro && rolling ? <Current ro={ro} onChange={refresh} />
           : can("builder") && <StartForm deployment={deployment} wfId={wfId} onStarted={refresh} />}
       {past.length > 0 && (
@@ -204,7 +208,9 @@ function StartForm({ deployment, wfId, onStarted }: { deployment: DeploymentOut;
   const [invalid, setInvalid] = useState<string | null>(null);
   const picked = version || others[0]?.id || "";
   const start = useMutation({
-    mutationFn: (override_reason?: string) => {
+    mutationFn: async (override_reason?: string) => {
+      // part of the callers get the candidate at once: what breaks for them is asked about first
+      if (mode === "canary" && !(await agreeToBreak(wfId, deployment, picked))) return null;
       const body: RolloutIn = { version: picked, mode, rules: rulesOf(rules), message: message.trim(), override_reason };
       if (mode === "canary") body.steps = parseSteps(steps) as RolloutIn["steps"];
       else body.percent = Math.min(100, Math.max(1, Math.floor(Number(share) || 100)));
@@ -212,6 +218,7 @@ function StartForm({ deployment, wfId, onStarted }: { deployment: DeploymentOut;
     },
     onSuccess: (out) => {
       setChecks(null);
+      if (!out) return;
       toast(out.status === "pending" ? t("rollout.waits") : t("rollout.begun", { percent: out.percent }));
       onStarted();
     },
@@ -278,7 +285,7 @@ function StartForm({ deployment, wfId, onStarted }: { deployment: DeploymentOut;
       </div>
       {invalid && <p className="error-text" role="alert">{invalid}</p>}
       {start.error && <p className="error-text" role="alert">{(start.error as Error).message}</p>}
-      {start.error && can("admin") && checks?.some((c) => c.name === "evaluation" && !c.ok) && checks.every((c) => c.ok || c.name === "evaluation") && (
+      {start.error && can("admin") && onlyGateFailed(checks) && (
         <button type="button" className="small danger" onClick={async () => {
           const reason = await promptDialog({
             title: t("rollout.anywayTitle"), body: t("rollout.anywayBody"), confirm: t("rollout.anywayConfirm"), danger: true,

@@ -1,9 +1,12 @@
 /** Holds the app back until sign-in is settled (M7-T1: at once in dev mode, after the OIDC redirect otherwise)
  * and the session's project is chosen (M7-T2). */
-import { useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { fetchAuthConfig, initAuth, signInEnabled, switchAccount } from "../api/auth";
+import { ApiError } from "../api/client";
 import { chooseProject } from "../api/queries";
-import { isRunOnly, loadMe } from "../api/session";
+import { canOrg, isRunOnly, loadMe, useMe } from "../api/session";
+
+const ClosingOrganisation = lazy(() => import("./ClosingOrganisation").then((m) => ({ default: m.ClosingOrganisation })));
 
 // one start-up per page load: StrictMode runs effects twice in development, and a second redirect callback would
 // find its sign-in state already consumed
@@ -21,6 +24,12 @@ function start(): Promise<void> {
   return startup;
 }
 
+/** The start-up was refused because the organisation is being deleted, and this is one of its admins: they are signed
+ * in (the API still says who they are) and may take the deletion back. */
+function closing(e: Error): boolean {
+  return e instanceof ApiError && e.problem.code === "organisation_deleting" && useMe.getState().loaded && canOrg("admin");
+}
+
 export function AuthGate({ children }: { children: ReactNode }) {
   const [state, setState] = useState<"pending" | "ready" | Error>("pending");
   useEffect(() => {
@@ -32,13 +41,22 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }, []);
   if (state === "ready") return <>{children}</>;
   if (state === "pending") return <div className="page muted" role="status">Signing in…</div>;
+  const otherAccount = signInEnabled()
+    && <button type="button" onClick={() => { switchAccount().catch((e: Error) => setState(e)); }}>Sign in with a different account</button>;
+  if (closing(state)) {
+    return (
+      <Suspense fallback={<div className="page muted" role="status">Loading…</div>}>
+        <ClosingOrganisation>{otherAccount}</ClosingOrganisation>
+      </Suspense>
+    );
+  }
   return (
     <div className="page" role="alert">
       <h2>Could not sign in</h2>
       <p className="error-text">{state.message}</p>
       <div className="row gap">
         <button type="button" onClick={() => location.assign("/")}>Try again</button>
-        {signInEnabled() && <button type="button" onClick={() => void switchAccount()}>Sign in with a different account</button>}
+        {otherAccount}
       </div>
     </div>
   );

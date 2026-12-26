@@ -9,7 +9,8 @@ import { Link } from "react-router";
 import { apiFetch } from "../api/client";
 import type { ApproveOut, Check, ReleaseRequestOut } from "../api/generated";
 import { rich, t, useT } from "../i18n";
-import { promptDialog, toast } from "../ui/dialog";
+import { noticeDialog, promptDialog, toast } from "../ui/dialog";
+import { ShownOnce } from "../ui/ShownOnce";
 import { ago, exact } from "../ui/time";
 import { CodeChanges } from "./CodeChanges";
 import { planText, rulesText } from "./rollout";
@@ -23,12 +24,19 @@ export function usePendingReleases(wfId?: string) {
   });
 }
 
+/** Checks that let a release pass and still have something to say: what breaks for callers, a model without a key. */
+const WARNS = ["model keys", "contract"];
+
+/** Whether a refused release failed only its release gate: an admin may then release it with a reason. */
+export const onlyGateFailed = (checks: Check[] | null | undefined): boolean =>
+  !!checks?.some((c) => c.name === "evaluation" && !c.ok) && checks.every((c) => c.ok || c.name === "evaluation");
+
 export function CheckList({ checks, testId }: { checks: Check[]; testId?: string }) {
   return (
     <ul className="checklist small" data-testid={testId}>
       {checks.map((c) => (
         // i18n-ignore: icons
-        <li key={c.name}>{!c.ok ? "❌" : c.name === "model keys" && (c.items ?? []).length > 0 ? "⚠️" : c.name === "system record" && (c.items ?? []).length > 0 ? "ℹ️" : "✅"} <b>{c.name}</b> — {c.detail}
+        <li key={c.name}>{!c.ok ? "❌" : WARNS.includes(c.name) && (c.items ?? []).length > 0 ? "⚠️" : c.name === "system record" && (c.items ?? []).length > 0 ? "ℹ️" : "✅"} <b>{c.name}</b> — {c.detail}
           {(c.items ?? []).length > 0 && <ul>{(c.items ?? []).map((i) => <li key={i}>{i}</li>)}</ul>}</li>
       ))}
     </ul>
@@ -53,6 +61,8 @@ export function ReleaseRequestCard({ req, showWorkflow = false, highlighted = fa
   const done = () => {
     void qc.invalidateQueries({ queryKey: ["release-requests"] });
     void qc.invalidateQueries({ queryKey: ["deployments", req.workflow_id] });
+    void qc.invalidateQueries({ queryKey: ["go-live", req.workflow_id] });
+    void qc.invalidateQueries({ queryKey: ["live"] });
   };
   const act = async (what: "approve" | "reject" | "withdraw") => {
     let comment: string | null = "";
@@ -80,6 +90,13 @@ export function ReleaseRequestCard({ req, showWorkflow = false, highlighted = fa
         toast(a.deployment ? t("release.request.live", { version: req.semver, environment: req.environment })
           : rollout && a.request?.status === "approved" ? t("release.request.rolling", { version: req.semver, environment: req.environment })
             : t("release.request.needsMore"));
+        // the first release of an environment makes its key; this card is gone once the list is read again
+        if (a.api_key) {
+          void noticeDialog({
+            title: t("release.request.keyTitle", { environment: req.environment }), confirm: t("notify.webhook.done"),
+            body: <ShownOnce value={a.api_key} label={t("publish.keyName")} testId="release-key">{t("release.request.key")}</ShownOnce>,
+          });
+        }
       } else toast(what === "reject" ? t("release.request.rejected") : t("release.request.withdrawn"));
       done();
     } catch (e) {
@@ -101,7 +118,7 @@ export function ReleaseRequestCard({ req, showWorkflow = false, highlighted = fa
           {rich("release.request.askedBy", {
             who: req.requested_by_email ?? req.requested_by ?? t("release.request.someone"),
             when: <span title={exact(req.created_at)}>{ago(req.created_at)}</span>,
-            expires: <span title={exact(req.expires_at)}>{ago(req.expires_at)}</span>,
+            expires: exact(req.expires_at), // ahead of now: `ago` reads it as "just now"
           })}
         </small>
       </header>

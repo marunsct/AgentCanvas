@@ -125,15 +125,25 @@ export function usePresenceChannel(workflowId: string | undefined): void {
     };
     if (!document.hidden) open();
     document.addEventListener("visibilitychange", onVisibility);
+    const goodbye = (init: RequestInit = {}) =>
+      void apiFetch(`/workflows/${workflowId}/presence/${session}`, { method: "DELETE", ...init }).catch(() => undefined);
+    // a reload or a closed tab runs no cleanup: without this the page that comes back saw itself as "You, in another
+    // tab" until the server dropped the old one. A page the browser keeps for Back says it is here again
+    const onHide = () => goodbye({ keepalive: true });
+    const onShow = (e: PageTransitionEvent) => { if (e.persisted) void beat(); };
+    window.addEventListener("pagehide", onHide);
+    window.addEventListener("pageshow", onShow);
     return () => {
       abort.abort();
       close();
       document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", onHide);
+      window.removeEventListener("pageshow", onShow);
       clearInterval(interval);
       if (timer) clearTimeout(timer);
       unsubscribe();
       usePresence.setState({ peers: [] });
-      void apiFetch(`/workflows/${workflowId}/presence/${session}`, { method: "DELETE" }).catch(() => undefined);
+      goodbye();
     };
   }, [workflowId]);
 }

@@ -36,6 +36,13 @@ export function fieldLabel(name: string): string {
   return words ? words[0].toUpperCase() + words.slice(1) : name;
 }
 
+/** The answer to a question with no form: a JSON object or list is sent as one, anything else as the text typed (1.50
+ * became 1.5, null no answer, and a long number lost its last digits when all of it was read as JSON). */
+export function typedAnswer(text: string): unknown {
+  const p = /^\s*[[{]/.test(text) ? parseJson(text) : null;
+  return p?.ok ? p.value : text;
+}
+
 export function parseJson(text: string): { ok: true; value: unknown } | { ok: false } {
   try {
     return { ok: true, value: JSON.parse(text) };

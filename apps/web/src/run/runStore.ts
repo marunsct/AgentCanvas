@@ -3,7 +3,7 @@ import type { InterruptInfo, RubricRound, RunEvent, Usage } from "./events";
 
 export const QUEUED = "Waiting for a free run slot:";
 
-export type NodeStatus = "idle" | "running" | "ok" | "error" | "interrupted";
+export type NodeStatus = "idle" | "running" | "ok" | "error" | "interrupted" | "stopped";
 
 export interface NodeMetrics {
   tokens: number;
@@ -20,7 +20,8 @@ export interface RunState {
   threadId: string | null;
   runId: string | null;
   status: Record<string, NodeStatus>; // canvas node id -> status
-  output: Record<string, string>; // streamed text per node
+  output: Record<string, string>; // streamed text per node: its messages, a blank line between two
+  written: Record<string, { id: string; text: string }[]>; // the messages of `output` (parallel branches write at once)
   interrupts: InterruptInfo[];
   interrupt: InterruptInfo | null; // first pending interrupt (convenience)
   finalOutput: Record<string, unknown> | null;
@@ -32,7 +33,8 @@ export interface RunState {
   stopping: boolean; // Stop was pressed and the run has not ended yet
   reconnecting: boolean; // the run's stream dropped and is being followed again
   opened: number; // increments whenever another conversation is opened (its outcome is then read: session.ts)
-  breakpoint: boolean;
+  breakpoint: boolean; // paused with no question asked: Continue goes on with `next`
+  edited: boolean; // … because its state was edited, not at a breakpoint
   runSeq: number; // increments whenever a run ends (timeline/explain/chat refetch)
   highlight: string[]; // node ids emphasised by the timeline/explain views
   next: string[];
@@ -40,6 +42,7 @@ export interface RunState {
   deltas: Record<string, Record<string, unknown>>; // canvas node id -> last state update it wrote (pin source)
   usage: Usage | null; // run totals
   durationMs: number | null;
+  carried: { usage: Usage | null; ms: number } | null; // a paused run going on: what its earlier parts took
   route: string[]; // canvas node ids in the order they started (saved test cases, M6-T9)
   input: Record<string, unknown> | null; // input of a fresh run (null after resume/continue)
   traced: boolean; // the last run went to LangSmith ("Open trace", M6-T6)
@@ -51,8 +54,8 @@ export interface RunState {
 }
 
 const empty = {
-  status: {}, output: {}, interrupts: [], interrupt: null, finalOutput: null, warnings: [], rubric: [] as RubricRound[], error: null, breakpoint: false,
-  highlight: [], next: [], metrics: {}, usage: null, durationMs: null, deltas: {}, route: [] as string[],
+  status: {}, output: {}, written: {} as RunState["written"], interrupts: [], interrupt: null, finalOutput: null, warnings: [], rubric: [] as RubricRound[], error: null, breakpoint: false, edited: false,
+  highlight: [], next: [], metrics: {}, usage: null, durationMs: null, carried: null, deltas: {}, route: [] as string[],
   input: null as Record<string, unknown> | null, traced: false,
 };
 
@@ -84,12 +87,34 @@ if (typeof document !== "undefined") {
 /** The warnings without the "waiting for a free run slot" line, which is current only until the run starts or ends. */
 const unqueued = (w: string[]) => (w.some((x) => x.startsWith(QUEUED)) ? w.filter((x) => !x.startsWith(QUEUED)) : w);
 
+/** The steps' colours once their run ended early: one that was going, or waited, is stopped (it stayed "running"). */
+export function stopped(status: Record<string, NodeStatus>): Record<string, NodeStatus> {
+  return Object.fromEntries(Object.entries(status).map(([id, st]) => [id, st === "running" || st === "interrupted" ? "stopped" : st]));
+}
+
+/** The tokens and cost of two parts of a run (an approval, a breakpoint or a wait between them). */
+export function plus(a: Usage | null | undefined, b: Usage | null | undefined): Usage | null {
+  if (!a || !b) return a ?? b ?? null;
+  return {
+    input_tokens: a.input_tokens + b.input_tokens, output_tokens: a.output_tokens + b.output_tokens, cost_usd: a.cost_usd + b.cost_usd,
+    priced: a.priced && b.priced, cache_hits: (a.cache_hits ?? 0) + (b.cache_hits ?? 0), fallbacks: (a.fallbacks ?? 0) + (b.fallbacks ?? 0),
+  };
+}
+
+/** Text streamed by a step, added to the message it belongs to. */
+function write(s: RunState, node: string, id: string, delta: string): Partial<RunState> {
+  const before = s.written[node] ?? [];
+  const known = before.some((m) => m.id === id);
+  const messages = known ? before.map((m) => (m.id === id ? { id, text: m.text + delta } : m)) : [...before, { id, text: delta }];
+  return { written: { ...s.written, [node]: messages }, output: { ...s.output, [node]: messages.map((m) => m.text).join("\n\n") } };
+}
+
 /** Pure reducer (unit-tested): how each canonical event changes the canvas. */
 export function reduce(s: RunState, ev: RunEvent): Partial<RunState> {
   switch (ev.type) {
     case "RUN_STARTED":
       return { threadId: ev.threadId, runId: ev.runId ?? null, running: true, stopping: false, error: null, interrupt: null, interrupts: [], rubric: [],
-        breakpoint: false, finalOutput: null, metrics: {}, usage: null, durationMs: null, route: [] };
+        breakpoint: false, edited: false, finalOutput: null, metrics: s.carried ? s.metrics : {}, usage: null, durationMs: null, route: [] };
     case "STEP_STARTED":
       return {
         warnings: unqueued(s.warnings),
@@ -108,7 +133,7 @@ export function reduce(s: RunState, ev: RunEvent): Partial<RunState> {
       return { deltas: { ...s.deltas, [ev.canvas_node_id]: ev.delta } };
     case "TEXT_MESSAGE_CONTENT":
       if (!ev.canvas_node_id) return {};
-      return { output: { ...s.output, [ev.canvas_node_id]: (s.output[ev.canvas_node_id] ?? "") + ev.delta } };
+      return write(s, ev.canvas_node_id, ev.message_id ?? "", ev.delta);
     case "CUSTOM":
       if (ev.name === "ac.interrupt" && typeof ev.value.id === "string") {
         const intr = ev.value as unknown as InterruptInfo;
@@ -153,9 +178,12 @@ export function reduce(s: RunState, ev: RunEvent): Partial<RunState> {
     case "RUN_FINISHED":
       // a queued run can end before its first step (stopped while it waited, over budget at admission)
       return { running: false, stopping: false, warnings: unqueued(s.warnings), finalOutput: ev.output ?? null, breakpoint: Boolean(ev.breakpoint), next: ev.next ?? [],
-        runSeq: s.runSeq + 1, usage: ev.usage ?? null, durationMs: ev.duration_ms ?? null, traced: Boolean(ev.traced) };
+        runSeq: s.runSeq + 1, usage: plus(s.carried?.usage, ev.usage), carried: null,
+        durationMs: ev.duration_ms === undefined && !s.carried ? null : (ev.duration_ms ?? 0) + (s.carried?.ms ?? 0), traced: Boolean(ev.traced) };
     case "RUN_ERROR":
-      return { running: false, stopping: false, warnings: unqueued(s.warnings), error: ev.message, runSeq: s.runSeq + 1, usage: ev.usage ?? s.usage };
+      return { running: false, stopping: false, warnings: unqueued(s.warnings), error: ev.message,
+        // not when the run never began (an answer refused: its step still waits), nor when only the connection went
+        status: s.running && ev.code !== "connection_lost" ? stopped(s.status) : s.status, runSeq: s.runSeq + 1, usage: plus(s.carried?.usage, ev.usage) ?? s.usage, carried: null };
     default:
       return {};
   }

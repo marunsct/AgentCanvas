@@ -114,6 +114,12 @@ def test_mcp_approval_rules():
     filtered = {d.code for d in validate(mcp_wf({**discovered, "tool_filter": ["lookup_order"]}))}
     assert "W002" not in filtered  # the destructive tool is not offered to the agent
     assert "E042" in errors(mcp_wf({"transport": "stdio", "command": "python", "url": None}))
+    # just added, with no address yet: it was told that it starts a program and that an admin must allow it
+    new = mcp_wf()
+    for config in ({}, {"url": ""}):
+        new.resources[1].config = config
+        said = [(d.code, d.path, d.message) for d in validate(new, edition="hosted") if d.severity == "error"]
+        assert said == [("E004", "config.url", "'support' needs “Server URL”")]
 
 
 def test_an_agent_that_can_act_in_a_browser_without_approval_is_warned():
@@ -165,6 +171,19 @@ async def test_mcp_inspect_endpoint(app, api_client):
         "/v1/mcp/inspect?project_id=prj_elsewhere", json={"name": "support", "config": {"url": "https://x.test/mcp"}}
     )
     assert other.status_code == 404  # only a project of the caller's organisation lends its secrets
+
+
+async def test_browsing_tools_without_a_secret_the_server_needs_says_which(api_client):
+    """It said `KeyError: "secret 'CRM_KEY' is not set for this project"`."""
+    for ref, page in (({"$secret": "CRM_KEY"}, "Secrets"), ({"$var": "CRM_KEY"}, "Variables")):
+        config = {"url": "https://mcp.example.com/mcp", "headers": {"X-Api-Key": ref}}
+        r = await api_client.post("/v1/mcp/inspect?project_id=prj_default", json={"name": "crm", "config": config})
+        assert r.status_code == 422, r.text
+        what = "secret" if page == "Secrets" else "variable"
+        expected = (
+            f"could not list tools of 'crm': {what} 'CRM_KEY' is not set for this project. Add it in Settings > {page}"
+        )
+        assert r.json()["detail"] == expected
 
 
 # ------------------------------------------------------------------------------------------------ HTTP ----

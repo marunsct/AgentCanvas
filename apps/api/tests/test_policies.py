@@ -107,6 +107,33 @@ async def test_policy_crud_checks_expressions_and_is_audited(api_client):
     assert log[1]["target"] == f"policy_id={pid}"
 
 
+async def test_a_policy_names_only_environments_there_are(api_client):
+    """A policy for "devprod" or "moon" looked on and protected nothing."""
+    create = {**NEEDS_A_PERSON, "environments": ["dev", "moon"]}
+    refused = await api_client.post("/v1/org/policies", json=create)
+    assert refused.status_code == 422
+    assert "'moon': not one of this organisation's environments (dev, staging, prod, draft)" in refused.json()["detail"]
+    named = {**NEEDS_A_PERSON, "environments": ["qa", "draft", "qa"]}
+    assert (await api_client.put("/v1/org/settings", json={"environments": ["qa", "prod"]})).status_code == 200
+    made = (await api_client.post("/v1/org/policies", json=named)).json()
+    assert made["environments"] == ["qa", "draft"] and made["missing_environments"] == []
+    # the environment goes: the list says the policy checks nothing there, and it can still be switched off
+    assert (await api_client.put("/v1/org/settings", json={"environments": ["prod"]})).status_code == 200
+    [listed] = (await api_client.get("/v1/org/policies")).json()
+    assert listed["missing_environments"] == ["qa"]
+    off = await api_client.put(f"/v1/org/policies/{made['id']}", json={**listed, "enabled": False})
+    assert off.status_code == 200 and off.json()["enabled"] is False
+    more = await api_client.put(f"/v1/org/policies/{made['id']}", json={**listed, "environments": ["qa", "moon"]})
+    assert more.status_code == 422 and "'moon'" in more.json()["detail"]
+
+
+async def test_an_environment_with_deployments_counts_when_off_the_list(api_client):
+    wf = await make_greeter(api_client)
+    assert (await api_client.post(f"/v1/workflows/{wf}/publish", json={"environment": "qa"})).status_code == 200
+    r = await api_client.post("/v1/org/policies", json={**NEEDS_A_PERSON, "environments": ["qa"]})
+    assert r.status_code == 201 and r.json()["missing_environments"] == []
+
+
 @pytest.mark.parametrize("role", ["builder", "viewer"])
 async def test_only_admins_change_policies(app, api_client, role):
     app.dependency_overrides[current_user] = lambda: CurrentUser(id="usr_dev", org_id="org_default", role=role)

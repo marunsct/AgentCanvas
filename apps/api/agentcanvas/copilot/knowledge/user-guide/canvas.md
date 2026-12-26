@@ -8,7 +8,7 @@
 |---|---|
 | **Palette** (left) | Every widget, grouped by category, plus your workspace scripts, tools and custom widgets. Type in *Search widgets…* to filter. |
 | **Canvas** (middle) | Your workflow. **▶ START** and **■ END** mark where runs begin and finish. Steps are solid cards, resources are dashed boxes. |
-| **Toolbar** (top) | **⌘K** command palette, **Tidy** (auto-layout), **Blast radius**, **⧉ Subgraph**, **▭ Frame**, undo ↶ / redo ↷, **▶ Test**, **Publish** (API, share links, triggers and export), and links to **Evaluate**, **Workspace**, **Memory** and **Inbox**. |
+| **Toolbar** (top) | **⌘K** command palette, **Tidy** (auto-layout), **Blast radius**, **⧉ Subgraph**, **▭ Frame**, undo ↶ / redo ↷, **▶ Test**, **Publish** (API, share links, triggers and export), and links to **Evaluate**, **Workspace**, **Memory** and **Inbox**. In a narrow window, what does not fit is in **More**. |
 | **Side panel** (right) | **Inspector** (settings of the selection, or the Workflow panel when nothing is selected), **Run**, **Test cases**, **Versions**, **Code**. |
 | **Dock** (bottom) | **Problems**, **Timeline**, **Explain**. |
 
@@ -36,14 +36,17 @@
   card shows *· bypassed*. A step that picks the path (**Choose a path**, **Decide with AI**) or a **Repeat for
   each item** still runs when bypassed, or the run could not go on past it, so the blast radius and organisation
   policies still count it. This is the same on every framework and in exported code.
-- **Select several:** drag a selection box or shift-click. Copy and paste with ⌘C / ⌘V (Ctrl on Windows/Linux).
-- **Undo / redo:** ⌘Z and ⇧⌘Z, or the ↶ ↷ buttons.
+- **Select several:** hold Shift and drag a box, or Shift-click or ⌘-click each block (Ctrl on Windows/Linux); the
+  same click takes one out again. ⌘A selects every block.
+- **Copy, cut, paste, duplicate:** ⌘C, ⌘X, ⌘V and ⌘D. Copied blocks can be pasted into another workflow, also in
+  another tab or after a reload, until you sign out.
+- **Undo / redo:** ⌘Z and ⇧⌘Z (or Ctrl+Y), or the ↶ ↷ buttons. Moving blocks and **Tidy** can be undone too.
 - **Tidy** lays the graph out automatically.
 - **Steps that act:** **Send email**, **Post message**, **Add row** and **HTTP request** (under **Actions**) send
   something outside the run.
   Their settings are plain fields: pick a connection from the list, and add the fields to send as rows of a name and
-  a value (text, or a data field picked from the list), with no JSON to write. Test runs only show what they would
-  send ([Steps that act](actions.md)).
+  a value (text, or a data field picked from the list), with no JSON to write. Dry runs and saved tests only show
+  what they would send ([Steps that act](actions.md)).
 
 Everything saves automatically. If someone else saved the same workflow in the meantime, you are told about the
 conflict instead of overwriting it.
@@ -59,6 +62,10 @@ them), **Hide these fields from traces** (comma-separated field names whose valu
 one. In a prompt or any text setting, **Insert data** lists the data fields with what each holds and puts one where
 the cursor is; under the text, each inserted field reads as a named pill (a field the workflow does not have is
 marked). **Set values** takes rows of a data field and its value, with no JSON to write.
+
+A block that saves its result in a field the workflow does not have yet (a new **Add row**, **Send email** or
+**Search knowledge** block) says so under **Problems** and in its own settings: **Add the data field** adds it with the
+right type. Rename a field and the panel offers to update every place that uses the old name.
 
 ### File and image fields
 
@@ -111,7 +118,8 @@ reached (see [Spending caps](settings.md#spending-caps)).
 ## Structure: subgraphs and frames
 
 - **⧉ Subgraph** (or ⌘G) turns the selected steps into one *Subgraph* step with its own state. Input channels
-  are copied in and output channels copied back. Double-click to work inside it.
+  are copied in and output channels copied back. Double-click it to look inside. The steps inside are read-only: to
+  change them, choose **Inline steps** in the Inspector, edit them, and group them again.
 - **▭ Frame** draws a labelled box around the selected steps. It is purely visual.
 
 ## Who else is here
@@ -134,6 +142,9 @@ state is kept in the database.
 
 The Problems dock validates the workflow continuously. Codes starting with **E** are errors (the workflow can't
 run until they are fixed), **W** are warnings, **I** are hints. Click a problem to jump to the step it is about.
+A warning also tells you when there are more steps in a row than the recursion limit lets a run take (`W031`), and
+about each placeholder an import left for you to replace (`W034`), and about an Ask AI step whose prompt holds no data
+field, so that the AI never sees the input (`W035`).
 Organisation [policies](accounts.md#policies) show up here too (`E095`, or `W095` for rules that only apply in
 one environment).
 

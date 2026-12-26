@@ -31,7 +31,8 @@ LangGraph and AutoGen adapters).
 3. **Replace what is missing.** Documents go to a [knowledge base](knowledge.md). Apps the importer did not map become
    [business app steps](connectors/index.md) or [steps that act](actions.md). Custom code becomes a Python step.
 4. **Check it against the old one.** Run a few real questions, save the good answers as
-   [test cases](evaluation.md), and compare models if you like. Test runs send nothing.
+   [test cases](evaluation.md), and compare models if you like. Saved tests send nothing;
+   ▶ Run in the editor does, unless you tick **Dry run**.
 5. **Publish it**, and point your application or website at the new address ([Publish](publish.md)). To keep running
    on the OpenAI Agents SDK, set the framework to it and [export the project](export.md).
 
@@ -62,7 +63,7 @@ into them.
 | A model component that answers (OpenAI, Anthropic, Gemini, Ollama, Groq…), LLM Chain, Basic LLM Chain, Flowise LLM node | **Ask AI** step with its own model block; its answer is in `<name>_reply` |
 | Agent, Tool Agent, AI Agent, Flowise Agent node | **AI agent** step; the chat model plugged into it becomes its model block |
 | API Request, Requests Get/Post, HTTP Request tool plugged into an agent | **HTTP tool** block (only the URL's host is allowed) |
-| n8n HTTP Request, Flowise HTTP node, Langflow API Request on its own | **HTTP request** step with its method, address, parameters, headers and body. Later steps read its answer. A test run only shows what it would send |
+| n8n HTTP Request, Flowise HTTP node, Langflow API Request on its own | **HTTP request** step with its method, address, parameters, headers and body. Later steps read its answer. A dry run or a saved test only shows what it would send |
 | n8n app tools plugged into an AI Agent (Slack, Gmail, Google Sheets, Notion, HubSpot…) | A **Business app** block plugged into the agent, with only the actions its tools did. Settings n8n had fixed are listed in the notes, for the agent's instructions ([more](#n8n-app-tools-of-an-agent)) |
 | n8n Slack, Gmail, Google Sheets, Airtable, GitHub, Outlook, Teams, Jira and Google Calendar nodes used as steps; a Flowise Gmail tool that sends or drafts | A **Do something in an app** step with its settings ([which actions](#n8n-app-steps-and-triggers)) |
 | n8n Schedule Trigger, Webhook and app triggers; a Flowise schedule or webhook start | A [trigger](publish.md#triggers), **switched off**, that fills the input fields the steps read |
@@ -105,7 +106,7 @@ After the import:
 
 Two things work differently. n8n runs a step once for **each item** it gets; here a step runs once, so after a step
 that gives a list (rows, e-mails) the next ones read the first item. Put them in a **Repeat for each item** step to do
-all: the notes say where. And a **test run sends nothing**, so the answer of a web request or of a step that changes
+all: the notes say where. And a **dry run or a saved test sends nothing**, so the answer of a web request or of a step that changes
 something is empty in it, and paths that depend on it take their "otherwise" side.
 
 ## n8n app tools of an agent

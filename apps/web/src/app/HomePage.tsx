@@ -2,7 +2,7 @@
  * preview and use a template, create an empty one or import one. A new project (fewer than 3 workflows) leads with
  * those; an established one leads with its list. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { apiFetch } from "../api/client";
 import { PROJECT_ID, PROJECT_NAME, useSetup, useTemplates, useWorkflows } from "../api/queries";
@@ -10,7 +10,8 @@ import { projectRole, useCan, useMe } from "../api/session";
 import type { TemplateInfo } from "../api/types";
 import { rich, t as tr, useT } from "../i18n";
 import { FileImport, FORMAT_LABELS, type ImportOut } from "../release/Import";
-import { resumeTarget, startTour, TOUR_NAME } from "../tutor/Tutor";
+import { guidedWorkflow } from "../tutor/start";
+import { startTour } from "../tutor/Tutor";
 import { QueryStatus } from "../ui/QueryStatus";
 import { PageHeader } from "../ui/PageHeader";
 import { kitNote } from "./gallery";
@@ -56,6 +57,8 @@ export function HomePage() {
   const qc = useQueryClient();
   const [name, setName] = useState("");
   const [imported, setImported] = useState<ImportOut | null>(null);
+  const notes = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (imported) notes.current?.scrollIntoView?.({ block: "nearest" }); }, [imported]); // they open below the window
   const [preview, setPreview] = useState<TemplateInfo | null>(null);
   const [picker, setPicker] = useState<"templates" | "gallery">("templates");
   const [tourGate, setTourGate] = useState(false);
@@ -77,20 +80,19 @@ export function HomePage() {
   });
 
   const tour = useMutation({
-    // the guided build under way, or the workflow an earlier one made: never another "My first workflow" per click
-    mutationFn: async () => {
-      const id = resumeTarget(workflows.data?.items ?? []);
-      return id ? { id } : apiFetch<{ id: string }>(`/projects/${PROJECT_ID}/workflows`, { method: "POST", json: { name: TOUR_NAME } });
-    },
-    onSuccess: (wf) => {
-      startTour(wf.id); // the editor gives the empty workflow the guided build's ready-to-run starter
+    mutationFn: () => guidedWorkflow(workflows.data?.items ?? []),
+    onSuccess: (id) => {
+      startTour(id); // the editor gives the empty workflow the guided build's ready-to-run starter
       void qc.invalidateQueries({ queryKey: ["workflows"] });
-      navigate(`/workflows/${wf.id}`);
+      navigate(`/workflows/${id}`);
     },
   });
   // the guided build runs a model in its first step: without one, ask to set it up first
   const startGuided = () => (ready === false ? setTourGate(true) : tour.mutate());
   const fresh = (workflows.data?.items.length ?? 0) < 3 && Boolean(workflows.data); // a new project: lead with ways to start
+  // the first workflows come first: they were at the end of the page, below every template
+  const few = fresh && (workflows.data?.items.length ?? 0) > 0;
+  const list = <><h2 className="home-list-title">{t("home.yourWorkflows")}</h2><WorkflowList /></>;
 
   const guided = canBuild && (
     <>
@@ -124,6 +126,7 @@ export function HomePage() {
         <input placeholder={t("home.workflowName")} value={name} onChange={(e) => setName(e.target.value)} aria-label={t("home.workflowNameLabel")} />
         <button type="submit" className={fresh ? "" : "primary"} disabled={create.isPending}>{t("home.createEmpty")}</button>
       </form>
+      {create.error && !create.variables?.template && <p className="error-text" role="alert">{(create.error as Error).message}</p>}
       <h3>{t("home.orTemplate")}</h3>
       <TabList prefix="start" label={t("home.startFrom")} value={picker} onChange={setPicker} tabs={[
         { id: "templates", label: t("home.templates"), testId: "picker-templates" },
@@ -135,11 +138,10 @@ export function HomePage() {
           {templates.data && <TemplateGallery templates={templates.data} busy={create.isPending} onPick={setPreview} />}
         </> : <PackGallery projectId={PROJECT_ID} />}
       </TabPanel>
-      {create.error && <p className="error-text">{(create.error as Error).message}</p>}
       <h3>{t("home.orImport")}</h3>
       <FileImport projectId={PROJECT_ID} onDone={onImported} />
       {imported && (
-        <div className="notes small" data-testid="import-notes">
+        <div ref={notes} className="notes small" data-testid="import-notes">
           <p>{rich("home.imported", { name: <b>{imported.name}</b>,
             from: imported.format ? t("home.importedFrom", { format: FORMAT_LABELS[imported.format] ?? imported.format }) : "" })}
             {imported.report.length ? t("home.checkThese") : t("home.carriedOver")}</p>
@@ -163,12 +165,14 @@ export function HomePage() {
         <p className="muted" data-testid="read-only-note">{t("home.readOnly", { role: projectRole(me) })}</p>
       )}
       {canBuild && <SetupBanner />}
+      {few && list}
       {canBuild && fresh && copilotOn && <BuildPrompt ready={ready} health={health} copilot={copilot.data} lead />}
       {guided}
-      {fresh ? <>{newWorkflow}<h2 className="home-list-title">{t("home.yourWorkflows")}</h2><WorkflowList /></> : <><WorkflowList />{newWorkflow}</>}
+      {fresh ? <>{newWorkflow}{!few && list}</> : <><WorkflowList />{newWorkflow}</>}
       {preview && (
         <TemplatePreview template={preview} defaultModel={model} ready={ready} health={health} busy={create.isPending}
-          onClose={() => setPreview(null)}
+          error={create.variables?.template ? create.error as Error | null : null}
+          onClose={() => { setPreview(null); if (create.error) create.reset(); }}
           onUse={() => create.mutate({ name: name.trim() || preview.name, template: preview.id })} />
       )}
     </div>

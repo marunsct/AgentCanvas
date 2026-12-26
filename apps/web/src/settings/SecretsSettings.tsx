@@ -59,7 +59,7 @@ export function SecretsSettings() {
   const where = (e: string) => (e ? ` in ${e}` : "");
   const save = useMutation({
     mutationFn: () => apiFetch(`${base}/${encodeURIComponent(name)}${envQuery(env)}`, { method: "PUT", json: secretBody(source, value, remindAfter) }),
-    onSuccess: () => { toast(`${exists ? "Replaced" : "Saved"} ${name}${where(env)}`); setName(""); setValue(""); setRemindAfter(""); refresh(); },
+    onSuccess: () => { toast(`${exists ? "Replaced" : "Saved"} ${name}${where(env)}`); setName(""); setEnv(""); setValue(""); setRemindAfter(""); refresh(); },
   });
   const remove = useMutation({
     mutationFn: ({ n, e }: { n: string; e: string }) => apiFetch(`${base}/${encodeURIComponent(n)}${envQuery(e)}`, { method: "DELETE" }),
@@ -68,9 +68,10 @@ export function SecretsSettings() {
   const cell = (n: string, e: string) => {
     if (!has(n, e)) {
       return canBuild
-        ? <button type="button" className="link small muted" aria-label={`set secret ${n}${where(e)}`} onClick={() => { setName(n); setEnv(e); setValue(""); }}>
-            {e ? "same as every environment · set its own" : "not set · set it"}
-          </button>
+        ? <span className="muted small">{e ? "same as every environment" : "not set"} ·{" "}
+            <button type="button" className="link small" aria-label={`${e ? "set its own" : "set it"}: secret ${n}${where(e)}`}
+              onClick={() => { setName(n); setEnv(e); setValue(""); }}>{e ? "set its own" : "set it"}</button>
+          </span>
         : <span className="muted small">{e ? "same as every environment" : "not set"}</span>;
     }
     const r = row(n, e);

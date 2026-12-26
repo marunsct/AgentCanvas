@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { apiFetch } from "../api/client";
 import { useRun } from "./runStore";
+import { noHistory, TrajectoryView } from "./TrajectoryView";
 import { QueryStatus } from "../ui/QueryStatus";
 
 interface ExplainStep {
@@ -25,6 +26,15 @@ export function ExplainView() {
   });
   useEffect(() => () => setHighlight([]), [setHighlight]);
   if (!threadId) return <p className="muted pad">Run the workflow, then read how it executed, step by step.</p>;
+  const unsupported = noHistory(steps.error);
+  if (unsupported) {
+    return (
+      <div className="timeline" data-testid="explain">
+        <p className="muted small">{unsupported}</p>
+        <TrajectoryView threadId={threadId} runSeq={runSeq} onPick={(id) => setHighlight([id])} />
+      </div>
+    );
+  }
   return (
     <ol className="explain" data-testid="explain">
       <QueryStatus q={steps} what="the explanation" />

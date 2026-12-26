@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { apiFetch } from "../api/client";
 import { PROJECT_ID } from "../api/queries";
+import { useCan } from "../api/session";
 import { confirmDialog, promptDialog, toast } from "../ui/dialog";
 
 interface LibraryBlock { kind: "tool" | "block" | "script"; name: string; import_path?: string; type?: string | null }
@@ -35,6 +36,7 @@ function refresh(qc: ReturnType<typeof useQueryClient>) {
 
 export function LibraryPanel() {
   const qc = useQueryClient();
+  const canBuild = useCan("builder"); // everyone sees which version is pinned; builders change it
   const pin = useQuery({ queryKey: ["library-pin", PROJECT_ID], queryFn: () => apiFetch<LibraryPin>(`${base()}/library`) });
   const versions = useQuery({
     queryKey: ["library-versions"], queryFn: () => apiFetch<LibraryPage>("/org/library?limit=50"),
@@ -74,8 +76,8 @@ export function LibraryPanel() {
       <h4 className="tree-head">Organisation library{" "}
         <span className="muted small">{current ? `${current} pinned` : "no version pinned"}</span></h4>
       {current && pin.data?.update_available && (
-        <p className="small" data-testid="library-update">A newer version is out: {pin.data.latest}.{" "}
-          <button type="button" className="link" onClick={() => void askPin(String(pin.data?.latest))}>Pin {pin.data.latest}</button></p>
+        <p className="small" data-testid="library-update">A newer version is out: {pin.data.latest}.
+          {canBuild && <>{" "}<button type="button" className="link" onClick={() => void askPin(String(pin.data?.latest))}>Pin {pin.data.latest}</button></>}</p>
       )}
       {current && pin.data?.available === false && (
         <p className="small muted">{current} was removed from the library; this project keeps its copy.</p>
@@ -91,7 +93,7 @@ export function LibraryPanel() {
       {current && blocks.length > 0 && (
         <p className="small muted">{blocks.map((b) => b.name).join(", ")}: in the palette under Organisation library.</p>
       )}
-      {items.length > 0 ? (
+      {items.length > 0 ? canBuild && (
         <div className="row gap wrap">
           <select aria-label="library version" value={chosen} onChange={(e) => setChosen(e.target.value)} data-testid="library-version">
             <option value="">Choose a version…</option>
@@ -103,8 +105,8 @@ export function LibraryPanel() {
           {current && <button type="button" className="link small" disabled={change.isPending} onClick={() => void askUnpin()}>Unpin</button>}
         </div>
       ) : (
-        <p className="small muted">Your organisation&apos;s library has no version yet. Open a tool, custom block or script and
-          choose <b>Publish to library…</b> to start it.</p>
+        <p className="small muted">Your organisation&apos;s library has no version yet.{canBuild && <> Open a tool, custom block or script and
+          choose <b>Publish to library…</b> to start it.</>}</p>
       )}
       {change.error && <p className="error-text small" role="alert">{(change.error as Error).message}</p>}
     </section>

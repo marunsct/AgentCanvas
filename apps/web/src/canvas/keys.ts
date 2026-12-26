@@ -14,3 +14,8 @@ export function onActivate(fn: () => void) {
     fn();
   };
 }
+
+/** The key press belongs to a field or a code editor: the editor's shortcuts leave it alone. */
+export function isTyping(target: EventTarget | null): boolean {
+  return target instanceof Element && Boolean(target.closest("input, textarea, select, .code-view, [contenteditable]"));
+}

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { WF } from "../ir/model";
@@ -54,6 +54,16 @@ describe("Tutor", () => {
     startTour("wf_a");
     expect(resumeTarget(list)).toBe("wf_a");
     expect(resumeTarget([{ id: "wf_b", name: "other" }])).toBeNull(); // its workflow was deleted
+  });
+
+  it("folds to its title bar and back, and stays on the step", async () => {
+    await renderTutor(empty);
+    expect(screen.getByTestId("tutor").textContent).toContain("Do:");
+    fireEvent.click(screen.getByRole("button", { name: "fold the guided build" }));
+    expect(screen.getByTestId("tutor").textContent).not.toContain("Do:");
+    expect(screen.getByTestId("tutor-step").textContent).toBe("Run your first workflow");
+    fireEvent.click(screen.getByRole("button", { name: "unfold the guided build" }));
+    expect(screen.getByTestId("tutor").textContent).toContain("Do:");
   });
 
   it("leaves a workflow that already has blocks as it is", async () => {

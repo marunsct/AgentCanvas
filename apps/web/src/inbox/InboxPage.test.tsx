@@ -25,6 +25,7 @@ vi.mock("../api/client", () => ({
     const id = /\/inbox\/(\w+)\/decision/.exec(path)?.[1] ?? "";
     decisions.push(id);
     if (id === "b") throw new Error("already decided by someone else");
+    if (id === "offline") throw new TypeError("Failed to fetch");
     return {};
   }),
 }));
@@ -50,6 +51,15 @@ describe("Inbox", () => {
     expect((within(screen.getByTestId("inbox-item")).getByRole("button", { name: "Approve" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
+  it("says in words that a decision could not be sent", async () => {
+    listed = [item("offline")];
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, refetchInterval: false } } });
+    render(<QueryClientProvider client={qc}><MemoryRouter><InboxPage /></MemoryRouter></QueryClientProvider>);
+    fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("the API cannot be reached");
+    listed = null;
+  });
+
   it("says who decides an item and keeps the buttons off for someone it does not name", async () => {
     listed = [{ ...item("c"), deciders: "admin role; group Finance", may_decide: false,
       why_not: "this step may be decided only by: admin role; group Finance" }];
@@ -59,6 +69,18 @@ describe("Inbox", () => {
       expect((await screen.findByTestId("inbox-deciders")).textContent).toBe("Decided by: admin role; group Finance");
       expect(screen.getByTestId("inbox-why-not").textContent).toContain("may be decided only by");
       expect((screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement).disabled).toBe(true);
+    } finally {
+      listed = null;
+    }
+  });
+
+  it("keeps the workflow filter in the address, and leads to the run with its decision", async () => {
+    listed = [{ ...item("p"), workflow_id: "wf_a", workflow_name: "A" }, { ...item("q"), workflow_id: "wf_b", workflow_name: "B" }];
+    try {
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false, refetchInterval: false } } });
+      render(<QueryClientProvider client={qc}><MemoryRouter initialEntries={["/inbox?workflow=wf_b"]}><InboxPage /></MemoryRouter></QueryClientProvider>);
+      const only = await screen.findByTestId("inbox-item");
+      expect(within(only).getByRole("link", { name: "see the run" }).getAttribute("href")).toMatch(/^\/workflows\/wf_b\?side=run&thread=/);
     } finally {
       listed = null;
     }

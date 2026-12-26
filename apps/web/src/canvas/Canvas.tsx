@@ -20,8 +20,10 @@ import { useThrottled } from "../ui/useThrottled";
 import { recallView, rememberView } from "../editor/viewMemory";
 import { useUi } from "../editor/ui";
 import { QueryStatus } from "../ui/QueryStatus";
-import { type Clip, copySelection, pasteCommands } from "./clipboard";
+import { type Clip, copySelection, freeOffset, loadClip, pasteCommands, saveClip } from "./clipboard";
 import { checkConnection, flowPort, nextOrder } from "./connect";
+import { fitViewport } from "./fit";
+import { isTyping } from "./keys";
 import { tidyLayout } from "./layout";
 import { baseFlow, type CanvasData, type Flow, sameData, withRun } from "./irToFlow";
 import { Frames, frameSelection } from "./Frames";
@@ -33,7 +35,6 @@ export const DND_MIME = "application/agentcanvas";
 const EMPTY: Flow = { nodes: [], edges: [] };
 /** From this many elements, React Flow draws only those in view (a large graph stays smooth to pan and drag). */
 export const VISIBLE_ONLY_FROM = 150;
-let clip: Clip | null = null; // in-memory clipboard shared by all canvases in this tab
 
 /**
  * The positions a batch of React Flow changes gives the editor's layout, and whether to save them (a drop, not a
@@ -50,6 +51,24 @@ export function positionsToSave(changes: NodeChange[]): { moved: Record<string, 
     if (c.dragging === false) persist = true;
   }
   return Object.keys(moved).length ? { moved, persist } : null;
+}
+
+/** Click with one of these held adds a block to the selection, or takes it out (Shift-drag on the canvas draws a box). */
+const MULTI_SELECT = ["Meta", "Control", "Shift"]; // one array for every render: React Flow listens anew for each
+const DELETE_KEYS = ["Backspace", "Delete"];
+
+const positionsOf = (ns: Node[]) => Object.fromEntries(ns.map((n) => [n.id, { x: n.position.x, y: n.position.y }]));
+
+/** Commands that delete these canvas elements (Start and Finish stay). */
+function removeCommands(ns: Node<CanvasData>[]): Command[] {
+  return ns.flatMap((n): Command[] => (n.data.kind === "node" ? [{ op: "RemoveNode", id: n.id }]
+    : n.data.kind === "resource" ? [{ op: "RemoveResource", id: n.id }] : []));
+}
+
+/** Copy and cut mean the text selected on the page (a run's output, a problem), not the blocks. A press on a block does
+ * not clear such a selection, so it counts only while the keys do not go to the canvas. */
+function meansText(target: Element): boolean {
+  return !target.closest(".canvas") && window.getSelection()?.isCollapsed === false;
 }
 
 export function Canvas() {
@@ -92,6 +111,7 @@ export function Canvas() {
     [wf, drill, ghost],
   );
   const readOnly = drill.length > 0 || Boolean(ghost);
+  const before = useRef(EMPTY); // where the blocks are but for the drag under way: what undoing a move goes back to
   useEffect(() => {
     if (readOnly && !view) useEditor.getState().setDrill([]); // the subgraph was removed or inlined
   }, [readOnly, view]);
@@ -105,31 +125,45 @@ export function Canvas() {
     [view, readOnly, drill, ghost, layout, manifests, diagnostics, selected, breakpoints, pins, diff, blast],
   );
   const derived = useMemo(() => withRun(base, { status, highlight, output, metrics }), [base, status, highlight, output, metrics]);
+  before.current = derived;
   const [nodes, setNodes] = useState<Node<CanvasData>[]>(derived.nodes);
   const [edges, setEdges] = useState<Edge[]>(derived.edges);
+  const shown = useRef(nodes); // what is on the canvas now, for the handlers below
+  shown.current = nodes;
+  const pasted = useRef<Set<string> | null>(null); // the blocks of the last paste, selected together as they arrive
   const lastHint = useRef<string | null>(null);
   const initialized = useNodesInitialized();
   const fitted = useRef(false);
   // coming back from the Workspace: the zoom and position you left with (S17)
   const restored = useRef(wf ? recallView(wf.id)?.viewport ?? null : null);
 
+  // every block in view, none of them under the minimap
+  const box = useRef<HTMLDivElement>(null);
+  const fit = useCallback((padding?: number, duration?: number) => {
+    const size = box.current?.getBoundingClientRect();
+    const map = box.current?.querySelector(".react-flow__minimap")?.getBoundingClientRect(); // 0 wide where it is hidden
+    const rects = rf.getNodes().map((n) => ({ ...n.position, width: n.measured?.width ?? 230, height: n.measured?.height ?? 90 }));
+    if (!size?.width || !size.height || !rects.length) return;
+    void rf.setViewport(fitViewport(rects, size, map?.width ? map : null, padding), { duration });
+  }, [rf]);
+
   // fit once, after React Flow has measured every node (fitting earlier zooms in on a partial graph)
   useEffect(() => {
     if (initialized && !fitted.current) {
       fitted.current = true;
       if (restored.current) void rf.setViewport(restored.current);
-      else void rf.fitView({ padding: 0.15, maxZoom: 1 });
+      else fit();
     }
-  }, [initialized, rf]);
+  }, [initialized, rf, fit]);
   // entering or leaving a subgraph shows a different graph: fit it once it is measured
   useEffect(() => {
     if (restored.current) {
       if (!drill.length) return; // the first render keeps the restored position
       restored.current = null;
     }
-    const t = setTimeout(() => void rf.fitView({ padding: 0.2, maxZoom: 1, duration: 200 }), 60);
+    const t = setTimeout(() => fit(0.2, 200), 60);
     return () => clearTimeout(t);
-  }, [drill, rf]);
+  }, [drill, fit]);
   useEffect(() => () => { // leaving the editor (only once the canvas was shown: not React's dev double mount)
     const { workflowId, selected: sel, drill: inside } = useEditor.getState();
     if (fitted.current && workflowId && !inside.length) rememberView(workflowId, { viewport: rf.getViewport(), selected: sel });
@@ -174,18 +208,23 @@ export function Canvas() {
     return () => useEditor.getState().setFrame(null);
   }, [rf]);
 
-  // keep React Flow's measurements and its (multi-)selection when the IR changes; the editor's selected
-  // element is always part of it (it is only ever *added* here: React Flow owns deselection)
+  // keep React Flow's measurements and its (multi-)selection when the IR changes. When the editor selected an element
+  // the canvas had not (a block just added or pasted), the selection is that alone: with the old one kept beside it,
+  // Delete removed both and dragging moved both
   useEffect(() => {
+    const want = derived.nodes.find((n) => n.selected)?.id;
+    const fresh = !want || shown.current.find((n) => n.id === want)?.selected ? null
+      : pasted.current?.has(want) ? pasted.current : new Set([want]);
     setNodes((prev) => {
       const byId = new Map(prev.map((n) => [n.id, n]));
       return derived.nodes.map((n) => {
         const old = byId.get(n.id);
-        if (!old) return n;
+        const selected = fresh ? fresh.has(n.id) : Boolean(old?.selected);
+        if (!old) return { ...n, selected };
         return {
           ...n, measured: old.measured, width: old.width, height: old.height, dragging: old.dragging,
           position: old.dragging ? old.position : n.position, // a run's tick mid-drag must not pull the node back
-          selected: Boolean(old.selected) || n.selected,
+          selected,
           // the same object when nothing in it changed, so the memoised node does not re-render: a status or a
           // streamed token on one node used to redraw every node
           data: sameData(old.data, n.data) ? old.data : n.data,
@@ -193,7 +232,7 @@ export function Canvas() {
       });
     });
     setEdges((prev) => {
-      const sel = new Set(prev.filter((e) => e.selected).map((e) => e.id));
+      const sel = new Set(fresh ? [] : prev.filter((e) => e.selected).map((e) => e.id));
       return derived.edges.map((e) => ({ ...e, selected: sel.has(e.id) }));
     });
   }, [derived]);
@@ -217,32 +256,65 @@ export function Canvas() {
   // "Tidy up" (ELK) needs React Flow's measured sizes, so the canvas registers it
   useEffect(() => {
     useEditor.getState().setTidy(async () => {
+      const from = positionsOf(rf.getNodes());
       const positions = await tidyLayout(rf.getNodes(), rf.getEdges());
-      useEditor.getState().setPositions(positions, true);
-      requestAnimationFrame(() => void rf.fitView({ padding: 0.15, maxZoom: 1, duration: 300 }));
+      useEditor.getState().setPositions(positions, true, from);
+      requestAnimationFrame(() => fit(undefined, 300));
     });
     return () => useEditor.getState().setTidy(null);
-  }, [rf]);
+  }, [rf, fit]);
 
-  // copy / paste (M2-T10); ignored while typing in a form field
+  // copy, cut, paste, duplicate, select all (M2-T10); ignored while typing in a form field
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).closest("input, textarea, select, .code-view")) return;
-      if (!(e.metaKey || e.ctrlKey)) return;
+    const paste = (clip: Clip) => {
       const st = useEditor.getState();
-      if (e.key.toLowerCase() === "c" && st.wf) {
-        const ids = rf.getNodes().filter((n) => n.selected).map((n) => n.id);
-        clip = copySelection(st.wf, ids, st.layout);
-      } else if (e.key.toLowerCase() === "v" && clip && st.wf) {
-        // a subgraph or a Copilot proposal on show is read-only: pasting went into the top level, out of sight
-        if (st.drill.length || useCopilot.getState().ghost) {
-          st.setNotice({ kind: "info", text: "Paste works on the workflow itself: leave the subgraph or the Copilot preview first." });
+      // a subgraph or a Copilot proposal on show is read-only: pasting went into the top level, out of sight
+      if (!st.wf || st.drill.length || useCopilot.getState().ghost) {
+        st.setNotice({ kind: "info", text: "Paste works on the workflow itself: leave the subgraph or the Copilot preview first." });
+        return;
+      }
+      const offset = freeOffset(clip, shown.current.map((n) => n.position));
+      const { commands, positions, ids } = pasteCommands(st.wf, clip, offset);
+      pasted.current = new Set(ids);
+      st.dispatch(commands);
+      if (useEditor.getState().wf === st.wf) return; // refused, and the notice says why
+      st.setPositions(positions, true);
+      st.select(ids[0]);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target instanceof Element ? e.target : document.body;
+      if (isTyping(target) || target.closest("[role=dialog]")) return;
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return;
+      const st = useEditor.getState();
+      const key = e.key.toLowerCase();
+      const picked = shown.current.filter((n) => n.selected);
+      const copy = () => {
+        const on = useCopilot.getState().ghost?.workflow ?? (st.wf && innerWorkflow(st.wf, st.drill)); // the workflow on show
+        return on ? copySelection(on, picked.map((n) => n.id), positionsOf(picked)) : null;
+      };
+      if ((key === "c" || key === "x") && !meansText(target)) {
+        const clip = copy();
+        if (!clip) return; // nothing selected: what was copied before stays
+        if (key === "x" && (st.drill.length || useCopilot.getState().ghost)) {
+          st.setNotice({ kind: "info", text: "Cut works on the workflow itself: leave the subgraph or the Copilot preview first." });
           return;
         }
-        const { commands, positions, ids } = pasteCommands(st.wf, clip);
-        st.dispatch(commands);
-        st.setPositions(positions, true);
-        if (ids[0]) st.select(ids[0]);
+        saveClip(clip);
+        if (key === "x") {
+          st.dispatch(removeCommands(picked));
+          if (useEditor.getState().wf !== st.wf) st.select(null);
+        }
+      } else if (key === "v") {
+        const clip = loadClip();
+        if (clip) paste(clip);
+        else st.setNotice({ kind: "info", text: "Nothing to paste yet: select blocks and copy them first (Ctrl/⌘+C)." });
+      } else if (key === "d") {
+        e.preventDefault(); // the browser's bookmark
+        const clip = copy();
+        if (clip) paste(clip);
+      } else if (key === "a" && (target === document.body || target.closest(".canvas"))) {
+        e.preventDefault(); // the page's text
+        setNodes((ns) => ns.map((n) => (n.selected ? n : { ...n, selected: true })));
       }
     };
     window.addEventListener("keydown", onKey);
@@ -252,11 +324,18 @@ export function Canvas() {
   const onNodesChange = useCallback((changes: NodeChange<Node<CanvasData>>[]) => {
     setNodes((ns) => applyNodeChanges(changes, ns));
     if (useEditor.getState().drill.length) return; // read-only view: nothing is saved
-    for (const c of changes) {
-      if (c.type === "select" && c.selected) select(c.id === "START" || c.id === "END" ? null : c.id);
+    const picks = changes.filter((c) => c.type === "select");
+    if (picks.length) pasted.current = null;
+    const terminal = (id: string) => id === "START" || id === "END";
+    const on = picks.filter((c) => c.selected);
+    if (on.length) select(on.filter((c) => !terminal(c.id)).at(-1)?.id ?? null);
+    else if (picks.some((c) => c.id === useEditor.getState().selected)) {
+      // Ctrl/⌘-click took out the block the Inspector shows: show another one still selected, or none
+      const off = new Set(picks.map((c) => c.id));
+      select(shown.current.filter((n) => n.selected && !off.has(n.id) && !terminal(n.id)).at(-1)?.id ?? null);
     }
     const save = positionsToSave(changes);
-    if (save) setPositions(save.moved, save.persist);
+    if (save) setPositions(save.moved, save.persist, positionsOf(before.current.nodes));
   }, [select, setPositions]);
 
   const onEdgesChange = useCallback((changes: EdgeChange[]) => setEdges((es) => applyEdgeChanges(changes, es)), []);
@@ -279,12 +358,8 @@ export function Canvas() {
 
   const onDelete = useCallback(({ nodes: ns, edges: es }: { nodes: Node<CanvasData>[]; edges: Edge[] }) => {
     if (useEditor.getState().drill.length) return;
-    const cmds: Command[] = [];
+    const cmds = removeCommands(ns);
     const removed = new Set(ns.map((n) => n.id));
-    for (const n of ns) {
-      if (n.data.kind === "node") cmds.push({ op: "RemoveNode", id: n.id });
-      if (n.data.kind === "resource") cmds.push({ op: "RemoveResource", id: n.id });
-    }
     for (const e of es) if (!removed.has(e.source) && !removed.has(e.target)) cmds.push({ op: "Disconnect", id: e.id });
     if (cmds.length) dispatch(cmds);
     if (ns.some((n) => n.id === useEditor.getState().selected)) select(null);
@@ -325,7 +400,7 @@ export function Canvas() {
   }, [wf, manifests, rf]);
 
   return (
-    <div className="canvas" onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; }} onDrop={onDrop}>
+    <div ref={box} className="canvas" onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; }} onDrop={onDrop}>
       <ReactFlow
         nodes={nodes} edges={edges} nodeTypes={NODE_TYPES}
         onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onDelete={onDelete}
@@ -340,14 +415,15 @@ export function Canvas() {
           if (!(e.target as HTMLElement).classList.contains("react-flow__pane")) return;
           useUi.getState().openPalette(rf.screenToFlowPosition({ x: e.clientX, y: e.clientY }));
         }}
-        zoomOnDoubleClick={false}
-        deleteKeyCode={readOnly ? null : ["Backspace", "Delete"]} minZoom={0.1} proOptions={{ hideAttribution: false }}
+        zoomOnDoubleClick={false} multiSelectionKeyCode={MULTI_SELECT}
+        deleteKeyCode={readOnly ? null : DELETE_KEYS} minZoom={0.1} proOptions={{ hideAttribution: false }}
         onlyRenderVisibleElements={nodes.length >= VISIBLE_ONLY_FROM}
       >
         <Frames />
         <Background gap={16} />
         <MiniMap pannable zoomable />
-        <Controls />
+        {/* the button starts React Flow's own fit, which knows no minimap: ours follows it */}
+        <Controls onFitView={() => void rf.fitView().then(() => fit())} />
       </ReactFlow>
       <PortMenu />
       {hint && <div className="connect-hint" role="status">✋ {hint}</div>}
@@ -365,11 +441,13 @@ export function Canvas() {
       )}
       {ghost && !drill.length && (
         <div className="ghost-banner" role="status" data-testid="ghost-banner">
-          Previewing the Copilot's proposal: green is new, amber is changed.{" "}
-          <button type="button" className="primary small" disabled={copilotBusy}
-            onClick={() => void useCopilot.getState().accept()}>Accept</button>{" "}
-          <button type="button" className="small" disabled={copilotBusy}
-            onClick={() => void useCopilot.getState().reject()}>Reject</button>
+          <span>Previewing the Copilot's proposal<span className="wide">: green is new, amber is changed</span>.</span>
+          <span className="ghost-actions">
+            <button type="button" className="primary small" disabled={copilotBusy}
+              onClick={() => void useCopilot.getState().accept()}>Accept</button>
+            <button type="button" className="small" disabled={copilotBusy}
+              onClick={() => void useCopilot.getState().reject()}>Reject</button>
+          </span>
         </div>
       )}
       {wf && wf.nodes.length === 0 && !ghost && ( // not over a Copilot preview of the first steps

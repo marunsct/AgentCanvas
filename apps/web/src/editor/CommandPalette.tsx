@@ -7,6 +7,7 @@ import { useRun } from "../run/runStore";
 import { useEditor } from "./store";
 import { useCopilot } from "../copilot/copilot";
 import { can } from "../api/session";
+import { paletteTypes } from "./simple";
 import { useUi } from "./ui";
 
 interface Item {
@@ -19,6 +20,7 @@ interface Item {
 export function CommandPalette({ onRun, onCopilot }: { onRun: () => void; onCopilot: () => void }) {
   const open = useUi((s) => s.paletteOpen);
   const at = useUi((s) => s.paletteAt);
+  const simple = useUi((s) => s.simple);
   const close = useUi((s) => s.closePalette);
   const { data: types } = useNodeTypes();
   const wf = useEditor((s) => s.wf);
@@ -29,18 +31,18 @@ export function CommandPalette({ onRun, onCopilot }: { onRun: () => void; onCopi
   const input = useRef<HTMLInputElement>(null);
 
   const items = useMemo<Item[]>(() => {
-    const st = useEditor.getState();
-    const add = (types ?? []).map((m) => ({
+    const st = useEditor.getState; // read when a command runs: the canvas registers tidy, group and focusNode later
+    const add = paletteTypes(types ?? [], simple).map((m) => ({
       id: `add:${m.type}`, label: `Add ${m.label}`, hint: m.category, run: () => addElement(m.type, at ?? undefined),
     }));
     if (at) return add; // double-click: only "add here"
     const actions: Item[] = [
       { id: "run", label: "Run workflow", hint: "action", run: onRun },
       { id: "copilot", label: "Open the Copilot", hint: "assistant", run: onCopilot },
-      { id: "tidy", label: "Tidy up layout", hint: "action", run: () => void st.tidy?.() },
-      { id: "group", label: "Convert selection to subgraph", hint: "Ctrl/⌘+G", run: () => void st.group?.() },
-      { id: "undo", label: "Undo", hint: "Ctrl/⌘+Z", run: st.undo },
-      { id: "redo", label: "Redo", hint: "Ctrl/⌘+Shift+Z", run: st.redo },
+      { id: "tidy", label: "Tidy up layout", hint: "action", run: () => void st().tidy?.() },
+      ...(simple ? [] : [{ id: "group", label: "Convert selection to subgraph", hint: "Ctrl/⌘+G", run: () => void st().group?.() }]),
+      { id: "undo", label: "Undo", hint: "Ctrl/⌘+Z", run: () => st().undo() },
+      { id: "redo", label: "Redo", hint: "Ctrl/⌘+Shift+Z", run: () => st().redo() },
       { id: "inbox", label: "Open inbox", hint: "navigate", run: () => navigate("/inbox") },
       // Publish and what follows it, then checking answers, then what the steps that act need
       { id: "publish", label: "Publish…", hint: "publish", run: () => useUi.getState().setPublish("api") },
@@ -56,13 +58,13 @@ export function CommandPalette({ onRun, onCopilot }: { onRun: () => void; onCopi
       { id: "reset-run", label: "Clear run overlay", hint: "action", run: () => useRun.getState().setThread(null) },
     ];
     if (selected && wf?.nodes.some((n) => n.id === selected)) {
-      actions.unshift({ id: "bp", label: "Toggle breakpoint on selection", hint: "debug", run: () => st.toggleBreakpoint(selected) });
+      actions.unshift({ id: "bp", label: "Toggle breakpoint on selection", hint: "debug", run: () => st().toggleBreakpoint(selected) });
     }
     const go = (wf?.nodes ?? []).map((n) => ({
-      id: `go:${n.id}`, label: `Go to ${n.label || n.name}`, hint: n.type, run: () => st.focusNode?.(n.id),
+      id: `go:${n.id}`, label: `Go to ${n.label || n.name}`, hint: n.type, run: () => st().focusNode?.(n.id),
     }));
     return [...actions, ...add, ...go];
-  }, [types, wf, selected, at, onRun, onCopilot, navigate]);
+  }, [types, simple, wf, selected, at, onRun, onCopilot, navigate]);
 
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -77,11 +79,14 @@ export function CommandPalette({ onRun, onCopilot }: { onRun: () => void; onCopi
   }, [items, q, at, onCopilot]);
 
   useEffect(() => {
-    if (open) {
-      setQ("");
-      setCursor(0);
-      setTimeout(() => input.current?.focus(), 0);
-    }
+    if (!open) return;
+    const before = document.activeElement;
+    setQ("");
+    setCursor(0);
+    setTimeout(() => input.current?.focus(), 0);
+    return () => { // back to where the keyboard was, unless the command moved it
+      if (before instanceof HTMLElement && before.isConnected && (!document.activeElement || document.activeElement === document.body)) before.focus({ preventScroll: true });
+    };
   }, [open]);
 
   if (!open) return null;
@@ -93,13 +98,14 @@ export function CommandPalette({ onRun, onCopilot }: { onRun: () => void; onCopi
   };
   return (
     <div className="palette-overlay" onMouseDown={close}>
-      <div className="command-palette" role="dialog" aria-label="Command palette" onMouseDown={(e) => e.stopPropagation()}>
+      <div className="command-palette" role="dialog" aria-modal="true" aria-label="Command palette" onMouseDown={(e) => e.stopPropagation()}>
         <input ref={input} value={q} placeholder={at ? "Add a block here…" : "Type a command or block…"}
           aria-label="Search commands" role="combobox" aria-expanded aria-controls="palette-options"
           aria-activedescendant={shown[cursor] ? `palette-${shown[cursor].id}` : undefined}
           onChange={(e) => { setQ(e.target.value); setCursor(0); }}
           onKeyDown={(e) => {
             if (e.key === "Escape") close();
+            if (e.key === "Tab") e.preventDefault(); // the box is the only stop in here: Tab walked the page behind it
             if (e.key === "ArrowDown") { e.preventDefault(); setCursor((c) => Math.max(0, Math.min(c + 1, shown.length - 1))); }
             if (e.key === "ArrowUp") { e.preventDefault(); setCursor((c) => Math.max(c - 1, 0)); }
             if (e.key === "Enter" && !e.nativeEvent.isComposing) choose(shown[cursor]);

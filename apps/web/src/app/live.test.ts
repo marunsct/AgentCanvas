@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { setLocale } from "../i18n";
 import { publishState, runState, triggerBadges, until, withSomethingLive, type LiveDeployment, type LiveTrigger, type WorkflowLive } from "./live";
 
 const dep = (over: Partial<LiveDeployment> = {}): LiveDeployment => ({
@@ -25,6 +26,17 @@ describe("publishState", () => {
   });
 });
 
+describe("in German", () => {
+  afterEach(async () => { await setLocale("en"); });
+
+  it("the list's badges are German too: they were English on a German Home", async () => {
+    await setLocale("de");
+    expect(publishState(undefined).label).toBe("Entwurf");
+    expect(runState("error").label).toBe("Fehlgeschlagen");
+    expect(triggerBadges([trig()])[0].label).toBe("Zeitplan");
+  });
+});
+
 describe("triggerBadges", () => {
   it("makes one badge per kind, counted, with the soonest next run", () => {
     const badges = triggerBadges([
@@ -33,6 +45,7 @@ describe("triggerBadges", () => {
     ]);
     expect(badges.map((b) => [b.label, b.on])).toEqual([["Schedule ×2", true], ["Webhook", false]]);
     expect(badges[0].title).toContain(new Date("2026-12-23T09:00:00Z").toLocaleString());
+    expect(triggerBadges([trig({ kind: "form" }), trig({ kind: "email" }), trig({ kind: "app" })]).map((b) => b.label)).toEqual(["Form", "E-mail", "App event"]);
     expect(triggerBadges(undefined)).toEqual([]);
   });
 });

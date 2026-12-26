@@ -18,6 +18,7 @@ import { fromAddress, OptionPicker, type Picking } from "../../settings/OptionPi
 import { useTables } from "../../tables/tables";
 import { PageHeader } from "../../ui/PageHeader";
 import { QueryStatus } from "../../ui/QueryStatus";
+import { ShownOnce } from "../../ui/ShownOnce";
 import { SampleOutcome } from "./SampleOutcome";
 import { type Answers, asked, browserZone, fullUrl, initial, itemOf, missing, ready, suggested, toBody } from "./answers";
 
@@ -184,10 +185,11 @@ function ItemQuestion({ q, value, onChange, help, id }: {
   const fields = q.fields ?? [];
   const main = q.field ?? "";
   const picking = (q.picking ?? {}) as Picking;
+  const addresses = q.addresses ?? {};
   const type = (f: string, text: string) => {
     // the name, and what the picker found with it (a workbook's drive), belonged to what was chosen before
     const rest = Object.fromEntries(Object.entries(item).filter(([k]) => fields.includes(k)));
-    onChange(JSON.stringify({ ...rest, [f]: f === main ? fromAddress(text, picking) : text }));
+    onChange(JSON.stringify({ ...rest, [f]: fromAddress(text, { address: addresses[f] }) }));
   };
   return (
     <fieldset className="stack">
@@ -197,7 +199,7 @@ function ItemQuestion({ q, value, onChange, help, id }: {
         onPick={(patch, o) => onChange(JSON.stringify({ ...item, ...patch, label: o.label }))} />
       {fields.map((f) => (
         <label key={f} className="stack small" htmlFor={`${id}-${f}`}>
-          <span className="muted">{f === main && picking.address ? t("wizard.item.typedOrPasted", { field: idName(f) }) : t("wizard.item.typed", { field: idName(f) })}</span>
+          <span className="muted">{addresses[f] ? t("wizard.item.typedOrPasted", { field: idName(f) }) : t("wizard.item.typed", { field: idName(f) })}</span>
           <input id={`${id}-${f}`} type="text" value={item[f] ?? ""} maxLength={1000} autoComplete="off" onChange={(e) => type(f, e.target.value)} />
         </label>
       ))}
@@ -319,8 +321,9 @@ function Done({ recipe, out }: { recipe: RecipeOut; out: RecipeApplied }) {
             <CopyText text={fullUrl(trigger.form_url, location.origin, API_BASE)} label={t("wizard.done.copyLink")} /></p>
         )}
         {trigger?.secret_url && (
-          <p className="small key-box" data-testid="wizard-secret-url">{t("wizard.done.secret")}{" "}
-            <CopyText text={fullUrl(trigger.secret_url, location.origin, API_BASE)} label={t("wizard.done.copyAddress")} /></p>
+          <ShownOnce value={fullUrl(trigger.secret_url, location.origin, API_BASE)} label={t("wizard.done.copyAddress")} testId="wizard-secret-url">
+            {t("wizard.done.secret")}
+          </ShownOnce>
         )}
         {trigger?.url && <p className="small">{rich("wizard.done.mail", { url: <code>{fullUrl(trigger.url, location.origin, API_BASE)}</code> })}</p>}
         {recipe.notes.map((n) => <p key={n} className="muted small">{n}</p>)}
@@ -341,7 +344,7 @@ function Done({ recipe, out }: { recipe: RecipeOut; out: RecipeApplied }) {
           <button type="button" disabled={sample.isPending} onClick={() => sample.mutate()} data-testid="wizard-sample">
             {sample.isPending ? t("wizard.sample.running") : result ? t("wizard.sample.again") : t("wizard.sample.try")}</button>
           {result?.outcome && result.passed && <SampleOutcome outcome={result.outcome} />}
-          {result && (result.passed
+          {result && !(result.passed && result.outcome?.stopped) && (result.passed // stopped: what it would do says why
             ? <p className="ok-text" role="status" data-testid="wizard-sample-ok">{result.status === "interrupted" ? t("wizard.sample.okWaits") : t("wizard.sample.ok")}</p>
             : <p className="error-text" role="alert" data-testid="wizard-sample-failed">{t("wizard.sample.notYet", { why: (result.failures ?? []).join("; ") })}</p>)}
           {sample.error && <p className="error-text" role="alert">{t("wizard.sample.failed", { why: (sample.error as Error).message })}</p>}

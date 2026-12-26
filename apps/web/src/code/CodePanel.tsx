@@ -3,17 +3,19 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, apiFetch } from "../api/client";
 import { useEditor } from "../editor/store";
+import { QueryStatus } from "../ui/QueryStatus";
 
 export function CodePanel() {
   const workflowId = useEditor((s) => s.workflowId);
   const irHash = useEditor((s) => s.irHash);
   const selected = useEditor((s) => s.selected);
-  const { data, error, isFetching } = useQuery({
+  const q = useQuery({
     queryKey: ["code", workflowId, irHash],
     queryFn: () => apiFetch<string>(`/workflows/${workflowId}/code`),
     enabled: Boolean(workflowId),
     retry: false,
   });
+  const { data, error, isFetching } = q;
   const lines = useMemo(() => (data ?? "").split("\n"), [data]);
   // FR-X-01: show which generated lines the last edit changed (survives switching tabs)
   const [changed, setChanged] = useState<Set<number>>(new Set());
@@ -29,8 +31,9 @@ export function CodePanel() {
     ref.current?.querySelector(".hl")?.scrollIntoView({ block: "nearest" });
   }, [start]);
 
+  const errs = error instanceof ApiError ? (error.problem.errors as { code?: string; message: string }[] | undefined) : undefined;
+  if (error && !errs?.some((e) => e.code)) return <div className="panel-body"><QueryStatus q={q} what="the code" /></div>; // not the workflow's fault
   if (error) {
-    const errs = error instanceof ApiError ? (error.problem.errors as { code: string; message: string }[] | undefined) : undefined;
     return (
       <div className="panel-body">
         <p className="error-text">Code is generated once the workflow has no errors.</p>

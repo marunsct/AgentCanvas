@@ -20,6 +20,7 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 
 from agentcanvas import designs
+from agentcanvas.copilot.asked import results_not_questions
 from agentcanvas.copilot.pack import Pack
 from agentcanvas.copilot.settings import ResolvedModel, local_address
 from agentcanvas.copilot.tools import (
@@ -40,7 +41,12 @@ from agentcanvas.registry import adapters as adapter_manifests
 from agentcanvas.registry import billed_tokens
 
 Mode = Literal["build", "ask"]
-MAX_STEPS = 16  # model calls per turn
+MAX_STEPS = 24  # model calls per turn: a local model sends one block per call, and a whole workflow must fit
+WRAP_UP = 3  # with this many calls left, the model is told to finish: a turn cut off ends without an answer
+NUDGE_END = (
+    f"(AgentCanvas: this turn has {WRAP_UP} replies left. Fix what is still broken in your proposal, test nothing "
+    "more, and end with your short summary for the person: what it does, what is not finished, and what they must do.)"
+)
 HISTORY = 24  # earlier messages sent with each turn (fewer when they do not fit the model's window)
 MAX_EARLIER = 4_000  # characters of an earlier message, but the last one, sent with a turn
 MAX_ERROR = 300
@@ -470,6 +476,8 @@ class CopilotTurn:
                 if self._over_cap():
                     yield {"type": "error", "message": "this conversation reached its token limit; start a new chat"}
                     break
+                if step == MAX_STEPS - WRAP_UP:
+                    messages.append({"role": "user", "content": NUDGE_END})
                 reply: dict[str, Any] = {}
                 async for item in self._streamed(self._call(messages, tools)):
                     if isinstance(item, str):
@@ -628,6 +636,7 @@ class CopilotTurn:
     async def _proposal(self) -> dict[str, Any] | None:
         if not self.ctx.proposal or (self.carried and self._size() == self._carried_size):
             return None  # nothing proposed, or only the open proposal carried over unchanged (it stays open)
+        results_not_questions(self.ctx, self.before)
         diags = await self.ctx.validate(self.ctx.workflow)
         stored = {
             "id": new_id("prop"),

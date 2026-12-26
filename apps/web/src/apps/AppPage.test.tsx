@@ -18,6 +18,7 @@ vi.mock("../api/client", () => ({
   apiFetch: vi.fn(async (path: string) => (path.endsWith("/runs") ? [] : path === "/apps/dep_1" ? info : {})),
   apiDownload: vi.fn(), authFetch: vi.fn(), failed: vi.fn(), API_BASE: "/api/v1",
 }));
+const reads = vi.mocked((await import("../api/client")).apiFetch);
 vi.mock("../run/sse", () => ({
   postStream: vi.fn(async (path: string, body: unknown, on: (e: AppEvent) => void) => {
     sent.push({ path, body });
@@ -26,6 +27,13 @@ vi.mock("../run/sse", () => ({
 }));
 
 afterEach(() => { cleanup(); sent.length = 0; sessionStorage.clear(); });
+
+it("names the tab after the app, and gives the name back when it is left", async () => {
+  page();
+  await waitFor(() => expect(document.title).toBe("Greeter · AgentCanvas"));
+  cleanup();
+  expect(document.title).toBe("AgentCanvas");
+});
 
 function page() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -84,6 +92,25 @@ describe("an app's page (HELP-6)", () => {
     await act(async () => { fireEvent.click(screen.getByText("Answer")); });
     expect(sent[1]).toEqual({ path: "/apps/dep_1/threads/t1/resume", body: { interrupt_id: "i1", text: "Ace" } });
     await waitFor(() => expect(screen.getByTestId("app-result").textContent).toContain("Hi Ace"));
+  });
+
+  it("shows an old conversation of a chat app again, and goes on with it", async () => {
+    const usual = reads.getMockImplementation()!;
+    reads.mockImplementation((async (path: string) =>
+      path.endsWith("/runs/r_old") ? { run_id: "r_old", thread_id: "t_old", status: "success", answer: "We open at nine.", questions: [], result: [], waiting: null, note: null }
+        : path.endsWith("/runs") ? [{ run_id: "r_old", title: "When do you open?", status: "success", started_at: "2026-12-26T09:00:00Z" }]
+          : { ...info, mode: "chat", form: null, chat: { field: "messages" } }) as never);
+    page();
+    fireEvent.click(await screen.findByRole("button", { name: /When do you open/ }));
+    await waitFor(() => expect(screen.getByTestId("app-chat").textContent).toContain("We open at nine."));
+    expect(screen.getByTestId("app-chat").textContent).toContain("When do you open?");
+    script = [{ type: "RUN_FINISHED", runId: "r2", threadId: "t_old", status: "success", answer: "At six.", questions: [], waiting: null, note: null, result: [] }];
+    const box = screen.getByTestId("app-chat").querySelector("textarea")!;
+    fireEvent.change(box, { target: { value: "And close?" } });
+    await act(async () => { fireEvent.submit(box.closest("form")!); });
+    expect(sent[0]).toEqual({ path: "/apps/dep_1/runs/stream", body: { message: "And close?", thread_id: "t_old" } });
+    await waitFor(() => expect(screen.getByTestId("app-chat").textContent).toMatch(/We open at nine\..*And close\?.*At six\./));
+    reads.mockImplementation(usual);
   });
 
   it("says an approval is waiting instead of showing a result", async () => {

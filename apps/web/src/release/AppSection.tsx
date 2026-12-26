@@ -40,6 +40,7 @@ export function AppSection({ deployment }: { deployment: DeploymentOut }) {
   }, [settings.data, deployment.id]);
   const save = useMutation({
     mutationFn: (body: Record<string, unknown>) => apiFetch<AppSettingsOut>(`/deployments/${deployment.id}/app`, { method: "PUT", json: body }),
+    onMutate: () => setNote(null), // what the last save said
     onSuccess: (out, body) => {
       qc.setQueryData(key, out);
       if ("title" in body) seed(out);
@@ -53,6 +54,11 @@ export function AppSection({ deployment }: { deployment: DeploymentOut }) {
   if (settings.isPending) return <p className="muted small" role="status">{t("common.loading")}</p>;
   if (!d) return <p className="error-text small" role="alert">{t("appShare.loadFailed", { why: (settings.error as Error)?.message ?? "" })}</p>;
   const url = `${location.origin}${d.path}`;
+  const saving = "title" in (save.variables ?? {}); // the Save button's: how it went is said there, not above the form
+  const outcome = <>
+    {save.error && <p className="error-text" role="alert">{(save.error as Error).message}</p>}
+    {note && <p className="muted" role="status">{note}</p>}
+  </>;
   const chosen = new Map(layout.map((i) => [i.field, i]));
   const toggleField = (field: string, on: boolean) =>
     setLayout((l) => (on ? [...l, { field, label: "", kind: "auto" }] : l.filter((i) => i.field !== field)));
@@ -67,8 +73,7 @@ export function AppSection({ deployment }: { deployment: DeploymentOut }) {
           role: <b>user</b>, // i18n-ignore: a role's name
         })}
       </p>
-      {save.error && <p className="error-text" role="alert">{(save.error as Error).message}</p>}
-      {note && <p className="muted" role="status">{note}</p>}
+      {!saving && outcome}
       <label className="row gap">
         <input type="checkbox" checked={d.enabled} disabled={save.isPending} data-testid={`${id}-enabled`}
           onChange={(e) => save.mutate({ enabled: e.target.checked })} />
@@ -142,6 +147,7 @@ export function AppSection({ deployment }: { deployment: DeploymentOut }) {
           })}
         </fieldset>
         <button type="submit" disabled={save.isPending}>{t("common.save")}</button>
+        {saving && outcome}
       </form>
       {d.mode === "form" && (
         <div className="app-preview" data-testid={`${id}-preview`}>

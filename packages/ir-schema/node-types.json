@@ -1154,7 +1154,7 @@
     "category": "Actions",
     "icon": "table",
     "color": "#0F766E",
-    "description": "Adds a row to a table as a step of the flow, for example a lead or a ticket an AI step sorted. The table is kept in this project (see Tables; download it as CSV), or the row goes to a webhook that adds it to a spreadsheet (Zapier, Make, Power Automate). Test runs only say what they would add.",
+    "description": "Adds a row to a table as a step of the flow, for example a lead or a ticket an AI step sorted. The table is kept in this project (see Tables; download it as CSV), or the row goes to a webhook that adds it to a spreadsheet (Zapier, Make, Power Automate). Dry runs and saved tests only say what they would add.",
     "inputs": [],
     "outputs": [
       {
@@ -1207,7 +1207,7 @@
           "title": "Save the result in",
           "format": "channel",
           "default": "row_result",
-          "description": "Gets {ok, status, summary, table, row_id}: status is sent, preview (a test run), duplicate (not added twice) or failed."
+          "description": "Gets {ok, status, summary, table, row_id}: status is sent, preview (a dry run or a saved test), duplicate (not added twice) or failed."
         },
         "on_error": {
           "enum": [
@@ -1253,7 +1253,7 @@
     "category": "Actions",
     "icon": "send",
     "color": "#0F766E",
-    "description": "Sends a request to a web service (an HTTP API) as a step of the flow, for example to create a ticket or update a record, and saves the answer in a data field. Test runs only say what it would send.",
+    "description": "Sends a request to a web service (an HTTP API) as a step of the flow, for example to create a ticket or update a record, and saves the answer in a data field. Dry runs and saved tests only say what it would send.",
     "inputs": [],
     "outputs": [
       {
@@ -1379,7 +1379,7 @@
           "title": "Save the answer in",
           "format": "channel",
           "default": "response",
-          "description": "Gets {ok, status, status_code, body, summary}: status is sent, preview (a test run), duplicate (not sent twice) or failed."
+          "description": "Gets {ok, status, status_code, body, summary}: status is sent, preview (a dry run or a saved test), duplicate (not sent twice) or failed."
         },
         "on_error": {
           "enum": [
@@ -1428,7 +1428,7 @@
     "category": "Actions",
     "icon": "message-square",
     "color": "#0F766E",
-    "description": "Posts a message to Slack, a Microsoft Teams channel or a webhook as a step of the flow, for example a summary an AI step wrote once a person approved it. Test runs only say what it would post. Put an \u201cAsk for approval\u201d step before it when AI writes the text.",
+    "description": "Posts a message to Slack, a Microsoft Teams channel or a webhook as a step of the flow, for example a summary an AI step wrote once a person approved it. Dry runs and saved tests only say what it would post. Put an \u201cAsk for approval\u201d step before it when AI writes the text.",
     "inputs": [],
     "outputs": [
       {
@@ -1514,7 +1514,7 @@
           "title": "Save the result in",
           "format": "channel",
           "default": "posted",
-          "description": "Gets {ok, status, summary} and, for a Slack bot, channel and ts: status is sent, preview (a test run), duplicate (not posted twice) or failed."
+          "description": "Gets {ok, status, summary} and, for a Slack bot, channel and ts: status is sent, preview (a dry run or a saved test), duplicate (not posted twice) or failed."
         },
         "on_error": {
           "enum": [
@@ -1566,7 +1566,7 @@
     "category": "Actions",
     "icon": "table",
     "color": "#0F766E",
-    "description": "Reads the newest rows of a table of this project (see Tables) as a step of the flow, for example yesterday's numbers for a report. It changes nothing, so test runs read the table too.",
+    "description": "Reads the newest rows of a table of this project (see Tables) as a step of the flow, for example yesterday's numbers for a report. It changes nothing, so dry runs and saved tests read the table too.",
     "inputs": [],
     "outputs": [
       {
@@ -1652,7 +1652,7 @@
     "category": "Actions",
     "icon": "mail",
     "color": "#0F766E",
-    "description": "Sends an e-mail as a step of the flow, for example the reply an AI step wrote once a person approved it. Test runs only say what it would send. Put an \u201cAsk for approval\u201d step before it when AI writes the text.",
+    "description": "Sends an e-mail as a step of the flow, for example the reply an AI step wrote once a person approved it. Dry runs and saved tests only say what it would send. Put an \u201cAsk for approval\u201d step before it when AI writes the text.",
     "inputs": [],
     "outputs": [
       {
@@ -1749,7 +1749,7 @@
           "title": "Save the result in",
           "format": "channel",
           "default": "email_result",
-          "description": "Gets {ok, status, message_id, recipients, summary}: status is sent, preview (a test run), duplicate (not sent twice) or failed."
+          "description": "Gets {ok, status, message_id, recipients, summary}: status is sent, preview (a dry run or a saved test), duplicate (not sent twice) or failed."
         },
         "on_error": {
           "enum": [

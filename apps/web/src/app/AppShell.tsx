@@ -1,16 +1,16 @@
 /** The frame around every page except the editor (which has its own bar and borrows `PersonMenu`): one top bar with
  * the project, the product's pages, Settings and the person's menu, so moving between pages never goes through Home. */
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Activity, AppWindow, BookOpen, Brain, Building2, ChevronDown, Ellipsis, FlaskConical, FolderCode, Globe, Inbox, LayoutGrid, LifeBuoy, LogOut, type LucideIcon, Plus, Radio, Settings, Sparkles, Table2, User, Wand2 } from "lucide-react";
 import { Suspense, useMemo } from "react";
 import { NavLink, Outlet, useLocation } from "react-router";
 import { maturaMode, signInEnabled, signOut, switchOrganisation } from "../api/auth";
 import { apiFetch } from "../api/client";
-import { savePreference } from "../api/preferences";
 import { PROJECT_ID, PROJECT_NAME, switchProject, useInbox, useWaiting, WORKSPACE_ID, WORKSPACES, chooseWorkspace } from "../api/queries";
 import { useCan, useCanOrg, useMe, useRunOnly } from "../api/session";
 import { useNewItems } from "../inbox/useNewItems";
-import { type Locale, LOCALES, msg, setLocale, useI18n, useT } from "../i18n";
+import { msg, useT } from "../i18n";
+import { LanguageSwitcher } from "../i18n/LanguageSwitcher";
 import { ThemeSwitcher } from "../theme/ThemeSwitcher";
 import { promptDialog } from "../ui/dialog";
 import { Menu } from "../ui/Menu";
@@ -74,14 +74,15 @@ function BarLink({ page, waiting = 0 }: { page: Page; waiting?: number }) {
 }
 
 /** The pages not in the bar. One that is in the bar when there is room is in the list too, shown only when it is not
- * (styles.css), under a test id of its own. */
+ * (styles.css), under a test id of its own; so is the name of the page shown, on the button. */
 function MorePages({ pages }: { pages: Page[] }) {
   const t = useT();
   const { pathname } = useLocation();
-  const here = pages.find((p) => p.place === "more" && pathname.startsWith(p.to));
+  const here = pages.find((p) => (p.end ? pathname === p.to : pathname.startsWith(p.to)));
   return (
-    <Menu align="left" className={here ? "nav-more active" : "nav-more"} testId="nav-more" title={t("nav.moreTitle")}
-      label={<><Ellipsis {...ICON} /><span>{here ? t("nav.moreHere", { page: t(here.label) }) : t("nav.more")}</span><ChevronDown {...ICON} size={13} /></>}>
+    <Menu align="left" className={here ? `nav-more here-${here.place}` : "nav-more"} testId="nav-more" title={t("nav.moreTitle")}
+      label={<><Ellipsis {...ICON} />{here && <span className="nav-here">{t("nav.moreHere", { page: t(here.label) })}</span>}
+        <span className="nav-plain">{t("nav.more")}</span><ChevronDown {...ICON} size={13} /></>}>
       {(close) => pages.map((p) => (
         <NavLink key={p.to} to={p.to} end={p.end} role="menuitem" onClick={close} className={`in-more-${p.place}`}
           data-testid={p.place === "more" ? p.testId : `more-${p.testId}`}><p.icon {...ICON} /> {t(p.label)}</NavLink>
@@ -144,10 +145,6 @@ function ProjectSwitcher() {
   const canBuild = useCanOrg("builder"); // making a project is the organisation's role, not the current project's
   const projects = useQuery({ queryKey: ["projects", WORKSPACE_ID], queryFn: () =>
     apiFetch<{ id: string; name: string }[]>(WORKSPACE_ID ? `/projects?workspace_id=${encodeURIComponent(WORKSPACE_ID)}` : "/projects") });
-  const create = useMutation({
-    mutationFn: (name: string) => apiFetch<{ id: string }>("/projects", { method: "POST", json: { name, workspace_id: WORKSPACE_ID } }),
-    onSuccess: (p) => switchProject(p.id),
-  });
   const pickWorkspace = useMutation({ mutationFn: (id: string | null) => chooseWorkspace(id), onSuccess: () => location.assign("/") });
   return (
     <Menu align="left" className="project-switcher" testId="project-switcher" title={t("shell.switchProject")}
@@ -163,14 +160,14 @@ function ProjectSwitcher() {
           ))}
           {projects.isError && <p className="error-text small">{t("shell.projectsError", { error: (projects.error as Error).message })}</p>}
           {canBuild && (
-            <button type="button" role="menuitem" data-testid="new-project" onClick={async () => {
+            <button type="button" role="menuitem" data-testid="new-project" onClick={() => {
               close();
-              const name = (await promptDialog({ title: t("shell.newProject"), body: t("shell.newProjectBody"),
-                confirm: t("common.create"), input: { label: t("common.name"), required: true } }))?.trim();
-              if (name) create.mutate(name);
+              void promptDialog({ title: t("shell.newProject"), body: t("shell.newProjectBody"),
+                confirm: t("common.create"), input: { label: t("common.name"), required: true },
+                save: async (name) => switchProject((await apiFetch<{ id: string }>("/projects", {
+                  method: "POST", json: { name: name.trim(), workspace_id: WORKSPACE_ID } })).id) });
             }}><Plus {...ICON} /> {t("shell.newProjectMenu")}</button>
           )}
-          {create.error && <p className="error-text small" role="alert">{(create.error as Error).message}</p>}
           {WORKSPACES.length > 0 && (
             <>
               <hr />
@@ -192,8 +189,6 @@ function ProjectSwitcher() {
 /** Who is signed in: their role, the organisation (and switching it in Matura mode), the theme, signing out. */
 export function PersonMenu() {
   const t = useT();
-  const qc = useQueryClient();
-  const locale = useI18n((s) => s.locale);
   const me = useMe((s) => s.me);
   const orgs = Object.keys(me.memberships);
   const initial = me.email ? me.email.slice(0, 1).toUpperCase() : <User {...ICON} />;
@@ -221,14 +216,7 @@ export function PersonMenu() {
           <p className="menu-heading">{t("shell.theme")}</p>
           <ThemeSwitcher />
           <p className="menu-heading">{t("shell.language")}</p>
-          <select aria-label={t("shell.languageLabel")} data-testid="language-switcher" value={locale === "pseudo" ? "en" : locale}
-            onChange={(e) => {
-              void setLocale(e.target.value);
-              // then what the server wrote for the person (a wizard's questions, who decides an item) comes again, in it
-              void savePreference({ locale: e.target.value as Locale }).then(() => qc.invalidateQueries());
-            }}>
-            {LOCALES.map((l) => <option key={l.id} value={l.id} lang={l.id}>{l.label}</option>)}
-          </select>
+          <LanguageSwitcher testId="language-switcher" />
           <hr />
           <NavLink to="/guide" role="menuitem" data-testid="guide-link" onClick={close}><LifeBuoy {...ICON} /> {t("shell.userGuide")}</NavLink>
           {/* the service's operators only (OPS-7b): every organisation on this server */}

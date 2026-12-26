@@ -13,7 +13,8 @@ import { rich, useT } from "../i18n";
 import type { WF } from "../ir/model";
 import { sampleInput } from "../run/inputForm";
 import { Link } from "react-router";
-import { ApprovalSection, CheckList } from "./ApprovalSection";
+import { ApprovalSection, CheckList, onlyGateFailed } from "./ApprovalSection";
+import { agreeToBreak } from "./Breaking";
 import { ConnectSection } from "./ConnectSection";
 import { DeploymentKeys } from "./DeploymentKeys";
 import { DeploymentLimits } from "./DeploymentLimits";
@@ -23,6 +24,7 @@ import { EnvironmentLadder } from "./EnvironmentLadder";
 import { RolloutSection } from "./RolloutSection";
 import { SystemRecordSection } from "./SystemRecordSection";
 import { confirmDialog, promptDialog } from "../ui/dialog";
+import { ShownOnce } from "../ui/ShownOnce";
 
 /** The first call to a published workflow, ready to paste: its sample input (a template's, else the input fields
  * empty), so the call runs as the editor's Run tab would. Single quotes in it are escaped for the shell. */
@@ -47,7 +49,8 @@ export function PublishSection({ wfId }: { wfId: string }) {
   const offered = org.data?.offered_environments ?? ["prod"];
   const [env, setEnv] = useState("prod");
   const target = offered.includes(env) ? env : offered[offered.length - 1];
-  const deps = useQuery({ queryKey: ["deployments", wfId], queryFn: () => apiFetch<DeploymentOut[]>(`/workflows/${wfId}/deployments`) });
+  const served = { queryKey: ["deployments", wfId], queryFn: () => apiFetch<DeploymentOut[]>(`/workflows/${wfId}/deployments`) };
+  const deps = useQuery(served);
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ["deployments", wfId] });
     void qc.invalidateQueries({ queryKey: ["versions", wfId] });
@@ -58,10 +61,13 @@ export function PublishSection({ wfId }: { wfId: string }) {
   const publish = useMutation({
     mutationFn: async (override_reason?: string) => {
       await useEditor.getState().flush();
+      const live = (await qc.fetchQuery(served)).find((d) => d.environment === target && d.active); // as it is now
+      if (live && !(await agreeToBreak(wfId, live, "draft"))) return null;
       return apiFetch<PublishOut | ReleasePendingOut>(`/workflows/${wfId}/publish`, { method: "POST", json: { environment: target, override_reason } });
     },
     onSuccess: (out) => {
-      setChecks(out.checklist ?? []);
+      setChecks(out?.checklist ?? null);
+      if (!out) return; // the person kept what is live
       if ("request" in out) {  // the environment's rule asks for approvals: the version is pinned and waits
         setWaiting({ version: out.request.semver, n: out.request.required_approvals, environment: out.request.environment });
         void qc.invalidateQueries({ queryKey: ["release-requests"] });
@@ -108,7 +114,9 @@ export function PublishSection({ wfId }: { wfId: string }) {
     }
   };
   const unpublish = async (d: DeploymentOut) => {
-    if (!(await confirmDialog({ title: t("publish.unpublish.title", { environment: d.environment }), body: t("publish.unpublish.body"), confirm: t("publish.unpublish.button"), danger: true }))) return;
+    // what starts runs of it, if that can be read: each stops with it
+    const runs = await apiFetch<TriggerOut[]>(`/workflows/${wfId}/triggers`).then((all) => all.filter((x) => x.deployment_id === d.id && x.enabled), () => []);
+    if (!(await confirmDialog({ title: t("publish.unpublish.title", { environment: d.environment }), body: t("publish.unpublish.body", { n: runs.length }), confirm: t("publish.unpublish.button"), danger: true }))) return;
     setActionError(null);
     try {
       await apiFetch(`/deployments/${d.id}`, { method: "DELETE" });
@@ -132,31 +140,30 @@ export function PublishSection({ wfId }: { wfId: string }) {
       </button>}
       {publish.error && <p className="error-text small" role="alert">{(publish.error as Error).message}</p>}
       {actionError && <p className="error-text small" role="alert">{actionError}</p>}
-      {publish.error && can("admin") && checks?.some((c) => c.name === "evaluation" && !c.ok) && checks.every((c) => c.ok || c.name === "evaluation") && (
+      {publish.error && can("admin") && onlyGateFailed(checks) && (
         <button type="button" className="small danger" onClick={async () => {
           const reason = await promptDialog({ title: t("publish.anyway.title"), body: t("publish.anyway.body"), confirm: t("publish.anyway.confirm"), danger: true, input: { label: t("publish.anyway.reason"), required: true } });
           if (reason?.trim()) publish.mutate(reason.trim());
         }}>{t("publish.anyway.button")}</button>
       )}
       {checks && <CheckList checks={checks} testId="publish-checklist" />}
+      {checks && useEditor.getState().wf?.nodes.length === 0 && <p className="callout small" role="status" data-testid="publish-empty">{t("publish.empty")}</p>}
       {waiting && <p className="callout small" role="status" data-testid="publish-waiting">{t("publish.waiting", waiting)}</p>}
       {live && <Published {...live} />}
       {live && <DraftRunners key={`${live.environment} ${live.semver}`} wfId={wfId} environment={live.environment} semver={live.semver} />}
       {key && (
-        <div className="key-box" data-testid="api-key">
-          <p className="small">{rich("publish.key", { key: <b>{t("publish.keyName")}</b> })}</p>
-          <code className="mono">{key.key}</code>
-          <pre className="json small" data-testid="api-curl">{curlExample(location.origin, key.deployment, key.key, useEditor.getState().wf)}</pre>
-        </div>
+        <ShownOnce value={key.key} label={t("publish.keyName")} testId="api-key"
+          more={<pre className="json small" data-testid="api-curl">{curlExample(location.origin, key.deployment, key.key, useEditor.getState().wf)}</pre>}>
+          <b>{t("publish.keyName")}</b>
+        </ShownOnce>
       )}
       {callbackSecret && (
-        <div className="key-box" data-testid="callback-secret">
-          <p className="small">{rich("publish.callback.shown", { secret: <b>{t("publish.callback.name")}</b>, field: <code>{'"callback_url"'}</code> })}{/* i18n-ignore: a field of the API */}</p>
-          <code className="mono">{callbackSecret.secret}</code>
-        </div>
+        <ShownOnce value={callbackSecret.secret} label={t("publish.callback.name")} testId="callback-secret">
+          {rich("publish.callback.shown", { secret: <b>{t("publish.callback.name")}</b>, field: <code>{'"callback_url"'}</code> })}{/* i18n-ignore: a field of the API */}
+        </ShownOnce>
       )}
       <ApprovalSection wfId={wfId} />
-      <EnvironmentLadder wfId={wfId} deployments={deps.data ?? []}
+      <EnvironmentLadder wfId={wfId} deployments={deps.data ?? []} onNewKey={(deployment, k) => setKey({ deployment, key: k })}
         environments={[...offered, ...(deps.data ?? []).map((d) => d.environment).filter((e) => !offered.includes(e))]} />
       <h4>{t("publish.deployments")}</h4>
       <ul className="version-list">

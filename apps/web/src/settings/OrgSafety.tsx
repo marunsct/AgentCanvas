@@ -5,9 +5,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { apiFetch } from "../api/client";
 import type { GuardConnectionOut, GuardEventsOut, GuardOptionsOut, GuardTestOut, GuardTryOut, OrgGuardOut, OrgSettingsOut } from "../api/generated";
-import { useCanOrg } from "../api/session";
+import { useCanOrg, usePermission } from "../api/session";
 import { confirmDialog, toast } from "../ui/dialog";
 import { QueryStatus } from "../ui/QueryStatus";
+import { latest } from "./latest";
 
 export const GUARDS = ["org-guards"] as const;
 export const GUARD_CONNECTIONS = ["org-guard-connections"] as const;
@@ -77,11 +78,12 @@ const ACTION_DONE: Record<string, string> = { block: "stops it", redact: "hides 
 const OUTCOME: Record<string, string> = { pass: "Passed", flagged: "Flagged", redacted: "Hidden", blocked: "Stopped", error: "Could not check" };
 
 export function OrgSafety() {
+  const decisions = usePermission("audit.read"); // which runs a guard stopped: the API gives it to who reads the audit log
   return (
     <>
       <OrgGuards />
       <GuardConnections />
-      <GuardDecisions />
+      {decisions && <GuardDecisions />}
     </>
   );
 }
@@ -105,7 +107,9 @@ function OrgGuards() {
     mutationFn: (g: OrgGuardOut) => apiFetch(`/org/guards/${g.id}`, { method: "DELETE" }),
     onSuccess: (_, g) => { toast(`Deleted ${g.name}`); refresh(); },
   });
-  const edit = (g: OrgGuardOut | null) => { setEditing(g); setDraft(g ? guardDraft(g) : { ...NEW_GUARD }); save.reset(); };
+  const clear = () => { save.reset(); remove.reset(); };
+  const edit = (g: OrgGuardOut | null) => { setEditing(g); setDraft(g ? guardDraft(g) : { ...NEW_GUARD }); clear(); };
+  const last = latest(save, remove);
   const stageLabel = (s: string) => options.data?.stages.find((x) => x.value === s)?.label ?? s;
   return (
     <section className="settings-card" aria-label="guards">
@@ -144,14 +148,14 @@ function OrgGuards() {
         </table>
       )}
       {trying && <TryGuard guard={trying} />}
-      {remove.error && <p className="error-text small" role="alert">Could not delete the guard: {(remove.error as Error).message}</p>}
+      {last === remove && remove.error && <p className="error-text small" role="alert">Could not delete the guard: {(remove.error as Error).message}</p>}
       {!admin && <p className="muted small">Your role can see the guards; an admin can add, change or delete them.</p>}
       {admin && !draft && <button type="button" className="primary" onClick={() => edit(null)}>Add a guard</button>}
       {admin && draft && options.data && (
         <GuardForm draft={draft} setDraft={setDraft} options={options.data} editing={Boolean(editing)} pending={save.isPending}
-          onSave={() => save.mutate(draft)} onCancel={() => { setDraft(null); setEditing(null); }} />
+          onSave={() => save.mutate(draft)} onCancel={() => { setDraft(null); setEditing(null); clear(); }} />
       )}
-      {save.error && <p className="error-text small" role="alert">Could not save the guard: {(save.error as Error).message}</p>}
+      {last === save && save.error && <p className="error-text small" role="alert">Could not save the guard: {(save.error as Error).message}</p>}
     </section>
   );
 }
@@ -401,7 +405,9 @@ function GuardConnections() {
     mutationFn: (c: GuardConnectionOut) => apiFetch(`/org/guard-connections/${c.id}`, { method: "DELETE" }),
     onSuccess: (_, c) => { toast(`Deleted ${c.name}`); refresh(); },
   });
-  const edit = (c: GuardConnectionOut | null) => { setEditing(c); setDraft(c ? connectionDraft(c) : { ...NEW_CONNECTION }); save.reset(); };
+  const clear = () => { save.reset(); test.reset(); remove.reset(); };
+  const edit = (c: GuardConnectionOut | null) => { setEditing(c); setDraft(c ? connectionDraft(c) : { ...NEW_CONNECTION }); clear(); };
+  const last = latest(save, test, remove);
   return (
     <section className="settings-card" aria-label="guard connections">
       <h2>Guard connections</h2>
@@ -439,14 +445,14 @@ function GuardConnections() {
           </tbody>
         </table>
       )}
-      {remove.error && <p className="error-text small" role="alert">Could not delete the connection: {(remove.error as Error).message}</p>}
-      {test.error && <p className="error-text small" role="alert">Could not test the connection: {(test.error as Error).message}</p>}
+      {last === remove && remove.error && <p className="error-text small" role="alert">Could not delete the connection: {(remove.error as Error).message}</p>}
+      {last === test && test.error && <p className="error-text small" role="alert">Could not test the connection: {(test.error as Error).message}</p>}
       {admin && !draft && <button type="button" onClick={() => edit(null)}>Add a guard connection</button>}
       {admin && draft && (
         <ConnectionForm draft={draft} setDraft={setDraft} editing={editing} pending={save.isPending}
-          onSave={() => save.mutate(draft)} onCancel={() => { setDraft(null); setEditing(null); }} />
+          onSave={() => save.mutate(draft)} onCancel={() => { setDraft(null); setEditing(null); clear(); }} />
       )}
-      {save.error && <p className="error-text small" role="alert">Could not save the connection: {(save.error as Error).message}</p>}
+      {last === save && save.error && <p className="error-text small" role="alert">Could not save the connection: {(save.error as Error).message}</p>}
     </section>
   );
 }

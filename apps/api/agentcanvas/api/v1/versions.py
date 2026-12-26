@@ -516,6 +516,9 @@ async def run_test_cases(
 
 class FromRunIn(BaseModel):
     name: str = Field(min_length=1, max_length=200)
+    workflow_id: str | None = Field(
+        default=None, description="the workflow the test case is meant for: a run of another one is refused"
+    )
 
 
 @router.post("/runs/{run_id}/test-case", response_model=TestCaseOut, status_code=201)
@@ -537,6 +540,8 @@ async def test_case_from_run(
     thread = await session.get(Thread, run.thread_id)
     assert thread is not None
     row = await WorkflowRepo(session).require(thread.workflow_id)
+    if body.workflow_id not in (None, row.id):
+        raise InvalidInput(f"run '{run_id}' is a run of another workflow, '{row.name}': record it there")
     chats = {c.name for c in Workflow.model_validate(row.draft_ir).state.channels if c.reducer == "add_messages"}
     expect = Expect(
         status=rec["status"],

@@ -568,7 +568,9 @@ class _N8n:
         if obj(obj(p.get("options")).get("pagination")):
             self.b.note(f"'{n}' read page after page in n8n; here it asks once.")
         method = st.config["method"]
-        self.b.note(f"'{n}' became an HTTP request step ({method}): a test run only shows what it would send.")
+        self.b.note(
+            f"'{n}' became an HTTP request step ({method}): a dry run or a saved test only shows what it would send."
+        )
 
     def assigned(self, n: str) -> list[dict[str, Any]]:
         """What an Edit Fields (Set) node sets: rows of a name and a value."""

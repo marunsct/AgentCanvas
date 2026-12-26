@@ -25,6 +25,9 @@ vi.mock("../api/client", () => ({
   }),
 }));
 
+const confirm = vi.hoisted(() => vi.fn(async () => true));
+vi.mock("../ui/dialog", () => ({ confirmDialog: confirm, toast: vi.fn() }));
+
 const { TriggersSection } = await import("./TriggersSection");
 const { apiFetch } = await import("../api/client");
 
@@ -63,6 +66,26 @@ describe("Webhooks anyone can call (HELP-3)", () => {
     fireEvent.change(screen.getByLabelText("Stripe secret"), { target: { value: "whsec_xyz789" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/triggers/tr_s", { method: "PATCH", json: { secret: "whsec_xyz789" } }));
+  });
+
+  it("shows a signed webhook's whole address, and offers no secret of its own where the app makes it", async () => {
+    view();
+    expect((await screen.findByTestId("webhook-address")).textContent).toBe(`${location.origin}/api/v1/hooks/tr_s`);
+    await screen.findByText("Signed by Stripe");
+    const [stripe, token] = screen.getAllByTestId("trigger-webhook").map((x) => x.textContent ?? "");
+    expect(stripe).not.toContain("New secret");
+    expect(token).toContain("New secret address");
+  });
+
+  it("asks before a new secret address: the one in use stops working", async () => {
+    view();
+    confirm.mockResolvedValueOnce(false);
+    const button = await screen.findByRole("button", { name: "New secret address" });
+    fireEvent.click(button);
+    await waitFor(() => expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ title: "Make a new secret address?", danger: true })));
+    expect(vi.mocked(apiFetch).mock.calls.some(([, i]) => (i as { method?: string } | undefined)?.method === "PATCH")).toBe(false);
+    fireEvent.click(button);
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/triggers/tr_t", { method: "PATCH", json: { rotate_secret: true } }));
   });
 
   it("listens for a test delivery and maps a field from it", async () => {

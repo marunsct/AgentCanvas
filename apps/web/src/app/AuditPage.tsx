@@ -12,6 +12,9 @@ const PAGE = 100;
 /** `put_secret` → "Put secret": the route names the log records, in words. */
 export const actionLabel = (a: string) => (a.charAt(0).toUpperCase() + a.slice(1)).replace(/_/g, " ");
 
+/** The action to look for: the log's own name for it, or the words the table shows ("Put secret"). */
+export const actionKey = (typed: string) => typed.trim().toLowerCase().replace(/\s+/g, "_");
+
 export function toCsv(rows: Entry[]): string {
   const cell = (v: unknown) => {
     const t = v == null ? "" : typeof v === "string" ? v : JSON.stringify(v);
@@ -50,7 +53,7 @@ export function AuditPage() {
     initialPageParam: 0,
     queryFn: ({ pageParam }) => {
       const q = new URLSearchParams({ limit: String(PAGE) });
-      if (action.trim()) q.set("action", action.trim());
+      if (action.trim()) q.set("action", actionKey(action));
       if (target.trim()) q.set("target", target.trim());
       if (from) q.set("since", new Date(`${from}T00:00:00`).toISOString());
       if (to) q.set("until", new Date(new Date(`${to}T00:00:00`).getTime() + 86_400_000).toISOString()); // the whole day
@@ -67,7 +70,7 @@ export function AuditPage() {
       <h2>Audit log</h2>
       <p className="muted small">Who changed what in this organisation, newest first.</p>
       <div className="row gap wrap audit-filters">
-        <input placeholder="action, e.g. publish" value={action} onChange={(e) => setAction(e.target.value)} aria-label="action" list="audit-actions" />
+        <input placeholder="action, e.g. Put secret" value={action} onChange={(e) => setAction(e.target.value)} aria-label="action" list="audit-actions" />
         <datalist id="audit-actions">{seen.map((a) => <option key={a} value={a}>{actionLabel(a)}</option>)}</datalist>
         <input placeholder="target contains, e.g. a workflow id" value={target} onChange={(e) => setTarget(e.target.value)} aria-label="target" />
         <label className="row small">from <input type="date" aria-label="from date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>

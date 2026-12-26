@@ -5,12 +5,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { apiFetch } from "../api/client";
-import type { DatasetOut, ItemDetail, ItemOut, QueueOut, ThreadPage } from "../api/generated";
+import type { DatasetOut, EvaluatorOut, ItemDetail, ItemOut, QueueOut, ThreadPage } from "../api/generated";
 import { can } from "../api/session";
 import { QueryStatus, errorText } from "../ui/QueryStatus";
 import { toast } from "../ui/dialog";
 import { ago } from "../ui/time";
+import { useSubmitOnce } from "../ui/useSubmitOnce";
 import { pct } from "./compare";
+import { scoresBelow } from "./rules";
 import { ScoreBadge } from "./ScoreBadge";
 
 const REASONS: Record<string, string> = { manual: "added by hand", failed: "failed", thumbs_down: "thumbs-down" };
@@ -20,6 +22,7 @@ export function Queues({ wfId }: { wfId: string }) {
   const qc = useQueryClient();
   const key = ["queues", wfId];
   const list = useQuery({ queryKey: key, queryFn: () => apiFetch<QueueOut[]>(`/workflows/${wfId}/annotation-queues`) });
+  const evaluators = useQuery({ queryKey: ["evaluators", wfId], queryFn: () => apiFetch<EvaluatorOut[]>(`/workflows/${wfId}/evaluators`) });
   const [open, setOpen] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [criteria, setCriteria] = useState<Criterion[]>([{ name: "helpful", scale: 5, description: "" }, { name: "correct", scale: 2, description: "" }]);
@@ -27,11 +30,12 @@ export function Queues({ wfId }: { wfId: string }) {
   const create = useMutation({
     mutationFn: () => {
       const rubric = criteria.filter((c) => c.name.trim()).map((c) => ({ ...c, name: c.name.trim() }));
-      const scores_below = Object.fromEntries(rules.below.split(",").map((p) => p.split("<").map((s) => s.trim())).filter((p) => p.length === 2 && p[0]).map(([k, v]) => [k, Number(v)]));
+      const scores_below = scoresBelow(rules.below, (evaluators.data ?? []).map((e) => e.name));
       return apiFetch<QueueOut>(`/workflows/${wfId}/annotation-queues`, { method: "POST", json: { name, rubric, rules: { failed: rules.failed, thumbs_down: rules.thumbs_down, scores_below } } });
     },
     onSuccess: (q) => { setName(""); setOpen(q.id); void qc.invalidateQueries({ queryKey: key }); },
   });
+  const once = useSubmitOnce(() => create.mutateAsync());
   return (
     <section className="pad">
       <p className="small muted">
@@ -57,7 +61,7 @@ export function Queues({ wfId }: { wfId: string }) {
         </table>
       )}
       {can("builder") && (
-        <form className="policy-form" onSubmit={(e) => { e.preventDefault(); create.mutate(); }} data-testid="queue-form">
+        <form className="policy-form" {...once} data-testid="queue-form">
           <div className="row gap">
             <input aria-label="queue name" placeholder="queue name" value={name} onChange={(e) => setName(e.target.value)} />
             <label className="row small"><input type="checkbox" checked={rules.failed} onChange={(e) => setRules((r) => ({ ...r, failed: e.target.checked }))} />failed runs</label>
@@ -99,15 +103,17 @@ function RubricEditor({ rubric, onChange }: { rubric: Criterion[]; onChange: (r:
   );
 }
 
-/** Recent runs of the workflow to add to a queue by hand, instead of typing run ids. */
+/** Recent runs of the workflow to add to a queue by hand, instead of typing run ids. Not an experiment's or a saved
+ * test's: they are scored already, and keep no recording to show a reviewer or to make an example of. */
 function RunPicker({ wfId, onAdd, busy }: { wfId: string; onAdd: (runIds: string[]) => void; busy: boolean }) {
-  const threads = useQuery({ queryKey: ["threads", "picker", wfId], queryFn: () => apiFetch<ThreadPage>(`/threads?workflow_id=${wfId}&limit=30`) });
+  const threads = useQuery({ queryKey: ["threads", "picker", wfId], queryFn: () => apiFetch<ThreadPage>(`/threads?workflow_id=${wfId}&limit=200`) });
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const runs = (threads.data?.items ?? []).filter((t) => t.last_run_id);
+  const runs = (threads.data?.items ?? []).filter((t) => t.last_run_id && t.source !== "test").slice(0, 30);
   return (
     <details className="run-picker">
       <summary className="small">Add runs by hand</summary>
-      <QueryStatus q={threads} what="recent runs" empty={<p className="muted small">No runs yet.</p>} />
+      <QueryStatus q={threads} what="recent runs" />
+      {threads.data && runs.length === 0 && <p className="muted small">No runs yet.</p>}
       <ul className="plain">
         {runs.map((t) => (
           <li key={t.id}>
@@ -144,8 +150,7 @@ function QueueReview({ wfId, queueId }: { wfId: string; queueId: string }) {
     mutationFn: (runIds: string[]) => apiFetch<ItemOut[]>(`/annotation-queues/${queueId}/items`, { method: "POST", json: { run_ids: runIds } }),
     onSuccess: (added) => {
       toast(`Added ${added.length} run${added.length === 1 ? "" : "s"}`);
-      void qc.invalidateQueries({ queryKey: ["queue-items", queueId] });
-      void qc.invalidateQueries({ queryKey: ["queue", queueId] });
+      for (const k of [["queue-items", queueId], ["queue", queueId], ["queues", wfId]]) void qc.invalidateQueries({ queryKey: k });
     },
   });
   return (

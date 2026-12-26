@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.api import paging
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
-from agentcanvas.db.models import Evaluator, ReleaseGate, WorkflowRow
+from agentcanvas.db.models import AnnotationQueue, Evaluator, ReleaseGate, WorkflowRow
 from agentcanvas.db.repositories import ProjectRepo, WorkflowRepo
 from agentcanvas.errors import Conflict, Forbidden, InvalidInput, NotFound
 from agentcanvas.evaluation import (
@@ -166,6 +166,29 @@ async def _check_parts(session: AsyncSession, wf_id: str, name: str, kind: str, 
             raise InvalidInput(f"composite evaluator: '{part}' is a {e.kind} evaluator; combine plain ones")
 
 
+def _composites_of(name: str, evaluators: list[Evaluator]) -> list[Evaluator]:
+    return [x for x in evaluators if x.kind == "composite" and name in x.config.get("evaluators", [])]
+
+
+async def _rename(session: AsyncSession, e: Evaluator, name: str) -> None:
+    """The new name, also where the workflow refers to the old one: its composites and its queues' rules. (A release
+    gate measures with its own copy, under the name it was saved with.)"""
+    old = e.name
+    composites = _composites_of(old, await siblings(session, e.workflow_id))
+    queues = (await session.scalars(select(AnnotationQueue).where(AnnotationQueue.workflow_id == e.workflow_id))).all()
+    e.name = name
+
+    def renamed(by_name: dict[str, Any]) -> dict[str, Any]:
+        return {name if k == old else k: v for k, v in by_name.items()}
+
+    for c in composites:
+        parts = [name if n == old else n for n in c.config["evaluators"]]
+        c.config = {**c.config, "evaluators": parts, "weights": renamed(c.config.get("weights") or {})}
+    for q in queues:
+        if old in (below := q.rules.get("scores_below") or {}):
+            q.rules = {**q.rules, "scores_below": renamed(below)}
+
+
 async def _with_judge(session: AsyncSession, wf_id: str, kind: str, config: dict[str, Any]) -> dict[str, Any]:
     """A judge saved without a model gets the project's judge model now (Settings > Models), so its scores keep
     saying which model gave them."""
@@ -247,12 +270,13 @@ async def update_evaluator(
     evaluator_id: str, body: EvaluatorPatch, session: AsyncSession = Depends(get_session)
 ) -> EvaluatorOut:
     e = await _get(session, evaluator_id)
-    if body.name is not None:
-        e.name = body.name
+    name = e.name if body.name is None else body.name
     if body.config is not None:
         config = check_config(e.kind, await _with_judge(session, e.workflow_id, e.kind, body.config))
-        await _check_parts(session, e.workflow_id, e.name, e.kind, config)
+        await _check_parts(session, e.workflow_id, name, e.kind, config)
         e.config = config
+    if name != e.name:
+        await _rename(session, e, name)
     if "threshold" in body.model_fields_set:
         e.threshold = body.threshold
     await _commit(session, e.name)
@@ -261,7 +285,10 @@ async def update_evaluator(
 
 @router.delete("/evaluators/{evaluator_id}", status_code=204)
 async def delete_evaluator(evaluator_id: str, session: AsyncSession = Depends(get_session)) -> Response:
-    await session.delete(await _get(session, evaluator_id))
+    e = await _get(session, evaluator_id)
+    if used := [x.name for x in _composites_of(e.name, await siblings(session, e.workflow_id))]:
+        raise Conflict(f"'{e.name}' is part of the composite evaluator '{used[0]}': take it out of that one first")
+    await session.delete(e)
     await session.commit()
     return Response(status_code=204)
 

@@ -318,7 +318,7 @@ def _sample(say: Say, runs: list[Run]) -> GoLiveCheck:
     if not runs:
         return say.check("sample_run", "todo", "never", run_it)
     last = runs[0]
-    when = last.started_at.strftime(say("dayTime")) if isinstance(last.started_at, datetime) else say("recently")
+    when = i18n.when(last.started_at, say.locale) if isinstance(last.started_at, datetime) else say("recently")
     if last.status in GOOD_RUN:
         return say.check("sample_run", "ok", "paused" if last.status == "interrupted" else "ok", when=when)
     error = re.sub(r"\s+", " ", last.error or last.status)[:200]

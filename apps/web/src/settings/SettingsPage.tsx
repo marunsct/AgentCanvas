@@ -2,13 +2,14 @@
  * and the person. A section the person's role cannot change is shown read-only with a sentence saying so; a section
  * whose data their role cannot read is not listed: by their role in the project for its sections, in the organisation
  * for the organisation's. Old addresses (/setup, /members, /audit, /policies) lead here. */
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useState } from "react";
 import { Navigate, NavLink, useParams } from "react-router";
 import { PROJECT_NAME } from "../api/queries";
 import { hasPermission, useCan, useCanOrg, useMe, type Role } from "../api/session";
 import { CopilotSettings } from "../copilot/CopilotSettings";
 import { useUi } from "../editor/ui";
 import { msg, useT } from "../i18n";
+import { LanguageSwitcher } from "../i18n/LanguageSwitcher";
 import { TraceExportSettings } from "../observability/TraceExportSettings";
 import { ThemeSwitcher } from "../theme/ThemeSwitcher";
 import { PageHeader } from "../ui/PageHeader";
@@ -109,18 +110,27 @@ export function SettingsPage() {
   const visible = SECTIONS.filter((s) => s.read !== "admin" || (s.group === "Project" ? projectAdmin : orgAdmin)
     || (s.group !== "Project" && s.perm !== undefined && hasPermission(me, s.perm)));
   const current = visible.find((s) => s.id === section);
+  const [find, setFind] = useState("");
+  const [menu, setMenu] = useState(false); // on a phone the sections are behind a button
   if (!current) return <Navigate to={`/settings/${visible[0].id}`} replace />;
   const groups = { Project: PROJECT_NAME, Organisation: org ?? t("settings.nav.thisOrg"), You: t("settings.nav.onlyYou") } as const;
+  const wanted = find.trim().toLowerCase();
+  const listed = visible.filter((s) => `${t(s.label)} ${t(GROUP[s.group])}`.toLowerCase().includes(wanted));
   return (
     <div className="page settings-page">
       <PageHeader title={t("settings.nav.title")} />
       <div className="settings-layout">
-        <nav className="settings-rail" aria-label={t("settings.nav.sections")}>
-          {(Object.keys(groups) as Section["group"][]).map((g) => (
+        <button type="button" className="settings-menu" aria-expanded={menu} aria-controls="settings-rail" onClick={() => setMenu(!menu)}>
+          <span>{t(GROUP[current.group])} › <b>{t(current.label)}</b></span><span aria-hidden="true">▾</span>
+        </button>
+        <nav id="settings-rail" className={`settings-rail${menu ? " open" : ""}`} aria-label={t("settings.nav.sections")}>
+          <input type="search" value={find} aria-label={t("settings.nav.find")} placeholder={t("settings.nav.find")} onChange={(e) => setFind(e.target.value)} />
+          {listed.length === 0 && <p className="muted small" role="status">{t("settings.nav.noMatch")}</p>}
+          {(Object.keys(groups) as Section["group"][]).filter((g) => listed.some((s) => s.group === g)).map((g) => (
             <div key={g} className="rail-group" role="group" aria-labelledby={`rail-${g}`}>
               <p className="rail-heading" id={`rail-${g}`}>{t(GROUP[g])}<small>{groups[g]}</small></p>
-              {visible.filter((s) => s.group === g).map((s) => (
-                <NavLink key={s.id} to={`/settings/${s.id}`} data-testid={`settings-${s.id}`}
+              {listed.filter((s) => s.group === g).map((s) => (
+                <NavLink key={s.id} to={`/settings/${s.id}`} data-testid={`settings-${s.id}`} onClick={() => setMenu(false)}
                   className={({ isActive }) => (isActive ? "active" : "")}>{t(s.label)}</NavLink>
               ))}
             </div>
@@ -148,11 +158,15 @@ function EditorMode() {
 }
 
 function Appearance() {
+  const t = useT();
   return (
     <section className="settings-card" aria-label="Appearance">
       <h2>Appearance</h2>
       <p className="muted small">Your colour theme. System follows your computer's light or dark setting.</p>
       <ThemeSwitcher />
+      <h3>{t("shell.language")}</h3>
+      <p className="muted small">{t("settings.appearance.language")}</p>
+      <LanguageSwitcher testId="settings-language" />
       <h3>Editor</h3>
       <p className="muted small">
         Simple shows only the blocks and panels a first workflow needs; Full shows everything. This is the mode the
@@ -167,9 +181,12 @@ const MOD = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator
 const SHORTCUTS: [string, string][] = [
   ["?", "Show these shortcuts, from any page"],
   [`${MOD} K`, "Command palette: add a block, run, open the Copilot, or type a request for it"],
-  [`${MOD} Z`, "Undo (a Copilot proposal you accepted is one step)"],
-  [`${MOD} Shift Z`, "Redo"],
-  [`${MOD} C / ${MOD} V`, "Copy and paste the selected blocks"],
+  [`${MOD} Z`, "Undo, also a move or Tidy (a Copilot proposal you accepted is one step)"],
+  [`${MOD} Shift Z`, "Redo (Ctrl Y too)"],
+  [`${MOD} C / ${MOD} X / ${MOD} V`, "Copy, cut and paste the selected blocks, also into another workflow or tab"],
+  [`${MOD} D`, "Duplicate the selected blocks"],
+  [`${MOD} A`, "Select every block"],
+  ["Shift or " + MOD + " click", "Add a block to the selection, or take it out"],
   [`${MOD} G`, "Turn the selected steps into a subgraph"],
   ["Delete / Backspace", "Delete the selected blocks or wires"],
   ["Enter or Space", "Add the focused block from the palette; open a port's menu"],

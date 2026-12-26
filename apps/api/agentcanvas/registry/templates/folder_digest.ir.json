@@ -87,7 +87,7 @@
           "type": "object"
         },
         "io": "out",
-        "description": "What posting it did (a test run only says what it would post)"
+        "description": "What posting it did (a dry run or a saved test only says what it would post)"
       }
     ]
   },

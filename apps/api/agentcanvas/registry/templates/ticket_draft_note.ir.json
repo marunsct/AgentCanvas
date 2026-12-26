@@ -53,7 +53,7 @@
           "type": "object"
         },
         "io": "out",
-        "description": "What adding the note did (a test run only says what it would add)"
+        "description": "What adding the note did (a dry run or a saved test only says what it would add)"
       },
       {
         "name": "status",

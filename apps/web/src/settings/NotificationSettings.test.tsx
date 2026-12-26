@@ -38,6 +38,16 @@ describe("Settings › Organisation › Notifications", () => {
     expect((screen.getByLabelText("Slack webhook address") as HTMLInputElement).value).toBe(""); // never shown back
   });
 
+  it("offers a test only when something would be sent", async () => {
+    apiFetch.mockResolvedValueOnce({ ...stored, email: { enabled: true, to: [], available: false } }); // on, but no mail server
+    renderIt();
+    expect(((await screen.findByRole("button", { name: "Send a test" })) as HTMLButtonElement).disabled).toBe(true);
+    cleanup();
+    apiFetch.mockResolvedValueOnce({ ...stored, email: { enabled: true, to: [], available: true } });
+    renderIt();
+    expect(((await screen.findByRole("button", { name: "Send a test" })) as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it("saves a Teams address without showing it back", async () => {
     renderIt();
     const url = "https://prod-1.westeurope.logic.azure.com/workflows/x";

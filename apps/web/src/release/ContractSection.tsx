@@ -17,7 +17,7 @@ export function ContractSection({ wfId, against }: { wfId: string; against: stri
   if (!c.data) return null;
   const breaking = (diff.data ?? []).filter((d) => d.severity === "breaking");
   return (
-    <section aria-label={t("contract.label")} data-testid="contract" className="small">
+    <section aria-label={t("contract.label")} data-testid="contract" className="small contract">
       <h4>{t("contract.title")}</h4>
       <p><b>{t("contract.input")}</b> {fields(c.data.input as never)}</p>
       <p><b>{t("contract.output")}</b> {fields(c.data.output as never)}</p>

@@ -6,7 +6,7 @@ Every page has the same bar: the project you are working in (click it to switch 
 build, make a new one), the pages (**Workflows**, **Playground**, **Live**, **Runs**, **Evaluation**, **Inbox** with the number of decisions waiting,
 **Knowledge**, **Memory**, **Workspace**, **Events**), **Settings**, and your initial. Your initial opens a menu with
 your email and role, the organisation (and, with Matura, a switch to your other organisations), the colour theme,
-the **Language** (saved with your account; see [Languages](#languages)), **User guide** (this guide, inside the app) and **Sign out**. The workflow editor keeps its own bar of canvas tools and has the same menu at its right.
+the **Language** (saved with your account; see [Languages](#languages)), **User guide** (this guide, inside the app, with a search) and **Sign out**. The workflow editor keeps its own bar of canvas tools and has the same menu at its right.
 
 Links your role cannot use are not shown: viewers see no Playground, for example.
 
@@ -72,6 +72,8 @@ the Project sections that is your role in the project, which can differ from you
 | You › **Keyboard shortcuts** | Every shortcut of the editor and the canvas (Ctrl/⌘+K opens the command palette) | read only |
 | You › **My notices** | Whether you get an e-mail when an approval or a question you may decide waits, whatever the organisation chose; and a line that says how the organisation tells people ([Approval notifications](#approval-notifications)) | you |
 | You › **My app sign-ins** | The accounts you connected to business apps, and disconnecting them; an admin also enters the credentials some providers need ([App connectors](agents-and-connectors.md)) | you; credentials: admins |
+| You › **Sessions** | Where you are signed in: each browser, when it was last used, and signing one or all others out ([Sessions](accounts.md#sessions)) | you |
+| You › **API tokens** | Your personal tokens for scripts and the command line: each with a role, limits and an expiry, shown once when made ([API tokens](accounts.md#api-tokens)) | you |
 | You › **Your data** | **Download my data**: what the organisation holds about you, as one JSON file ([Your data](security.md#your-data)) | you |
 | You › **About** | The release the server runs and the commit its image was built from, and the same for the web app; quote them when you report a problem. If the two releases differ, reload the page; if they still differ, an upgrade is not finished. The same is `GET /v1/version` | everyone |
 
@@ -196,8 +198,8 @@ steps, so a mistake can be undone:
    request to delete and the job's record of what it deleted (counts, no content), which stay with an empty
    organisation record as proof of the deletion.
 
-During the grace period an admin can still sign in, see when it happens (`GET /v1/org/deletion`), export the
-organisation (above), place or release a legal hold, and click **Take the deletion back** (`DELETE /v1/org/deletion`);
+During the grace period an admin who signs in gets one page in place of the app, with what is still possible: see
+when it happens (`GET /v1/org/deletion`), export the organisation (above), place or release a legal hold, and click **Take the deletion back** (`DELETE /v1/org/deletion`);
 everyone else is refused. An organisation with a legal hold on cannot be deleted (409), and a deletion that is due
 waits, suspended, until its last hold is released ([Retention and deletion](security.md#retention-and-deletion)).
 Taken back, the organisation opens again as it was, but the runs that were stopped stay stopped. Once the job has started, the deletion can no longer be taken back.

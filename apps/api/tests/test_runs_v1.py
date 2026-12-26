@@ -225,6 +225,37 @@ async def test_breakpoint_pauses_before_node_and_continue_proceeds(triage_api):
     assert fin["breakpoint"] is False and fin["interrupts"][0]["canvas_node_id"] == "n_ag"
 
 
+async def test_a_continued_answered_or_forked_run_stops_at_the_next_breakpoint(triage_api):
+    """Only the first breakpoint worked: continue, resume and fork did not take the others and ran through them."""
+    api, wf = triage_api, triage_api.wf_id
+    both = {"before": ["n_rt", "n_ag"]}
+    body = {"input": {"ticket": "Q"}, "thread_id": "th_bp2", "mode": "debug", "breakpoints": both}
+    fin = events((await api.post(f"/v1/workflows/{wf}/runs/stream", json=body)).text)[-1]
+    assert fin["breakpoint"] is True and fin["next"] == ["n_rt"]
+    fin = events((await api.post("/v1/threads/th_bp2/continue", json={"breakpoints": both})).text)[-1]
+    assert fin["breakpoint"] is True and fin["next"] == ["n_ag"]
+    fin = events((await api.post("/v1/threads/th_bp2/continue", json={"breakpoints": both})).text)[-1]
+    assert fin["breakpoint"] is False and fin["interrupts"][0]["canvas_node_id"] == "n_ag"
+
+    start = next(c for c in (await api.get("/v1/threads/th_bp2/history")).json() if c["next"] == ["n_rt"])
+    fork = {"checkpoint_id": start["checkpoint_id"], "breakpoints": both}
+    fin = events((await api.post("/v1/threads/th_bp2/fork", json=fork)).text)[-1]
+    assert fin["breakpoint"] is True and fin["next"] == ["n_ag"]
+
+
+async def test_an_answered_run_stops_at_the_next_breakpoint(api_client):
+    ir = linear(
+        {"id": "n_ok", "type": "core.approval", "name": "ok", "config": {"show": "out", "output": "ok"}},
+        {"id": "n_set", "type": "core.set", "name": "s", "config": {"values": {"out": "x"}}}, channels=("out", "ok"),
+    )  # fmt: skip
+    wf = await make(api_client, ir)
+    asked = events((await api_client.post(f"/v1/workflows/{wf}/runs/stream", json={"thread_id": "th_ans"})).text)[-1]
+    answer = {"value": {"approved": True}, "interrupt_id": asked["interrupts"][0]["id"]}
+    r = await api_client.post("/v1/threads/th_ans/resume", json={**answer, "breakpoints": {"before": ["n_set"]}})
+    fin = events(r.text)[-1]
+    assert fin["breakpoint"] is True and fin["next"] == ["n_set"]
+
+
 async def test_breakpoints_need_debug_mode(triage_api):
     r = await triage_api.post(
         f"/v1/workflows/{triage_api.wf_id}/runs/stream", json={"input": {}, "breakpoints": {"before": ["n_rt"]}}
@@ -246,6 +277,17 @@ async def test_cancel_reattach_and_double_texting(api_client):
     assert evs[0]["type"] == "RUN_STARTED" and evs[-1] == evs[-1] | {"type": "RUN_ERROR", "code": "cancelled"}
     assert (await api_client.get(f"/v1/runs/{run_id}")).json()["status"] == "cancelled"
     assert (await api_client.get(f"/v1/threads/{thread_id}")).json()["status"] == "idle"
+    # the lists tell a stopped conversation from a finished one
+    fine = await make(
+        api_client, linear({"id": "n_s", "type": "core.set", "name": "s", "config": {"values": {"out": "x"}}})
+    )
+    await api_client.post(f"/v1/workflows/{fine}/runs/stream", json={"thread_id": "th_fine"})
+    listed = {}
+    for status in ("stopped", "done", "idle"):
+        rows = (await api_client.get("/v1/threads", params={"status": status})).json()["items"]
+        listed[status] = {t["id"]: t["last_status"] for t in rows}
+    assert listed["stopped"] == {thread_id: "cancelled"} and listed["done"] == {"th_fine": "success"}
+    assert listed["idle"] == listed["stopped"] | listed["done"]
     tail = events((await api_client.get(f"/v1/runs/{run_id}/events", params={"after": len(evs) - 1})).text)
     assert tail == evs[-1:]
 
@@ -474,6 +516,21 @@ async def test_explain_mode_narrates_steps_and_router_decisions(triage_api):
     hist = (await api.get("/v1/threads/th_high_x/history", params={"include_values": True})).json()
     assert hist[0]["values"]["summary"] == "ESCALATED: Down!"
     assert "values" not in (await api.get("/v1/threads/th_high_x/history")).json()[0]
+
+
+async def test_explain_mode_tells_a_failed_step_from_a_waiting_one(triage_api):
+    """A failed step read "is waiting (paused)", also in the summary page sent to people outside."""
+    api = triage_api
+    wf = await make(api, linear(script("n_bad", "examples.scripts:picky"), channels=("who", "out")))
+    await api.post(f"/v1/workflows/{wf}/runs/stream", json={"input": {"who": "fail"}, "thread_id": "th_failed"})
+    (step,) = (await api.get("/v1/threads/th_failed/explain")).json()
+    assert step["text"] == "Step 1: bad ran. bad failed." and step["ran"][0]["state"] == "failed"
+
+    # stopped before a router, which has chosen nothing yet
+    body = {"input": {"ticket": "Q"}, "thread_id": "th_low_bp", "mode": "debug", "breakpoints": {"before": ["n_rt"]}}
+    await api.post(f"/v1/workflows/{api.wf_id}/runs/stream", json=body)
+    last = (await api.get("/v1/threads/th_low_bp/explain")).json()[-1]
+    assert last["text"].startswith("Step 2: the run stopped at ") and "chose" not in last["text"]
 
 
 async def test_research_template_map_reduce_and_deep_agent_memory(app, api_client):

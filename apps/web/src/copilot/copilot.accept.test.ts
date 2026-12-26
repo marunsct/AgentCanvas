@@ -70,5 +70,15 @@ describe("accepting a Copilot proposal (C4: all or nothing)", () => {
     expect(useCopilot.getState().error).toContain("changed since the proposal");
     expect(useEditor.getState().version).toBe(7); // reloaded, so Accept can be pressed again on the latest
     expect(useEditor.getState().undoStack).toEqual([]);
+    expect(useCopilot.getState().resend).toBe(false); // nothing to send again: that would ask the model once more
+  });
+
+  it("takes a double press of Accept, in the panel or on the canvas, as one", async () => {
+    open();
+    await Promise.all([useCopilot.getState().accept(), useCopilot.getState().accept(), useCopilot.getState().reject()]);
+    expect(requests.filter((r) => r.method === "POST").map((r) => r.path)).toEqual(["/workflows/wf_1/copilot/proposals/p1/accept"]);
+    expect(useCopilot.getState().error).toBeNull(); // the second was refused: "modified by someone else"
+    expect(useCopilot.getState().deciding).toBe(false); // the next proposal can be accepted
+    expect(useCopilot.getState().conversation?.pending).toBeNull();
   });
 });

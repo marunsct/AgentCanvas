@@ -4,7 +4,7 @@
 import { Radio } from "lucide-react";
 import { Link } from "react-router";
 import { PROJECT_NAME } from "../api/queries";
-import { type LiveDeployment, type LiveTrigger, publishState, runState, until, useLive, withSomethingLive, type WorkflowLive } from "../app/live";
+import { type LiveDeployment, type LiveTrigger, publishState, runState, triggerName, until, useLive, withSomethingLive, type WorkflowLive } from "../app/live";
 import { useT } from "../i18n";
 import { unpinned } from "../release/unpinned";
 import { Badge } from "../ui/Badge";
@@ -75,13 +75,14 @@ function Deployment({ d }: { d: LiveDeployment }) {
 
 function Trigger({ t, deployments }: { t: LiveTrigger; deployments: LiveDeployment[] }) {
   const runs = t.deployment_id ? deployments.find((d) => d.id === t.deployment_id) : null;
-  const what = t.deployment_id ? (runs ? `runs v${runs.semver}` : "runs a deployment") : "runs the draft";
+  const gone = !!runs && !runs.active;
+  const what = gone ? `starts nothing: ${runs.environment} is unpublished` : t.deployment_id ? (runs ? `runs v${runs.semver}` : "runs a deployment") : "runs the draft";
   return (
     <li className="live-item" data-testid={`live-trigger-${t.id}`}>
       <div className="row gap">
-        <b>{t.kind === "cron" ? "Schedule" : "Webhook"}</b>
-        <Badge tone={t.enabled ? "running" : "neutral"}>{t.enabled ? "on" : "off"}</Badge>
-        <span className="muted small">{what}</span>
+        <b>{triggerName(t.kind)}</b>
+        <Badge tone={!t.enabled ? "neutral" : gone ? "warn" : "running"}>{t.enabled ? "on" : "off"}</Badge>
+        <span className={gone ? "warn-text small" : "muted small"}>{what}</span>
         {(t.failures ?? 0) > 0 && <Badge tone="err" title={t.last_error ?? undefined}>{t.failures} failed to start</Badge>}
       </div>
       {t.kind === "cron" ? (

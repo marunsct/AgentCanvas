@@ -3,6 +3,7 @@
 import { ChevronRight } from "lucide-react";
 import { Link } from "react-router";
 import { useT } from "../i18n";
+import { usePageTitle } from "./pageTitle";
 
 export function PageHeader({ title, description, crumbs, actions }: {
   title: React.ReactNode;
@@ -11,6 +12,7 @@ export function PageHeader({ title, description, crumbs, actions }: {
   actions?: React.ReactNode;
 }) {
   const t = useT();
+  usePageTitle(typeof title === "string" ? title : undefined);
   return (
     <div className="page-header">
       {crumbs && crumbs.length > 0 && (

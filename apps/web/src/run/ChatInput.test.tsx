@@ -29,4 +29,19 @@ describe("chat input", () => {
     expect(screen.queryByTestId("chat-sent")).toBeNull();
     expect(screen.getAllByText("hello there")).toHaveLength(1);
   });
+
+  it("scrolls the log to new messages, unless the reader scrolled up", async () => {
+    stored = [{ type: "human", content: "hello" }, { type: "ai", content: "first" }];
+    useRun.setState({ threadId: "t2", runSeq: 0, running: true, output: {} });
+    const wf = normalize({ id: "wf_1", name: "w", state: { channels: [] } });
+    render(<QueryClientProvider client={new QueryClient()}><ChatInput wf={wf} disabled={false} /></QueryClientProvider>);
+    const log = (await screen.findByText("first")).parentElement as HTMLElement;
+    Object.defineProperties(log, { scrollHeight: { value: 1539 }, clientHeight: { value: 360 } });
+    act(() => useRun.setState({ output: { n1: "a reply" } }));
+    expect(log.scrollTop).toBe(1539);
+    log.scrollTop = 100;
+    fireEvent.scroll(log);
+    act(() => useRun.setState({ output: { n1: "a reply going on" } }));
+    expect(log.scrollTop).toBe(100);
+  });
 });

@@ -415,6 +415,7 @@ async def _start_turn(
         allow_real_runs=body.allow_real_runs, workspace=request.app.state.projects.workspace(project_id),
         knowledge=knowledge_bases, go_live=go_live_list, exported=exported,
         apps=AppsAccess(db, project.org_id, user.id, project_id, wf_id, settings.connectors_enabled),
+        project_model=(project.settings or {}).get("default_model"),
     )  # fmt: skip
     carry_pending(ctx, list(conv.proposals or []))
     factory = getattr(request.app.state, "resources_factory", None)

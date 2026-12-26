@@ -5,12 +5,15 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { apiFetch } from "../api/client";
 import type { DraftTriggerOut } from "../api/generated";
+import { useCan, usePermission } from "../api/session";
 import { useT } from "../i18n";
 import { QueryStatus } from "../ui/QueryStatus";
 
 export function DraftTriggers() {
   const t = useT();
   const qc = useQueryClient();
+  const orgBuilds = usePermission("workflow.edit");
+  const canBind = useCan("builder") || orgBuilds; // the triggers are of any project: the API checks each
   const q = useQuery({ queryKey: ["draft-triggers"], queryFn: () => apiFetch<DraftTriggerOut[]>("/org/draft-triggers") });
   const bind = useMutation({
     mutationFn: ({ id, environment }: { id: string; environment: string }) =>
@@ -34,7 +37,8 @@ export function DraftTriggers() {
                 <td>{x.kind}{!x.enabled && <span className="badge">{t("draftTriggers.off")}</span>}</td>
                 <td className="row gap">
                   {x.environments.length === 0 && <span className="muted small">{t("draftTriggers.publishFirst")}</span>}
-                  {x.environments.map((e) => (
+                  {!canBind && x.environments.length > 0 && <span className="muted small">{t("draftTriggers.askBuilder")}</span>}
+                  {canBind && x.environments.map((e) => (
                     <button key={e.environment} type="button" className="small" disabled={bind.isPending}
                       onClick={() => bind.mutate({ id: x.id, environment: e.environment })}>
                       {t("triggers.bind", { environment: e.environment, version: e.semver })}

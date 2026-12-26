@@ -15,7 +15,7 @@ vi.mock("../api/client", async (original) => ({ ...(await original<typeof import
 vi.stubGlobal("requestAnimationFrame", (fn: () => void) => setTimeout(fn, 0) as unknown as number);
 vi.stubGlobal("cancelAnimationFrame", (id: number) => clearTimeout(id));
 
-const { cancelRun, continueRun, forkRun, resumeRun, showOutcome, startRun } = await import("./session");
+const { cancelRun, continueRun, editState, forkRun, reattach, resumeRun, showOutcome, startRun, stopWaiting } = await import("./session");
 const { ApiError } = await import("../api/client");
 const { useRun } = await import("./runStore");
 const { useEditor } = await import("../editor/store");
@@ -221,6 +221,27 @@ describe("Stop", () => {
   });
 });
 
+describe("a reload while a run goes on, or waits", () => {
+  it("opens that run again, until it has ended", async () => {
+    apiFetch.mockReset();
+    apiFetch.mockImplementation(async (path: string) => path === "/threads/t7/runs" ? [{ id: "run_l", status: "running" }] : {});
+    vi.mocked(getStream).mockImplementationOnce(async (_p, onEvent) => { onEvent({ type: "RUN_FINISHED", threadId: "t7", outcome: "success", output: { out: "x" } } as never); });
+    useEditor.setState({ workflowId: "wf_r" });
+    useRun.setState({ threadId: "t7", running: true, starting: false, interrupts: [], breakpoint: false });
+    // the page is left: the editor opens the workflow anew, with no run
+    useEditor.setState({ workflowId: null });
+    useRun.getState().setThread(null);
+    useRun.setState({ runId: null, running: false });
+    reattach("wf_r");
+    useEditor.setState({ workflowId: "wf_r" });
+    await vi.waitFor(() => expect(useRun.getState()).toMatchObject({ threadId: "t7", runId: "run_l", running: false, finalOutput: { out: "x" } }));
+    useRun.getState().setThread(null);
+    reattach("wf_r");
+    expect(useRun.getState().threadId).toBeNull(); // it ended: nothing to come back to
+    useEditor.setState({ workflowId: null });
+  });
+});
+
 describe("opening a conversation from Runs or History", () => {
   beforeEach(() => { apiFetch.mockReset(); useRun.setState({ running: false, starting: false }); });
 
@@ -241,10 +262,95 @@ describe("opening a conversation from Runs or History", () => {
     expect(useRun.getState()).toMatchObject({ error: null, interrupts: [pause], runId: "run_c" });
   });
 
+  it("offers Continue on a run paused at a breakpoint", async () => {
+    apiFetch.mockImplementation(async (path: string) => path === "/threads/t7/runs"
+      ? [{ id: "run_d", status: "interrupted" }] : { status: "interrupted", interrupts: [], next: ["n2"] });
+    useRun.setState({ threadId: "t7", error: null, interrupts: [], breakpoint: false, next: [] });
+    await showOutcome("t7");
+    expect(useRun.getState()).toMatchObject({ breakpoint: true, edited: false, next: ["n2"], runId: "run_d" });
+  });
+
+  it("finds the question of a framework that saves no state in the Inbox", async () => {
+    const mine = { id: "int_2", kind: "approval", canvas_node_id: "n1", payload: {}, thread_id: "t6" };
+    apiFetch.mockImplementation(async (path: string) => path === "/threads/t6/runs" ? [{ id: "run_e", status: "interrupted" }]
+      : path.startsWith("/inbox?workflow_id=wf_1") ? [{ ...mine, id: "int_3", thread_id: "other" }, mine]
+        : { status: "interrupted", workflow_id: "wf_1", state_available: false, interrupts: [], next: [] });
+    useRun.setState({ threadId: "t6", error: null, interrupts: [], breakpoint: false, next: [] });
+    await showOutcome("t6");
+    expect(useRun.getState()).toMatchObject({ interrupts: [mine], breakpoint: false });
+  });
+
   it("shows nothing when another one was opened meanwhile", async () => {
     apiFetch.mockResolvedValue([{ id: "run_b", status: "error", error: "boom" }]);
     useRun.setState({ threadId: "other", error: null });
     await showOutcome("t9");
     expect(useRun.getState().error).toBeNull();
+  });
+});
+
+describe("breakpoints", () => {
+  it("are sent when the run goes on too, not only when it starts", async () => {
+    useEditor.setState({ wf: normalize({ id: "wf_1", name: "w", nodes: [{ id: "n1", type: "core.set", name: "a" }], state: { channels: [] } }),
+      breakpoints: ["n1", "n_deleted"] });
+    try {
+      events = [{ type: "RUN_STARTED", threadId: "t1", workflowId: "wf_1" }, { type: "RUN_FINISHED", threadId: "t1", outcome: "success" }];
+      for (const act of [() => resumeRun({ approved: true }, "i1"), () => continueRun(), () => forkRun("cp1", {})]) {
+        useRun.setState({ threadId: "t1", running: false, starting: false });
+        vi.mocked(postStream).mockClear();
+        await act();
+        expect(vi.mocked(postStream).mock.calls[0]![1]).toMatchObject({ breakpoints: { before: ["n1"] } });
+      }
+    } finally {
+      useEditor.setState({ breakpoints: [] });
+    }
+  });
+});
+
+describe("a state edit while a question waits", () => {
+  it("takes the question away and offers Continue", async () => {
+    const pause = { id: "int_1", kind: "approval" as const, canvas_node_id: "n_ok", payload: {} };
+    useRun.setState({ threadId: "t1", running: false, starting: false, interrupts: [pause], interrupt: pause, breakpoint: false, next: [] });
+    apiFetch.mockReset();
+    apiFetch.mockImplementation(async (path: string) => path === "/threads/t1/state"
+      ? { checkpoint_id: "cp2", withdrawn: ["int_1"] } : { status: "idle", interrupts: [], next: ["n_ok"] });
+    await editState("cp1", { x: 1 });
+    expect(useRun.getState()).toMatchObject({ interrupts: [], interrupt: null, breakpoint: true, edited: true, next: ["n_ok"] });
+  });
+});
+
+describe("the summary of a run that paused", () => {
+  const used = (n: number) => ({ input_tokens: n, output_tokens: 0, cost_usd: 0.5, priced: true });
+
+  it("counts the whole run after an approval, not only the part after it", async () => {
+    useRun.setState({ threadId: "t1", running: false, starting: false, usage: used(599), durationMs: 4000,
+      metrics: { n1: { tokens: 599, cost: 0.5, priced: true, ms: 4000 } } });
+    events = [{ type: "RUN_STARTED", threadId: "t1", workflowId: "wf_1" }, { type: "RUN_FINISHED", threadId: "t1", outcome: "success", usage: used(1), duration_ms: 6 }];
+    await resumeRun({ approved: true }, "i1");
+    expect(useRun.getState()).toMatchObject({ usage: { input_tokens: 600, cost_usd: 1 }, durationMs: 4006 });
+    expect(useRun.getState().metrics.n1.tokens).toBe(599); // the cards of the first part keep theirs
+    useRun.getState().reset();
+    await startRun({}); // a new run starts from nothing
+    expect(useRun.getState()).toMatchObject({ usage: { input_tokens: 1 }, durationMs: 6 });
+  });
+
+  it("is read from its parts when it is opened again", async () => {
+    const part = (status: string, tokens_in: number, s: number) => ({ id: `r${s}`, status, tokens_in,
+      started_at: `2026-12-26T10:00:0${s}Z`, ended_at: `2026-12-26T10:00:0${s + 1}Z` });
+    apiFetch.mockReset();
+    apiFetch.mockImplementation(async (path: string) => path === "/threads/t5/runs"
+      ? [part("success", 7, 1), part("interrupted", 10, 2), part("interrupted", 20, 4)] : { status: "interrupted", next: ["n2"], interrupts: [] });
+    useRun.setState({ threadId: "t5", error: null, running: false, starting: false, usage: null, durationMs: null });
+    await showOutcome("t5");
+    expect(useRun.getState()).toMatchObject({ usage: { input_tokens: 30 }, durationMs: 2000 });
+  });
+});
+
+describe("a stopped wait", () => {
+  it("shows its step as stopped, not still waiting", async () => {
+    apiFetch.mockReset();
+    apiFetch.mockResolvedValue({ cancelled: true });
+    useRun.setState({ runId: "run_1", status: { n1: "ok", n2: "interrupted" } });
+    await stopWaiting();
+    expect(useRun.getState().status).toEqual({ n1: "ok", n2: "stopped" });
   });
 });

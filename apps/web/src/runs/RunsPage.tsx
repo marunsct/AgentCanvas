@@ -2,7 +2,7 @@
  * open one in the editor's timeline, or delete it. */
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { apiFetch } from "../api/client";
 import type { ThreadOut, ThreadPage } from "../api/generated";
 import { PROJECT_ID, useWorkflows } from "../api/queries";
@@ -15,7 +15,7 @@ import { Badge, type Tone } from "../ui/Badge";
 import { EmptyState } from "../ui/EmptyState";
 import { Table } from "../ui/Table";
 import { AddToDataset } from "./AddToDataset";
-import { sinceFor, sourceLabel, WHEN, type When } from "./runs";
+import { outcome, sinceFor, sourceLabel, WHEN, type When } from "./runs";
 import { Activity } from "lucide-react";
 import { Fragment } from "react";
 import { TrajectoryView } from "../run/TrajectoryView";
@@ -25,10 +25,11 @@ import { RunAsk } from "./RunAsk";
 import { RunDigest } from "./RunDigest";
 
 const STATUS: Record<string, { label: string; tone: Tone }> = {
-  idle: { label: "done", tone: "ok" },
+  done: { label: "done", tone: "ok" },
   running: { label: "running", tone: "running" },
   interrupted: { label: "waiting for a person", tone: "warn" },
   error: { label: "failed", tone: "err" },
+  stopped: { label: "stopped", tone: "neutral" },
 };
 
 export function duration(t: Pick<ThreadOut, "last_started_at" | "last_ended_at">): string {
@@ -47,9 +48,19 @@ export function refreshEvery(pages: (ThreadPage | undefined)[] | undefined): num
 }
 
 export function RunsPage() {
-  const [status, setStatus] = useState("");
-  const [workflow, setWorkflow] = useState("");
-  const [when, setWhen] = useState<When>("");
+  // the filters are in the address: a reload, or Back from a run opened here, keeps them, and a link carries them
+  const [params, setParams] = useSearchParams();
+  const status = Object.keys(STATUS).find((k) => k === params.get("status")) ?? "";
+  const workflow = params.get("workflow") ?? "";
+  const when = (WHEN.find((w) => w.id === params.get("when"))?.id ?? "") as When;
+  const filter = (name: "status" | "workflow" | "when", value: string) => {
+    setParams((p) => {
+      if (value) p.set(name, value);
+      else p.delete(name);
+      return p;
+    }, { replace: true });
+    setPicked([]);
+  };
   const [opened, setOpened] = useState<string | null>(null); // the conversation whose trajectory shows
   const workflows = useWorkflows();
   const canBuild = useCan("builder");
@@ -85,15 +96,15 @@ export function RunsPage() {
       <RunAsk workflowId={workflow || undefined} />
       <RunSearch workflowId={workflow || undefined} />
       <div className="row gap wrap list-tools">
-        <select aria-label="filter by status" value={status} onChange={(e) => { setStatus(e.target.value); setPicked([]); }}>
+        <select aria-label="filter by status" value={status} onChange={(e) => filter("status", e.target.value)}>
           <option value="">Any status</option>
           {Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
         </select>
-        <select aria-label="filter by workflow" value={workflow} onChange={(e) => { setWorkflow(e.target.value); setPicked([]); }}>
+        <select aria-label="filter by workflow" value={workflow} onChange={(e) => filter("workflow", e.target.value)}>
           <option value="">Every workflow</option>
           {workflows.data?.items.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
         </select>
-        <select aria-label="filter by date" value={when} onChange={(e) => { setWhen(e.target.value as When); setPicked([]); }}>
+        <select aria-label="filter by date" value={when} onChange={(e) => filter("when", e.target.value)}>
           {WHEN.map((w) => <option key={w.id} value={w.id}>{w.id ? `Started: ${w.label.toLowerCase()}` : "Started: any time"}</option>)}
         </select>
         <button type="button" className="small" onClick={() => void threads.refetch()} disabled={threads.isFetching}
@@ -113,7 +124,7 @@ export function RunsPage() {
           { label: "Cost" }, { label: "Actions", hidden: true },
         ]}>
           {items.map((t) => {
-            const s = STATUS[t.status] ?? { label: t.status, tone: "neutral" as Tone };
+            const s = STATUS[outcome(t)] ?? { label: t.status, tone: "neutral" as Tone };
             return (
               <Fragment key={t.id}>
               <tr>

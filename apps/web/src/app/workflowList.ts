@@ -1,12 +1,14 @@
 /** The home page's workflow list as data: find by name, filter by when it changed, sort, and cut into pages. */
+import { msg } from "../i18n";
+
 export const PAGE_SIZE = 25;
 export type Sort = "updated" | "name";
 export type Changed = "any" | "week" | "month" | "older";
-export const CHANGED: { id: Changed; label: string }[] = [
-  { id: "any", label: "Any time" },
-  { id: "week", label: "Last 7 days" },
-  { id: "month", label: "Last 30 days" },
-  { id: "older", label: "Older than 30 days" },
+export const CHANGED: { id: Changed; label: string }[] = [ // the labels' keys in the catalogue
+  { id: "any", label: msg("workflows.changedAny") },
+  { id: "week", label: msg("workflows.changedWeek") },
+  { id: "month", label: msg("workflows.changedMonth") },
+  { id: "older", label: msg("workflows.changedOlder") },
 ];
 
 type Row = { name: string; updated_at: string };
@@ -26,6 +28,16 @@ export function listPage<T extends Row>(all: T[], { q, changed, sort, page, now 
   const start = (current - 1) * size;
   return { rows: sorted.slice(start, start + size), page: current, pages, total: sorted.length,
     from: sorted.length ? start + 1 : 0, to: Math.min(start + size, sorted.length) };
+}
+
+/** What is searched, sorted and shown, as the address keeps it: only what differs from the list as it opens. */
+export function listParams(q: string, sort: Sort, changed: Changed, page: number): string {
+  const out = new URLSearchParams();
+  if (q.trim()) out.set("q", q.trim());
+  if (sort !== "updated") out.set("sort", sort);
+  if (changed !== "any") out.set("changed", changed);
+  if (page > 1) out.set("page", String(page));
+  return out.toString();
 }
 
 /** Page numbers to show: all of them when few, else the first, the last and the ones around the current page. */

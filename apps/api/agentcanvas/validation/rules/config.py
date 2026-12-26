@@ -30,6 +30,20 @@ def _schema_key(schema: dict) -> str:
     return json.dumps(schema, sort_keys=True)
 
 
+def _label(schema: dict, at: list) -> str:
+    """The setting at a config path as the inspector names it: "Rules 2, Condition" for `cases[1].when`."""
+    parts: list[str] = []
+    for p in at:
+        if isinstance(p, int):
+            below = schema.get("items")
+            parts[-1:] = [f"{parts[-1]} {p + 1}"] if parts else [str(p + 1)]
+        else:
+            below = schema.get("properties", {}).get(p, schema.get("additionalProperties"))
+            parts.append((isinstance(below, dict) and below.get("title")) or str(p))
+        schema = below if isinstance(below, dict) else {}
+    return ", ".join(parts)
+
+
 @rule
 def config_matches_schema(ctx: ValidationContext) -> Iterator[Diagnostic]:
     for el in [*ctx.wf.nodes, *ctx.wf.resources]:
@@ -38,8 +52,17 @@ def config_matches_schema(ctx: ValidationContext) -> Iterator[Diagnostic]:
             continue
         v = _validator(_schema_key(m.config_schema))
         for err in sorted(v.iter_errors(el.config), key=lambda e: list(e.absolute_path)):
-            path = "config" + "".join(f"[{p}]" if isinstance(p, int) else f".{p}" for p in err.absolute_path)
-            yield error("E004", f"'{el.name}': {err.message}", node_id=el.id, path=path)
+            at = list(err.absolute_path)
+            missing = err.validator == "required"
+            if missing:  # one error per name; the setting is the one that is not there, not the object around it
+                at.append(next(p for p in err.validator_value if err.message.startswith(repr(p))))
+            path = "config" + "".join(f"[{p}]" if isinstance(p, int) else f".{p}" for p in at)
+            label = _label(m.config_schema, at)
+            if missing or (err.instance == "" and err.validator in ("minLength", "pattern")):
+                said = f"'{el.name}' needs “{label}”"
+            else:
+                said = f"'{el.name}': “{label}”: {err.message}" if label else f"'{el.name}': {err.message}"
+            yield error("E004", said, node_id=el.id, path=path)
 
 
 @rule
@@ -164,3 +187,24 @@ def secret_names(ctx: ValidationContext) -> Iterator[Diagnostic]:
                     path=path,
                     hint="use letters, digits and _ (e.g. OPENAI_API_KEY): exports read secrets from the environment",
                 )
+
+
+@rule
+def prompts_get_the_data(ctx: ValidationContext) -> Iterator[Diagnostic]:
+    """W035: Ask AI sends its prompt and nothing else, so one that names no data field gives the same answer whatever
+    the run was started with ("Write a polite reply" to a message it never sees)."""
+    channels = ctx.wf.state.channels
+    if not any(c.io in ("in", "inout") for c in channels) or any("file" in str(c.type) for c in channels):
+        return  # nothing to pass on; or the files are shown to the AI without being named
+    for n in ctx.wf.nodes:
+        prompt = n.config.get("prompt")
+        if n.type != "core.llm" or n.disabled or not isinstance(prompt, str) or not prompt.strip():
+            continue
+        if "{{" not in prompt and "{%" not in prompt:
+            yield warning(
+                "W035",
+                f"'{n.name}' passes no data to the AI: its prompt names no data field, so the input is not seen",
+                node_id=n.id,
+                path="config.prompt",
+                hint="insert the field it is about, e.g. {{ state.message }}",
+            )

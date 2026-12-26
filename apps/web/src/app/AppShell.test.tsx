@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isRunOnly, useMe, type Me } from "../api/session";
 import { setLocale } from "../i18n";
+import { DialogHost } from "../ui/dialog";
 import { AppShell } from "./AppShell";
 
 vi.mock("../api/client", () => ({ apiFetch: vi.fn(async () => []) }));
@@ -74,6 +75,27 @@ it("fetches again, once the choice is saved, what the server wrote in the old la
   await setLocale("en");
 });
 
+it("keeps the new project's dialog open, with the reason, when the project could not be made", async () => {
+  const { apiFetch } = await import("../api/client");
+  vi.mocked(apiFetch).mockImplementation(async (_path: string, init?: { method?: string }) => {
+    if (init?.method === "POST") throw new Error("a project named 'Sales' exists already");
+    return [] as never;
+  });
+  useMe.setState({ me: me("builder", ["workspace.read", "workflow.edit"]), loaded: true });
+  shell();
+  render(<DialogHost />);
+  fireEvent.click(screen.getByTestId("project-switcher"));
+  fireEvent.click(screen.getByTestId("new-project"));
+  const dialog = await screen.findByRole("dialog", { name: "New project" });
+  fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Sales" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
+  expect((await within(dialog).findByRole("alert")).textContent).toBe("a project named 'Sales' exists already");
+  expect((within(dialog).getByLabelText("Name") as HTMLInputElement).value).toBe("Sales"); // to be changed and sent again
+  expect((within(dialog).getByRole("button", { name: "Create" }) as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  vi.mocked(apiFetch).mockImplementation(async () => [] as never);
+});
+
 describe("the top bar (N8)", () => {
   it("names every link, with what people use daily first and the rest under More", () => {
     useMe.setState({ me: me("builder", ["apps.use", "workspace.read", "workflow.edit"]), loaded: true });
@@ -86,6 +108,20 @@ describe("the top bar (N8)", () => {
     // (the first and last are for a narrow window: styles.css hides them while they are in the bar)
     expect(listed.filter((l) => l.className.includes("in-more-more")).map((l) => l.textContent?.trim())).toEqual(["Playground", "Evaluation", "Knowledge", "Tables", "Memory", "Workspace", "Events"]);
     expect(new Set(listed.map((l) => l.getAttribute("data-testid"))).size).toBe(listed.length);
+  });
+
+  it("names under More the page shown, whichever pages the window has no room for", async () => {
+    useMe.setState({ me: me("builder", ["apps.use", "workspace.read", "workflow.edit"]), loaded: true });
+    shell(); // on Apps, which a narrow window lists under More
+    const more = screen.getByTestId("nav-more");
+    expect(more.textContent).toContain("More: Apps");
+    expect(more.parentElement!.className).toContain("here-mid"); // shown only while Apps is not in the bar (styles.css)
+    const fs = await import("node:fs" as string); // vitest empties an imported stylesheet
+    const css: string = fs.readFileSync("src/styles.css", "utf8");
+    for (const place of ["mid", "wide"]) {
+      const narrow = css.slice(css.indexOf(`.app-bar .nav-link.nav-${place} { display: none; }`)).split("@media")[0];
+      expect(narrow).toContain(`.nav-more.here-${place} .nav-here { display: inline; }`);
+    }
   });
 
   it("offers a viewer neither the wizards nor the playground, which they could not use", () => {
