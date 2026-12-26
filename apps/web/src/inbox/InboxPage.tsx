@@ -23,7 +23,7 @@ const Ago = ({ at }: { at: string }) => <span title={exact(at)}>{ago(at)}</span>
 
 export function InboxPage() {
   const t = useT();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const batch = params.get("batch"); // a bulk run's link: only its rows
   const inbox = useInbox(batch);
   const releases = usePendingReleases();
@@ -31,7 +31,12 @@ export function InboxPage() {
   const withdrawnQ = useWithdrawn();
   const since = Date.now() - WEEK_MS;
   const withdrawn = (withdrawnQ.data ?? []).filter((i) => Date.parse(i.decided_at ?? i.created_at) >= since);
-  const [only, setOnly] = useState("");
+  const only = params.get("workflow") ?? ""; // in the address: a reload, or Back from the run, keeps it
+  const setOnly = (id: string) => setParams((p) => {
+    if (id) p.set("workflow", id);
+    else p.delete("workflow");
+    return p;
+  }, { replace: true });
   const names = [...new Map((inbox.data ?? []).filter((i) => i.workflow_id).map((i) => [i.workflow_id!, i.workflow_name ?? t("inbox.workflow")])).entries()];
   const shown = (inbox.data ?? []).filter((i) => !only || i.workflow_id === only);
   // a notification's link names the item: it is shown first in view, or said to be gone
@@ -146,7 +151,7 @@ export function InboxPage() {
               )}
               <small className="muted">
                 {rich("inbox.at", { step: <b>{item.node_label ?? t("inbox.aStep")}</b>, when: <Ago at={item.created_at} /> })}
-                {item.workflow_id && <> · <Link to={`/workflows/${item.workflow_id}?thread=${item.thread_id}`}>{t("inbox.seeRun")}</Link></>}
+                {item.workflow_id && <> · <Link to={`/workflows/${item.workflow_id}?side=run&thread=${item.thread_id}`}>{t("inbox.seeRun")}</Link></>}
               </small>
             </header>
             <WhoDecides item={item} />

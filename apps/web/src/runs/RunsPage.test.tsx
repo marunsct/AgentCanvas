@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { exampleRun, outcome, selectionProblem, sinceFor } from "./runs";
 
@@ -28,11 +28,15 @@ apiFetch.mockImplementation(async (path: string) => {
 
 const { POLL_MS, RunsPage, refreshEvery } = await import("./RunsPage");
 
+function Address() {
+  return <output data-testid="address">{useLocation().search}</output>;
+}
+
 afterEach(() => { cleanup(); apiFetch.mockClear(); });
 
-function renderPage() {
+function renderPage(at = "/runs") {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(<QueryClientProvider client={qc}><MemoryRouter><RunsPage /></MemoryRouter></QueryClientProvider>);
+  render(<QueryClientProvider client={qc}><MemoryRouter initialEntries={[at]}><RunsPage /><Address /></MemoryRouter></QueryClientProvider>);
 }
 
 describe("run helpers", () => {
@@ -63,6 +67,23 @@ describe("how a conversation ended", () => {
     fireEvent.change(screen.getByLabelText("filter by status"), { target: { value: "stopped" } });
     await vi.waitFor(() => expect(apiFetch.mock.calls.some(([p]) => String(p).includes("status=stopped"))).toBe(true));
     state.threads = [thread("th1", "wf_a"), thread("th2", "wf_a"), thread("th3", "wf_b")];
+  });
+});
+
+describe("Runs filters", () => {
+  it("are in the address: a reload, and Back from a run, keep them", async () => {
+    renderPage("/runs?status=error&when=7d");
+    await vi.waitFor(() => expect(apiFetch.mock.calls.some(([p]) => /status=error&since=/.test(String(p)))).toBe(true));
+    expect((screen.getByLabelText("filter by status") as HTMLSelectElement).value).toBe("error");
+    fireEvent.change(screen.getByLabelText("filter by status"), { target: { value: "running" } });
+    fireEvent.change(screen.getByLabelText("filter by date"), { target: { value: "" } });
+    await vi.waitFor(() => expect(screen.getByTestId("address").textContent).toBe("?status=running"));
+  });
+
+  it("not known to this page are left out", async () => {
+    renderPage("/runs?status=junk&when=ever");
+    await screen.findByTestId("runs");
+    expect(apiFetch.mock.calls.some(([p]) => /junk|since=/.test(String(p)))).toBe(false);
   });
 });
 
