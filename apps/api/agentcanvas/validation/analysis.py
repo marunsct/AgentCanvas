@@ -23,6 +23,7 @@ SECRET_PATTERNS = [
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
     re.compile(r"\bAIza[0-9A-Za-z_\-]{35}\b"),  # Google API key
 ]
+PLACEHOLDER = "TODO: replace this step"  # how the value of a stand-in step made by an import begins (importers)
 PLAIN_VALUE_MAPS = ("headers", "env")  # config maps whose values may be keys typed in directly
 _KEY_NAME = re.compile(r"auth|token|key|secret|passw|cookie|session|credential|signature", re.IGNORECASE)
 _KEY_VALUE = re.compile(r"^\s*(?:bearer|basic|digest|token)\s+\S", re.IGNORECASE)

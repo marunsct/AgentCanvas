@@ -49,4 +49,14 @@ test("the top bar fits a 1280-pixel window in Full mode", async ({ page }) => {
   await expect(page.getByTestId("workspace-link")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("workspace-link")).toHaveCount(0);
+
+  // narrower: what no longer fits moves into More, and nothing lies under the last group
+  for (const width of [960, 871, 768]) {
+    await page.setViewportSize({ width, height: 720 });
+    await expect.poll(() => bar.evaluate((el) => el.scrollWidth <= el.clientWidth), `${width} px`).toBe(true);
+    await page.getByTestId("more-menu").click();
+    for (const id of ["evaluation-link", "inbox-link", "full-toggle"]) await expect(page.getByTestId(id)).toBeVisible();
+    await expect(page.locator(".topbar").getByRole("menuitem", { name: "Tidy" })).toBeVisible();
+    await page.keyboard.press("Escape");
+  }
 });

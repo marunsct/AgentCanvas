@@ -389,6 +389,14 @@
       "what": "This AI model runs in your own cloud account, but no credentials for it were found: neither project secrets nor an identity of the server's.",
       "fix": "Add the project secrets the message names (Settings \u203a Secrets), or ask whoever runs the server to give it a cloud identity (an IAM role on AWS, Workload Identity on Google Cloud)."
     },
+    "W031": {
+      "what": "There are more steps in a row than one run may take (the recursion limit), so a run stops before it reaches Finish.",
+      "fix": "Click empty canvas and raise Recursion limit in the workflow settings to at least the number of steps, or do more in each step."
+    },
+    "W034": {
+      "what": "This step only holds the place of one that could not be imported. A run does not do that step\u2019s work: it passes a TODO text on to the next steps.",
+      "fix": "Add a block that does the work, connect it in this step\u2019s place, and delete this one."
+    },
     "W033": {
       "what": "This AI model's provider needs an API key, and none is set up for this project (no project secret, no server variable), so its calls would fail.",
       "fix": "Add the key the message names in Settings \u203a Secrets (Settings \u203a Models saves it for you), or pick a model that is set up here.",
@@ -507,9 +515,9 @@
       "fix": "Run again; if it keeps happening, raise Timeout on the AI model block or simplify the prompt."
     },
     {
-      "pattern": "recursion limit|GraphRecursionError",
-      "what": "The workflow went round a loop too many times.",
-      "fix": "Add a \u201cChoose a path\u201d step with a way out of the loop, or a limit add-on on the agent."
+      "pattern": "recursion limit|GraphRecursionError|without reaching END",
+      "what": "The run took more steps than the workflow allows (its recursion limit) and was stopped: it went round a loop too many times, or has more steps in a row than the limit.",
+      "fix": "In a loop, add a \u201cChoose a path\u201d step with a way out of it, or a limit add-on on the agent. A long workflow: click empty canvas and raise Recursion limit in the workflow settings."
     },
     {
       "pattern": "undefined|UndefinedError|KeyError|has no attribute",

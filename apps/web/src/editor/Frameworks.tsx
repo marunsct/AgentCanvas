@@ -1,7 +1,7 @@
 /** S20: which framework a workflow (and an AI block) is designed for, and what each installed framework can run.
  * S21: an Agent block can also be designed as a native agent of an agent framework (OpenAI Agents, CrewAI, ...). */
 import { useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { apiDownload, apiFetch, ApiError } from "../api/client";
 import { useAgentFrameworks, useFrameworks } from "../api/queries";
 import type { PortabilityOut } from "../api/generated";
@@ -74,6 +74,19 @@ export function FrameworkBadges() {
       }))
     : local;
   const [open, setOpen] = useState<{ left: number } | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const isOpen = Boolean(open);
+  useEffect(() => { // Escape, or a press anywhere else, closes the list, as it does the More menu
+    if (!isOpen) return;
+    const close = (e: MouseEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent ? e.key !== "Escape" : box.current?.contains(e.target as Node)) return;
+      setOpen(null);
+      if (e instanceof KeyboardEvent) box.current?.querySelector<HTMLElement>(".more")?.focus();
+    };
+    window.addEventListener("mousedown", close, true); // on its way down: the canvas keeps its presses to itself
+    window.addEventListener("keydown", close);
+    return () => { window.removeEventListener("mousedown", close, true); window.removeEventListener("keydown", close); };
+  }, [isOpen]);
   if (!wf || fits.length === 0) return null;
   const ready = new Map(frameworks.map((f) => [f.id, f.ready !== false]));
   // the top bar shows the workflow's own framework; the others open from "+N" so the bar fits a laptop window
@@ -81,7 +94,7 @@ export function FrameworkBadges() {
   const others = fits.filter((f) => f.id !== wf.framework);
   const otherOk = others.filter((f) => f.ok).length;
   return (
-    <div className={`framework-badges${open ? " open" : ""}`} role="list" aria-label="frameworks this workflow can run on"
+    <div ref={box} className={`framework-badges${open ? " open" : ""}`} role="list" aria-label="frameworks this workflow can run on"
       style={open ? { left: open.left } : undefined}>
       {shown.map((f) => {
         const mine = f.id === wf.framework;

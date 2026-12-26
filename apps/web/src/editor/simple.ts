@@ -34,7 +34,11 @@ export function saveSimple(on: boolean): void {
   }
 }
 
-/** The palette's blocks in Simple mode (all of them otherwise). */
+/** The block a selection turns into (⧉ Subgraph, Ctrl/⌘+G). No menu offers it: added empty, it has errors nobody can
+ * fix, as steps cannot be put into it. */
+export const GROUP_TYPE = "core.subgraph";
+
+/** The blocks the palettes offer: in Simple mode the beginner ones, otherwise all but the group. */
 export function paletteTypes<T extends { type: string }>(manifests: T[], simple: boolean): T[] {
-  return simple ? manifests.filter((m) => SIMPLE_TYPES.has(m.type)) : manifests;
+  return manifests.filter((m) => (simple ? SIMPLE_TYPES.has(m.type) : m.type !== GROUP_TYPE));
 }

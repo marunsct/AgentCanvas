@@ -340,11 +340,14 @@ html { overflow-x: clip; }
     grid-template-columns: 1fr; grid-template-rows: var(--topbar-h) auto 60vh auto 220px;
     grid-template-areas: "top" "palette" "stage" "side" "dock";
   }
-  .palette { max-height: 30vh; border-right: 0; border-bottom: 1px solid var(--border); }
+  .editor-left { border-right: 0; }
+  .palette { max-height: 30vh; border-bottom: 1px solid var(--border); }
   .side { border-left: 0; border-top: 1px solid var(--border); }
   .page { padding: 0 16px 32px; }
 }
-.palette { grid-area: palette; overflow: auto; border-right: 1px solid var(--border); background: var(--panel); padding: 12px 10px; }
+.editor-left { grid-area: palette; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--border); background: var(--panel); }
+.editor-left > .palette { flex: 1 1 0; min-height: 0; border-right: 0; }
+.palette { overflow: auto; border-right: 1px solid var(--border); background: var(--panel); padding: 12px 10px; }
 .stage { grid-area: stage; position: relative; min-width: 0; }
 .side { grid-area: side; border-left: 1px solid var(--border); background: var(--panel); overflow: auto; display: flex; flex-direction: column; }
 .side > :not(.tabs) { flex: 1 0 auto; }
@@ -417,6 +420,8 @@ html { overflow-x: clip; }
   --xy-edge-label-color: var(--text);
 }
 .react-flow__minimap { border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow-md); }
+/* a canvas under 380 px has no room for it: it covered the zoom buttons and most of the blocks */
+@media (min-width: 701px) and (max-width: 1000px) { .react-flow__minimap { display: none; } }
 .react-flow__controls { border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow-md); }
 .react-flow__controls-button { border-bottom: 1px solid var(--border); box-shadow: none; }
 .react-flow__controls-button svg { fill: currentColor; }
@@ -426,13 +431,14 @@ html { overflow-x: clip; }
 /* a link inside running text must not rely on its colour alone (WCAG 1.4.1) */
 p a, small a, .small a, li > a:not([class]), td a:not([class]), td a[title] { text-decoration: underline; text-underline-offset: 2px; }
 .react-flow__edge-path { stroke-linecap: round; }
-.connect-hint {
-  position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--tooltip-bg); color: var(--tooltip-fg);
-  padding: 7px 14px; border-radius: 99px; font-size: 13px; z-index: 5; box-shadow: var(--shadow-lg);
+.connect-hint { /* as wide as its text: centred with left: 50% it had half the canvas, a tall oval on a narrow one */
+  position: absolute; bottom: 18px; left: 10px; right: 10px; width: fit-content; margin: 0 auto; background: var(--tooltip-bg); color: var(--tooltip-fg);
+  padding: 7px 14px; border-radius: 16px; font-size: 13px; z-index: 5; box-shadow: var(--shadow-lg);
 }
 .blast-status { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 5; max-width: 80%; }
 .blast-status > * { margin: 0; background: var(--panel); }
-.empty-hint { position: absolute; top: 40%; width: 100%; text-align: center; color: var(--muted); pointer-events: none; font-size: 15px; }
+/* above Start and Finish, which stand in the middle, however many lines a narrow canvas makes of it */
+.empty-hint { position: absolute; bottom: calc(50% + 36px); width: 100%; padding: 0 12px; text-align: center; color: var(--muted); pointer-events: none; font-size: 15px; }
 
 .widget {
   position: relative; width: 230px; background: var(--panel); border: 1px solid var(--border-strong); border-top: 3px solid;
@@ -743,9 +749,10 @@ summary h4 { display: inline; }
 
 /* guided build */
 .tutor {
-  position: fixed; left: 16px; bottom: 16px; width: 330px; z-index: 30; background: var(--raised); border: 1px solid var(--border);
-  border-radius: var(--radius-lg); padding: 14px 16px; box-shadow: var(--shadow-lg);
+  flex: none; max-height: 60%; overflow: auto; margin: 8px; background: var(--raised); border: 1px solid var(--border);
+  border-radius: var(--radius-lg); padding: 10px 12px; box-shadow: var(--shadow-md); font-size: 12.5px;
 }
+.tutor > .row { flex-wrap: nowrap; }
 .tutor h4 { margin: 8px 0 4px; }
 .tutor-progress { display: flex; gap: 4px; }
 .tutor-progress span { flex: 1; height: 4px; border-radius: 2px; background: var(--border); }
@@ -896,6 +903,7 @@ ul.cards, .wizard-questions { list-style: none; padding: 0; margin: 0; }
 @media (max-width: 700px) {
   /* phones: the guide and the guided build dock at the bottom, inside the screen (the guide sat off screen, so its
      close button could not be reached and it opened again on every visit) */
+  .tutor { position: fixed; z-index: 30; margin: 0; }
   .help-drawer, .tutor { top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; min-width: 0; max-height: 55vh; overflow: auto; }
 }
 .port-row.out > span { margin-right: 6px; }
@@ -986,9 +994,14 @@ ul.cards, .wizard-questions { list-style: none; padding: 0; margin: 0; }
   border: 1px solid var(--border); border-radius: 99px; background: var(--raised); box-shadow: var(--shadow-sm);
 }
 .ghost-banner {
-  position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 5; padding: 8px 14px;
-  border: 1px solid color-mix(in srgb, var(--ok) 55%, var(--border)); border-radius: 99px; background: var(--raised); box-shadow: var(--shadow-lg);
+  position: absolute; top: 10px; left: 10px; right: 10px; width: fit-content; margin: 0 auto; z-index: 5; padding: 6px 12px;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px;
+  border: 1px solid color-mix(in srgb, var(--ok) 55%, var(--border)); border-radius: 16px; background: var(--raised); box-shadow: var(--shadow-lg);
+  font-size: 13px;
 }
+@media (max-width: 1000px) { .ghost-banner .wide { display: none; } }
+.ghost-actions { display: inline-flex; gap: 6px; }
+.ghost-actions button { padding: 3px 10px; font-size: 12.5px; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
@@ -1021,7 +1034,7 @@ ul.cards, .wizard-questions { list-style: none; padding: 0; margin: 0; }
   background: var(--raised); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow-lg);
 }
 .more-menu-list > a, .more-menu-list > button {
-  text-align: left; padding: 7px 10px; border-radius: 6px; font-size: 13px; color: var(--text); background: transparent;
+  text-align: left; justify-content: flex-start; padding: 7px 10px; border-radius: 6px; font-size: 13px; color: var(--text); background: transparent;
   border: 0; box-shadow: none;
 }
 .more-menu-list > a:hover, .more-menu-list > button:hover { background: var(--accent-soft); color: var(--accent); text-decoration: none; }

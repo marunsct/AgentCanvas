@@ -101,6 +101,7 @@ export function forgetSessionData(): void {
     for (const k of Object.keys(sessionStorage)) {
       if (k.startsWith("agentcanvas.") && k !== LAST_REDIRECT && k !== ASKED_ORG) sessionStorage.removeItem(k);
     }
+    localStorage.removeItem("agentcanvas.clipboard"); // blocks copied on the canvas (canvas/clipboard.ts)
   } catch { /* storage blocked: nothing was kept */ }
 }
 

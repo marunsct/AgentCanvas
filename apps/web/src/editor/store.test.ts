@@ -70,4 +70,26 @@ describe("flush", () => {
     for (let i = 0; i < 4; i++) await tick();
     expect(useEditor.getState()).toMatchObject({ undoStack: [], redoStack: [[rename("b")]], pending: [], inflight: false });
   });
+
+  it("undoes a move made while an edit is being saved before that edit (T2-I2)", async () => {
+    useEditor.setState({ undoStack: [], redoStack: [], layout: { n: { x: 0, y: 0 } } });
+    useEditor.getState().dispatch([rename("b")]);
+    await tick();
+    useEditor.getState().setPositions({ n: { x: 50, y: 0 } }, true, { n: { x: 0, y: 0 } });
+    calls[0].release([rename("a")]);
+    for (let i = 0; i < 4; i++) await tick();
+    expect(useEditor.getState().undoStack).toMatchObject([[rename("a")], { positions: { n: { x: 0, y: 0 } } }]);
+    useEditor.getState().undo();
+    expect(useEditor.getState()).toMatchObject({ layout: { n: { x: 0, y: 0 } }, undoStack: [[rename("a")]] });
+    expect(calls).toHaveLength(1); // the edit stays
+  });
+
+  it("counts a row of arrow-key moves as one step, and a move that went nowhere as none", async () => {
+    useEditor.setState({ undoStack: [], redoStack: [], layout: {} });
+    const { setPositions } = useEditor.getState();
+    setPositions({ n: { x: 0, y: 0 } }, true, { n: { x: 0, y: 0 } });
+    for (let x = 5; x <= 25; x += 5) setPositions({ n: { x, y: 0 } }, true, { n: { x: x - 5, y: 0 } });
+    await tick();
+    expect(useEditor.getState().undoStack).toMatchObject([{ positions: { n: { x: 0, y: 0 } } }]);
+  });
 });

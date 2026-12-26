@@ -1,5 +1,6 @@
 /** Node palette (M2-T4): categories from the registry, search, drag onto the canvas (or click to add). */
 import { useMemo, useState } from "react";
+import { Link } from "react-router";
 import { useEditor } from "../editor/store";
 import { useMcpConnectors, useNodeTypes, useSetup, useWorkspaceCatalog } from "../api/queries";
 import type { McpConnector } from "../api/generated";
@@ -7,7 +8,7 @@ import type { NodeManifest } from "../api/types";
 import { addElement, DND_MIME, manifestCache, type Preset, projectModel } from "./Canvas";
 import { QueryStatus } from "../ui/QueryStatus";
 import { categoryRank, firstSentence } from "../help/glossary";
-import { paletteTypes } from "../editor/simple";
+import { GROUP_TYPE, paletteTypes } from "../editor/simple";
 import { useUi } from "../editor/ui";
 import { onActivate } from "./keys";
 import { useBusinessConnectors } from "../settings/businessConnectors";
@@ -94,6 +95,13 @@ export function Palette() {
     );
   }, [business.data, q]);
 
+  // a search that finds nothing left an empty column, with no word on the blocks that are kept elsewhere
+  const matches = (m: NodeManifest) => `${m.label} ${m.type}`.toLowerCase().includes(q.trim().toLowerCase());
+  const nothing = Boolean(q.trim() && data) && !groups.length && !libraryItems.length && !libraryBlocks.length && !appItems.length
+    && (simple || (!workspaceItems.length && !connectorItems.length));
+  const grouping = nothing && !simple && (data ?? []).some((m) => m.type === GROUP_TYPE && matches(m));
+  const hidden = nothing && simple ? paletteTypes(data ?? [], false).filter(matches).length : 0;
+
   return (
     <aside className="palette" aria-label="Block palette">
       <input className="search" placeholder="Search blocks…" value={q} onChange={(e) => setQ(e.target.value)}
@@ -105,6 +113,15 @@ export function Palette() {
         </p>
       )}
       <QueryStatus q={nodeTypes} what="blocks" />
+      {nothing && (
+        <p className="muted small" role="status" data-testid="palette-nothing">
+          No block matches “{q.trim()}”.
+          {grouping && <> To group steps, select them on the canvas and pick <b>⧉ Subgraph</b> under More (Ctrl/⌘+G).</>}
+          {hidden > 0 && <> {hidden === 1 ? "One block is" : `${hidden} blocks are`} hidden in Simple mode: switch to <b>Full</b> at the top.</>}
+          {" "}Looking for an app, such as Gmail or Slack? It is offered here once an admin switches it on
+          in <Link to="/settings/connectors">Settings › Connectors</Link>.
+        </p>
+      )}
       {simple && !q && <p className="muted small" data-testid="simple-note">Simple mode shows the blocks most workflows need. Switch to <b>Full</b> at the top for every block.</p>}
       {!simple && workspaceItems.length > 0 && (
         <section>

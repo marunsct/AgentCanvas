@@ -1,10 +1,21 @@
 """Validator rules: one failing and one passing case per rule (ticket M1-T8)."""
 
 import time
+from itertools import pairwise
 
 import pytest
 
-from agentcanvas.ir.models import Channel, Edge, Endpoint, Node, NodePolicies, Resource, Workflow
+from agentcanvas.ir.models import (
+    Channel,
+    Edge,
+    Endpoint,
+    Node,
+    NodePolicies,
+    Resource,
+    StateSchema,
+    Workflow,
+    WorkflowSettings,
+)
 from agentcanvas.validation import validate
 
 
@@ -343,6 +354,48 @@ def test_a_loop_through_a_map_has_an_exit():
         },
     )  # type: ignore[arg-type]
     assert "W001" not in codes(wf) and not [d for d in validate(wf) if d.severity == "error"]
+
+
+def _chain(n, framework="langchain", limit=50):
+    ids = ["START", *(f"n{i}" for i in range(n)), "END"]
+    return Workflow(
+        id="wf_chain", name="chain", framework=framework, settings=WorkflowSettings(recursion_limit=limit),
+        nodes=[Node(id=i, type="core.set", name=i, config={"values": {"note": "x"}}) for i in ids[1:-1]],
+        edges=[flow(f"e{i}", a, b) for i, (a, b) in enumerate(pairwise(ids))],
+        state=StateSchema(channels=[Channel(name="note")]),
+    )  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("n", "framework", "warned"),
+    # LangGraph's own count includes the round that finds nothing left to run: 50 steps already stop at 50
+    [(49, "langchain", False), (50, "langchain", True), (50, "openai_agents", False), (51, "openai_agents", True),
+     (60, "crewai", False)],
+)  # fmt: skip
+def test_a_path_longer_than_the_recursion_limit(n, framework, warned):
+    """T2-7: a straight chain of 60 steps always stopped at the default limit of 50, under "No problems"."""
+    found = [d for d in validate(_chain(n, framework)) if d.code == "W031"]
+    assert bool(found) == warned
+    if warned:
+        assert f"is {n} steps" in found[0].message and "recursion limit of 50" in found[0].message
+
+
+def test_the_recursion_limit_counts_the_longest_way_and_no_loop():
+    wf = _chain(1200, limit=1201)  # deeper than Python's own recursion limit
+    assert "W031" not in codes(wf)
+    wf = _chain(10, limit=8)
+    wf.edges += [flow("skip", "n0", "n9"), flow("back", "n5", "n2")]
+    (found,) = [d for d in validate(wf) if d.code == "W031"]
+    assert found.hint and found.hint.startswith("set the recursion limit to 11 or more")
+
+
+def test_steps_inside_a_subgraph_count_against_the_outer_limit():
+    outer = _chain(1, limit=100)
+    outer.nodes = [Node(id="n0", type="core.subgraph", name="n0",
+                        config={"workflow": _chain(60).model_dump(mode="json", by_alias=True)})]  # fmt: skip
+    assert not [d for d in validate(outer) if "W031" in d.message]
+    outer.settings.recursion_limit = 50
+    assert [d.code for d in validate(outer) if "W031" in d.message] == ["W018"]
 
 
 def test_validation_of_200_nodes_is_fast():

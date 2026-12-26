@@ -27,6 +27,9 @@ type Typed = { ir: G.Workflow; layout: Layout };
 type WorkflowOut = Omit<A.WorkflowOut, keyof Typed> & Typed;
 export type CommandResult = Omit<A.CommandResult, keyof Typed | "inverse"> & Typed & { inverse: Command[] };
 
+/** One undo or redo step: the commands that take an edit back (or make it again), or where moved blocks were. */
+export type Step = Command[] | { positions: Layout; at: number };
+
 export interface EditorState {
   workflowId: string | null;
   wf: WF | null;
@@ -37,8 +40,8 @@ export interface EditorState {
   selected: string | null; // node or resource id
   pending: Command[];
   inflight: boolean;
-  undoStack: Command[][];
-  redoStack: Command[][];
+  undoStack: Step[];
+  redoStack: Step[];
   notice: Notice | null;
   unsaved: string | null; // why the last edit is not on the server (refused, or no longer fits); null once a save lands
   retrying: string | null; // why the queued edits did not reach the server (offline, 5xx, no answer); sent again soon
@@ -58,7 +61,9 @@ export interface EditorState {
   undo: () => void;
   redo: () => void;
   select: (id: string | null) => void;
-  setPositions: (positions: Layout, persist?: boolean) => void;
+  /** `from`: where a person's move or Tidy took the blocks from, so that it can be undone (a new block's place is part
+   * of adding it). */
+  setPositions: (positions: Layout, persist?: boolean, from?: Layout) => void;
   setNotice: (n: Notice | null) => void;
   setConnectHint: (h: string | null) => void;
   setFocusNode: (fn: ((id: string) => void) | null) => void;
@@ -304,8 +309,33 @@ let historyDraining = false;
 function step(kind: "undo" | "redo") {
   const { undoStack, redoStack, dispatch } = useEditor.getState();
   const stack = kind === "undo" ? undoStack : redoStack;
-  const batch = stack[stack.length - 1];
-  if (batch) dispatch(batch, { history: kind });
+  const last = stack[stack.length - 1];
+  if (Array.isArray(last)) dispatch(last, { history: kind });
+  else if (last) { // a move: nothing to save but the positions
+    const { layout, setPositions } = useEditor.getState();
+    const back = { at: 0, positions: Object.fromEntries(Object.keys(last.positions).filter((id) => layout[id]).map((id) => [id, layout[id]])) };
+    setPositions(last.positions, true);
+    useEditor.setState(kind === "undo" ? { undoStack: undoStack.slice(0, -1), redoStack: [...redoStack, back] }
+      : { undoStack: [...undoStack, back], redoStack: redoStack.slice(0, -1) });
+  }
+}
+
+/** Arrow keys move a block a little at a time: presses this close together are one undo step. */
+const SAME_MOVE_MS = 800;
+
+/** Make a move an undo step, after the edits made before it (they join the stack once they are saved). */
+async function recordMove(from: Layout) {
+  const { workflowId, pending, inflight, flush } = useEditor.getState();
+  const at = Date.now();
+  if (pending.length || inflight) await flush();
+  const { undoStack, workflowId: now } = useEditor.getState();
+  if (now !== workflowId) return;
+  const last = undoStack[undoStack.length - 1];
+  const ids = Object.keys(from);
+  if (last && !Array.isArray(last) && at - last.at < SAME_MOVE_MS
+    && ids.length === Object.keys(last.positions).length && ids.every((id) => last.positions[id])) {
+    useEditor.setState({ undoStack: [...undoStack.slice(0, -1), { ...last, at }], redoStack: [] });
+  } else useEditor.setState({ undoStack: [...undoStack, { positions: from, at }].slice(-200), redoStack: [] });
 }
 
 function queueHistory(kind: "undo" | "redo") {
@@ -410,9 +440,11 @@ export const useEditor = create<EditorState>((set, get) => ({
 
   select: (id) => set({ selected: id }),
 
-  setPositions: (positions, persist = false) => {
+  setPositions: (positions, persist = false, from) => {
     set({ layout: { ...get().layout, ...positions } });
     if (!persist || !can("builder")) return;
+    const moved = Object.entries(from ?? {}).filter(([id, p]) => positions[id] && (positions[id].x !== p.x || positions[id].y !== p.y));
+    if (moved.length) void recordMove(Object.fromEntries(moved));
     layoutDirty = { ...layoutDirty, ...positions };
     if (layoutTimer) clearTimeout(layoutTimer);
     const save = () => {

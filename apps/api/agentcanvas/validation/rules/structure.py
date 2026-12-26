@@ -6,7 +6,8 @@ import keyword
 from collections import Counter
 from collections.abc import Iterator
 
-from agentcanvas.validation.engine import Diagnostic, ValidationContext, error, info, rule
+from agentcanvas.validation.analysis import PLACEHOLDER
+from agentcanvas.validation.engine import Diagnostic, ValidationContext, error, info, rule, warning
 
 SPECIAL = {"START", "END"}
 # names the exported graph code itself uses for variables (adapters/langchain/templates/graph.py.j2): a
@@ -101,3 +102,19 @@ def upstream_stability(ctx: ValidationContext) -> Iterator[Diagnostic]:
         m = ctx.manifest(el)
         if m and m.stability != "stable":
             yield info("I010", f"'{el.name}' uses a {m.stability} upstream API ({m.type})", node_id=el.id)
+
+
+@rule
+def imported_placeholders(ctx: ValidationContext) -> Iterator[Diagnostic]:
+    """W034: a stand-in an import left (`Builder.placeholder`) is a valid Set values step, but a run hands its TODO
+    text on to the next steps."""
+    for n in ctx.wf.nodes:
+        values = n.config.get("values")
+        if n.type != "core.set" or n.disabled or not isinstance(values, dict):
+            continue
+        for v in values.values():
+            if isinstance(v, str) and v.startswith(PLACEHOLDER):
+                what = v.removeprefix(PLACEHOLDER).strip().removeprefix("(").removesuffix(")")
+                about = f" of the imported file ({what})" if what else ""
+                yield warning("W034", f"'{n.name}' stands in for a step{about} that did not import", node_id=n.id)
+                break

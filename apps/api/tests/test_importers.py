@@ -162,6 +162,9 @@ def test_flowise_agentflow():
         ("check_reply_answer", "route:reject", "rejected"),
     } <= _flows(wf)
     assert any("customFunctionAgentflow" in r and "placeholder" in r for r in report)
+    # the report is gone once the workflow is open, and its Problems said it could run (T1-11)
+    (todo,) = [d for d in validate(wf) if d.code == "W034"]
+    assert "customFunctionAgentflow" in todo.message and todo.node_id
 
 
 def test_langflow_1_13_loop_imports_without_its_loop_back():

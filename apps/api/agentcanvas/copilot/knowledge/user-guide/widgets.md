@@ -66,7 +66,7 @@ not receive file fields yet.
 | **Repeat for each item** (`core.map`) | Runs the step connected to `each` once per list item, in parallel. Results must go to an `append` (list) field. |
 | **Wait for all** (`core.join`) | Waits until every incoming branch has finished, then continues. |
 | **Wait** (`core.wait`) | Pauses the run **for a while** (`3d`, `2h 30m`, `PT45M`), **until a time** (`2026-12-01T09:00` in a time zone you pick, UTC by default), or **until an event arrives**, with a time limit. Each can be a template, so an earlier step can choose it (`{{ state.follow_up_in }}`). The run then continues on its own; see [Waiting runs](run-and-debug.md#waiting-runs). LangGraph only. |
-| **Group of steps** (`core.subgraph`) | A small workflow with its own data, run as one step. Double-click it to look inside. |
+| **Group of steps** (`core.subgraph`) | A small workflow with its own data, run as one step. It is not in the palette: select steps and choose **⧉ Subgraph** under **More** (Ctrl/⌘+G). Double-click it to look inside. |
 
 ### Wait
 

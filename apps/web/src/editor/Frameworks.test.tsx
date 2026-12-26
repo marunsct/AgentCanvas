@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const frameworks = [
@@ -18,7 +18,7 @@ vi.mock("../api/client", () => ({
   apiFetch: vi.fn(async (path: string) => (path.endsWith("/code") ? code : frameworks)),
 }));
 
-const { DesignedAgent, EnginePicker } = await import("./Frameworks");
+const { DesignedAgent, EnginePicker, FrameworkBadges } = await import("./Frameworks");
 const { useEditor } = await import("./store");
 
 afterEach(cleanup);
@@ -43,5 +43,26 @@ describe("Claude Managed Agents in the Agent block's settings (G-12)", () => {
     expect(screen.getByRole("button", { name: /Export for Claude Managed Agents \(ant apply\)/ })).toBeTruthy();
     expect((await screen.findByTestId("hosted-gaps")).textContent).toContain("custom tool");
     expect(screen.getByRole("button", { name: /agents\/helper\/agent.md file/ })).toBeTruthy();
+  });
+});
+
+describe("the framework list in the top bar (T2-I8)", () => {
+  it("closes on Escape and on a press elsewhere, also one the canvas keeps to itself", async () => {
+    useEditor.setState({ wf: { framework: "openai_agents", nodes: [], edges: [], resources: [], state: { channels: [] } } as never, workflowId: null });
+    mount(<FrameworkBadges />);
+    const more = await screen.findByTestId("framework-more");
+    const open = () => screen.getByTestId("framework-more").getAttribute("aria-expanded");
+    fireEvent.click(more);
+    expect(open()).toBe("true");
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(open()).toBe("false");
+    fireEvent.click(more);
+    fireEvent.mouseDown(more); // inside: stays
+    expect(open()).toBe("true");
+    const canvas = document.body.appendChild(document.createElement("div"));
+    canvas.addEventListener("mousedown", (e) => e.stopPropagation());
+    fireEvent.mouseDown(canvas);
+    canvas.remove();
+    expect(open()).toBe("false");
   });
 });
