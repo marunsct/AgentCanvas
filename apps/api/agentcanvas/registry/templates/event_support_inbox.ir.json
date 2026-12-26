@@ -236,7 +236,7 @@
         }
       },
       "config": {
-        "prompt": "Write a reply to this customer's email for the support team to send. Be warm and specific, answer what they asked, keep it under 150 words and sign off as \"The support team\". Do not promise refunds or dates. Personal data has been replaced with labels such as [REDACTED_EMAIL]: never fill them in or repeat them.\n\nCategory: {{ state.category }}\nOrder number: {{ state.order_number or state.details or \"not given\" }}\n\n{{ state.message }}",
+        "prompt": "Write a reply to this customer's email for the support team to send, in the language of the email. Be warm and specific, answer what they asked, keep it under 150 words and sign off as \"The support team\", in the email's language. You cannot see orders, payments or stock and have not looked anything up: never invent a status, a date, a price or a promise, and never say that you checked, sent or did something. Where the reply needs such a fact, write [check: what to look up] there for the colleague who reads it before it is sent. Personal data has been replaced with labels such as [REDACTED_EMAIL]: never fill them in or repeat them. Reply with the text of the email only: no subject line, no notes about it, no Markdown.\n\nCategory: {{ state.category }}\nOrder number: {{ state.order_number or state.details or \"not given\" }}\n\n{{ state.message }}",
         "output": "reply"
       }
     },

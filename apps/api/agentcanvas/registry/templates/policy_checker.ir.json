@@ -70,7 +70,7 @@
         }
       },
       "config": {
-        "prompt": "Check the document against each rule of the policy. For every broken rule, name the rule and quote the passage that breaks it. If nothing is broken, say so.\n\nPolicy:\n{{ state.policy }}\n\nDocument:\n{{ state.document }}",
+        "prompt": "Check the document against each rule of the policy. For every broken rule, name the rule and quote the passage that breaks it. If nothing is broken, say so. Report nothing the document does not show; never invent a quote. Reply with the findings only, in the document's language.\n\nPolicy:\n{{ state.policy }}\n\nDocument:\n{{ state.document }}",
         "output": "findings"
       }
     },

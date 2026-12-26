@@ -65,7 +65,7 @@
         }
       },
       "config": {
-        "prompt": "Build a timeline of this incident: one line per event, 'HH:MM - what happened', in order. Use only what the notes say.\n\n{{ state.incident_log }}",
+        "prompt": "Build a timeline of this incident: one line per event, 'HH:MM - what happened', in order. Use only what the notes say, in their language. Reply with the lines only.\n\n{{ state.incident_log }}",
         "output": "timeline"
       }
     },
@@ -83,7 +83,7 @@
         }
       },
       "config": {
-        "prompt": "Write a blameless incident summary for stakeholders under these headings: Impact, Timeline, Root cause (or 'under investigation'), What we did, Follow-ups. Keep it under 250 words.\n\nTimeline:\n{{ state.timeline }}\n\nNotes:\n{{ state.incident_log }}",
+        "prompt": "Write a blameless incident summary for stakeholders under these headings: Impact, Timeline, Root cause (or 'under investigation'), What we did, Follow-ups. Keep it under 250 words, in the language of the notes. Say only what the notes say: where they are silent (how many customers, lost data, the cause, a follow-up) write 'not recorded'. Reply with the summary only, no notes to the reader.\n\nTimeline:\n{{ state.timeline }}\n\nNotes:\n{{ state.incident_log }}",
         "output": "summary"
       }
     },

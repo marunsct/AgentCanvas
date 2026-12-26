@@ -52,7 +52,7 @@
         }
       },
       "config": {
-        "prompt": "Write a concise announcement for:\n\n{{ state.brief }}",
+        "prompt": "Write a concise announcement from the brief below, in the brief's language. A colleague reads it before it is published. Use only what the brief says: where a reader could not act without something it does not say (a date, a place), write [check: what is missing] there, and never make it up. Reply with the announcement only: no notes about it, no alternatives, no Markdown.\n\nBrief:\n{{ state.brief }}",
         "output": "draft"
       }
     },

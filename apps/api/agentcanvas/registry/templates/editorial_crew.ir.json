@@ -40,7 +40,7 @@
             "agent": "researcher"
           },
           {
-            "description": "Write an article of about 600 words about {{ state.topic }} for {{ state.audience }}, using only the researched facts.",
+            "description": "Write an article of about 600 words about {{ state.topic }} for {{ state.audience }}, using only the researched facts. Make up no numbers, sources, quotes or people.",
             "expected_output": "A headline, then the article in Markdown with two or three short sections",
             "agent": "writer"
           }

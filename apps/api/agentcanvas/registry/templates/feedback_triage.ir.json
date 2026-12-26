@@ -96,7 +96,7 @@
         }
       },
       "config": {
-        "prompt": "A customer left negative feedback. Write a short, sincere reply that acknowledges the problem and says what happens next. Do not promise refunds or compensation.\n\n{{ state.feedback }}",
+        "prompt": "A customer left the negative feedback below. Write a short, sincere reply for our team to send, in the language of the feedback: acknowledge the problem in their words and say that a colleague will look into it. You do not know more than the feedback says: promise no refund, compensation, date or change, and never say that something was already checked or done. Reply with the text of the reply only: no heading, no notes, no placeholders, no Markdown.\n\nFeedback:\n{{ state.feedback }}",
         "output": "reply"
       }
     },

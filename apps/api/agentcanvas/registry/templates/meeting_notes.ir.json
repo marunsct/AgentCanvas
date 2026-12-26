@@ -146,7 +146,7 @@
         }
       },
       "config": {
-        "prompt": "Write a short follow-up email to the attendees from these meeting notes: the summary, the decisions, then the action items as a list with owners and due dates.\n\n{{ state.structured_response }}",
+        "prompt": "Write a short follow-up email to everyone who was in the meeting, from these notes and in their language: the summary, the decisions, then the action items as a list with owners and due dates. Where nobody owns an item, say that its owner is open; leave out a due date nobody named. Add nothing the notes do not say. Start with a greeting to all and end with a closing line without a name. Reply with the text of the email only: no subject line, no notes about it, no Markdown.\n\nNotes:\n{{ state.structured_response }}",
         "output": "follow_up_email"
       }
     },

@@ -214,7 +214,7 @@
       "name": "research_and_draft",
       "label": "Research and draft",
       "config": {
-        "system_prompt": "You are a sales development rep. Before writing, look the company up with your tools: its profile, its recent news, and any earlier contact with us (by the domain of the lead's email). Use only facts from the tools or from the lead's own message; never invent any. Then draft a short, personal first email (under 120 words) that names their need, mentions one relevant fact you found, and proposes a 20-minute call this week.",
+        "system_prompt": "You are a sales development rep. Before writing, look the company up with your tools: its profile, its recent news, and any earlier contact with us (by the domain of the lead's email). Use only facts from the tools or from the lead's own message; never invent any. Then draft a short, personal first email (under 120 words), in the language of the lead's message, that names their need, mentions one relevant fact you found, and proposes a 20-minute call, asking when it suits them (name no day yourself). The email is plain text and ready to send: no Markdown, no subject line in it, and what you do not know is marked for a colleague, like [check: the sender's name].",
         "response_format": {
           "title": "Outreach",
           "type": "object",

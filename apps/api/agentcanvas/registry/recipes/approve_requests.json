@@ -50,7 +50,7 @@
        "config": {"values": {"status": "held: possible prompt injection"}}},
       {"id": "n_summary", "type": "core.llm", "name": "sum_up", "label": "Sum up the request",
        "policies": {"retry": {"max_attempts": 3}, "timeout": {"run_timeout": 300}},
-       "config": {"prompt": "Sum up this request for the person who approves it, in at most five short lines: who asks, what for, what it costs, and whether it fits these rules. Say clearly when something the rules need is missing. Do not decide yourself.\n\nRules:\n{{ answers.rules }}\n\nFrom: {{ state.name }} <{{ state.email }}>\nRequest: {{ state.request }}\nCost: {{ state.amount or \"not given\" }}", "output": "summary"}},
+       "config": {"prompt": "Sum up this request for the person who approves it, in at most five short lines: who asks, what for, what it costs, and whether it fits these rules. Say clearly when something the rules need is missing. Do not decide yourself, and never invent a price, a reason or a rule. Reply with the summary only, in the language of the rules.\n\nRules:\n{{ answers.rules }}\n\nFrom: {{ state.name }} <{{ state.email }}>\nRequest: {{ state.request }}\nCost: {{ state.amount or \"not given\" }}", "output": "summary"}},
       {"id": "n_approve", "type": "core.approval", "name": "decide", "label": "Approve or decline",
        "config": {"show": "summary", "output": "approved"}},
       {"id": "n_gate", "type": "core.router", "name": "approved_gate", "label": "Approved?",

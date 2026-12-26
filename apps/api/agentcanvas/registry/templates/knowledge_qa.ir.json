@@ -71,7 +71,7 @@
         }
       },
       "config": {
-        "prompt": "Answer the question using only these passages. Cite each passage you use as [n]. If they do not answer it, say the documents do not say.\n\nPassages:\n{% for p in state.passages %}[{{ p.cite }}] {{ p.title }}{% if p.page %} (page {{ p.page }}){% endif %}: {{ p.text }}\n{% endfor %}\nQuestion: {{ state.question }}",
+        "prompt": "Answer the question using only these passages, in the question's language. Cite each passage you use as [n]. If they do not answer it, say the documents do not say.\n\nPassages:\n{% for p in state.passages %}[{{ p.cite }}] {{ p.title }}{% if p.page %} (page {{ p.page }}){% endif %}: {{ p.text }}\n{% endfor %}\nQuestion: {{ state.question }}",
         "output": "answer"
       }
     }

@@ -72,7 +72,7 @@
         }
       },
       "config": {
-        "prompt": "Write a reply to the email below in a {{ state.tone }} tone. Answer every question it asks, keep it under 150 words and sign off as \"The team\".\n\nEmail:\n{{ state.email }}",
+        "prompt": "Write a reply to the customer's email below for our support team to send, in a {{ state.tone or 'friendly' }} tone and in the language of the email. Go into every question it asks, keep it under 150 words and sign off as our team. You cannot see orders, payments or stock and have not looked anything up: never invent a status, a date, a price or a promise, and never say that you checked, sent or did something. Where the reply needs such a fact, write [check: what to look up] there for the colleague who reads it before it is sent. Reply with the text of the email only: no subject line, no notes about it, no Markdown.\n\nEmail:\n{{ state.email }}",
         "output": "draft"
       }
     },

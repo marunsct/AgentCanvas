@@ -119,7 +119,7 @@
         }
       },
       "config": {
-        "prompt": "Write a short, friendly reply to this support ticket.\n\n{{ state.ticket }}",
+        "prompt": "Write a short, friendly reply to this support ticket for our team to send, in the ticket's language. You cannot see orders, payments or stock and have not looked anything up: never invent a status, a date, a price or a promise, and never say that you checked, sent or did something. Where the reply needs such a fact, write [check: what to look up] there for the colleague who reads it before it is sent. Reply with the text of the reply only: one version, no subject line, no notes, no Markdown.\n\nTicket:\n{{ state.ticket }}",
         "output": "reply"
       }
     }

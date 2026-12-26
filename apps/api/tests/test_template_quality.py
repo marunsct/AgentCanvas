@@ -5,6 +5,7 @@ with, and nobody approves something without seeing where it goes."""
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterator
 from typing import Any
 
@@ -94,3 +95,42 @@ def test_the_table_gets_the_word_and_not_how_the_model_wrote_it(name, column):
             "billing"
         )
     assert render_template(step["config"]["values"][column], {column: ""}) == ""
+
+
+def _read_by_people(name: str) -> dict[str, tuple[str, bool]]:
+    """Step -> (its prompt, sent as an e-mail), for each AI step whose text a customer or colleague reads: a step
+    sends, posts or saves it, or a person approves it. What a model only answers the caller with is not counted."""
+    nodes = list(_nodes(DOCS[name]))
+    acts = [json.dumps(n["config"]) for n in nodes if n["type"].startswith(("action.", "connector."))]
+    mails = [str(n["config"].get("body")) for n in nodes if n["type"] == "action.email"]
+    shown = {n["config"].get("show") for n in nodes if n["type"] == "core.approval"}
+    out = {}
+    for n in nodes:
+        field = n["config"].get("output") if n["type"] == "core.llm" else None
+        if field and not re.search(r"one (lowercase )?word", n["config"]["prompt"]) and (
+            field in shown or any(re.search(rf"state\.{field}\b", a) for a in acts)
+        ):  # fmt: skip
+            out[n["name"]] = (n["config"]["prompt"], any(f"state.{field} " in m for m in mails))
+    return out
+
+
+READ = [(t, step) for t in DOCS for step in _read_by_people(t)]
+
+
+@pytest.mark.parametrize(("name", "step"), READ)
+def test_a_text_people_read_is_the_text_alone_in_their_language_with_nothing_made_up(name, step):
+    """Drafts promised refunds nobody had checked, came in two versions with notes to the reader, held a subject line
+    and Markdown a plain-text e-mail shows as it is, and answered German customers in English."""
+    prompt, mailed = _read_by_people(name)[step]
+    assert "language" in prompt, "say in which language it is written"
+    assert re.search(r"[Rr]eply with [^.]* only", prompt), "ask for the text alone"
+    assert re.search(
+        r"\[check: |never invent|not recorded|only what it says|You do not know more|[Aa]dd nothing", prompt
+    ), "no guesses"
+    assert not mailed or ("no Markdown" in prompt and "no subject line" in prompt)
+
+
+@pytest.mark.parametrize("name", ["classify_and_route", "ai_triage", "support_triage"])
+def test_an_answer_no_person_reads_first_passes_on_what_it_cannot_know(name):
+    prompts = [str(n["config"].get("prompt") or n["config"].get("system_prompt")) for n in _nodes(DOCS[name])]
+    assert any("a colleague will check and get back to them" in p for p in prompts)

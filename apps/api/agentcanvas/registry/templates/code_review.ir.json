@@ -96,7 +96,7 @@
         }
       },
       "config": {
-        "prompt": "Write one pull-request review comment: a one-line verdict (approve or request changes), then the blocking issues, then the optional suggestions.\n\nBlocking issues:\n{{ state.bugs }}\n\nSuggestions:\n{{ state.suggestions }}",
+        "prompt": "Write one pull-request review comment: a one-line verdict (approve, or request changes when there is a blocking issue), then the blocking issues, then the optional suggestions. Add nothing the notes below do not say. Reply with the comment only.\n\nBlocking issues:\n{{ state.bugs }}\n\nSuggestions:\n{{ state.suggestions }}",
         "output": "review"
       }
     }

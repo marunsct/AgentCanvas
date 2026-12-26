@@ -14,8 +14,8 @@
         "send email"
       ],
       "pack_url": "email-reply.acpack",
-      "sha256": "672e29dd9b0a36388d3235adc992a39c76c559fca552eedd7a61831a22ac7dd2",
-      "size": 2486,
+      "sha256": "e313783e515cf3486a6107f24d815c73e00a2ed67610eb641132b0232795a44a",
+      "size": 2731,
       "needs": {
         "models": [
           "anthropic:claude-sonnet-5-5"
@@ -45,8 +45,8 @@
         "send email"
       ],
       "pack_url": "event-support-inbox.acpack",
-      "sha256": "2df2f55d3baf516f2e9e53d819c239730c890e7ff1f8619d6995bc165dac442e",
-      "size": 7584,
+      "sha256": "eeecd238e229684887dc98796770b7d974d555c07bb5bbdea64889d4d74b3c0d",
+      "size": 7759,
       "needs": {
         "models": [
           "anthropic:claude-haiku-5-5",
@@ -76,8 +76,8 @@
         "tables"
       ],
       "pack_url": "feedback-triage.acpack",
-      "sha256": "f25d827a8347cdcca9471e12bc2e0f75f33257ce42a4966a62b891759009d6f6",
-      "size": 2613,
+      "sha256": "84afc918820597f109fb71aef7d892df6feb07457c9f6645221ea7d96fede196",
+      "size": 2768,
       "needs": {
         "models": [
           "anthropic:claude-haiku-5-5",
@@ -165,8 +165,8 @@
         "slack"
       ],
       "pack_url": "incident-summary.acpack",
-      "sha256": "2a014aac3a0495f9bc665d2827432d3ef4e8b53a1253237d98c1448809faa01c",
-      "size": 2510,
+      "sha256": "341573eeb8fe1f896323f149faa6825caec4c95b4e1f223e26e503208d9d1ecc",
+      "size": 2625,
       "needs": {
         "models": [
           "anthropic:claude-haiku-5-5",
@@ -195,8 +195,8 @@
         "tables"
       ],
       "pack_url": "lead-qualification.acpack",
-      "sha256": "4881d37a2bef79c3ce440f848c49464718868fd04a608d0e5b5f15e8a4d43f80",
-      "size": 2829,
+      "sha256": "5d70d8f6048935c38a0c5d162398b781edf9fb46ae2eb8dea3890836daf8a984",
+      "size": 3021,
       "needs": {
         "models": [
           "anthropic:claude-haiku-5-5",
@@ -223,8 +223,8 @@
         "web API"
       ],
       "pack_url": "lead-scoring-pro.acpack",
-      "sha256": "3eafbb0e0315bc029b8e3305b7bae12437bf61c41eb43721436dd137f5f2f90f",
-      "size": 9014,
+      "sha256": "2eb5cb3c3f26564043e604887db53be621441f423f2312bb5df80246a3b8c0bf",
+      "size": 9132,
       "needs": {
         "models": [
           "anthropic:claude-sonnet-5-5",
@@ -263,8 +263,8 @@
         "send email"
       ],
       "pack_url": "meeting-notes.acpack",
-      "sha256": "001ec9c65e7d82a3a7f1037bd2d0c9dda075214f17e2137435fa6bdf2e8f020e",
-      "size": 3009,
+      "sha256": "edcd7a1f210dc03a025c6be47f425ebd7105ef92ac0798de4674c33acc2a3085",
+      "size": 3185,
       "needs": {
         "models": [
           "anthropic:claude-haiku-5-5"
@@ -292,8 +292,8 @@
         "send email"
       ],
       "pack_url": "quote-follow-up.acpack",
-      "sha256": "295fd5912c13732fef0e80007a7c29229fd92c8b4cb5d9e227589657b0d007d9",
-      "size": 2668,
+      "sha256": "a09970ac2d5d525d54aa61808593b0c9feb87fd509e59b0eba54b125ff2631c0",
+      "size": 2898,
       "needs": {
         "models": [
           "anthropic:claude-sonnet-5-5"
@@ -353,8 +353,8 @@
         "tables"
       ],
       "pack_url": "social-posts.acpack",
-      "sha256": "034ba37601831850382d7b20031d51aa610811ecc339fa1860f53f0c923f3212",
-      "size": 2582,
+      "sha256": "e10413bf0f3c9825826d13d0145e745235444da69020cc57b16b10800aeb9fdb",
+      "size": 2684,
       "needs": {
         "models": [
           "anthropic:claude-haiku-5-5"
@@ -378,8 +378,8 @@
         "privacy"
       ],
       "pack_url": "ticket-draft-note.acpack",
-      "sha256": "1e82dc5fddcdac74e11bc7292a4a4e64437242b99cc565b33cd67070b77f60b2",
-      "size": 3436,
+      "sha256": "1b0ab4eda022cedcd8928b85f8ba7e9ede26ee129830c45e8b6477d2ac711839",
+      "size": 3493,
       "needs": {
         "models": [
           "anthropic:claude-sonnet-5-5"

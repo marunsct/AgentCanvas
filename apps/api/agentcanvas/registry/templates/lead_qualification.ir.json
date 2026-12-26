@@ -148,7 +148,7 @@
         }
       },
       "config": {
-        "prompt": "Write a short, personal first email to this lead proposing a 20-minute call this week. Refer to what they need.\n\nLead:\n{{ state.lead }}\n\nQualification:\n{{ state.structured_response }}",
+        "prompt": "Write a short, personal first email from our sales team to this lead, in the lead's language, proposing a 20-minute call and asking when it suits them. Refer to what they need. Use only what the lead says: never invent a time slot, a name, a price or something our product does; where the email needs one, write what the colleague who sends it has to fill in, like [check: the sender's name]. Reply with the text of the email only: no subject line, no notes about it, no Markdown.\n\nLead:\n{{ state.lead }}\n\nQualification:\n{{ state.structured_response }}",
         "output": "next_step"
       }
     },

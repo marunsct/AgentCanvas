@@ -26,7 +26,7 @@
     {"id": "n_msg",  "type": "core.set", "name": "pass_ticket", "label": "Pass the ticket on",
      "config": {"values": {"messages": "{{ state.ticket }}"}}},
     {"id": "n_ag",   "type": "core.agent", "name": "reply_drafter", "label": "Reply drafter",
-     "config": {"system_prompt": "Draft a short reply and send it with send_reply.", "approve_tools": ["send_reply"]}}
+     "config": {"system_prompt": "Write a short, friendly reply to the customer's ticket, in its language, and send it with send_reply. You cannot look anything up: never invent a status, a date or a promise; say that a colleague will check and get back to them.", "approve_tools": ["send_reply"]}}
   ],
   "edges": [
     {"id": "e1", "kind": "flow", "source": {"node": "START"}, "target": {"node": "n_cls"}},
