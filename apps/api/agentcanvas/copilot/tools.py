@@ -35,7 +35,7 @@ from agentcanvas.validation import Diagnostic
 from agentcanvas.validation.blast import RISKY, stubbed_in_dry_run
 from agentcanvas.validation.help import diagnostic_help
 from agentcanvas.validation.policies import CODES as POLICY_CODES
-from agentcanvas.workspace.store import Workspace, WorkspaceError
+from agentcanvas.workspace.store import UNCHECKED, Workspace, WorkspaceError
 
 MAX_COMMANDS = 80  # per proposal: a whole workflow fits, a runaway loop does not
 MAX_RESULT = 12_000  # characters of one tool result sent back to the model
@@ -838,7 +838,7 @@ async def propose_file(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]
     ctx.proposal.files.append({"path": path, "content": content, "before": before})
     if summary := " ".join(str(args.get("summary") or "").split()):
         ctx.proposal.summary.append(summary[:200])
-    found = [f"line {d['line']}: {d['code']} {d['message']}" for d in problems[:20]]
+    found = [f"line {d['line']}: {d['code']} {d['message']}" for d in problems[:20] if d["code"] != UNCHECKED]
     note = "fix these problems with another propose_file" if found else "written when the person accepts"
     return {"ok": True, "path": path, "new": before is None, "problems": found, "note": note}
 

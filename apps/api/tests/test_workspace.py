@@ -12,6 +12,7 @@ import pytest
 
 from agentcanvas.sandbox.runners import ScriptError, run_in_sandbox
 from agentcanvas.workspace import Workspace, WorkspaceError, load_attr
+from agentcanvas.workspace.store import ruff_path
 
 P = "/v1/projects/prj_default"
 
@@ -132,6 +133,24 @@ async def test_making_a_new_file_never_replaces_one_that_is_there(api_client):
     other = await api_client.put(url, json={"content": "x"}, headers={"If-None-Match": '"abc"'})
     assert other.status_code == 422  # not quietly taken as an unconditional save
     assert (await api_client.put(url, json={"content": "A = 2\n"})).status_code == 200  # without it: as before
+
+
+async def test_a_save_without_ruff_or_with_an_impossible_name_is_not_a_server_error(api_client, monkeypatch):
+    """The file was written, then the lint failed: the page said the save had failed. And a name no file system
+    takes was a 500 too."""
+    monkeypatch.setattr("agentcanvas.workspace.store.ruff_path", lambda: "/nowhere/ruff")
+    r = await api_client.put(f"{P}/files/scripts/plain.py", json={"content": "import os\n"})
+    assert r.status_code == 200, r.text
+    assert [d["code"] for d in r.json()["diagnostics"]] == ["unchecked"]
+    assert "ruff is not installed" in r.json()["diagnostics"][0]["message"]
+    for path in (f"scripts/{'x' * 300}.py", "/".join(["d" * 200] * 6) + "/a.py"):
+        long = await api_client.put(f"{P}/files/{path}", json={"content": "x = 1\n"})
+        assert long.status_code == 422 and "too long" in long.json()["detail"], long.text
+
+
+def test_ruff_is_found_next_to_python_when_it_is_not_on_the_path(tmp_path, monkeypatch):
+    monkeypatch.setenv("PATH", str(tmp_path))
+    assert Path(ruff_path()).is_file()
 
 
 def script_workflow(import_path: str = "scripts.shout:run") -> dict:
