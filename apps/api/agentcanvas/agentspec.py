@@ -247,33 +247,66 @@ class _Exporter:
             self.report.append(f"Step '{n.name}' ({n.type}) is a tool the host runtime must provide.")
         return self.comp("ToolNode", n.id, n.name, **base, inputs=reads, outputs=tool["outputs"], tool=tool)
 
+    def read_first(self, steps: dict[str, dict[str, Any]]) -> set[str]:
+        """The fields a step reads before any step has written them, on some path from the start."""
+        next_: dict[str, list[str]] = {}
+        for e in self.wf.edges:
+            if e.kind == "flow":
+                next_.setdefault(e.source.node, []).append(e.target.node)
+        found: set[str] = set()
+        reads = {
+            i: {(comp["metadata"].get("branching_key") if comp["component_type"] == "BranchingNode" else p["title"])
+                for p in comp.get("inputs", [])}
+            for i, comp in steps.items()
+        }  # fmt: skip
+        for name in {n for names in reads.values() for n in names if n}:
+            todo, seen = ["START"], set()
+            while todo:
+                at = todo.pop()
+                if at in seen:
+                    continue
+                seen.add(at)
+                if name in reads.get(at, ()):
+                    found.add(name)
+                    break
+                if name not in self.outputs.get(at, ()):
+                    todo += next_.get(at, [])
+        return found
+
     def run(self) -> tuple[dict[str, Any], list[str]]:
         wf = self.wf
         models = self.llm_configs()
         wired = {e.target.node: e.source.node for e in wf.edges if e.kind == "wiring" and e.target.port == "model"}
-        ins = [c.name for c in wf.state.channels if c.io == "in"] or [
-            c.name for c in wf.state.channels if c.io == "inout" and c.name in (wf.settings.input_channels or [])
-        ]
-        outs = wf.settings.output_channels or [c.name for c in wf.state.channels if c.io == "out"]
-        # the conversation is implicit in Agent Spec (agents read and write it), not a flow input or output
-        chat = {c.name for c in wf.state.channels if c.reducer == "add_messages"}
-        ins, outs = [c for c in ins if c not in chat], [c for c in outs if c not in chat]
-        start = self.comp("StartNode", "START", "start", inputs=[self.channel_type(c) for c in ins],
-                          outputs=[self.channel_type(c) for c in ins], branches=["next"])  # fmt: skip
-        # a path may end without writing every output: each gets a default so runtimes accept the flow (S22)
-        ends = [{**self.channel_type(c), "default": _empty(self.channel_type(c))} for c in outs]
-        end = self.comp("EndNode", "END", "end", inputs=ends, outputs=ends, branches=[], branch_name="next")
-        self.outputs[start["id"]] = ins
-        spec_id = {"START": start["id"], "END": end["id"]}
-        nodes = [start]
+        steps: dict[str, dict[str, Any]] = {}
         for n in wf.nodes:
             if n.disabled:
                 self.report.append(f"Step '{n.name}' is turned off and is not exported.")
                 continue
-            comp = self.node(n, models.get(wired.get(n.id, "")))
-            spec_id[n.id] = comp["id"]
-            nodes.append(comp)
-        nodes.append(end)
+            steps[n.id] = self.node(n, models.get(wired.get(n.id, "")))
+        # the conversation is implicit in Agent Spec (agents read and write it), not a flow input or output
+        channels = [c for c in wf.state.channels if c.reducer != "add_messages"]
+        first = self.read_first(steps)  # a step needs it from the caller, whatever the field's setting says
+        asked = wf.settings.input_channels or []
+        ins, given = [], []
+        for c in channels:
+            if c.io == "in" or c.name in first or (c.io == "inout" and c.name in asked):
+                ins.append(c.name)
+                missing = {"default": _empty(c.type) if c.default is None else c.default}
+                given.append({**self.channel_type(c.name),
+                              **(missing if c.io == "private" or c.default is not None else {})})  # fmt: skip
+        written = {name for names in self.outputs.values() for name in names}
+        outs = [c.name for c in channels if c.io == "out"] or [
+            c.name for c in channels if c.io == "inout" and c.name in written
+        ]
+        if wf.settings.output_channels:
+            outs = [c for c in wf.settings.output_channels if c in {c.name for c in channels}]
+        start = self.comp("StartNode", "START", "start", inputs=given, outputs=given, branches=["next"])
+        # a path may end without writing every output: each gets a default so runtimes accept the flow (S22)
+        ends = [{**self.channel_type(c), "default": _empty(self.channel_type(c))} for c in outs]
+        end = self.comp("EndNode", "END", "end", inputs=ends, outputs=ends, branches=[], branch_name="next")
+        self.outputs = {start["id"]: ins, **self.outputs}
+        spec_id = {"START": start["id"], "END": end["id"], **{i: comp["id"] for i, comp in steps.items()}}
+        nodes = [start, *steps.values(), end]
         by_id = {c["id"]: c for c in nodes}
         for sid, names in self.outputs.items():
             for name in names:

@@ -210,3 +210,47 @@ def test_a_malformed_list_of_tools_needing_approval_names_only_the_tools():
     agent.config = {**agent.config, "approve_tools": [["refund"], "send_email", None, 3]}
     texts = [g.text for g in bridges.gaps(wf, "langgraph")]
     assert any("send_email asked a person" in t for t in texts), texts
+
+
+def _plain(io: dict[str, str]) -> Workflow:
+    """question -> kind -> one of two answers; the fields' `io` as given (a new field on the canvas is "inout")."""
+
+    def flow(i: int, a: str, b: str, route: str | None = None) -> dict:
+        return {"id": f"e{i}", "kind": "flow", "source": {"node": a, **({"port": f"route:{route}"} if route else {})},
+                "target": {"node": b}}  # fmt: skip
+
+    def ask(name: str, prompt: str, output: str) -> dict:
+        return {"id": name, "type": "core.llm", "name": name, "config": {"prompt": prompt, "output": output}}
+
+    return Workflow.model_validate({
+        "id": "wf_plain", "name": "Plain",
+        "state": {"channels": [{"name": n, "io": io.get(n, "inout")} for n in ("question", "kind", "answer")]},
+        "resources": [{"id": "r_m", "type": "model.chat", "name": "m", "config": {"model": "openai:gpt-5.5"}}],
+        "nodes": [ask("classify", "Which? {{ state.question }}", "kind"),
+                  {"id": "route", "type": "core.router", "name": "route",
+                   "config": {"cases": [{"when": 'state.kind == "order"', "route": "order"}], "default": "other"}},
+                  ask("order", "Order: {{ state.question }}", "answer"), ask("other", "Say hi", "answer")],
+        "edges": [flow(1, "START", "classify"), flow(2, "classify", "route"), flow(3, "route", "order", "order"),
+                  flow(4, "route", "other", "other"), flow(5, "order", "END"), flow(6, "other", "END"),
+                  *({"id": f"w{n}", "kind": "wiring", "source": {"node": "r_m"}, "target": {"node": n, "port": "model"}}
+                    for n in ("classify", "order", "other"))],
+    })  # fmt: skip
+
+
+def test_fields_left_at_their_default_are_inputs_when_read_first_and_outputs_when_written():
+    """Every input a step has must be linked to something: the loaders of the other frameworks refuse it otherwise."""
+
+    def ends(io: dict[str, str]) -> tuple[list[str], list[str]]:
+        doc, _ = agentspec.export_flow(_plain(io))
+        refs = doc["$referenced_components"]
+        linked = {(e["destination_node"]["$component_ref"], e["destination_input"])
+                  for e in doc["data_flow_connections"]}  # fmt: skip
+        for i, comp in refs.items():
+            if comp["component_type"] not in ("StartNode", "EndNode"):
+                assert {(i, p["title"]) for p in comp.get("inputs") or []} <= linked, comp["name"]
+        return [p["title"] for p in doc["inputs"]], [p["title"] for p in doc["outputs"]]
+
+    assert ends({}) == (["question"], ["kind", "answer"])
+    assert ends({"question": "in", "answer": "out"}) == (["question"], ["answer"])
+    assert ends({"answer": "out"}) == (["question"], ["answer"])
+    assert ends({"question": "in", "kind": "private"}) == (["question"], ["answer"])
