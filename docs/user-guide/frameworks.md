@@ -180,9 +180,8 @@ whether every block can run there; the ones that cannot are listed with P001.
 - **Any model.** The canvas model blocks reach the SDK through AgentCanvas, so Anthropic, Gemini, local models and
   scripted test replies all work, and runs are traced, costed and recorded as usual.
 - **Tools and approvals.** Python tools wired into an AI agent become SDK function tools. A tool listed under
-  *Tools that need approval* pauses the run with the SDK's own approval; approve, reject, or edit the arguments (the
-  SDK runs a call as the model made it, so an edit is sent back to the agent, which makes the call again with your
-  arguments, and that call runs without asking twice).
+  *Tools that need approval* pauses the run with the SDK's own approval; approve, reject, or edit the arguments: the call
+  then runs once, with exactly your arguments, and the agent goes on from its answer.
 - **Typed answers** become the agent's `output_type`, and the answer lands in `structured_response`.
 - **Call limits.** A *Model call limit* add-on becomes the agent's `max_turns`; when it is reached the agent stops
   with a note (or the run fails, if the add-on says so).
@@ -255,7 +254,7 @@ says how to install it.
   test replies, backup models and the answer cache all work, and runs are traced and costed.
 - **Ask before a tool call.** Tools named in an AI agent's **Ask before using** wait for you: approve the call,
   change its arguments or reject it. When you answer, the agent's turn runs again up to that call, which then runs
-  as you decided (with a real model, the model is asked again, so it may phrase its call differently).
+  as you decided: the model's earlier answers are kept with the pause and given again, so it is the very call you saw.
 - **Approvals and questions** pause the workflow with ADK's own `RequestInput`. When you answer, the workflow starts
   again from the saved fields, skips the steps that had finished (the paths they took are remembered) and gives your
   answer to the step that asked.
