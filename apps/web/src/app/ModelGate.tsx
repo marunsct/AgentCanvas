@@ -35,7 +35,8 @@ export function ModelGate({ what, onAnyway, anyway = "Continue anyway", testId =
   // it answers a click made elsewhere on the page, and may open below what is on screen: bring it into view, or the
   // button looks dead
   const box = useRef<HTMLDivElement>(null);
-  useEffect(() => box.current?.scrollIntoView?.({ block: "nearest" }), []);
+  // (in braces: newer browsers answer it with a promise, which React then called as the effect's clean-up and crashed)
+  useEffect(() => { box.current?.scrollIntoView?.({ block: "nearest" }); }, []);
   const fix = broken?.status === "no_key" ? { to: "/settings/secrets", text: "Add the key" } : { to: "/settings/models", text: broken ? "Fix the model" : "Set up a model" };
   return (
     <div ref={box} className="model-gate" role="alert" data-testid={testId} data-reason={broken ? broken.status : "no_model"}>
