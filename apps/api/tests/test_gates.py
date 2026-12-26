@@ -120,6 +120,8 @@ async def test_gates_are_checked_and_admin_only(app, api_client):
     other = await make_greeter(api_client)
     url = f"/v1/workflows/{wf}/gates/prod"
     assert (await api_client.put(url, json={"dataset_id": ds["id"], "min_scores": {"nope": 1}})).status_code == 422
+    beyond = await api_client.put(url, json={"dataset_id": ds["id"], "min_scores": {"exact": 1.5}})
+    assert beyond.status_code == 422 and "from 0 to 1" in beyond.json()["detail"]  # no evaluator scores more than 1
     foreign = (await new_dataset(api_client, other))["id"]
     assert (await api_client.put(url, json={"dataset_id": foreign})).status_code == 404
     assert (await api_client.put(f"/v1/workflows/{wf}/gates/Prod!", json={"dataset_id": ds["id"]})).status_code == 422

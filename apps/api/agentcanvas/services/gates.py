@@ -156,7 +156,10 @@ def check_bounds(rules: GateRules, specs: list[dict[str, Any]]) -> None:
 
 
 def check_rules(rules: GateRules) -> None:
-    """The red-team condition hangs together: the rest needs the share that must hold, and names what exists."""
+    """Every minimum can be reached, and the red-team condition hangs together: the rest needs the share that must
+    hold, and names what exists."""
+    if beyond := [name for name, m in rules.min_scores.items() if not 0 <= m <= 1]:
+        raise InvalidInput(f"the minimum of '{beyond[0]}' must be from 0 to 1: that is what evaluators score")
     asked = ("red_team_days", "red_team_categories", "red_team_min_attacks", "red_team_judge")
     if rules.red_team_min is None and (extra := [n for n in asked if getattr(rules, n) is not None]):
         raise InvalidInput(f"{extra[0]} needs red_team_min: the share of attacks that must hold")

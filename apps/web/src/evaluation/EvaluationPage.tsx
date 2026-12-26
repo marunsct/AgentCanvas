@@ -25,6 +25,7 @@ import { PageHeader } from "../ui/PageHeader";
 import { useSubmitOnce } from "../ui/useSubmitOnce";
 import { NEW_RED_TEAM, RedTeamFields, redTeamBody, type RedTeamDraft } from "./RedTeam";
 import { GateForm, useRedTeamText } from "./GateForm";
+import { numberIn } from "./rules";
 import { CALIBRATED_KINDS, CalibrateForm, CalibrationBadge } from "./Calibration";
 
 type Tab = "datasets" | "evaluators" | "experiments" | "gates" | "production" | "queues" | "finetune";
@@ -338,7 +339,7 @@ function Experiments({ wfId, wfFramework, elements, redTeam = false }: {
         method: "POST",
         json: {
           dataset_id: dataset || firstDataset(datasets.data)?.id, split: split || null, targets: given, repetitions,
-          simulation: sim.on ? { model: sim.model.trim() || null, persona: sim.persona, goal: sim.goal, max_turns: Number(sim.max_turns) || 5 } : null,
+          simulation: sim.on ? { model: sim.model.trim() || null, persona: sim.persona, goal: sim.goal, max_turns: numberIn(sim.max_turns, "max turns", 1, 20) ?? 5 } : null,
         },
       });
     },

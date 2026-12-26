@@ -5,13 +5,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { apiFetch } from "../api/client";
-import type { DatasetOut, ItemDetail, ItemOut, QueueOut, ThreadPage } from "../api/generated";
+import type { DatasetOut, EvaluatorOut, ItemDetail, ItemOut, QueueOut, ThreadPage } from "../api/generated";
 import { can } from "../api/session";
 import { QueryStatus, errorText } from "../ui/QueryStatus";
 import { toast } from "../ui/dialog";
 import { ago } from "../ui/time";
 import { useSubmitOnce } from "../ui/useSubmitOnce";
 import { pct } from "./compare";
+import { scoresBelow } from "./rules";
 import { ScoreBadge } from "./ScoreBadge";
 
 const REASONS: Record<string, string> = { manual: "added by hand", failed: "failed", thumbs_down: "thumbs-down" };
@@ -21,6 +22,7 @@ export function Queues({ wfId }: { wfId: string }) {
   const qc = useQueryClient();
   const key = ["queues", wfId];
   const list = useQuery({ queryKey: key, queryFn: () => apiFetch<QueueOut[]>(`/workflows/${wfId}/annotation-queues`) });
+  const evaluators = useQuery({ queryKey: ["evaluators", wfId], queryFn: () => apiFetch<EvaluatorOut[]>(`/workflows/${wfId}/evaluators`) });
   const [open, setOpen] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [criteria, setCriteria] = useState<Criterion[]>([{ name: "helpful", scale: 5, description: "" }, { name: "correct", scale: 2, description: "" }]);
@@ -28,7 +30,7 @@ export function Queues({ wfId }: { wfId: string }) {
   const create = useMutation({
     mutationFn: () => {
       const rubric = criteria.filter((c) => c.name.trim()).map((c) => ({ ...c, name: c.name.trim() }));
-      const scores_below = Object.fromEntries(rules.below.split(",").map((p) => p.split("<").map((s) => s.trim())).filter((p) => p.length === 2 && p[0]).map(([k, v]) => [k, Number(v)]));
+      const scores_below = scoresBelow(rules.below, (evaluators.data ?? []).map((e) => e.name));
       return apiFetch<QueueOut>(`/workflows/${wfId}/annotation-queues`, { method: "POST", json: { name, rubric, rules: { failed: rules.failed, thumbs_down: rules.thumbs_down, scores_below } } });
     },
     onSuccess: (q) => { setName(""); setOpen(q.id); void qc.invalidateQueries({ queryKey: key }); },

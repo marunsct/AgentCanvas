@@ -17,6 +17,7 @@ const CAL = {
 let judge: Record<string, unknown>;
 
 vi.mock("../api/client", () => ({
+  ApiError: class extends Error {},
   apiFetch: vi.fn(async (path: string, init?: { method?: string; json?: unknown }) => {
     if (init?.method && init.method !== "GET") {
       sent.push([init.method, path, init.json]);
@@ -125,6 +126,15 @@ it("starts a new gate with sensible demands on the judges' calibration", async (
     judge_min_labels: 40, judge_max_age_days: 180, use_lower_bound: false, red_team_min: 0.95, red_team_days: null,
     red_team_categories: ["prompt_injection"], red_team_judge: null,
   });
+});
+
+it("refuses a minimum no evaluator can reach", async () => {
+  show(<Gates wfId="wf1" />);
+  await screen.findByTestId("gate-judges");
+  fireEvent.change(screen.getByLabelText("minimum greets"), { target: { value: "1.5" } });
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save gate" })); });
+  expect(await screen.findByText("greets must be a number from 0 to 1")).toBeTruthy();
+  expect(sent).toEqual([]);
 });
 
 it("shows each online evaluator's calibration on Production", async () => {

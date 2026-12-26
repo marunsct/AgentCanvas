@@ -9,9 +9,14 @@ import { useT } from "../i18n";
 import { errorText } from "../ui/QueryStatus";
 import { firstDataset } from "./compare";
 import { CATEGORIES } from "./RedTeam";
+import { numberIn } from "./rules";
 
 const text = (n: number | null | undefined, times = 1) => (n == null ? "" : String(Math.round(n * times * 1e6) / 1e6));
-const num = (t: string, over = 1) => (t.trim() ? Number(t) / over : null);
+/** What a field of whole percent or of 0 to 1 holds, as a share; throws what is wrong with it. */
+const share = (typed: string, label: string, over = 1) => {
+  const n = numberIn(typed, label, 0, over);
+  return n == null ? null : n / over;
+};
 
 export function GateForm({ wfId, gates, datasets, evaluators }: {
   wfId: string; gates: GateOut[]; datasets: DatasetOut[]; evaluators: EvaluatorOut[];
@@ -50,16 +55,16 @@ function Fields({ wfId, environment, saved, datasets, evaluators }: {
       const redTeam = held.trim() !== "", judges = kappa.trim() !== "";
       const json: GateIn = {
         dataset_id: dataset || firstDataset(datasets)?.id || "",
-        min_scores: Object.fromEntries(Object.entries(mins).filter(([, v]) => v.trim()).map(([k, v]) => [k, Number(v)])),
-        max_regression: num(regression, 100),
+        min_scores: Object.fromEntries(Object.entries(mins).filter(([, v]) => v.trim()).map(([k, v]) => [k, share(v, k)!])),
+        max_regression: share(regression, t("gate.maxDrop"), 100),
         use_lower_bound: lower,
-        judge_min_kappa: num(kappa),
-        judge_min_labels: judges ? num(labels) : null,
-        judge_max_age_days: judges ? num(age) : null,
-        red_team_min: num(held, 100),
-        red_team_days: redTeam ? num(days) : null,
+        judge_min_kappa: share(kappa, t("gate.kappa")),
+        judge_min_labels: judges ? numberIn(labels, t("gate.labels"), 20, 200) : null,
+        judge_max_age_days: judges ? numberIn(age, t("gate.age"), 1, 3650) : null,
+        red_team_min: share(held, t("gate.held"), 100),
+        red_team_days: redTeam ? numberIn(days, t("gate.days"), 1, 365) : null,
         red_team_categories: redTeam && categories.length ? categories : null,
-        red_team_min_attacks: redTeam ? num(attacks) : null,
+        red_team_min_attacks: redTeam ? numberIn(attacks, t("gate.attacks"), 1, 100) : null,
         red_team_judge: redTeam ? judge.trim() || null : null,
       };
       return apiFetch<GateOut>(`/workflows/${wfId}/gates/${environment}`, { method: "PUT", json });

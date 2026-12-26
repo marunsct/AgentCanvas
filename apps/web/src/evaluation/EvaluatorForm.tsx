@@ -10,6 +10,7 @@ import { toast } from "../ui/dialog";
 import { useSubmitOnce } from "../ui/useSubmitOnce";
 import { BUTTON_TEMPLATES, withItemDefaults } from "../ui/rjsfTemplates";
 import { validator } from "../ui/validator";
+import { numberIn } from "./rules";
 
 /** Pydantic writes an optional field as anyOf [X, null]: a form wants X (left empty means null). */
 export function formSchema(schema: unknown): RJSFSchema {
@@ -46,7 +47,7 @@ export function EvaluatorForm({ wfId, editing, onDone }: { wfId: string; editing
   const current = kinds.data?.find((k) => k.kind === kind);
   const save = useMutation({
     mutationFn: () => {
-      const body = { config, threshold: threshold.trim() ? Number(threshold) : null };
+      const body = { config, threshold: numberIn(threshold, "pass at", 0, 1) };
       return editing
         ? apiFetch<EvaluatorOut>(`/evaluators/${editing.id}`, { method: "PATCH", json: { ...body, name } })
         : apiFetch<EvaluatorOut>(`/workflows/${wfId}/evaluators`, { method: "POST", json: { ...body, name, kind } });

@@ -9,6 +9,7 @@ let builder = true;
 let online: unknown[] = [];
 
 vi.mock("../api/client", () => ({
+  ApiError: class extends Error {},
   apiFetch: vi.fn(async (path: string, init?: { method?: string; json?: unknown }) => {
     if (init?.method === "POST") {
       posts.push([path, init.json]);
@@ -16,6 +17,7 @@ vi.mock("../api/client", () => ({
     }
     if (path === "/workflows/wf1/deployments") return [{ id: "d1", environment: "prod", semver: "1.0.0", active: true }];
     if (path === "/deployments/d1/online-evaluators") return online;
+    if (path === "/workflows/wf1/evaluators") return [{ id: "e0", name: "held up", kind: "red_team" }, { id: "e1", name: "greets", kind: "regex" }];
     return [];
   }),
 }));
@@ -55,4 +57,23 @@ it("offers it only to builders, and only once an evaluator scores the deployment
   show();
   expect(await screen.findByText("No online evaluators: production runs are not scored.")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Score past runs" })).toBeNull();
+});
+
+it("refuses a filter or an alert it cannot read, instead of scoring every run without one", async () => {
+  show();
+  const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  const send = () => act(async () => { fireEvent.click(screen.getByRole("button", { name: "Score runs" })); });
+  await screen.findByRole("option", { name: "greets" });
+  expect(screen.queryByRole("option", { name: "held up" })).toBeNull(); // it only judges attacks
+  type("metadata filter", "tier:gold");
+  await send();
+  expect(await screen.findByText(/“tier:gold” cannot be read/)).toBeTruthy();
+  type("metadata filter", "tier=gold");
+  type("alert below", "abc");
+  await send();
+  expect(await screen.findByText("alert below must be a number from 0 to 1")).toBeTruthy();
+  expect(posts).toEqual([]);
+  type("alert below", "0.5");
+  await send();
+  expect(posts).toMatchObject([["/deployments/d1/online-evaluators", { evaluator_id: "e1", sampling: 0.1, filter: { metadata: { tier: "gold" } }, alert_below: 0.5 }]]);
 });
