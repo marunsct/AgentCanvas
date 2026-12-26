@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import Form from "@rjsf/core";
 import type { RJSFSchema } from "@rjsf/utils";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { BUTTON_TEMPLATES } from "./rjsfTemplates";
 import { validator } from "./validator";
@@ -21,6 +21,13 @@ const form = (norender: boolean) => (
 afterEach(cleanup);
 
 describe("RJSF forms", () => {
+  it("draw a Submit button only where one is asked for", () => {
+    const { rerender } = render(form(true));
+    expect(screen.queryByRole("button", { name: "Submit" })).toBeNull(); // every inspector had one, though edits save themselves
+    rerender(form(false));
+    expect(screen.getByRole("button", { name: "Submit" })).toBeTruthy(); // an Inbox answer is sent with it
+  });
+
   it("show a list's items one below the other", () => {
     const style = document.createElement("style");
     style.textContent = styles;
