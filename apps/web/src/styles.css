@@ -1163,6 +1163,7 @@ button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background:
   box-shadow: var(--shadow-lg); animation: fade .1s ease-out;
 }
 .menu-list > a, .menu-list > button {
+  flex: none; /* a long list scrolls: its rows were squeezed to half their text's height */
   display: flex; align-items: center; justify-content: flex-start; gap: 8px; text-align: left; padding: 7px 10px; border-radius: 6px; font-size: 13px;
   color: var(--text); background: transparent; border: 0; box-shadow: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
