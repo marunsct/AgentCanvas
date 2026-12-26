@@ -25,7 +25,7 @@ export function describeLimits(l: Partial<Limits>, names: Record<string, string>
   const parts: string[] = [];
   if (l.scopes) parts.push(l.scopes.length === 1 ? (names[l.scopes[0]] ?? l.scopes[0]) : `${l.scopes.length} permissions`);
   if (l.project_ids) parts.push(l.project_ids.length === 1 ? "1 project" : `${l.project_ids.length} projects`);
-  if (l.environments) parts.push(l.environments.join(", "));
+  if (l.environments) parts.push(l.environments.join(", ") || "no environment");
   return parts.length ? parts.join(" · ") : "everything its role may";
 }
 
