@@ -30,9 +30,14 @@ export class LinkError extends Error {
   }
 }
 
-/** The token after `#` in the page's address. */
+/** The token after `#` in the page's address. A cut or mangled one is given as it is: the server says it is not valid. */
 export function tokenFromHash(hash: string = location.hash): string {
-  return decodeURIComponent(hash.replace(/^#/, "").replace(/^t=/, "")).trim();
+  const token = hash.replace(/^#/, "").replace(/^t=/, "").trim();
+  try {
+    return decodeURIComponent(token).trim();
+  } catch {
+    return token; // "%zz" is no encoding: throwing here left a blank page
+  }
 }
 
 /** The Inbox item a token names, read from its (unsecret, signed) body: a link that no longer works can still lead

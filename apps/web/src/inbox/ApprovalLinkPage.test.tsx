@@ -29,6 +29,7 @@ const calls = () => fetchMock.mock.calls.map(([url, init]) => [url, init.method,
 describe("the page an Approve or Deny link opens", () => {
   it("reads the token from the fragment and the item from its body", () => {
     expect(tokenFromHash(`#${TOKEN}`)).toBe(TOKEN);
+    expect(tokenFromHash("#%zz")).toBe("%zz"); // mangled on its way: the page says so, it was blank
     expect(itemOf(TOKEN)).toBe("int_1");
     expect(itemOf("garbage")).toBeNull();
   });
