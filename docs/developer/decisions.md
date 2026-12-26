@@ -118,6 +118,15 @@ Reverse: `MAX_STEPS` and `WRAP_UP` in `copilot/service.py`.
   `_not_yet` in `api/v1/incidents.py`.
 - **The Settings menu folds at 900 px**, not 760: its tables need the room. Reverse: the media query in `styles.css`.
 
+### E2E-12: found while checking the merged fixes
+- **A field that a step fills** is not asked of the person: the Copilot's guide says to make it `out`, and a proposal that
+  leaves it `inout` gets a note back. It is not changed for the Copilot, because a field may be both given and filled.
+  Reverse: `_asked_for` in `copilot/tools.py`.
+- **A workflow made by a wizard** carries the wizard's own description, not its template's. Reverse: `build` in
+  `services/recipes.py`.
+- **"Use it anyway"** on a template preview uses the template at once. Reverse: `onAnyway` in `TemplatePreview.tsx`.
+- **The first one or two workflows** stand at the top of Home. Reverse: `few` in `HomePage.tsx`.
+
 ## 2026-12-24 (enterprise readiness)
 
 The work packages that answer the [enterprise review of 2026-12-23](enterprise-review-2026-12-23.md), built in their own
