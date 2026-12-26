@@ -59,6 +59,17 @@ describe("the run input form", () => {
     expect(session.startRun).toHaveBeenCalledWith({ question: "Which energy grows fastest?", topics: ["tea", "coffee"] }, { continueThread: false });
   });
 
+  it("offers Chat only where a message reaches the workflow", () => {
+    keepRunTab("wf_1", { mode: "chat" }); // left from before its messages field was removed
+    mount();
+    expect(screen.queryByRole("radio", { name: "Chat" })).toBeNull(); // it failed in the first prompt
+    expect(screen.getByLabelText(/^question/)).toBeTruthy();
+    cleanup();
+    useEditor.setState({ wf: brief([...CHANNELS, { name: "messages", reducer: "add_messages" }]) });
+    mount();
+    expect((screen.getByRole("radio", { name: "Chat" }) as HTMLInputElement).getAttribute("aria-checked")).toBe("true");
+  });
+
   it("keeps what was typed when switching to JSON and back", () => {
     mount();
     fireEvent.change(screen.getByLabelText(/^question/), { target: { value: "Hot drinks?" } });

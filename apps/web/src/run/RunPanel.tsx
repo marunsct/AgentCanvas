@@ -49,11 +49,14 @@ interface ChatMessage {
   name?: string;
 }
 
+const isInput = (c: WF["state"]["channels"][number]) => (c.io ?? "inout") === "inout" || c.io === "in";
+
+/** Whether a chat message reaches the workflow: without a `messages` input the run failed in its first prompt. */
+const takesMessages = (wf: WF) => wf.state.channels.some((c) => isInput(c) && c.name === "messages" && c.reducer === "add_messages");
+
 /** Chat mode when `messages` (add_messages) is the only input channel; otherwise the input form. */
 export function isChat(wf: WF): boolean {
-  const inputs = wf.state.channels.filter((c) => (c.io ?? "inout") === "inout" || c.io === "in");
-  const hasMessages = inputs.some((c) => c.name === "messages" && c.reducer === "add_messages");
-  return hasMessages && inputs.every((c) => c.name === "messages");
+  return takesMessages(wf) && wf.state.channels.filter(isInput).every((c) => c.name === "messages");
 }
 
 export { sampleInput } from "./inputForm";
@@ -79,11 +82,12 @@ export function RunPanel() {
   if (!wf) return null;
   const builder = can("builder"); // running needs builder (the API answers 403 otherwise)
   const blocked = run.running || run.starting || errors > 0 || !builder;
-  const mode: RunMode = modeOverride ?? (isChat(wf) ? "chat" : "form");
+  const chats = takesMessages(wf);
+  const mode: RunMode = modeOverride && (chats || modeOverride !== "chat") ? modeOverride : isChat(wf) ? "chat" : "form";
   const chat = mode === "chat";
   const modes: [RunMode, string, string][] = [
     ["form", "Form", "A field for each input of the workflow"], ["json", "JSON", "The whole input as JSON"],
-    ["chat", "Chat", "A conversation: each message is a run"],
+    ...(chats ? [["chat", "Chat", "A conversation: each message is a run"] as [RunMode, string, string]] : []),
   ];
 
   return (
