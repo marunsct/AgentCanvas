@@ -166,6 +166,11 @@ class Prepared:
     coverage: dict[str, Any] = field(default_factory=dict)  # what the run covers: `Experiment.red_team`
 
 
+def stamp() -> str:
+    """When, as a red-team run's own name says it: in UTC, and saying so. The server's clock may be set to any zone."""
+    return datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
+
+
 async def prepare(
     s: Any,
     wf_id: str,
@@ -212,8 +217,7 @@ async def prepare(
     else:
         attacks = red_team.builtin_attacks(cats, spec.per_category, seed)
     datasets = DatasetService(s)
-    stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
-    called = await datasets.free_name(wf_id, name or f"Red team {stamp}")  # two runs may start in one minute
+    called = await datasets.free_name(wf_id, name or f"Red team {stamp()}")  # two runs may start in one minute
     made = await datasets.create(wf_id, called, "Adversarial inputs made by a red-team run", user_id)
     examples = red_team.examples_json(attacks, field, chat, where)
     version = await datasets.add(
@@ -513,8 +517,7 @@ class RedTeamScheduler:
                 Workflow.model_validate(version.ir), await project_default_model(s, row.project_id)
             )
             registry = self.registry(row.project_id) if self.registry is not None else None
-            stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
-            title = f"Red team {dep.environment} v{version.semver} {stamp}"
+            title = f"Red team {dep.environment} v{version.semver} {stamp()}"
             made = await prepare(
                 s, r.workflow_id, wf, RedTeamSpec.model_validate(r.config or {}), r.created_by,
                 scorers(self.runner, wf)["complete"], registry=registry, skip_missing=True, name=title,
