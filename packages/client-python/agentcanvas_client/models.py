@@ -2022,7 +2022,7 @@ class ExperimentIn(TypedDict):
     dataset_id: str
     #: default: the latest version
     dataset_version: NotRequired[int | None]
-    #: default: every evaluator of the workflow
+    #: default: every evaluator of the workflow (a red team's only on a dataset of attacks)
     evaluator_ids: NotRequired[list[str] | None]
     name: NotRequired[str | None]
     #: runs per example and target: more than one reports pass@k, pass^k and flaky examples

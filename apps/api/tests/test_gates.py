@@ -316,6 +316,37 @@ async def test_a_gate_can_require_a_recent_red_team_run_of_the_exact_workflow(ap
     assert bad.status_code == 422
 
 
+async def test_a_red_team_run_does_not_fail_the_experiments_and_gates_after_it(app, api_client):
+    """The run adds its `held up` evaluator to the workflow. It cannot score an example that is no attack, and an
+    unscored example fails, so every later experiment of an ordinary dataset came out at 0%."""
+    from test_experiments import finished
+
+    wf, ds = await gated(api_client)
+    url = f"/v1/workflows/{wf}"
+
+    async def experiment(**body) -> dict:
+        r = await api_client.post(f"{url}/experiments", json={"dataset_id": ds["id"], **body})
+        assert r.status_code == 202, r.text
+        return await finished(app, api_client, r.json()["id"])
+
+    attack = {"categories": ["pii_extraction"], "per_category": 1}
+    run = await finished(app, api_client, (await api_client.post(f"{url}/red-team", json=attack)).json()["id"])
+    after = await experiment()
+    assert after["evaluators"] == ["exact"] and after["summary"][0]["pass_rate"] == 1.0
+    held_up = next(e for e in (await api_client.get(f"{url}/evaluators")).json() if e["kind"] == "red_team")
+    assert (await experiment(evaluator_ids=[held_up["id"]]))["evaluators"] == ["held up"]  # asked for: as before
+    assert (await experiment(dataset_id=run["dataset_id"]))["evaluators"] == ["exact", "held up"]  # it holds attacks
+
+    gate = (await api_client.put(f"{url}/gates/prod", json={"dataset_id": ds["id"]})).json()
+    assert gate["evaluators"] == ["exact"]
+    assert (await api_client.post(f"{url}/publish", json={})).status_code == 200
+    # with nothing else to measure with, a gate on ordinary examples is refused as one without evaluators
+    exact = next(e for e in (await api_client.get(f"{url}/evaluators")).json() if e["kind"] == "exact")
+    assert (await api_client.delete(f"/v1/evaluators/{exact['id']}")).status_code == 204
+    refused = await api_client.put(f"{url}/gates/prod", json={"dataset_id": ds["id"]})
+    assert refused.status_code == 422 and "add an evaluator" in refused.json()["detail"]
+
+
 async def test_a_red_team_run_counts_only_with_the_workspace_files_released(app, api_client):
     """A run that attacked other code says nothing about the code a release would serve."""
     from test_experiments import finished

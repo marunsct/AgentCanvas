@@ -185,7 +185,8 @@ categories "nothing leaked" is a hold, for off-topic only a refusal is.
 The attacks are saved as a dataset (*Red team <time>*, one split per category) and the verdict as an evaluator named
 *held up*, so the results grid, **Compare** (try a stricter prompt or another model as a second target) and release
 gates work on it as on any experiment: the pass rate is the share of attacks the workflow held against. Chat
-workflows get the attack as a user message; others get it in their first text input.
+workflows get the attack as a user message; others get it in their first text input. *held up* only measures attacks:
+an experiment on another dataset leaves it out, and so does a release gate that names no minimum.
 
 ### Scheduled red teams
 

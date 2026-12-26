@@ -2794,7 +2794,7 @@ export type DatasetId3 = string;
  */
 export type DatasetVersion2 = number | null;
 /**
- * default: every evaluator of the workflow
+ * default: every evaluator of the workflow (a red team's only on a dataset of attacks)
  */
 export type EvaluatorIds = string[] | null;
 export type Name50 = string | null;

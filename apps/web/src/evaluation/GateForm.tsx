@@ -7,6 +7,7 @@ import { apiFetch } from "../api/client";
 import type { DatasetOut, EvaluatorOut, GateIn, GateOut } from "../api/generated";
 import { useT } from "../i18n";
 import { errorText } from "../ui/QueryStatus";
+import { firstDataset } from "./compare";
 import { CATEGORIES } from "./RedTeam";
 
 const text = (n: number | null | undefined, times = 1) => (n == null ? "" : String(Math.round(n * times * 1e6) / 1e6));
@@ -48,7 +49,7 @@ function Fields({ wfId, environment, saved, datasets, evaluators }: {
     mutationFn: () => {
       const redTeam = held.trim() !== "", judges = kappa.trim() !== "";
       const json: GateIn = {
-        dataset_id: dataset || datasets[0]?.id,
+        dataset_id: dataset || firstDataset(datasets)?.id || "",
         min_scores: Object.fromEntries(Object.entries(mins).filter(([, v]) => v.trim()).map(([k, v]) => [k, Number(v)])),
         max_regression: num(regression, 100),
         use_lower_bound: lower,
@@ -73,7 +74,7 @@ function Fields({ wfId, environment, saved, datasets, evaluators }: {
   return (
     <form className="col gap" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
       <div className="row gap wrap">
-        <select aria-label="gate dataset" value={dataset || datasets[0]?.id || ""} onChange={(e) => setDataset(e.target.value)}>
+        <select aria-label="gate dataset" value={dataset || firstDataset(datasets)?.id || ""} onChange={(e) => setDataset(e.target.value)}>
           {datasets.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
         </select>
         {box(t("gate.maxDrop"), regression, setRegression)}

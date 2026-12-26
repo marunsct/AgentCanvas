@@ -4,6 +4,7 @@ import { useState } from "react";
 import { apiDownload, apiFetch } from "../api/client";
 import type { DatasetOut, FinetunePreview } from "../api/generated";
 import { errorText } from "../ui/QueryStatus";
+import { firstDataset } from "./compare";
 
 export interface FineTuneDraft {
   source: "runs" | "dataset";
@@ -36,7 +37,7 @@ export function FineTune({ wfId }: { wfId: string }) {
   const [d, setD] = useState<FineTuneDraft>(NEW_FINE_TUNE);
   const datasets = useQuery({ queryKey: ["datasets", wfId], queryFn: () => apiFetch<DatasetOut[]>(`/workflows/${wfId}/datasets`) });
   const url = `/workflows/${wfId}/finetune-export`;
-  const body = fineTuneBody(d, datasets.data?.[0]?.id);
+  const body = fineTuneBody(d, firstDataset(datasets.data)?.id);
   const preview = useMutation({ mutationFn: () => apiFetch<FinetunePreview>(`${url}?preview=true`, { method: "POST", json: body }) });
   const download = useMutation({ mutationFn: () => apiDownload(url, "finetune.jsonl", body) });
   const set = (patch: Partial<FineTuneDraft>) => { preview.reset(); setD((x) => ({ ...x, ...patch })); };
@@ -67,7 +68,7 @@ export function FineTune({ wfId }: { wfId: string }) {
             </>
           ) : (
             <>
-              <select aria-label="fine-tuning dataset" value={d.dataset_id} onChange={(e) => set({ dataset_id: e.target.value })}>
+              <select aria-label="fine-tuning dataset" value={d.dataset_id || firstDataset(datasets.data)?.id} onChange={(e) => set({ dataset_id: e.target.value })}>
                 {datasets.data?.map((x) => <option key={x.id} value={x.id}>{x.name} (v{x.version}, {x.examples} examples)</option>)}
               </select>
               <input aria-label="fine-tuning split" placeholder="split (all)" value={d.split} onChange={(e) => set({ split: e.target.value })} style={{ width: 110 }} />

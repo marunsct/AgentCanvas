@@ -11,7 +11,7 @@ import { useFrameworks } from "../api/queries";
 import { useT } from "../i18n";
 import { can } from "../api/session";
 import { QueryStatus, errorText } from "../ui/QueryStatus";
-import { compare, fmt, frameworksToCompare, grid, passed, pct } from "./compare";
+import { compare, firstDataset, fmt, frameworksToCompare, grid, passed, pct } from "./compare";
 import { Production } from "./Production";
 import { Queues } from "./Queues";
 import { ScoreBadge } from "./ScoreBadge";
@@ -335,7 +335,7 @@ function Experiments({ wfId, wfFramework, elements, redTeam = false }: {
       return apiFetch<ExperimentOut>(`/workflows/${wfId}/experiments`, {
         method: "POST",
         json: {
-          dataset_id: dataset || datasets.data?.[0]?.id, split: split || null, targets: given, repetitions,
+          dataset_id: dataset || firstDataset(datasets.data)?.id, split: split || null, targets: given, repetitions,
           simulation: sim.on ? { model: sim.model.trim() || null, persona: sim.persona, goal: sim.goal, max_turns: Number(sim.max_turns) || 5 } : null,
         },
       });
@@ -354,7 +354,7 @@ function Experiments({ wfId, wfFramework, elements, redTeam = false }: {
           <div className="row gap">
             {!rt.on && (
               <>
-                <select aria-label="experiment dataset" value={dataset} onChange={(e) => setDataset(e.target.value)}>
+                <select aria-label="experiment dataset" value={dataset || firstDataset(datasets.data)?.id} onChange={(e) => setDataset(e.target.value)}>
                   {datasets.data?.map((d) => <option key={d.id} value={d.id}>{d.name} (v{d.version}, {d.examples} examples)</option>)}
                 </select>
                 <input aria-label="experiment split" placeholder="split (all)" value={split} onChange={(e) => setSplit(e.target.value)} style={{ width: 110 }} />

@@ -9657,7 +9657,7 @@
                 "type": "null"
               }
             ],
-            "description": "default: every evaluator of the workflow",
+            "description": "default: every evaluator of the workflow (a red team's only on a dataset of attacks)",
             "title": "Evaluator Ids"
           },
           "name": {

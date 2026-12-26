@@ -49,7 +49,9 @@ class ExperimentIn(BaseModel):
     dataset_version: int | None = Field(default=None, description="default: the latest version")
     split: str | None = Field(default=None, description="only the examples of this split")
     targets: list[TargetIn] = Field(default_factory=lambda: [TargetIn()], min_length=1, max_length=10)
-    evaluator_ids: list[str] | None = Field(default=None, description="default: every evaluator of the workflow")
+    evaluator_ids: list[str] | None = Field(
+        default=None, description="default: every evaluator of the workflow (a red team's only on a dataset of attacks)"
+    )
     concurrency: int = Field(default=4, ge=1, le=MAX_CONCURRENCY)
     repetitions: int = Field(
         default=1,
@@ -203,6 +205,10 @@ async def _start(
         if missing := [i for i in body.evaluator_ids if i not in known]:
             raise InvalidInput(f"evaluator '{missing[0]}' is not an evaluator of this workflow")
         evaluators = [known[i] for i in body.evaluator_ids]
+    else:
+        evaluators = gates.fitting(
+            evaluators, [e for e in version.examples if body.split is None or e.get("split", "") == body.split]
+        )
     targets = [
         await _target(session, svc, request.app.state.version_code, wf_id, view.row.project_id, t, i)
         for i, t in enumerate(body.targets)

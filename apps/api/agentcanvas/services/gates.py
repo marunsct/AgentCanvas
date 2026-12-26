@@ -203,11 +203,23 @@ def _spec(e: Evaluator, siblings: list[Evaluator]) -> dict[str, Any]:
     return spec_of(e, siblings).model_dump()
 
 
-def snapshot(evaluators: list[Evaluator], min_scores: dict[str, float], workspace: Path | None) -> list[dict[str, Any]]:
-    """The evaluator specs a gate keeps: those it names, or every evaluator of the workflow. Code evaluators (also
-    a composite's parts) pin the hash of the `workspace` code they run."""
+def fitting(evaluators: list[Evaluator], examples: list[dict[str, Any]]) -> list[Evaluator]:
+    """The evaluators that measure when none are named: a red team's `held up` only on examples that are attacks. It
+    cannot score anything else, and an example left unscored fails: one red-team run would fail every later
+    experiment and gate."""
+    if any((e.get("reference") or {}).get("category") in red_team.CATEGORIES for e in examples):
+        return evaluators
+    return [e for e in evaluators if e.kind != "red_team"]
+
+
+def snapshot(
+    evaluators: list[Evaluator], min_scores: dict[str, float], workspace: Path | None, examples: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """The evaluator specs a gate keeps: those it names, or every evaluator of the workflow that fits its `examples`.
+    Code evaluators (also a composite's parts) pin the hash of the `workspace` code they run."""
     by_name = {e.name: e for e in evaluators}
-    specs = [_spec(by_name[n], evaluators) for n in (list(min_scores) or list(by_name)) if n in by_name]
+    names = list(min_scores) or [e.name for e in fitting(evaluators, examples)]
+    specs = [_spec(by_name[n], evaluators) for n in names if n in by_name]
     for code in (c for x in specs for c in pinned_code(x)):
         code["config"]["pinned"] = code_hash(workspace, code["config"]["function"])
     return specs
@@ -268,7 +280,8 @@ async def evaluate(
         else:  # a gate saved before S13: the workflow's evaluators as they are now
             evaluators = (await s.scalars(select(Evaluator).where(Evaluator.workflow_id == gate.workflow_id))).all()
             by_name = {e.name: e for e in evaluators}
-            names = list(gate.min_scores) or list(by_name)
+            examples = (await DatasetService(s).version(gate.dataset_id, gate.dataset_version)).examples
+            names = list(gate.min_scores) or [e.name for e in fitting(list(evaluators), examples)]
             if gone := [n for n in names if n not in by_name]:
                 return Check(
                     name="evaluation", ok=False, detail=f"the gate names evaluators that no longer exist: {gone}"
