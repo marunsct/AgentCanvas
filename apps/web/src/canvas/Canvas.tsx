@@ -22,6 +22,7 @@ import { useUi } from "../editor/ui";
 import { QueryStatus } from "../ui/QueryStatus";
 import { type Clip, copySelection, pasteCommands } from "./clipboard";
 import { checkConnection, flowPort, nextOrder } from "./connect";
+import { fitViewport } from "./fit";
 import { tidyLayout } from "./layout";
 import { baseFlow, type CanvasData, type Flow, sameData, withRun } from "./irToFlow";
 import { Frames, frameSelection } from "./Frames";
@@ -117,23 +118,33 @@ export function Canvas() {
   // coming back from the Workspace: the zoom and position you left with (S17)
   const restored = useRef(wf ? recallView(wf.id)?.viewport ?? null : null);
 
+  // every block in view, none of them under the minimap
+  const box = useRef<HTMLDivElement>(null);
+  const fit = useCallback((padding?: number, duration?: number) => {
+    const size = box.current?.getBoundingClientRect();
+    const map = box.current?.querySelector(".react-flow__minimap")?.getBoundingClientRect(); // 0 wide where it is hidden
+    const rects = rf.getNodes().map((n) => ({ ...n.position, width: n.measured?.width ?? 230, height: n.measured?.height ?? 90 }));
+    if (!size?.width || !size.height || !rects.length) return;
+    void rf.setViewport(fitViewport(rects, size, map?.width ? map : null, padding), { duration });
+  }, [rf]);
+
   // fit once, after React Flow has measured every node (fitting earlier zooms in on a partial graph)
   useEffect(() => {
     if (initialized && !fitted.current) {
       fitted.current = true;
       if (restored.current) void rf.setViewport(restored.current);
-      else void rf.fitView({ padding: 0.15, maxZoom: 1 });
+      else fit();
     }
-  }, [initialized, rf]);
+  }, [initialized, rf, fit]);
   // entering or leaving a subgraph shows a different graph: fit it once it is measured
   useEffect(() => {
     if (restored.current) {
       if (!drill.length) return; // the first render keeps the restored position
       restored.current = null;
     }
-    const t = setTimeout(() => void rf.fitView({ padding: 0.2, maxZoom: 1, duration: 200 }), 60);
+    const t = setTimeout(() => fit(0.2, 200), 60);
     return () => clearTimeout(t);
-  }, [drill, rf]);
+  }, [drill, fit]);
   useEffect(() => () => { // leaving the editor (only once the canvas was shown: not React's dev double mount)
     const { workflowId, selected: sel, drill: inside } = useEditor.getState();
     if (fitted.current && workflowId && !inside.length) rememberView(workflowId, { viewport: rf.getViewport(), selected: sel });
@@ -224,10 +235,10 @@ export function Canvas() {
       const from = positionsOf(rf.getNodes());
       const positions = await tidyLayout(rf.getNodes(), rf.getEdges());
       useEditor.getState().setPositions(positions, true, from);
-      requestAnimationFrame(() => void rf.fitView({ padding: 0.15, maxZoom: 1, duration: 300 }));
+      requestAnimationFrame(() => fit(undefined, 300));
     });
     return () => useEditor.getState().setTidy(null);
-  }, [rf]);
+  }, [rf, fit]);
 
   // copy / paste (M2-T10); ignored while typing in a form field
   useEffect(() => {
@@ -330,7 +341,7 @@ export function Canvas() {
   }, [wf, manifests, rf]);
 
   return (
-    <div className="canvas" onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; }} onDrop={onDrop}>
+    <div ref={box} className="canvas" onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; }} onDrop={onDrop}>
       <ReactFlow
         nodes={nodes} edges={edges} nodeTypes={NODE_TYPES}
         onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onDelete={onDelete}
@@ -352,7 +363,8 @@ export function Canvas() {
         <Frames />
         <Background gap={16} />
         <MiniMap pannable zoomable />
-        <Controls />
+        {/* the button starts React Flow's own fit, which knows no minimap: ours follows it */}
+        <Controls onFitView={() => void rf.fitView().then(() => fit())} />
       </ReactFlow>
       <PortMenu />
       {hint && <div className="connect-hint" role="status">✋ {hint}</div>}

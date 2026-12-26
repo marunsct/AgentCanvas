@@ -417,6 +417,8 @@ html { overflow-x: clip; }
   --xy-edge-label-color: var(--text);
 }
 .react-flow__minimap { border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow-md); }
+/* a canvas under 380 px has no room for it: it covered the zoom buttons and most of the blocks */
+@media (min-width: 701px) and (max-width: 1000px) { .react-flow__minimap { display: none; } }
 .react-flow__controls { border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow-md); }
 .react-flow__controls-button { border-bottom: 1px solid var(--border); box-shadow: none; }
 .react-flow__controls-button svg { fill: currentColor; }
