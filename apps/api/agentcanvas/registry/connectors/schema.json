@@ -1185,6 +1185,12 @@
             }
           ],
           "default": null
+        },
+        "may_refuse": {
+          "default": false,
+          "description": "the app answers 401 here also to a key that works elsewhere (Twilio's account, to a Standard API key): the call fails, and the connection stays",
+          "title": "May Refuse",
+          "type": "boolean"
         }
       },
       "title": "Request",

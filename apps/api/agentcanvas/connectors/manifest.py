@@ -158,6 +158,11 @@ class Request(_Strict):
     body: Any = None
     body_type: Literal["json", "form"] = "json"
     graphql: GraphQL | None = None
+    may_refuse: bool = Field(
+        False,
+        description="the app answers 401 here also to a key that works elsewhere (Twilio's account, to a Standard "
+        "API key): the call fails, and the connection stays",
+    )
 
     @model_validator(mode="after")
     def _where(self) -> Request:

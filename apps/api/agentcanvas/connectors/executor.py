@@ -244,6 +244,7 @@ class Spec:
     headers: dict[str, str]
     body: Any
     body_type: str
+    may_refuse: bool = False  # a 401 here says nothing about the key (Request.may_refuse)
 
 
 @dataclass
@@ -340,7 +341,7 @@ class Calls:
             body = fill(req.body, names) if req.body is not None else None
         if action is not None and (build_body := hooks.get(self.manifest, "build_body")) is not None:
             body = build_body(action, names.get("args") or {}, body)
-        return Spec(req.method, url, q, headers, body, req.body_type)
+        return Spec(req.method, url, q, headers, body, req.body_type, req.may_refuse)
 
     def preview(self, spec: Spec) -> dict[str, Any]:
         """What would be sent, with the credential left out."""
@@ -405,7 +406,7 @@ class Calls:
                     await r.aclose()
             except (httpx.HTTPError, OSError) as exc:
                 raise ConnectorError(f"cannot reach {host}: {type(exc).__name__}: {str(exc)[:200]}") from None
-            if r.status_code == 401 and signed and cred.renew is not None and not renewed:
+            if r.status_code == 401 and signed and cred.renew is not None and not renewed and not spec.may_refuse:
                 secret, renewed = await cred.renew(secret), True
                 cred.secret = secret
                 continue

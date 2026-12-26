@@ -310,3 +310,25 @@ async def test_an_organisation_s_own_manifest_runs_knowledge_primitives(app, ccl
         await s.commit()
     with as_service(), pytest.raises(Exception, match="hooks"):
         await connectors.execute("wiki", "me")
+
+
+async def test_twilio_s_recommended_key_passes_the_test_and_stays_connected(app, cclient, monkeypatch):  # noqa: F811
+    """Twilio lets a Standard API key read messages, not the account: Test asked for the account, said that the key was
+    refused, and marked a connection that sends messages well as expired."""
+    account = "AC" + "0" * 32
+    fake = provider_for(monkeypatch, "twilio", {"account_sid": account})
+    await enable(cclient, "twilio", {"account_sid": account})
+    await connect(cclient, fake, "twilio")
+    base = f"https://api.twilio.com/2010-04-01/Accounts/{account}"
+    messages = {"request": {"method": "GET", "url": f"{base}/Messages.json"}, "response": {"json": {"messages": []}}}
+    refused = {"request": {"method": "GET", "url": f"{base}.json"},
+               "response": {"status": 401, "json": {"code": 20003, "message": "Authenticate"}}}  # fmt: skip
+    fake.script = [messages, refused, messages]
+    test = "/v1/connectors/twilio/test"
+    assert (await cclient.post(test, json={}, headers=ALICE)).json()["ok"] is True
+    r = await cclient.post("/v1/connectors/twilio/actions/who_am_i/try", json={"args": {}, "send": True},
+                           headers=ALICE)  # fmt: skip
+    assert r.status_code >= 400 and "Authenticate" in r.text
+    assert (await cclient.post(test, json={}, headers=ALICE)).json()[
+        "ok"
+    ] is True  # the key still works, and is still used

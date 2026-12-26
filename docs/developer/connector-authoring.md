@@ -58,7 +58,9 @@ Organisations can do the same without a release (`POST /v1/org/connectors/from-o
 - **`allowed_hosts`** is the whole list of hosts requests may go to (`*.example.com` for any subdomain). Keep it to a
   handful; the review refuses more than three. Every request, a next-page link included, is checked against it, and
   goes through the pinned HTTP client (no private or metadata addresses).
-- **`test`** names a read action that needs no input: **Test** runs it.
+- **`test`** names a read action that needs no input: **Test** runs it. Choose one that every key the help
+  recommends may call: a key the app refuses there (401) is marked as expired. `"may_refuse": true` on a request says
+  that a 401 there does not mean so.
 - **`error_ok_path`** (Slack's `ok: false`) and **`error_path`** (GraphQL's `errors` in a 200 answer) say when an
   answer is a failure though its status is not.
 
