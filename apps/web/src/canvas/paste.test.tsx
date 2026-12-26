@@ -34,6 +34,14 @@ describe("paste (W-11)", () => {
     expect(dispatch).toHaveBeenCalledTimes(1);
   });
 
+  it("duplicates everything on the canvas: Start and Finish stay as they are", () => {
+    key("a");
+    key("d");
+    const edges = dispatch.mock.calls[0][0].filter((c: { op: string }) => c.op === "Connect").map((c: { edge: { source: { node?: string }; target: { node?: string } } }) => c.edge);
+    expect(edges.length).toBeGreaterThan(0);
+    for (const e of edges) expect([e.source.node, e.target.node]).toEqual([expect.stringMatching(/^[nr]_/), expect.stringMatching(/^[nr]_/)]);
+  });
+
   it("does not paste into the top level while a subgraph or a Copilot proposal is shown", () => {
     act(() => useEditor.getState().focusNode?.("n_cls"));
     key("c");
