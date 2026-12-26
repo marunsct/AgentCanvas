@@ -495,6 +495,18 @@ async def test_sentinel_posts_a_batch_to_the_rule_s_stream_with_an_entra_token()
         await dest.send(_event())
 
 
+@pytest.mark.parametrize("cloud", ["com", "us", "cn"])
+async def test_sentinel_s_token_is_for_the_cloud_the_endpoint_is_in(cloud):
+    """Microsoft: "Use the token audience value (scope) for your cloud" (Logs Ingestion API, Request headers)."""
+    azure = FakeAzure()
+    dest = audit_sink.SentinelDestination(
+        f"https://ac-dce.region-1.ingest.monitor.azure.{cloud}", DCR, "Custom-X_CL", credential=azure,
+        client=Receiver(204).client(),
+    )  # fmt: skip
+    await dest.send(_event())
+    assert azure.scopes == [f"https://monitor.azure.{cloud}//.default"]
+
+
 def test_sentinel_sends_its_token_only_to_azure_monitor():
     for endpoint in ("https://evil.example.com", "http://ac.westeurope-1.ingest.monitor.azure.com"):
         with pytest.raises(ValueError, match="data collection endpoint"):

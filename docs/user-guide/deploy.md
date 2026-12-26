@@ -610,7 +610,9 @@ memories, git connections and pushes, app connector servers that changed tools a
   the server sends its token to Azure Monitor's ingestion hosts only); the rule id is its immutable id
   (`dcr-…`). The server signs in as Azure Key Vault keys do: `AZURE_TENANT_ID`, `AZURE_CLIENT_ID` and
   `AZURE_CLIENT_SECRET`, or workload identity (`AZURE_FEDERATED_TOKEN_FILE`), or a managed identity. Give that
-  identity the **Monitoring Metrics Publisher** role on the rule.
+  identity the **Monitoring Metrics Publisher** role on the rule. In Azure US Government and Azure in China the
+  endpoint ends in `.us` or `.cn` and the token is for that cloud; set `AZURE_AUTHORITY_HOST` to its sign-in address
+  (`https://login.microsoftonline.us` or `https://login.chinacloudapi.cn`).
 - **With `AGENTCANVAS_AUDIT_DATADOG_API_KEY`**, entries go to Datadog Logs, a batch at a time, at the intake of
   `AGENTCANVAS_AUDIT_DATADOG_SITE` (`datadoghq.com` by default; `datadoghq.eu`, `us3.datadoghq.com`,
   `us5.datadoghq.com`, `ap1.datadoghq.com`, `ddog-gov.com`): source `agentcanvas`, service `agentcanvas`, tags
