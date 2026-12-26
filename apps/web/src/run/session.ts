@@ -5,7 +5,7 @@ import { can } from "../api/session";
 import { useEditor } from "../editor/store";
 import { useUi } from "../editor/ui";
 import type { InterruptInfo, RunEvent } from "./events";
-import { useRun } from "./runStore";
+import { stopped, useRun } from "./runStore";
 import { getStream, postStream } from "./sse";
 
 /** Most events held back for one frame; a longer queue is applied at once. */
@@ -55,6 +55,7 @@ export const POLL_MS = 3000;
  * the orphan sweep picks it up): Run and the History rows are usable again, and the panel says where to look. */
 export const POLL_FOR_MS = 15 * 60_000;
 
+const LOST_CODE = "connection_lost"; // the steps going on keep their colour: only the panel stopped following
 const LOST = "Connection lost — the run goes on on the server. Reopen the workflow to see how it ended.";
 
 /** `ms`, or less when `signal` aborts (then false). */
@@ -168,7 +169,7 @@ async function stream(path: string, body: unknown): Promise<void> {
       active = null;
       useRun.setState({ reconnecting: false });
       // the run could not be followed again: the panel used to stay "Running…" with Run, chat and Stop dead
-      if (useRun.getState().running) run.apply({ type: "RUN_ERROR", message: LOST });
+      if (useRun.getState().running) run.apply({ type: "RUN_ERROR", message: LOST, code: LOST_CODE });
     }
   }
 }
@@ -343,7 +344,7 @@ export async function stopWaiting() {
   if (!runId) return;
   try {
     const { cancelled } = await apiFetch<{ cancelled: boolean }>(`/runs/${runId}/cancel`, { method: "POST" });
-    useRun.setState({ interrupts: [], interrupt: null, error: cancelled ? "Stopped: the run's wait was cancelled" : "This run is no longer waiting" });
+    useRun.setState((s) => ({ interrupts: [], interrupt: null, status: stopped(s.status), error: cancelled ? "Stopped: the run's wait was cancelled" : "This run is no longer waiting" }));
   } catch (e) {
     useRun.setState((s) => ({ warnings: [...s.warnings, `Could not stop the wait: ${(e as Error).message}`] }));
   }

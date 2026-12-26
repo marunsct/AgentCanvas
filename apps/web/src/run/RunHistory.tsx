@@ -6,13 +6,15 @@ import type { ThreadPage } from "../api/generated";
 import { useEditor } from "../editor/store";
 import { useUi } from "../editor/ui";
 import { duration } from "../runs/RunsPage";
+import { outcome } from "../runs/runs";
 import { QueryStatus } from "../ui/QueryStatus";
 import { ago, exact } from "../ui/time";
 import { ErrorFix } from "./RunError";
 import { useRun } from "./runStore";
 
 const LABEL: Record<string, [string, string]> = {
-  idle: ["done", "ok"], running: ["running", "status-running"], interrupted: ["waiting", "warn"], error: ["failed", "err"],
+  done: ["done", "ok"], running: ["running", "status-running"], interrupted: ["waiting", "warn"], error: ["failed", "err"],
+  stopped: ["stopped", ""],
 };
 
 export function RunHistory() {
@@ -36,7 +38,7 @@ export function RunHistory() {
         <table className="table compact">
           <tbody>
             {items.map((t) => {
-              const [label, cls] = LABEL[t.status] ?? [t.status, ""];
+              const [label, cls] = LABEL[outcome(t)] ?? [t.status, ""];
               return (
                 <tr key={t.id} className={`${busy ? "" : "clickable"}${t.id === current ? " selected" : ""}`}
                   aria-disabled={busy || undefined} title={busy ? "Wait for the current run to end (or stop it) to open another" : undefined}

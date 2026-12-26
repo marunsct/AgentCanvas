@@ -7261,6 +7261,7 @@ A text part.
 | `last_error` | string or null |  |  |
 | `last_run_id` | string or null |  |  |
 | `last_started_at` | string (date-time) or null |  |  |
+| `last_status` | string or null |  | how its last run ended: a conversation whose run was stopped is idle, and this is cancelled |
 | `runs` | integer |  | Default `0`. |
 | `source` | string |  | where the conversation came from, by its first run: editor, api, trigger, event, test, share, ag-ui, mcp, a2a, app, slack, teams or shadow (a staged rollout's dry run of its candidate) (the Runs page's From column) Default `"editor"`. |
 | `status` | string | yes |  |

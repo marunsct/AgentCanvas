@@ -15,7 +15,7 @@ vi.mock("../api/client", async (original) => ({ ...(await original<typeof import
 vi.stubGlobal("requestAnimationFrame", (fn: () => void) => setTimeout(fn, 0) as unknown as number);
 vi.stubGlobal("cancelAnimationFrame", (id: number) => clearTimeout(id));
 
-const { cancelRun, continueRun, editState, forkRun, resumeRun, showOutcome, startRun } = await import("./session");
+const { cancelRun, continueRun, editState, forkRun, resumeRun, showOutcome, startRun, stopWaiting } = await import("./session");
 const { ApiError } = await import("../api/client");
 const { useRun } = await import("./runStore");
 const { useEditor } = await import("../editor/store");
@@ -294,5 +294,15 @@ describe("a state edit while a question waits", () => {
       ? { checkpoint_id: "cp2", withdrawn: ["int_1"] } : { status: "idle", interrupts: [], next: ["n_ok"] });
     await editState("cp1", { x: 1 });
     expect(useRun.getState()).toMatchObject({ interrupts: [], interrupt: null, breakpoint: true, edited: true, next: ["n_ok"] });
+  });
+});
+
+describe("a stopped wait", () => {
+  it("shows its step as stopped, not still waiting", async () => {
+    apiFetch.mockReset();
+    apiFetch.mockResolvedValue({ cancelled: true });
+    useRun.setState({ runId: "run_1", status: { n1: "ok", n2: "interrupted" } });
+    await stopWaiting();
+    expect(useRun.getState().status).toEqual({ n1: "ok", n2: "stopped" });
   });
 });

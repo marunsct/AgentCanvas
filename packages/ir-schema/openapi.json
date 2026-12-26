@@ -36752,6 +36752,18 @@
             ],
             "title": "Last Started At"
           },
+          "last_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "how its last run ended: a conversation whose run was stopped is idle, and this is cancelled",
+            "title": "Last Status"
+          },
           "runs": {
             "default": 0,
             "title": "Runs",
@@ -84039,6 +84051,7 @@
             }
           },
           {
+            "description": "idle, running, interrupted or error; of the idle ones, `done` or `stopped` (their last run was cancelled)",
             "in": "query",
             "name": "status",
             "required": false,
@@ -84051,6 +84064,7 @@
                   "type": "null"
                 }
               ],
+              "description": "idle, running, interrupted or error; of the idle ones, `done` or `stopped` (their last run was cancelled)",
               "title": "Status"
             }
           },

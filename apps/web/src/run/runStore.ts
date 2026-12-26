@@ -3,7 +3,7 @@ import type { InterruptInfo, RubricRound, RunEvent, Usage } from "./events";
 
 export const QUEUED = "Waiting for a free run slot:";
 
-export type NodeStatus = "idle" | "running" | "ok" | "error" | "interrupted";
+export type NodeStatus = "idle" | "running" | "ok" | "error" | "interrupted" | "stopped";
 
 export interface NodeMetrics {
   tokens: number;
@@ -85,6 +85,11 @@ if (typeof document !== "undefined") {
 /** The warnings without the "waiting for a free run slot" line, which is current only until the run starts or ends. */
 const unqueued = (w: string[]) => (w.some((x) => x.startsWith(QUEUED)) ? w.filter((x) => !x.startsWith(QUEUED)) : w);
 
+/** The steps' colours once their run ended early: one that was going, or waited, is stopped (it stayed "running"). */
+export function stopped(status: Record<string, NodeStatus>): Record<string, NodeStatus> {
+  return Object.fromEntries(Object.entries(status).map(([id, st]) => [id, st === "running" || st === "interrupted" ? "stopped" : st]));
+}
+
 /** Pure reducer (unit-tested): how each canonical event changes the canvas. */
 export function reduce(s: RunState, ev: RunEvent): Partial<RunState> {
   switch (ev.type) {
@@ -156,7 +161,9 @@ export function reduce(s: RunState, ev: RunEvent): Partial<RunState> {
       return { running: false, stopping: false, warnings: unqueued(s.warnings), finalOutput: ev.output ?? null, breakpoint: Boolean(ev.breakpoint), next: ev.next ?? [],
         runSeq: s.runSeq + 1, usage: ev.usage ?? null, durationMs: ev.duration_ms ?? null, traced: Boolean(ev.traced) };
     case "RUN_ERROR":
-      return { running: false, stopping: false, warnings: unqueued(s.warnings), error: ev.message, runSeq: s.runSeq + 1, usage: ev.usage ?? s.usage };
+      return { running: false, stopping: false, warnings: unqueued(s.warnings), error: ev.message,
+        // not when the run never began (an answer refused: its step still waits), nor when only the connection went
+        status: s.running && ev.code !== "connection_lost" ? stopped(s.status) : s.status, runSeq: s.runSeq + 1, usage: ev.usage ?? s.usage };
     default:
       return {};
   }

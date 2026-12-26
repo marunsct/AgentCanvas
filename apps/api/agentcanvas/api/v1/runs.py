@@ -239,6 +239,9 @@ class ThreadOut(BaseModel):
     last_ended_at: datetime | None = None
     last_error: str | None = None
     last_run_id: str | None = None
+    last_status: str | None = Field(
+        None, description="how its last run ended: a conversation whose run was stopped is idle, and this is cancelled"
+    )
     source: str = Field(
         "editor",
         description="where the conversation came from, by its first run: editor, api, trigger, event, test, share, "
@@ -617,7 +620,11 @@ async def list_threads(
     request: Request,
     workflow_id: str | None = None,
     project_id: str | None = Query(None, description="only this project's conversations"),
-    status: str | None = None,
+    status: str | None = Query(
+        None,
+        description="idle, running, interrupted or error; of the idle ones, `done` or `stopped` (their last run was "
+        "cancelled)",
+    ),
     since: datetime | None = Query(None, description="only conversations that began at or after this time (UTC)"),
     until: datetime | None = Query(None, description="only conversations that began before this time (UTC)"),
     limit: int = Query(50, ge=1, le=200),
@@ -639,7 +646,11 @@ async def list_threads(
         q = q.where(Thread.workflow_id == workflow_id)
     if project_id:
         q = q.where(WorkflowRow.project_id == project_id)
-    if status:
+    if status in ("done", "stopped"):
+        newest_run = select(Run.status).where(Run.thread_id == Thread.id).order_by(Run.started_at.desc(), Run.id.desc())
+        ended = func.coalesce(newest_run.limit(1).correlate(Thread).scalar_subquery(), "")
+        q = q.where(Thread.status == "idle", ended == "cancelled" if status == "stopped" else ended != "cancelled")
+    elif status:
         q = q.where(Thread.status == status)
     if since:
         q = q.where(Thread.created_at >= _utc(since))
@@ -675,7 +686,7 @@ async def list_threads(
         totals = {tid: (int(n), int(tokens or 0), float(cost or 0)) for tid, n, tokens, cost in found.tuples()}
         newest = func.row_number().over(partition_by=Run.thread_id, order_by=(Run.started_at.desc(), Run.id.desc()))
         ranked = (
-            select(Run.thread_id, Run.id, Run.started_at, Run.ended_at, Run.error, newest.label("n"))
+            select(Run.thread_id, Run.id, Run.status, Run.started_at, Run.ended_at, Run.error, newest.label("n"))
             .where(Run.thread_id.in_(ids))
             .subquery()
         )
@@ -710,6 +721,7 @@ async def list_threads(
                 last_ended_at=lr.ended_at if lr else None,
                 last_error=lr.error if lr else None,
                 last_run_id=lr.id if lr else None,
+                last_status=lr.status if lr else None,
                 source=run_source(fr.origin if fr else None, fr.labels if fr else None, t.deployment_id),
             )
         )

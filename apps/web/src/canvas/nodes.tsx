@@ -15,7 +15,7 @@ const ICONS: Record<string, string> = {
   filter: "🔎", file: "📄", database: "🗄", "message-square": "💬", "git-fork": "🔱", merge: "⛙", plug: "🔌", globe: "🌐", layers: "🗂",
   "book-open": "📚", users: "👥", "clipboard-check": "📋", hourglass: "⏳", table: "📊",
 };
-const STATUS_LABEL: Record<string, string> = { running: "running", ok: "done", error: "error", interrupted: "waiting" };
+const STATUS_LABEL: Record<string, string> = { running: "running", ok: "done", error: "error", interrupted: "waiting", stopped: "stopped" };
 
 export const EFFECT_ICONS: Record<string, [string, string]> = {
   external_write: ["✎", "writes to external systems"],

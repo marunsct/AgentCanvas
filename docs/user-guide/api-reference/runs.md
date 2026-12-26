@@ -407,7 +407,7 @@ the caller sees. Read from the database's read-only copy when there is one (AGEN
 |---|---|---|---|---|
 | `workflow_id` | query | string or null |  |  |
 | `project_id` | query | string or null |  | only this project's conversations |
-| `status` | query | string or null |  |  |
+| `status` | query | string or null |  | idle, running, interrupted or error; of the idle ones, `done` or `stopped` (their last run was cancelled) |
 | `since` | query | string (date-time) or null |  | only conversations that began at or after this time (UTC) |
 | `until` | query | string (date-time) or null |  | only conversations that began before this time (UTC) |
 | `limit` | query | integer |  |  |

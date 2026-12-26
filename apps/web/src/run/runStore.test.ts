@@ -27,6 +27,15 @@ describe("run reducer", () => {
     expect(st.warnings).toEqual(["tokens off"]);
     expect(st.error).toBe("boom");
   });
+
+  it("shows the step a stopped run was at as stopped, not running for ever", () => {
+    const st = { ...useRun.getState(), running: true, status: { a: "ok", b: "running" } as const };
+    expect(reduce(st, { type: "RUN_ERROR", message: "cancelled by user" }).status).toEqual({ a: "ok", b: "stopped" });
+    // only the connection went: the run goes on; and an answer that was refused leaves its step waiting
+    expect(reduce(st, { type: "RUN_ERROR", message: "lost", code: "connection_lost" }).status).toEqual(st.status);
+    const waiting = { ...st, running: false, status: { b: "interrupted" } as const };
+    expect(reduce(waiting, { type: "RUN_ERROR", message: "409" }).status).toEqual(waiting.status);
+  });
 });
 
 describe("usage and latency (M4-T11)", () => {

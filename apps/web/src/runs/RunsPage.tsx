@@ -15,7 +15,7 @@ import { Badge, type Tone } from "../ui/Badge";
 import { EmptyState } from "../ui/EmptyState";
 import { Table } from "../ui/Table";
 import { AddToDataset } from "./AddToDataset";
-import { sinceFor, sourceLabel, WHEN, type When } from "./runs";
+import { outcome, sinceFor, sourceLabel, WHEN, type When } from "./runs";
 import { Activity } from "lucide-react";
 import { Fragment } from "react";
 import { TrajectoryView } from "../run/TrajectoryView";
@@ -25,10 +25,11 @@ import { RunAsk } from "./RunAsk";
 import { RunDigest } from "./RunDigest";
 
 const STATUS: Record<string, { label: string; tone: Tone }> = {
-  idle: { label: "done", tone: "ok" },
+  done: { label: "done", tone: "ok" },
   running: { label: "running", tone: "running" },
   interrupted: { label: "waiting for a person", tone: "warn" },
   error: { label: "failed", tone: "err" },
+  stopped: { label: "stopped", tone: "neutral" },
 };
 
 export function duration(t: Pick<ThreadOut, "last_started_at" | "last_ended_at">): string {
@@ -113,7 +114,7 @@ export function RunsPage() {
           { label: "Cost" }, { label: "Actions", hidden: true },
         ]}>
           {items.map((t) => {
-            const s = STATUS[t.status] ?? { label: t.status, tone: "neutral" as Tone };
+            const s = STATUS[outcome(t)] ?? { label: t.status, tone: "neutral" as Tone };
             return (
               <Fragment key={t.id}>
               <tr>

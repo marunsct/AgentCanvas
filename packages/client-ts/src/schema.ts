@@ -7438,6 +7438,8 @@ export interface ThreadOut {
   last_error?: string | null;
   last_run_id?: string | null;
   last_started_at?: string | null;
+  /** how its last run ended: a conversation whose run was stopped is idle, and this is cancelled */
+  last_status?: string | null;
   runs?: number;
   /** where the conversation came from, by its first run: editor, api, trigger, event, test, share, ag-ui, mcp, a2a, app, slack, teams or shadow (a staged rollout's dry run of its candidate) (the Runs page's From column) */
   source?: string;

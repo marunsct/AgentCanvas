@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { exampleRun, selectionProblem, sinceFor } from "./runs";
+import { exampleRun, outcome, selectionProblem, sinceFor } from "./runs";
 
 const thread = (id: string, workflow_id: string) => ({
   id, workflow_id, workflow_name: workflow_id, status: "idle", title: "", runs: 1, created_at: "", updated_at: "",
@@ -45,6 +45,24 @@ describe("run helpers", () => {
     expect(selectionProblem([])).toMatch(/Pick/);
     expect(selectionProblem(["a", "b"])).toMatch(/different workflows/);
     expect(selectionProblem(["a", "a"])).toBeNull();
+  });
+});
+
+describe("how a conversation ended", () => {
+  it("says stopped, not done, when its last run was cancelled", () => {
+    expect(outcome({ status: "idle", last_status: "cancelled" })).toBe("stopped");
+    expect(outcome({ status: "idle", last_status: "success" })).toBe("done");
+    expect(outcome({ status: "idle" })).toBe("done"); // a server without last_status
+    expect(outcome({ status: "error", last_status: "error" })).toBe("error");
+  });
+
+  it("can be filtered for stopped ones", async () => {
+    state.threads = [{ ...thread("th9", "wf_a"), last_status: "cancelled" } as never];
+    renderPage();
+    expect((await screen.findByTestId("runs")).textContent).toContain("stopped");
+    fireEvent.change(screen.getByLabelText("filter by status"), { target: { value: "stopped" } });
+    await vi.waitFor(() => expect(apiFetch.mock.calls.some(([p]) => String(p).includes("status=stopped"))).toBe(true));
+    state.threads = [thread("th1", "wf_a"), thread("th2", "wf_a"), thread("th3", "wf_b")];
   });
 });
 

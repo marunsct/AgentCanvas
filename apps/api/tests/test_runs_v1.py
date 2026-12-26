@@ -277,6 +277,15 @@ async def test_cancel_reattach_and_double_texting(api_client):
     assert evs[0]["type"] == "RUN_STARTED" and evs[-1] == evs[-1] | {"type": "RUN_ERROR", "code": "cancelled"}
     assert (await api_client.get(f"/v1/runs/{run_id}")).json()["status"] == "cancelled"
     assert (await api_client.get(f"/v1/threads/{thread_id}")).json()["status"] == "idle"
+    # the lists tell a stopped conversation from a finished one
+    fine = await make(api_client, linear({"id": "n_s", "type": "core.set", "name": "s", "config": {"values": {"out": "x"}}}))
+    await api_client.post(f"/v1/workflows/{fine}/runs/stream", json={"thread_id": "th_fine"})
+    listed = {}
+    for status in ("stopped", "done", "idle"):
+        rows = (await api_client.get("/v1/threads", params={"status": status})).json()["items"]
+        listed[status] = {t["id"]: t["last_status"] for t in rows}
+    assert listed["stopped"] == {thread_id: "cancelled"} and listed["done"] == {"th_fine": "success"}
+    assert listed["idle"] == listed["stopped"] | listed["done"]
     tail = events((await api_client.get(f"/v1/runs/{run_id}/events", params={"after": len(evs) - 1})).text)
     assert tail == evs[-1:]
 

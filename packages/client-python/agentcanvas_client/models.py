@@ -7470,6 +7470,8 @@ class ThreadOut(TypedDict):
     last_error: NotRequired[str | None]
     last_run_id: NotRequired[str | None]
     last_started_at: NotRequired[str | None]
+    #: how its last run ended: a conversation whose run was stopped is idle, and this is cancelled
+    last_status: NotRequired[str | None]
     runs: NotRequired[int]
     #: where the conversation came from, by its first run: editor, api, trigger, event, test, share, ag-ui, mcp, a2a, app, slack, teams or shadow (a staged rollout's dry run of its candidate) (the Runs page's From column)
     source: NotRequired[str]

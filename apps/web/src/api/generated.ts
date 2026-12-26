@@ -10761,6 +10761,10 @@ export type LastEndedAt = string | null;
 export type LastError5 = string | null;
 export type LastRunId1 = string | null;
 export type LastStartedAt = string | null;
+/**
+ * how its last run ended: a conversation whose run was stopped is idle, and this is cancelled
+ */
+export type LastStatus1 = string | null;
 export type Runs18 = number;
 /**
  * where the conversation came from, by its first run: editor, api, trigger, event, test, share, ag-ui, mcp, a2a, app, slack, teams or shadow (a staged rollout's dry run of its candidate) (the Runs page's From column)
@@ -11265,7 +11269,7 @@ export type LastError8 = string | null;
 /**
  * the HTTP status the receiver last answered
  */
-export type LastStatus1 = number | null;
+export type LastStatus2 = number | null;
 /**
  * pending: when it is tried (again)
  */
@@ -21437,6 +21441,7 @@ export interface ThreadOut {
   last_error?: LastError5;
   last_run_id?: LastRunId1;
   last_started_at?: LastStartedAt;
+  last_status?: LastStatus1;
   runs?: Runs18;
   source?: Source26;
   status: Status45;
@@ -21905,7 +21910,7 @@ export interface WebhookDeliveryOut {
   event_id: EventId;
   id: Id142;
   last_error: LastError8;
-  last_status: LastStatus1;
+  last_status: LastStatus2;
   next_at: NextAt1;
   payload: Payload3;
   status: Status48;

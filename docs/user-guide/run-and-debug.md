@@ -26,7 +26,7 @@ stopped local server shows here, before the run, rather than as its error.
 - **Dry run (stub risky tools)**: every tool that can write, send, execute or spend is replaced by a recorder, so
   the run has no side effects. The output shows what would have been called.
 
-While a run streams, each card shows its status (running, *done*, interrupted, failed) and, when finished, its
+While a run streams, each card shows its status (running, *done*, waiting, *stopped*, error) and, when finished, its
 tokens and time. The Run tab shows streamed output, the run's totals (tokens, latency, cost when the model has
 catalog prices), and the final state as JSON.
 
@@ -202,7 +202,7 @@ from **Run history**.
 ## Run history
 
 The **Run history** tab of the editor's dock lists this workflow's past conversations, newest first, with their
-status; click one (or Tab to its name and press Enter) to open it in the **Timeline**. A failed or stopped run shows
+status (one you stopped says *stopped*); click one (or Tab to its name and press Enter) to open it in the **Timeline**. A failed or stopped run shows
 its error at the top of the Timeline and in the Run tab, with what it means, how to fix it and **✦ Ask the Copilot
 why**; a run waiting for a decision shows its decision cards in the Run tab, and a run still going on is followed
 live, with **■ Stop**. The project's conversations of every workflow are on the **Runs** page
