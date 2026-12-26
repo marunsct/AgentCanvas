@@ -1,7 +1,7 @@
 /** Evaluation Studio (S12): datasets, evaluators and experiments for one workflow, with a results grid and a
  * comparison of two experiments. Everyone can read; builders change things. */
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { apiDownload, apiFetch } from "../api/client";
 import type {
@@ -71,8 +71,8 @@ export function EvaluationPage() {
             onClick={() => setParams({ tab: t }, { replace: true })}>{{ datasets: "Datasets", evaluators: "Evaluators", experiments: "Experiments", gates: "Release gates", production: "Production", queues: "Annotation queues", finetune: "Fine-tuning" }[t]}</button>
         ))}
       </nav>
-      {tab === "datasets" && <Datasets wfId={id} channels={wf.data?.ir.state?.channels ?? []} />}
-      {tab === "evaluators" && <Evaluators wfId={id} />}
+      {tab === "datasets" && <Datasets wfId={id} channels={wf.data?.ir.state?.channels ?? NO_CHANNELS} />}
+      {tab === "evaluators" && <Evaluators wfId={id} channels={wf.data?.ir.state?.channels ?? NO_CHANNELS} />}
       {tab === "experiments" && <Experiments key={String(redTeam)} wfId={id} wfFramework={wf.data?.ir.framework ?? "langchain"} redTeam={redTeam}
         elements={[...(wf.data?.ir.nodes ?? []), ...(wf.data?.ir.resources ?? [])]} />}
       {tab === "gates" && <Gates wfId={id} />}
@@ -243,7 +243,7 @@ function DatasetView({ dsId, channels, onGone }: { dsId: string; channels: Chann
 }
 
 // ---------------------------------------------------------------------------------------------- evaluators ----
-function Evaluators({ wfId }: { wfId: string }) {
+function Evaluators({ wfId, channels }: { wfId: string; channels: Channel[] }) {
   const qc = useQueryClient();
   const key = ["evaluators", wfId];
   const list = useQuery({ queryKey: key, queryFn: () => apiFetch<EvaluatorOut[]>(`/workflows/${wfId}/evaluators`) });
@@ -254,6 +254,7 @@ function Evaluators({ wfId }: { wfId: string }) {
     mutationFn: (eid: string) => apiFetch(`/evaluators/${eid}`, { method: "DELETE" }),
     onSuccess: () => { toast("Deleted the evaluator"); void qc.invalidateQueries({ queryKey: key }); },
   });
+  const fields = useMemo(() => channels.filter((c) => c.io !== "in" && c.io !== "private").map((c) => c.name), [channels]);
   const [trying, setTrying] = useState<string | null>(null);
   const [calibrating, setCalibrating] = useState<string | null>(null);
   const builder = can("builder");
@@ -262,6 +263,7 @@ function Evaluators({ wfId }: { wfId: string }) {
       {builder && !form && <button type="button" className="primary" onClick={() => setForm("new")}>+ New evaluator</button>}
       {builder && form && (
         <EvaluatorForm key={form === "new" ? "new" : form.id} wfId={wfId} editing={form === "new" ? undefined : form}
+          fields={fields} others={list.data}
           onDone={() => setForm(null)} />
       )}
       <QueryStatus q={list} what="evaluators" empty={<p className="muted">No evaluators yet.</p>} />
@@ -288,9 +290,9 @@ function Evaluators({ wfId }: { wfId: string }) {
           </tbody>
         </table>
       )}
+      {remove.error && <p role="alert" className="error-text">{errorText(remove.error)}</p>}
       {trying && <TryEvaluator key={trying} evaluatorId={trying} />}
       {calibrating && list.data?.some((e) => e.id === calibrating) && (
-      {remove.error && <p role="alert" className="error-text">{errorText(remove.error)}</p>}
         <CalibrateForm key={calibrating} wfId={wfId} evaluator={list.data.find((e) => e.id === calibrating)!} />
       )}
     </section>
@@ -460,9 +462,9 @@ function Experiments({ wfId, wfFramework, elements, redTeam = false }: {
           </tbody>
         </table>
       )}
+      {cancel.error && <p role="alert" className="error-text">{errorText(cancel.error)}</p>}
       {selected && (
         <>
-      {cancel.error && <p role="alert" className="error-text">{errorText(cancel.error)}</p>}
           <Results key={selected.id} wfId={wfId} exp={selected} />
           <div className="row gap small">
             Compare with

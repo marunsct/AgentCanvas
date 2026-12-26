@@ -1,11 +1,12 @@
 /** Add or edit an evaluator with a form per kind (built from the kind's config schema, GET /evaluator-kinds)
  * instead of typing its config as JSON. */
 import Form from "@rjsf/core";
-import type { RJSFSchema } from "@rjsf/utils";
+import type { RJSFSchema, UiSchema } from "@rjsf/utils";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { apiFetch } from "../api/client";
 import type { EvaluatorKindOut, EvaluatorOut } from "../api/generated";
+import { JsonSchemaField } from "../inspector/JsonSchemaField";
 import { toast } from "../ui/dialog";
 import { useSubmitOnce } from "../ui/useSubmitOnce";
 import { BUTTON_TEMPLATES, withItemDefaults } from "../ui/rjsfTemplates";
@@ -33,11 +34,33 @@ export function formSchema(schema: unknown): RJSFSchema {
   return withItemDefaults(walk(schema)) as RJSFSchema;
 }
 
+/** The form for one kind's settings: without the config class's name and comment on top (the kind says what it does),
+ * with the workflow's fields to pick from and, for a composite, the evaluators it can combine. */
+export function kindForm(schema: unknown, fields: string[], combinable: string[]): { schema: RJSFSchema; ui: UiSchema } {
+  const { title: _title, description: _description, ...form } = formSchema(schema);
+  const props = { ...form.properties } as Record<string, RJSFSchema>;
+  const ui: UiSchema = { "ui:submitButtonOptions": { norender: true } };
+  for (const long of ["rubric", "question", "policy"]) if (props[long]) ui[long] = { "ui:widget": "textarea" };
+  if (props.channel) props.channel = { ...props.channel, examples: fields };
+  if (props.channels) props.channels = { ...props.channels, items: { ...(props.channels.items as RJSFSchema), examples: fields } };
+  if (props.schema) ui.schema = { "ui:field": "json_schema" };
+  if (props.evaluators) {
+    props.evaluators = { ...props.evaluators, uniqueItems: true, items: { type: "string", enum: combinable } };
+    ui.evaluators = { "ui:widget": "checkboxes" };
+  }
+  return { schema: { ...form, properties: props }, ui };
+}
+
 export function useEvaluatorKinds() {
   return useQuery({ queryKey: ["evaluator-kinds"], queryFn: () => apiFetch<EvaluatorKindOut[]>("/evaluator-kinds"), staleTime: Infinity });
 }
 
-export function EvaluatorForm({ wfId, editing, onDone }: { wfId: string; editing?: EvaluatorOut; onDone: () => void }) {
+const FIELDS = { json_schema: JsonSchemaField };
+
+/** `fields`: the workflow's output fields; `others`: its evaluators. */
+export function EvaluatorForm({ wfId, editing, fields = [], others = [], onDone }: {
+  wfId: string; editing?: EvaluatorOut; fields?: string[]; others?: EvaluatorOut[]; onDone: () => void;
+}) {
   const qc = useQueryClient();
   const kinds = useEvaluatorKinds();
   const [name, setName] = useState(editing?.name ?? "");
@@ -45,6 +68,9 @@ export function EvaluatorForm({ wfId, editing, onDone }: { wfId: string; editing
   const [config, setConfig] = useState<Record<string, unknown>>((editing?.config as Record<string, unknown>) ?? {});
   const [threshold, setThreshold] = useState(editing?.threshold != null ? String(editing.threshold) : "");
   const current = kinds.data?.find((k) => k.kind === kind);
+  const form = useMemo(() => current && kindForm(current.config_schema, fields,
+    others.filter((e) => e.id !== editing?.id && e.kind !== "composite" && e.kind !== "pairwise").map((e) => e.name)),
+  [current, fields, others, editing?.id]);
   const save = useMutation({
     mutationFn: () => {
       const body = { config, threshold: numberIn(threshold, "pass at", 0, 1) };
@@ -71,9 +97,9 @@ export function EvaluatorForm({ wfId, editing, onDone }: { wfId: string; editing
           onChange={(e) => setThreshold(e.target.value)} style={{ width: 130 }} title="the score (0 to 1) at which a result passes" />
       </div>
       {current && <p className="muted small">{current.description}</p>}
-      {current && (
-        <Form key={kind} schema={formSchema(current.config_schema)} validator={validator} formData={config}
-          templates={{ ButtonTemplates: BUTTON_TEMPLATES }} uiSchema={{ "ui:submitButtonOptions": { norender: true } }}
+      {form && (
+        <Form key={kind} tagName="div" schema={form.schema} validator={validator} formData={config} fields={FIELDS}
+          templates={{ ButtonTemplates: BUTTON_TEMPLATES }} uiSchema={form.ui}
           onChange={(e) => setConfig((e.formData ?? {}) as Record<string, unknown>)} />
       )}
       {kinds.isError && <p className="error-text small">Could not load the evaluator kinds: {(kinds.error as Error).message}</p>}
