@@ -7,6 +7,50 @@ All notable changes to AgentCanvas. Versions follow [semver](https://semver.org)
 The product pass ([PLAN.md](docs/developer/history/product-plan-2026-10.md): one app shell, Settings, the Copilot), the hardening passes and the deep
 review of 2026-10-29 ([HARDENING.md](docs/developer/hardening.md)); no version has been tagged for them yet.
 
+### Test as three personas, 2026-12-27
+
+A unit tester (server and web), functional testers (every connector, trigger, integration and release feature, against
+independent stand-ins of the hosted products) and an end user with a real local model
+([report](docs/developer/persona-test-2026-12-27.md)).
+
+#### For the people who use it
+- Ask for approval has a new setting, **Also show**: fields to judge the value by, such as the message a draft answers.
+  They stand above the value in the Inbox, on approval links, and in Slack, Teams, MCP and exported projects. The templates
+  and the Copilot use it.
+- Answers from documents name the sources they cite under the answer, on the chat page and in apps, Slack and Teams.
+- The Inbox follows a run after your decision and says when it fails later on.
+- Runs: a failed condition or template says in words which field is wrong, without the data; a test that ended at a question
+  no longer reads as waiting for a person.
+- The go-live checklist has one main button, on the first thing left to do, and "Set up the share link" opens that section.
+- On a phone the block palette can be used again (it was 25 px high), and a failed run's row on Runs can be read.
+- Settings, Models: a local server's address is asked before its model. Home says the model's state in German too.
+- New warnings: W036, a field read from an Ask AI answer that is plain text; W037, a send step that goes on when it fails
+  and whose failure no step looks at.
+
+#### Copilot
+- Common slips of local models are mended and named instead of refused: quoted lists, settings in the wrong place, calls
+  written as text, form fields as objects with labels, a time limit as a plain number. In four everyday requests to a local
+  model, refused calls fell from 21 to 6.
+
+#### Web app
+- The Copilot, annotation queues, datasets and links to other projects no longer carry over what was open before.
+- Copilot conversations, webhooks, notifications, labels, indexing and exports say why when they fail.
+- A run whose stream is cut is still followed and can be stopped. Text with Unicode line separators is read whole.
+- Tokens, service accounts, schedules, wait steps, uploads and downloads: smaller corrections.
+
+#### Server
+- Templates: width, precision, repeat and filters are checked before the text is made; one could take gigabytes.
+- Postmark: a sender's display name can no longer pass as an allowed address.
+- Guards: an organisation's own pattern hides every match, however many, and what overlapping Presidio findings cover.
+- Webhooks: an unsigned `Idempotency-Key` no longer makes a copy of a signed delivery count as new, a SendGrid delivery
+  signed more than a day ago is refused, and so is a Twilio body its signature does not cover.
+- Connectors: `.` and `..` as a path argument reach no other address of a service.
+- Knowledge: words of every script are found. **Index a knowledge base in another script again if it uses the built-in
+  embeddings.** Files with a byte order mark and unusual sitemaps are read, and no chunk repeats the one before it.
+- Forms refuse a number no run can keep before they thank the visitor. HTML mail without `</head>` keeps its text.
+- Half a character, unreadable addresses, odd dates and damaged OpenAPI files are answered with 422 instead of 500.
+- The next run of a schedule is right when the clocks go back.
+
 ### End-to-end browser test of 2026-12-26
 
 Every page, menu and option was used in the browser, with a scripted and with a real local model; these are the fixes.

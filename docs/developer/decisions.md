@@ -10,6 +10,35 @@ Merging, deleting branches and anything outward-facing stay with you: work is de
 - No version bump or tag (yours to decide); `CHANGELOG.md` "Unreleased" and `HARDENING.md` are kept current.
 - Prefer checks that grow with the product (driven by the OpenAPI document or the template list) over lists to maintain.
 
+## 2026-12-27 (test as three personas)
+
+Judgment calls made while fixing what the unit, functional and end-user testers found, on `claude/persona-tests`.
+
+### PT-1: cited sources are named by title and page, never by address
+Visitors of a public chat page read them, and an address can point into a private site. The list comes from "Save the
+sources in" of a Search knowledge step: leave it empty to show none. Reverse: `cited` in `services/share.py`.
+
+### PT-2: what a local model gets nearly right is read, and the Copilot is told
+Refusing it cost a build half of its steps. Only forms with one meaning are mended, the reply says how it was read
+(`read_as`), and nothing is mended that needs a permission. Reverse: `copilot/mend.py`.
+
+### PT-3: "Also show" is chosen by the builder, not filled in by us
+Showing every field to an approver would show data to people who should not see it (a reviewer in Slack, say). The
+templates and the Copilot set it. Reverse: `also_show` in `core.approval.json`.
+
+### PT-4: errors of conditions and templates name the field, not its value
+The run error is seen by more people than the run's data. Reverse: `ExpressionError` in `expr.py`.
+
+### PT-5: the server refuses rather than repairs
+- Half a character (a lone surrogate) is a 422 for the whole API; it was saved and broke the lists that held it.
+- SendGrid deliveries older than a day after signing are refused: long enough for its retries.
+- Whole numbers in forms stay under 2^63.
+
+### PT-6: smaller choices in the web app
+- Pages with several actions show the error of the last action only.
+- "Copy" of everything leaves out the arrows from Start and to Finish, as those two are not copied.
+- Event streams end lines only at CR and LF.
+
 ## 2026-12-26 (end-to-end browser test)
 
 Judgment calls made while fixing what the browser test found, on `claude/e2e-pass`.
