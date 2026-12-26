@@ -74,9 +74,9 @@ test("Simple mode shows the beginner blocks and panels; Push to GitHub needs a t
     data: { name: `Simple ${Date.now()}`, template: "ticket_triage" },
   })).json();
   await page.goto(`/workflows/${wf.id}`);
-  await expect(page.getByTestId("palette-core.subgraph")).toBeVisible();
+  await expect(page.getByTestId("palette-core.map")).toBeVisible();
   await page.getByTestId("simple-toggle").click();
-  await expect(page.getByTestId("palette-core.subgraph")).toHaveCount(0);
+  await expect(page.getByTestId("palette-core.map")).toHaveCount(0);
   await expect(page.getByTestId("palette-core.llm")).toBeVisible();
   await expect(page.getByRole("tab", { name: "Test cases" })).toHaveCount(0);
   await expect(page.getByRole("tab", { name: "Versions" })).toBeVisible(); // it hides blocks, not versions
@@ -90,7 +90,7 @@ test("Simple mode shows the beginner blocks and panels; Push to GitHub needs a t
   await page.reload(); // remembered in this browser
   await expect(page.getByTestId("simple-toggle")).toHaveAttribute("aria-pressed", "true");
   await page.getByTestId("full-toggle").click();
-  await expect(page.getByTestId("palette-core.subgraph")).toBeVisible();
+  await expect(page.getByTestId("palette-core.map")).toBeVisible();
 
   await openPublish(page, "Export");
   await page.getByTestId("export-open").click();
