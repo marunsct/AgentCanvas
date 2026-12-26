@@ -23421,6 +23421,14 @@
             "title": "Match",
             "type": "string"
           },
+          "missing_environments": {
+            "description": "those of `environments` the organisation does not have (any more): the policy checks nothing there",
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Environments",
+            "type": "array"
+          },
           "name": {
             "maxLength": 120,
             "minLength": 1,
@@ -23484,7 +23492,8 @@
           "runtime",
           "id",
           "created_at",
-          "runtime_since"
+          "runtime_since",
+          "missing_environments"
         ],
         "title": "PolicyOut",
         "type": "object"

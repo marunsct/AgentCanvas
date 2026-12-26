@@ -38,11 +38,32 @@ const EXAMPLES: PolicyIn[] = [
   },
 ];
 
+/** Where the policy counts: the organisation's environments and the runs of a draft. A name the policy has and the
+ * organisation does not (removed since) stays until it is unticked. */
+function EnvironmentChecks({ offered, chosen, onChange }: { offered: string[]; chosen: string[]; onChange: (v: string[]) => void }) {
+  const known = [...offered, "draft"];
+  return (
+    <fieldset className="stack">
+      <legend>Environments (none ticked: always, also in the editor)</legend>
+      <div className="row gap wrap">
+        {[...new Set([...known, ...chosen])].map((e) => (
+          <label key={e} className="row gap small">
+            <input type="checkbox" checked={chosen.includes(e)}
+              onChange={(ev) => onChange(ev.target.checked ? [...chosen, e] : chosen.filter((x) => x !== e))} />
+            {e}{offered.length > 0 && !known.includes(e) && <span className="muted"> (not on the organisation's list)</span>}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
 export function PoliciesPage() {
   const qc = useQueryClient();
   const policies = useQuery({ queryKey: ["policies"], queryFn: () => apiFetch<G.PolicyOut[]>("/org/policies") });
   const [draft, setDraft] = useState<PolicyIn>(EMPTY);
   const [editing, setEditing] = useState<string | null>(null); // the policy the form edits; null = a new one
+  const settings = useQuery({ queryKey: ["org-settings"], queryFn: () => apiFetch<G.OrgSettingsOut>("/org/settings") });
   const done = () => void qc.invalidateQueries({ queryKey: ["policies"] });
   const create = useMutation({
     mutationFn: (body: PolicyIn) => apiFetch<G.PolicyOut>("/org/policies", { method: "POST", json: body }),
@@ -94,14 +115,14 @@ export function PoliciesPage() {
             <select aria-label="severity" value={draft.severity} onChange={(e) => edit({ severity: e.target.value as PolicyIn["severity"] })}>
               <option value="error">error</option><option value="warning">warning</option>
             </select>
-            <input placeholder="environments (empty: always)" aria-label="environments" value={draft.environments.join(", ")}
-              onChange={(e) => edit({ environments: e.target.value.split(",").map((s) => s.trim()).filter(Boolean) })} />
             <select aria-label="when a run starts" title="What the policy does when a run starts" value={draft.runtime}
               onChange={(e) => edit({ runtime: e.target.value as PolicyIn["runtime"] })}>
               <option value="block">at run start: block</option><option value="warn">at run start: warn</option>
               <option value="off">at run start: off</option>
             </select>
           </div>
+          <EnvironmentChecks offered={settings.data?.offered_environments ?? []} chosen={draft.environments}
+            onChange={(environments) => edit({ environments })} />
           <input placeholder="match (CEL)" aria-label="match" value={draft.match} onChange={(e) => edit({ match: e.target.value })} />
           <input required placeholder="require (CEL)" aria-label="require" value={draft.require} onChange={(e) => edit({ require: e.target.value })} />
           <input placeholder="What it means (shown with every breach)" aria-label="description" value={draft.description}
@@ -123,6 +144,12 @@ export function PoliciesPage() {
                 <b>{p.name}</b> <span className="muted small">{p.enabled ? "" : "off · "}{p.severity}{p.environments.length ? ` · ${p.environments.join(", ")}` : ""} · {RUNTIME[p.runtime]}</span>
                 {p.description && <div className="small">{p.description}</div>}
                 <div className="small muted"><code>{p.scope}</code>{p.match !== "true" && <> where <code>{p.match}</code></>}: <code>{p.require}</code></div>
+                {p.missing_environments.length > 0 && (
+                  <div className="error-text small" role="note" data-testid={`missing-${p.id}`}>
+                    {p.missing_environments.length === p.environments.length ? "This policy protects nothing: " : "Checks nothing in part of what it names: "}
+                    the organisation has no environment {p.missing_environments.map((e) => `“${e}”`).join(", ")}.
+                  </div>
+                )}
                 {admin && warns(p) && (
                   <PolicyBlocking policy={p} preview={preview} busy={update.isPending} onBlock={() => update.mutate({ ...p, runtime: "block" })} />
                 )}
@@ -135,7 +162,7 @@ export function PoliciesPage() {
               </td>
               <td className="row gap">{admin && (<>
                 <button type="button" className="link small" onClick={() => {
-                  const { id: _id, created_at: _at, runtime_since: _since, ...body } = p;
+                  const { id: _id, created_at: _at, runtime_since: _since, missing_environments: _missing, ...body } = p;
                   setDraft(body);
                   setEditing(p.id);
                 }}>Edit</button>

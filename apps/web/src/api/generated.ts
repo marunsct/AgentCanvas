@@ -7374,6 +7374,10 @@ export type Id95 = string;
  * CEL: which elements the policy is about
  */
 export type Match1 = string;
+/**
+ * those of `environments` the organisation does not have (any more): the policy checks nothing there
+ */
+export type MissingEnvironments = string[];
 export type Name96 = string;
 /**
  * CEL: what must hold for each of them
@@ -18676,6 +18680,7 @@ export interface PolicyOut {
   environments: Environments7;
   id: Id95;
   match: Match1;
+  missing_environments: MissingEnvironments;
   name: Name96;
   require: Require1;
   runtime: Runtime1;

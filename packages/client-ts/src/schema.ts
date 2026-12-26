@@ -4746,6 +4746,8 @@ export interface PolicyOut {
   id: string;
   /** CEL: which elements the policy is about */
   match: string;
+  /** those of `environments` the organisation does not have (any more): the policy checks nothing there */
+  missing_environments: string[];
   name: string;
   /** CEL: what must hold for each of them */
   require: string;

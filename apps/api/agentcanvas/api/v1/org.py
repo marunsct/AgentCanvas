@@ -47,6 +47,7 @@ from agentcanvas.services import (
     sessions,
     tokens,
 )
+from agentcanvas.services.environments import DEFAULT_ENVIRONMENTS, check_policy_environments, policy_environments
 from agentcanvas.services.org_settings import OrgLimits
 from agentcanvas.services.spend_caps import periods, project_caps, spent_by_project
 from agentcanvas.services.spending import spending
@@ -788,6 +789,10 @@ class PolicyOut(PolicyIn):
     id: str
     created_at: datetime
     runtime_since: datetime = Field(description="when `runtime` was last changed, by an admin or an upgrade")
+    missing_environments: list[str] = Field(
+        default_factory=list,
+        description="those of `environments` the organisation does not have (any more): the policy checks nothing there",
+    )
 
 
 class PolicyRefusalOut(BaseModel):
@@ -811,20 +816,25 @@ class PolicyPreviewOut(BaseModel):
     policies: list[PolicyBlockingOut] = Field(description="every enabled policy that only warns at run start")
 
 
-def _policy(p) -> PolicyOut:
+def _policy(p, known: list[str]) -> PolicyOut:
     return PolicyOut(
         id=p.id, name=p.name, description=p.description, scope=p.scope, match=p.match, require=p.require,
         severity=p.severity, environments=p.environments, enabled=p.enabled, runtime=p.runtime,
         created_at=p.created_at, runtime_since=p.runtime_since,
+        missing_environments=[e for e in p.environments if e not in known],
     )  # fmt: skip
 
 
-def _checked(body: PolicyIn) -> dict[str, Any]:
+async def _checked(session: AsyncSession, org_id: str, body: PolicyIn, policy_id: str | None = None) -> dict[str, Any]:
     try:
         check_policy(body.match, body.require)
     except ExpressionError as exc:
         raise InvalidInput(str(exc)) from None
-    return body.model_dump()
+    kept = (await PolicyRepo(session).require(org_id, policy_id)).environments if policy_id else ()
+    return {
+        **body.model_dump(),
+        "environments": await check_policy_environments(session, org_id, body.environments, kept),
+    }
 
 
 class OrgSettings(BaseModel):
@@ -847,9 +857,6 @@ class OrgSettings(BaseModel):
     security: OrgSecurity | None = Field(
         None, description="the IP allow-list, required multi-factor sign-in, private projects, separation of duties"
     )
-
-
-DEFAULT_ENVIRONMENTS = ["dev", "staging", "prod"]
 
 
 class OrgSecurity(BaseModel):
@@ -1121,7 +1128,8 @@ async def list_policies(
     pages: paging.Pager = paging.pager(),
 ) -> list[PolicyOut]:
     """The organisation's workflow policies, checked by the validator and when publishing."""
-    return [_policy(p) for p in pages.window(await PolicyRepo(session).list(user.org_id), lambda p: p.id)]
+    known = await policy_environments(session, user.org_id)
+    return [_policy(p, known) for p in pages.window(await PolicyRepo(session).list(user.org_id), lambda p: p.id)]
 
 
 PREVIEW_SHOWN = 20  # refusals listed per policy; `total` counts them all
@@ -1149,10 +1157,11 @@ async def create_policy(
     session: AsyncSession = Depends(get_session),
     user: CurrentUser = Depends(current_user),
 ) -> PolicyOut:
-    p = await PolicyRepo(session).save(user.org_id, _checked(body), created_by=user.id)
+    data = await _checked(session, user.org_id, body)
+    p = await PolicyRepo(session).save(user.org_id, data, created_by=user.id)
     _rules_changed(request, user.org_id)
     note(request, target=f"policy_id={p.id}", name=p.name, runtime=p.runtime)
-    return _policy(p)
+    return _policy(p, await policy_environments(session, user.org_id))
 
 
 @router.put("/policies/{policy_id}", response_model=PolicyOut)
@@ -1163,10 +1172,11 @@ async def replace_policy(
     session: AsyncSession = Depends(get_session),
     user: CurrentUser = Depends(current_user),
 ) -> PolicyOut:
-    p = await PolicyRepo(session).save(user.org_id, _checked(body), policy_id=policy_id)
+    data = await _checked(session, user.org_id, body, policy_id)
+    p = await PolicyRepo(session).save(user.org_id, data, policy_id=policy_id)
     _rules_changed(request, user.org_id)
     note(request, name=p.name, enabled=p.enabled, runtime=p.runtime)
-    return _policy(p)
+    return _policy(p, await policy_environments(session, user.org_id))
 
 
 @router.delete("/policies/{policy_id}", status_code=204)

@@ -1643,6 +1643,7 @@ class PolicyKind(Kind):
 
     async def apply(self, ctx: Ctx, item: Item) -> str | None:
         from agentcanvas.expr import ExpressionError
+        from agentcanvas.services.environments import check_policy_environments
         from agentcanvas.validation.policies import check_policy
 
         repo = PolicyRepo(ctx.session)
@@ -1656,8 +1657,14 @@ class PolicyKind(Kind):
             check_policy(spec["match"], spec["require"])
         except ExpressionError as exc:
             raise InvalidInput(f"policy '{item.name}': {exc}") from None
-        await repo.save(ctx.org_id, {"name": item.name, **spec}, policy_id=found.id if found else None,
-                        created_by=ctx.user_id)  # fmt: skip
+        try:
+            environments = await check_policy_environments(
+                ctx.session, ctx.org_id, spec["environments"], found.environments if found else ()
+            )
+        except InvalidInput as exc:
+            raise InvalidInput(f"policy '{item.name}': {exc.detail}") from None
+        await repo.save(ctx.org_id, {"name": item.name, **spec, "environments": environments},
+                        policy_id=found.id if found else None, created_by=ctx.user_id)  # fmt: skip
         return None
 
 
