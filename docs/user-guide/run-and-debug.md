@@ -204,7 +204,7 @@ status; click one (or Tab to its name and press Enter) to open it in the **Timel
 its error at the top of the Timeline and in the Run tab, with what it means, how to fix it and **✦ Ask the Copilot
 why**; a run waiting for a decision shows its decision cards in the Run tab, and a run still going on is followed
 live, with **■ Stop**. The project's conversations of every workflow are on the **Runs** page
-([Settings and moving around](settings.md#your-workflows-and-the-runs-page)), which reads its list again every few
+([Settings and moving around](settings.md#your-workflows-live-and-the-runs-page)), which reads its list again every few
 seconds while a conversation in it is running, and has **↻ Refresh**.
 
 ## Timeline: time travel and fork

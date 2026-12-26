@@ -150,4 +150,4 @@ the **Live** page.
   experiments and red team ([Evaluation Studio](evaluation.md)).
 - Let the [Copilot](copilot.md) build or fix a workflow from a plain description, try a model in the
   [Playground](settings.md#the-top-bar), and follow every run on the **Runs** page
-  ([Settings and moving around](settings.md#your-workflows-and-the-runs-page)).
+  ([Settings and moving around](settings.md#your-workflows-live-and-the-runs-page)).
