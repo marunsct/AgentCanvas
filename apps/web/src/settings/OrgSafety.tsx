@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { apiFetch } from "../api/client";
 import type { GuardConnectionOut, GuardEventsOut, GuardOptionsOut, GuardTestOut, GuardTryOut, OrgGuardOut, OrgSettingsOut } from "../api/generated";
-import { useCanOrg } from "../api/session";
+import { useCanOrg, usePermission } from "../api/session";
 import { confirmDialog, toast } from "../ui/dialog";
 import { QueryStatus } from "../ui/QueryStatus";
 
@@ -77,11 +77,12 @@ const ACTION_DONE: Record<string, string> = { block: "stops it", redact: "hides 
 const OUTCOME: Record<string, string> = { pass: "Passed", flagged: "Flagged", redacted: "Hidden", blocked: "Stopped", error: "Could not check" };
 
 export function OrgSafety() {
+  const decisions = usePermission("audit.read"); // which runs a guard stopped: the API gives it to who reads the audit log
   return (
     <>
       <OrgGuards />
       <GuardConnections />
-      <GuardDecisions />
+      {decisions && <GuardDecisions />}
     </>
   );
 }
