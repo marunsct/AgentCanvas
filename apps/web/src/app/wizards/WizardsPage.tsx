@@ -18,6 +18,7 @@ import { fromAddress, OptionPicker, type Picking } from "../../settings/OptionPi
 import { useTables } from "../../tables/tables";
 import { PageHeader } from "../../ui/PageHeader";
 import { QueryStatus } from "../../ui/QueryStatus";
+import { ShownOnce } from "../../ui/ShownOnce";
 import { SampleOutcome } from "./SampleOutcome";
 import { type Answers, asked, browserZone, fullUrl, initial, itemOf, missing, ready, suggested, toBody } from "./answers";
 
@@ -319,8 +320,9 @@ function Done({ recipe, out }: { recipe: RecipeOut; out: RecipeApplied }) {
             <CopyText text={fullUrl(trigger.form_url, location.origin, API_BASE)} label={t("wizard.done.copyLink")} /></p>
         )}
         {trigger?.secret_url && (
-          <p className="small key-box" data-testid="wizard-secret-url">{t("wizard.done.secret")}{" "}
-            <CopyText text={fullUrl(trigger.secret_url, location.origin, API_BASE)} label={t("wizard.done.copyAddress")} /></p>
+          <ShownOnce value={fullUrl(trigger.secret_url, location.origin, API_BASE)} label={t("wizard.done.copyAddress")} testId="wizard-secret-url">
+            {t("wizard.done.secret")}
+          </ShownOnce>
         )}
         {trigger?.url && <p className="small">{rich("wizard.done.mail", { url: <code>{fullUrl(trigger.url, location.origin, API_BASE)}</code> })}</p>}
         {recipe.notes.map((n) => <p key={n} className="muted small">{n}</p>)}

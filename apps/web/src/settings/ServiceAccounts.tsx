@@ -8,6 +8,7 @@ import { apiFetch } from "../api/client";
 import type { FederationRule, ServiceAccountOut, ServiceAccountTokenCreated, ServiceAccountTokenOut } from "../api/generated";
 import type { Role } from "../api/session";
 import { confirmDialog, toast } from "../ui/dialog";
+import { ShownOnce } from "../ui/ShownOnce";
 import { QueryStatus } from "../ui/QueryStatus";
 import { ago } from "../ui/time";
 import { tokenState } from "./ApiTokens";
@@ -86,14 +87,9 @@ function Account({ a }: { a: ServiceAccountOut }) {
 
       <h4>Tokens</h4>
       {made && (
-        <div className="callout" role="status" aria-label="new token">
-          <p><strong>Copy the new token now.</strong> It is not shown again.</p>
-          <div className="row gap">
-            <code className="mono" data-testid="new-service-token">{made.token}</code>
-            <button type="button" onClick={() => void navigator.clipboard?.writeText(made.token).then(() => toast("Copied"))}>Copy</button>
-            <button type="button" className="link small" onClick={() => setMade(null)}>Done</button>
-          </div>
-        </div>
+        <ShownOnce value={made.token} label="new token" valueTestId="new-service-token" onDone={() => setMade(null)}>
+          <strong>Copy the new token now.</strong>
+        </ShownOnce>
       )}
       <form className="row gap wrap" onSubmit={(e) => { e.preventDefault(); if (name.trim()) create.mutate(); }}>
         <input placeholder="What it is for, e.g. release pipeline" value={name} maxLength={100} aria-label={`${a.name}: token name`}

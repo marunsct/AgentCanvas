@@ -24,6 +24,7 @@ import { EnvironmentLadder } from "./EnvironmentLadder";
 import { RolloutSection } from "./RolloutSection";
 import { SystemRecordSection } from "./SystemRecordSection";
 import { confirmDialog, promptDialog } from "../ui/dialog";
+import { ShownOnce } from "../ui/ShownOnce";
 
 /** The first call to a published workflow, ready to paste: its sample input (a template's, else the input fields
  * empty), so the call runs as the editor's Run tab would. Single quotes in it are escaped for the shell. */
@@ -61,8 +62,7 @@ export function PublishSection({ wfId }: { wfId: string }) {
     mutationFn: async (override_reason?: string) => {
       await useEditor.getState().flush();
       const live = (await qc.fetchQuery(served)).find((d) => d.environment === target && d.active); // as it is now
-      // publishing over a failed gate was asked about before the gate ran
-      if (live && !override_reason && !(await agreeToBreak(wfId, live, "draft"))) return null;
+      if (live && !(await agreeToBreak(wfId, live, "draft"))) return null;
       return apiFetch<PublishOut | ReleasePendingOut>(`/workflows/${wfId}/publish`, { method: "POST", json: { environment: target, override_reason } });
     },
     onSuccess: (out) => {
@@ -149,17 +149,15 @@ export function PublishSection({ wfId }: { wfId: string }) {
       {live && <Published {...live} />}
       {live && <DraftRunners key={`${live.environment} ${live.semver}`} wfId={wfId} environment={live.environment} semver={live.semver} />}
       {key && (
-        <div className="key-box" data-testid="api-key">
-          <p className="small">{rich("publish.key", { key: <b>{t("publish.keyName")}</b> })}</p>
-          <code className="mono">{key.key}</code>
-          <pre className="json small" data-testid="api-curl">{curlExample(location.origin, key.deployment, key.key, useEditor.getState().wf)}</pre>
-        </div>
+        <ShownOnce value={key.key} label={t("publish.keyName")} testId="api-key"
+          more={<pre className="json small" data-testid="api-curl">{curlExample(location.origin, key.deployment, key.key, useEditor.getState().wf)}</pre>}>
+          <b>{t("publish.keyName")}</b>
+        </ShownOnce>
       )}
       {callbackSecret && (
-        <div className="key-box" data-testid="callback-secret">
-          <p className="small">{rich("publish.callback.shown", { secret: <b>{t("publish.callback.name")}</b>, field: <code>{'"callback_url"'}</code> })}{/* i18n-ignore: a field of the API */}</p>
-          <code className="mono">{callbackSecret.secret}</code>
-        </div>
+        <ShownOnce value={callbackSecret.secret} label={t("publish.callback.name")} testId="callback-secret">
+          {rich("publish.callback.shown", { secret: <b>{t("publish.callback.name")}</b>, field: <code>{'"callback_url"'}</code> })}{/* i18n-ignore: a field of the API */}
+        </ShownOnce>
       )}
       <ApprovalSection wfId={wfId} />
       <EnvironmentLadder wfId={wfId} deployments={deps.data ?? []}

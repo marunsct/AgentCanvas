@@ -10,10 +10,11 @@ import { useEditor } from "../editor/store";
 import { rich, useT } from "../i18n";
 import { useBusinessConnectors } from "../settings/businessConnectors";
 import { confirmDialog } from "../ui/dialog";
+import { ShownOnce } from "../ui/ShownOnce";
 import { AppRow, NewAppTrigger } from "./AppTrigger";
 import { describeCron } from "./cron";
 import { EmailRow, NewEmailTrigger, SOURCES, type Source } from "./EmailTrigger";
-import { FormRow, NewFormTrigger } from "./FormTrigger";
+import { FormRow, formLink, NewFormTrigger } from "./FormTrigger";
 import { InstantMark } from "./InstantTrigger";
 import { TriggerNotify } from "./NotifySection";
 import { ScheduleTimes, ScheduleTrigger } from "./ScheduleTrigger";
@@ -110,7 +111,7 @@ export function TriggersSection({ wfId }: { wfId: string }) {
       <NewAppTrigger onCreate={(config, kind) => create(kind ?? "app", config)} wf={editing} />
       {error && <p className="error-text small" role="alert">{error}</p>}
       {created && created.kind === "form" && created.form_url && (
-        <div className="key-box small" data-testid="form-created">{rich("triggers.formMade", { link: <code>{location.origin}{created.form_url}</code> })}</div>
+        <ShownOnce again value={formLink(created.form_url)} label={tr("formTrigger.link")} testId="form-created">{tr("triggers.formMade")}</ShownOnce>
       )}
       {created && created.kind !== "form" && (created.secret || created.secret_url || created.kind === "webhook") && <CreatedWebhook t={created} />}
       <ul className="version-list">
