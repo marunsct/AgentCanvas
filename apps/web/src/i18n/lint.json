@@ -3,6 +3,7 @@
   "migrated": [
     "app/AppShell.tsx",
     "app/HomePage.tsx",
+    "app/WorkflowList.tsx",
     "app/wizards/",
     "apps/",
     "inbox/",

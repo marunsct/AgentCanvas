@@ -48,6 +48,7 @@ Every page, menu and option was used in the browser, with a scripted and with a 
   the box.
 - Guide in the app: search, grouped pages, working section links, and links to the documentation site.
 - Guided build: a leftover arrow no longer counts as done; restarting a finished one opens a fresh workflow.
+- The workflow list on Home, and its status, run and trigger badges, are translated into German.
 - Tab titles and the More button name the page shown; Language is also in Settings › Appearance.
 - Evaluation and workspace pages of an unknown workflow say "not found"; go-live times say UTC; imported blocks no longer
   overlap; a gallery search with no match says so.

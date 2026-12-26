@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { setLocale } from "../i18n";
 import { publishState, runState, triggerBadges, until, withSomethingLive, type LiveDeployment, type LiveTrigger, type WorkflowLive } from "./live";
 
 const dep = (over: Partial<LiveDeployment> = {}): LiveDeployment => ({
@@ -22,6 +23,17 @@ describe("publishState", () => {
     const st = publishState({ deployments: [dep({ environment: "staging", semver: "1.3.0" }), dep({ id: "dep_2" })] });
     expect(st.label).toBe("Live 1.2.0 +1");
     expect(publishState({ deployments: [dep({ environment: "staging" })] }).label).toBe("Live 1.2.0 (staging)");
+  });
+});
+
+describe("in German", () => {
+  afterEach(async () => { await setLocale("en"); });
+
+  it("the list's badges are German too: they were English on a German Home", async () => {
+    await setLocale("de");
+    expect(publishState(undefined).label).toBe("Entwurf");
+    expect(runState("error").label).toBe("Fehlgeschlagen");
+    expect(triggerBadges([trig()])[0].label).toBe("Zeitplan");
   });
 });
 
