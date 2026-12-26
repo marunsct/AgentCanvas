@@ -40,6 +40,7 @@ describe("the sandbox", () => {
 
   it("takes a host as pasted, once, and keeps the rules it does not show", async () => {
     read = () => sandbox();
+    change = () => sandbox();
     show(<SandboxSettings />);
     await screen.findByText("api.example.com");
     for (const pasted of ["https://files.example.com/a/b", "files.example.com"]) { fill("host to allow", pasted); await press("Allow host"); }
@@ -52,6 +53,7 @@ describe("the sandbox", () => {
 
   it("offers no network where the server cannot hold code to the list, and lets a list be removed", async () => {
     read = () => sandbox({ mode: "subprocess", enforces_egress: false, refuses_egress: true });
+    change = read;
     show(<SandboxSettings />);
     expect((await screen.findByTestId("egress-not-enforced")).textContent).toMatch(/refuses to run code while the list is there/);
     expect(screen.queryByLabelText("host to allow")).toBeNull();
@@ -80,6 +82,7 @@ describe("models by purpose", () => {
     change = () => out;
     show(<ModelDefaults />);
     expect(await screen.findByText("no key for OpenAI")).toBeTruthy();
+    await waitFor(() => expect((screen.getByLabelText("default model for Judge evaluators") as HTMLSelectElement).value).toBe("openai:gpt-x"));
     await press("Save default models");
     expect(sent()).toEqual([["PUT", expect.stringMatching(/model-defaults$/), { judge: "openai:gpt-x", simulated_user: null, embedding: null }]]);
   });
