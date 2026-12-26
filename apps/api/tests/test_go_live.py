@@ -4,6 +4,8 @@ check is answered by a stand-in here: no test calls a model server."""
 
 from __future__ import annotations
 
+import re
+
 import pytest
 from sqlalchemy import select
 from test_approvers import _member
@@ -136,6 +138,7 @@ async def test_the_last_good_run_becomes_a_test(app, api_client, health):
     app.state.resources_factory = lambda thread_id, w: demo_resources(app)
     await api_client.post(f"/v1/workflows/{wf}/runs/stream", json={"input": {"who": "Ada"}})
     checks = _by_id(await _go_live(api_client, wf))
+    assert re.search(r"\d\d:\d\d UTC", checks["sample_run"]["why"]), checks["sample_run"]["why"]
     assert checks["sample_run"]["status"] == "ok" and checks["tests"]["fix"]["kind"] == "action"
     r = await api_client.post(f"/v1/workflows/{wf}/go-live/tests/fix")
     assert r.status_code == 200, r.text

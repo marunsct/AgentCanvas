@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { apiFetch } from "../api/client";
-import type { CaseResult, TestCaseIn, TestCaseOut, TestRunOut } from "../api/generated";
+import type { CaseResult, TestCaseIn, TestCaseOut, TestRunOut, VersionOut } from "../api/generated";
 import { useCan } from "../api/session";
 import { useEditor } from "../editor/store";
 import type { WF } from "../ir/model";
@@ -18,10 +18,14 @@ export function TestsPanel() {
   const qc = useQueryClient();
   const key = ["test-cases", wf?.id];
   const cases = useQuery({ queryKey: key, enabled: Boolean(wf), queryFn: () => apiFetch<TestCaseOut[]>(`/workflows/${wf!.id}/test-cases`) });
+  const versions = useQuery({
+    queryKey: ["versions", wf?.id], enabled: Boolean(wf) && canBuild, queryFn: () => apiFetch<VersionOut[]>(`/workflows/${wf!.id}/versions`),
+  });
+  const [version, setVersion] = useState(""); // what the tests run: a saved version, or the draft
   const run = useMutation({
     mutationFn: async () => {
       await useEditor.getState().flush();
-      return apiFetch<TestRunOut>(`/workflows/${wf!.id}/test-cases/run`, { method: "POST", json: {} });
+      return apiFetch<TestRunOut>(`/workflows/${wf!.id}/test-cases/run`, { method: "POST", json: version ? { version } : {} });
     },
     onSettled: () => void qc.invalidateQueries({ queryKey: key }),
   });
@@ -45,6 +49,12 @@ export function TestsPanel() {
           <button type="button" className="primary" disabled={list.length === 0 || run.isPending} onClick={() => run.mutate()}>
             {run.isPending ? "Running…" : "▶ Run tests"}
           </button>
+        )}
+        {canBuild && (versions.data ?? []).length > 0 && (
+          <select aria-label="run the tests against" value={version} onChange={(e) => { setVersion(e.target.value); run.reset(); }}>
+            <option value="">the draft</option>
+            {versions.data!.map((v) => <option key={v.id} value={v.id}>v{v.semver}</option>)}
+          </select>
         )}
         {run.data && (
           <span className={`badge ${run.data.failed ? "err" : "ok"}`} data-testid="test-summary">

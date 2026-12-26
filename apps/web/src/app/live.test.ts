@@ -33,6 +33,7 @@ describe("triggerBadges", () => {
     ]);
     expect(badges.map((b) => [b.label, b.on])).toEqual([["Schedule ×2", true], ["Webhook", false]]);
     expect(badges[0].title).toContain(new Date("2026-12-23T09:00:00Z").toLocaleString());
+    expect(triggerBadges([trig({ kind: "form" }), trig({ kind: "email" }), trig({ kind: "app" })]).map((b) => b.label)).toEqual(["Form", "E-mail", "App event"]);
     expect(triggerBadges(undefined)).toEqual([]);
   });
 });

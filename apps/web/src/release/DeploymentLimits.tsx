@@ -15,7 +15,7 @@ const FIELDS: { key: Field; label: string; step: string }[] = [
   { key: "usd_per_day", label: msg("limits.usdPerDay"), step: "0.01" },
 ];
 
-/** A form value as the API wants it: empty is no limit. */
+/** A form value as the API wants it: empty is no limit (the form refuses 0, which would not mean "none"). */
 export function limitOf(text: string): number | null {
   const n = Number(text);
   return text.trim() === "" || !Number.isFinite(n) || n <= 0 ? null : n;
@@ -60,19 +60,19 @@ export function DeploymentLimits({ deployment }: { deployment: DeploymentOut }) 
     <details className="connect small" data-testid={`limits-${deployment.environment}`}>
       <summary>{set ? t("limits.titleOn") : t("limits.title")}</summary>
       <p>
-        {rich("limits.intro", { field: <code>user_id</code> /* i18n-ignore: an API field */ })}
+        {rich("limits.intro", { field: <code className="inline">user_id</code> /* i18n-ignore: an API field */ })}
       </p>
       {error && <p className="error-text" role="alert">{error.message}</p>}
       {limits.data && (
         <form className="row gap" onSubmit={(e) => { e.preventDefault(); setNote(null); save.mutate(); }}>
           {FIELDS.map((f) => (
             <label key={f.key}>{t(f.label)}
-              <input type="number" min="0" step={f.step} value={form[f.key]} aria-label={t(f.label)} placeholder={t("limits.none")}
+              <input type="number" min={f.step} step={f.step} value={form[f.key]} aria-label={t(f.label)} placeholder={t("limits.none")}
                 onChange={(e) => setForm((s) => ({ ...s, [f.key]: e.target.value }))} />
             </label>
           ))}
           <label title={t("limits.atOnceHint")}>{t("limits.atOnce")}
-            <input type="number" min="0" step="1" value={atOnce} aria-label={t("limits.atOnce")} placeholder={t("limits.none")}
+            <input type="number" min="1" step="1" value={atOnce} aria-label={t("limits.atOnce")} placeholder={t("limits.none")}
               onChange={(e) => setAtOnce(e.target.value)} />
           </label>
           <button type="submit" disabled={save.isPending}>{t("limits.save")}</button>

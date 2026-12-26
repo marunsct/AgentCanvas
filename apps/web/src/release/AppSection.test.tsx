@@ -5,9 +5,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AppSettingsOut, DeploymentOut } from "../api/generated";
 import { AppSection } from "./AppSection";
 
-const server: { app: AppSettingsOut; puts: Record<string, unknown>[] } = { app: {} as AppSettingsOut, puts: [] };
+const server: { app: AppSettingsOut; puts: Record<string, unknown>[]; refuse?: string } = { app: {} as AppSettingsOut, puts: [] };
 vi.mock("../api/client", () => ({
   apiFetch: vi.fn(async (_path: string, init?: { method?: string; json?: Record<string, unknown> }) => {
+    if (init?.method === "PUT" && server.refuse) throw new Error(server.refuse);
     if (init?.method === "PUT") {
       server.puts.push(init.json ?? {});
       server.app = { ...server.app, ...init.json } as AppSettingsOut;
@@ -16,7 +17,7 @@ vi.mock("../api/client", () => ({
   }),
 }));
 
-afterEach(() => { cleanup(); server.puts = []; });
+afterEach(() => { cleanup(); server.puts = []; server.refuse = undefined; });
 
 const deployment = { id: "d1", environment: "prod" } as DeploymentOut;
 
@@ -48,6 +49,19 @@ describe("AppSection (HELP-6)", () => {
     await act(async () => { fireEvent.click(screen.getByText("Save")); });
     await waitFor(() => expect(server.puts.length).toBe(1));
     expect(server.puts[0]).toMatchObject({ title: "Say hi", output_layout: [{ field: "out", label: "Greeting", kind: "markdown" }] });
+  });
+
+  it("does not keep saying Saved after a save that failed", async () => {
+    section();
+    const save = await screen.findByText("Save");
+    await act(async () => { fireEvent.click(save); });
+    expect(screen.getByRole("status").textContent).toContain("Saved");
+    server.refuse = "too long";
+    await act(async () => { fireEvent.click(save); });
+    const said = await screen.findByRole("alert");
+    expect(said.textContent).toBe("too long");
+    expect(save.compareDocumentPosition(said) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole("status")).toBeNull();
   });
 
   it("previews the form people fill in, with a button that does nothing", async () => {

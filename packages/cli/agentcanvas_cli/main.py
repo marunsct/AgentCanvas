@@ -590,6 +590,15 @@ def _num(v: float | None) -> str:
     return "no score" if v is None else f"{v:.3f}"
 
 
+def _breaking(got: Mapping[str, Any]) -> list[str]:
+    """What the release changes for those who call the version it replaces: it goes ahead, and says so."""
+    checks = cast(list[dict[str, Any]], got.get("checklist") or [])
+    contract = next((c for c in checks if c["name"] == "contract"), None)
+    if contract is None or not contract.get("items"):
+        return []
+    return [f"warning: contract: {contract['detail']}", *(f"  {item}" for item in contract["items"])]
+
+
 def _released(ctx: Ctx, got: Mapping[str, Any], verb: str) -> Result:
     """The answer of publish or promote: released (with a new key, kept only in --key-file), or waiting (202)."""
     if "request" in got:  # the environment's rule asks for approvals
@@ -600,7 +609,8 @@ def _released(ctx: Ctx, got: Mapping[str, Any], verb: str) -> Result:
             data,
             [
                 f"{verb.capitalize()} of {req['semver']} to {req['environment']} waits for approval "
-                f"({req['required_approvals']} needed): request {req['id']}."
+                f"({req['required_approvals']} needed): request {req['id']}.",
+                *_breaking(got),
             ],
         )
     dep = cast(dict[str, Any], got["deployment"])
@@ -610,7 +620,7 @@ def _released(ctx: Ctx, got: Mapping[str, Any], verb: str) -> Result:
         "checklist": got.get("checklist") or [],
         "api_key_file": None,
     }
-    lines = [f"{dep['semver']} is live in {dep['environment']} ({dep['id']}): {dep['endpoint']}"]
+    lines = [f"{dep['semver']} is live in {dep['environment']} ({dep['id']}): {dep['endpoint']}", *_breaking(got)]
     data["api_key_file"] = _keep_key(ctx, got.get("api_key"), lines)
     return Result(OK, data, lines)
 

@@ -55,12 +55,13 @@ export function ShareSection({ deployment }: { deployment: DeploymentOut }) {
     mutationFn: (body: Record<string, unknown>) =>
       apiFetch<ShareOut>(`/deployments/${deployment.id}/share`, { method: "PUT", json: body }),
     onMutate: (body) => { // the switch moves at once
+      setNote(null); // what the last save said
       if (typeof body.enabled === "boolean") qc.setQueryData<ShareOut>(key, (d) => (d ? { ...d, enabled: body.enabled as boolean } : d));
     },
     onSuccess: (out, body) => {
       qc.setQueryData(key, out);
-      if ("title" in body) seed(out);
-      setNote(t("shareLink.saved"));
+      if ("title" in body) seed(out); // said beside its button
+      else setNote(t("shareLink.saved"));
     },
     onError: () => { void qc.invalidateQueries({ queryKey: key }); },
   });
@@ -71,7 +72,8 @@ export function ShareSection({ deployment }: { deployment: DeploymentOut }) {
   const id = `share-${deployment.id}`;
   const data = share.data;
   const url = data?.path ? `${location.origin}${data.path}` : ""; // no path until the link is first saved
-  const error = (share.error ?? save.error ?? regenerate.error) as Error | null;
+  const saving = "title" in (save.variables ?? {}); // the Save button's: its failure is said there, not above the form
+  const error = (share.error ?? (saving ? null : save.error) ?? regenerate.error) as Error | null;
   return (
     <details className="connect share-box small" data-testid={`share-${deployment.environment}`}>
       <summary>{t("shareLink.title")}</summary>
@@ -143,7 +145,9 @@ export function ShareSection({ deployment }: { deployment: DeploymentOut }) {
               title, greeting, suggestions: suggestions.split("\n").map((s) => s.trim()).filter(Boolean).slice(0, 6),
               frame_origins: sites.split("\n").map((s) => s.trim()).filter(Boolean), ai_notice: aiNotice.trim(),
             })}>{t("common.save")}</button>
+            {saving && save.isSuccess && <span className="muted" role="status">{t("shareLink.saved")}</span>}
           </div>
+          {saving && save.error && <p className="error-text" role="alert">{(save.error as Error).message}</p>}
           {data.enabled && data.token && (
             <>
               <p id={`${id}-link`} className="connect-label">{t("shareLink.link")}</p>

@@ -9,6 +9,7 @@ import type { DeploymentOut, NotifyRuleOut as RuleOut, NotifyRulesOut as RulesOu
 import { useEditor } from "../editor/store";
 import { msg, rich, t, useT } from "../i18n";
 import { confirmDialog, toast } from "../ui/dialog";
+import { ShownOnce } from "../ui/ShownOnce";
 import { describeCron } from "./cron";
 
 type Event = "success" | "failure" | "could_not_start" | "recovery";
@@ -45,7 +46,7 @@ export function describeRule(r: RuleOut, triggers: TriggerOut[] = [], deployment
   return t("results.rule", {
     when: joinAnd(r.events.map((event) => t("results.rule.event", { event, n: r.consecutive }))),
     channel: r.channel, to: r.to.join(", "), app: t(WHERE.find((w) => w.id === r.channel)?.label ?? r.channel), hint: r.target_hint ?? "",
-    runs: trigger ? (trigger.kind === "cron" ? "schedule" : "webhook") : d ? "published" : "all",
+    runs: trigger ? (trigger.kind === "cron" ? "schedule" : trigger.kind) : d ? "published" : "all",
     schedule: trigger ? describeCron(String(trigger.config.schedule)) : "", environment: d?.environment ?? "",
   });
 }
@@ -226,18 +227,13 @@ function RuleForm({ wfId, rules, emailAvailable, triggers, deployments, fixedTri
   };
   if (secret) {
     return (
-      <div className="callout" role="status" aria-label={t("notify.webhook.secretLabel")}>
-        <p>{rich("results.secret", {
+      <ShownOnce value={secret} label={t("notify.webhook.secretLabel")} valueTestId="notify-secret" onDone={onDone}>
+        {rich("results.secret", {
           copy: <strong>{t("notify.webhook.copyStrong")}</strong>,
           header: <code>X-AgentCanvas-Signature: sha256=…</code>, // i18n-ignore: a header
           signed: <code>&lt;X-AgentCanvas-Timestamp&gt;.&lt;body&gt;</code>, // i18n-ignore: what is signed
-        })}</p>
-        <div className="row gap">
-          <code className="mono" data-testid="notify-secret">{secret}</code>
-          <button type="button" onClick={() => void navigator.clipboard?.writeText(secret).then(() => toast(t("results.copied")))}>{t("common.copy")}</button>
-          <button type="button" className="link small" onClick={onDone}>{t("notify.webhook.done")}</button>
-        </div>
-      </div>
+        })}
+      </ShownOnce>
     );
   }
   return (
@@ -274,7 +270,7 @@ function RuleForm({ wfId, rules, emailAvailable, triggers, deployments, fixedTri
           <select aria-label={t("results.which")} value={scope} onChange={(e) => setScope(e.target.value)}>
             <option value="all">{t("results.for.all")}</option>
             {triggers.map((x) => <option key={x.id} value={`t:${x.id}`}>
-              {x.kind === "cron" ? t("results.for.schedule", { schedule: describeCron(String(x.config.schedule)) }) : t("results.for.webhook", { id: x.id })}</option>)}
+              {x.kind === "cron" ? t("results.for.schedule", { schedule: describeCron(String(x.config.schedule)) }) : t("results.for.trigger", { kind: x.kind, name: x.kind === "form" && x.config.title ? String(x.config.title) : x.id })}</option>)}
             {deployments.map((d) => <option key={d.id} value={`d:${d.id}`}>{t("results.for.published", { environment: d.environment })}</option>)}
           </select>
         </label>

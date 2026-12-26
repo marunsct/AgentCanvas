@@ -15,6 +15,7 @@
     "run/InputForm.tsx",
     "settings/ActionConnections.tsx",
     "ui/QueryStatus.tsx",
+    "ui/ShownOnce.tsx",
     "ui/dialog.tsx",
     "forms/",
     "settings/NotificationSettings.tsx",

@@ -6,6 +6,7 @@ import { useState } from "react";
 import { apiFetch } from "../api/client";
 import type { WebhookDeliveryOut as DeliveryOut, WebhookEventTypeOut as EventTypeOut, WebhookOut, WebhookSaved } from "../api/generated";
 import { confirmDialog, toast } from "../ui/dialog";
+import { ShownOnce } from "../ui/ShownOnce";
 import { QueryStatus } from "../ui/QueryStatus";
 
 const KEY = ["org-webhooks"];
@@ -44,14 +45,9 @@ export function OrgWebhooks() {
         hours until your system answers 2xx. To send results to people instead, use a workflow's Publish › Results &amp; alerts.
       </p>
       {secret && (
-        <div className="callout" role="status" aria-label="webhook signing secret">
-          <p><strong>Copy the signing secret now.</strong> It is not shown again.</p>
-          <div className="row gap">
-            <code className="mono" data-testid="org-webhook-secret">{secret}</code>
-            <button type="button" onClick={() => void navigator.clipboard?.writeText(secret).then(() => toast("Copied"))}>Copy</button>
-            <button type="button" className="link small" onClick={() => setSecret(null)}>Done</button>
-          </div>
-        </div>
+        <ShownOnce value={secret} label="webhook signing secret" valueTestId="org-webhook-secret" onDone={() => setSecret(null)}>
+          <strong>Copy the signing secret now.</strong>
+        </ShownOnce>
       )}
       <ul className="version-list" aria-label="event webhooks">
         {hooks.data.map((h) => (

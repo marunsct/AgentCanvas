@@ -46,6 +46,10 @@ describe("share links (S23)", () => {
   it("explains failures in plain words and makes the embed snippet", () => {
     expect(friendly(404)).toMatch(/does not work any more/);
     expect(friendly(429)).toMatch(/wait a minute/);
+    expect(friendly(429, undefined, 42)).toMatch(/wait a minute/);
+    const day = friendly(429, undefined, 5 * 3600); // the limit for a day: a minute does not help
+    expect(day).not.toMatch(/wait a minute/);
+    expect(day).toMatch(/for today.*after \d\d:\d\d/);
     expect(embedSnippet("https://ac.example.com", "sh_x")).toBe(
       '<script src="https://ac.example.com/widget.js" data-share="sh_x" async></script>',
     );

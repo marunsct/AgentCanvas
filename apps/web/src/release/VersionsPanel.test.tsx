@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { triage } from "../test/fixtures";
 
 let failDiff = false;
+let nodes: unknown = { changed: [], added: [], removed: [] };
 let releaseRestore: (() => void) | null = null;
 vi.mock("../api/client", () => ({
   API_BASE: "/api/v1",
@@ -16,7 +17,7 @@ vi.mock("../api/client", () => ({
     if (path.endsWith("/versions")) return [{ id: "v1", semver: "1.0.0", created_at: "2026-12-22T10:00:00Z", message: "first" }];
     if (path.includes("/diff/draft")) {
       if (failDiff) throw new Error("the server said no");
-      return { summary: "1 step changed", nodes: { changed: [], added: [], removed: [] }, resources: {} };
+      return { summary: "1 step changed", nodes, resources: {} };
     }
     if (path.endsWith("/restore")) { await new Promise<void>((r) => (releaseRestore = r)); return {}; }
     return new Promise(() => undefined); // the reload after a restore: not needed here
@@ -55,6 +56,18 @@ describe("versions say what they did", () => {
     await act(async () => { fireEvent.click(compare); });
     expect((await screen.findByRole("alert")).textContent).toBe("Could not compare v1.0.0: the server said no");
     expect((screen.getByRole("button", { name: "Compare" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("shows what a setting was and is, and the steps added", async () => {
+    const added = triage().nodes[0];
+    nodes = { changed: [{ id: "n9", name: "Reply", fields: [{ path: "config.prompt", before: "Be brief", after: "Be kind" }, { path: "config.tone", before: null, after: 2 }] }], added: [added.id], removed: ["n_old"] };
+    render(withQueries(<VersionsPanel />));
+    await act(async () => { fireEvent.click(await screen.findByRole("button", { name: "Compare" })); });
+    expect(await screen.findByText("Be brief")).toBeTruthy();
+    expect(screen.getByText("Be kind").closest("li")!.textContent).toBe("config.prompt: Be brief → Be kind");
+    expect(screen.getByText("(empty)").closest("li")!.textContent).toBe("config.tone: (empty) → 2");
+    expect(screen.getByText(added.name ?? added.id).closest("li")!.textContent).toContain("added");
+    nodes = { changed: [], added: [], removed: [] };
   });
 
   it("is busy while it restores, then says so", async () => {

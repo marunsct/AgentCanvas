@@ -30,7 +30,7 @@ const outputsOf = (wf: WF | null | undefined): string[] => {
  * thank-you line are saved in the trigger's config: they stay the server's English defaults, which a form's page shows in
  * its reader's language (api/v1/forms.py). Pure. */
 export function draftFor(wf: WF | null, title = ""): FormDraft {
-  const fields = wf ? inputFields(wf) : [];
+  const fields = wf ? inputFields(wf, true) : [];
   const main = fields.filter((f) => f.primary);
   return {
     title: title || wf?.name || "Form", description: "", fields: (main.length ? main : fields).map((f) => f.name), labels: {}, help: {}, inputs: {}, required: [],
@@ -58,7 +58,7 @@ export function draftOf(config: Record<string, unknown>, wf: WF | null): FormDra
   const base = draftFor(wf);
   const s = (k: string, d: string) => (typeof config[k] === "string" ? (config[k] as string) : d);
   // a form made before it had lines of its own shows the data fields' descriptions: they are here to be reworded
-  const shown = Object.fromEntries((wf ? inputFields(wf) : []).filter((f) => f.description).map((f) => [f.name, f.description!]));
+  const shown = Object.fromEntries((wf ? inputFields(wf, true) : []).filter((f) => f.description).map((f) => [f.name, f.description!]));
   return {
     help: config.help && typeof config.help === "object" ? { ...(config.help as Record<string, string>) } : shown,
     inputs: config.inputs && typeof config.inputs === "object" ? { ...(config.inputs as Record<string, string>) } : {},
@@ -147,7 +147,7 @@ export function NewFormTrigger({ onCreate, wf }: {
   onCreate: (config: Record<string, unknown>) => Promise<boolean | void>; wf?: WF | null;
 }) {
   const t = useT();
-  const fields = useMemo(() => (wf ? inputFields(wf) : []), [wf]);
+  const fields = useMemo(() => (wf ? inputFields(wf, true) : []), [wf]);
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<FormDraft>(() => draftFor(wf ?? null));
   const none = fields.length > 0 && draft.fields.length === 0;
@@ -181,7 +181,7 @@ export function FormRow({ t: trigger, act, onShown, wf }: {
   t: TriggerOut; act: (call: () => Promise<unknown>) => Promise<void>; onShown: (t: TriggerCreated) => void; wf?: WF | null;
 }) {
   const t = useT();
-  const fields = useMemo(() => (wf ? inputFields(wf) : []), [wf]);
+  const fields = useMemo(() => (wf ? inputFields(wf, true) : []), [wf]);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<FormDraft>(() => draftOf(trigger.config, wf ?? null));
   const patch = (json: Record<string, unknown>) => act(async () => {

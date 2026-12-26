@@ -12,6 +12,13 @@ import { ContractSection } from "./ContractSection";
 import { QueryStatus } from "../ui/QueryStatus";
 import { confirmDialog, toast } from "../ui/dialog";
 
+/** A setting's value on one line; nothing there is said as such. */
+function short(v: unknown): string {
+  if (v === null || v === undefined || v === "") return "(empty)";
+  const s = typeof v === "string" ? v : JSON.stringify(v);
+  return s.length > 200 ? `${s.slice(0, 200)}…` : s;
+}
+
 export function VersionsPanel() {
   const wf = useEditor((s) => s.wf);
   const qc = useQueryClient();
@@ -91,8 +98,13 @@ export function VersionsPanel() {
             <span className="spacer" /><button type="button" className="link small" onClick={clear}>clear</button></div>
           <ul className="small">
             {(diff.nodes?.changed ?? []).map((c) => (
-              <li key={c.id}><code>{c.name ?? c.id}</code> {(c.fields ?? []).map((f) => f.path).join(", ")}</li>
+              <li key={c.id}><code>{c.name ?? c.id}</code>
+                <ul>{(c.fields ?? []).map((f) => (
+                  <li key={f.path}>{f.path}: <del>{short(f.before)}</del> → <ins>{short(f.after)}</ins></li>
+                ))}</ul>
+              </li>
             ))}
+            {(diff.nodes?.added ?? []).map((id) => <li key={id}>added <code>{wf.nodes.find((n) => n.id === id)?.name ?? id}</code></li>)}
             {(diff.nodes?.removed ?? []).map((id) => <li key={id} className="muted">removed <code>{id}</code></li>)}
           </ul>
           {diff.code && <CodeChanges code={diff.code} wfId={wf.id} before={diff.a} after={diff.b} />}

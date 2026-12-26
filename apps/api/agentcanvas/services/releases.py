@@ -196,7 +196,8 @@ async def live_of(s: AsyncSession, wf_id: str, environment: str) -> tuple[Deploy
 
 
 async def contract_check(s: AsyncSession, wf_id: str, environment: str, wf: Workflow) -> Check:
-    """Informational (FR-X-14): breaking contract changes against what this environment serves now."""
+    """Breaking contract changes against what this environment serves now (FR-X-14): `items`. A warning, never a
+    refusal: the editor asks before it releases them, the API and the command line say them and go ahead."""
     _, live = await live_of(s, wf_id, environment)
     if live is None:
         return Check(name="contract", ok=True, detail="first publish of this environment")

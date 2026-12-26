@@ -42,14 +42,19 @@ export function runState(status: string): { label: string; tone: Tone } {
   return { label: RUN_LABELS[status] ?? status, tone: RUN_TONES[status] ?? "neutral" };
 }
 
-/** The badges a workflow's triggers make: one per kind, "Schedule" and "Webhook", noting when all are off. */
+/** What starts a workflow, by kind. */
+export const TRIGGER_NAMES: Record<LiveTrigger["kind"], string> = {
+  cron: "Schedule", webhook: "Webhook", form: "Form", email: "E-mail", app: "App event",
+};
+
+/** The badges a workflow's triggers make: one per kind, "Schedule", "Webhook", "Form"…, noting when all are off. */
 export function triggerBadges(triggers: LiveTrigger[] | undefined): { kind: string; label: string; on: boolean; title: string }[] {
   const out = [];
-  for (const kind of ["cron", "webhook"] as const) {
+  for (const kind of Object.keys(TRIGGER_NAMES) as LiveTrigger["kind"][]) {
     const of = (triggers ?? []).filter((t) => t.kind === kind);
     if (!of.length) continue;
     const on = of.some((t) => t.enabled);
-    const label = kind === "cron" ? "Schedule" : "Webhook";
+    const label = TRIGGER_NAMES[kind];
     const next = of.filter((t) => t.next_run).map((t) => t.next_run!).sort()[0];
     out.push({
       kind, on, label: of.length > 1 ? `${label} ×${of.length}` : label,

@@ -36,12 +36,14 @@ export function ScheduleTrigger({ onCreate, wf }: {
   const every: Every = custom ? "custom" : spec.every;
   const pick = (next: Partial<typeof spec>) => setSchedule(toCron({ ...spec, ...next }));
   const parsed = parseCron(schedule);
-  const problem = typeof parsed === "string" ? parsed : null;
+  const wrong = typeof parsed === "string" ? parsed : null;
   const badZone = zoneProblem(timezone);
   const zone = badZone ? "UTC" : timezone.trim() || "UTC";
-  const upcoming = useMemo(() => (problem ? [] : nextRuns(schedule, zone, new Date())), [schedule, zone, problem]);
+  const upcoming = useMemo(() => (wrong ? [] : nextRuns(schedule, zone, new Date())), [schedule, zone, wrong]);
+  const never = !wrong && upcoming.length === 0; // 31 February: it can be read, and no day is one
   const form = useScheduleInput(wf ?? null, json, input, setInput);
-  const blocker = problem ? t("schedule.problem", { why: problem }) : badZone ?? form.problem;
+  const problem = wrong ? t("schedule.problem", { why: wrong }) : never ? t("schedule.never") : null;
+  const blocker = problem ?? badZone ?? form.problem;
   const create = async () => {
     if (blocker || form.input === null) return;
     const made = await onCreate({ schedule, timezone: timezone.trim() || "UTC", input: form.input });
@@ -93,7 +95,7 @@ export function ScheduleTrigger({ onCreate, wf }: {
           <datalist id="cron-time-zones">{zones().map((z) => <option key={z} value={z} />)}</datalist>
         </div>
         <p className="small muted" data-testid="cron-preview" aria-live="polite">
-          {problem ? `${t("schedule.problem", { why: problem })}.` : badZone ? `${badZone}.` : <>
+          {problem ? `${problem}.` : badZone ? `${badZone}.` : <>
             {t("schedule.means", { schedule: describeCron(schedule), zone })}
             {upcoming.length > 0 && <> {t("schedule.next", { times: upcoming.map((d) => formatRun(d, zone)).join(" · ") })}</>}
           </>}

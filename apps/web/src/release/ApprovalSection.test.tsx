@@ -16,9 +16,10 @@ vi.mock("../api/client", () => ({
   }),
 }));
 const prompt = vi.fn(async () => "fine by me");
-vi.mock("../ui/dialog", () => ({ promptDialog: (...a: unknown[]) => prompt(...(a as [])), toast: vi.fn() }));
+const notice = vi.fn();
+vi.mock("../ui/dialog", () => ({ noticeDialog: (...a: unknown[]) => notice(...a), promptDialog: (...a: unknown[]) => prompt(...(a as [])), toast: vi.fn() }));
 
-const { ReleaseRequestCard } = await import("./ApprovalSection");
+const { CheckList, ReleaseRequestCard } = await import("./ApprovalSection");
 afterEach(() => { cleanup(); posts.length = 0; });
 
 const REQ = {
@@ -38,7 +39,7 @@ const REQ = {
 } as unknown as ReleaseRequestOut;
 
 function show(req: ReleaseRequestOut) {
-  render(
+  return render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter><ReleaseRequestCard req={req} showWorkflow highlighted /></MemoryRouter>
     </QueryClientProvider>,
@@ -95,4 +96,30 @@ it("a staged rollout's request says what approving it starts, not that the versi
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Approve" })); });
   expect(prompt).toHaveBeenLastCalledWith(expect.objectContaining({ body: expect.stringContaining("the staged rollout starts at once") }));
   expect(toast).toHaveBeenLastCalledWith("Approved: the rollout of v1.2.0 to prod has started");
+});
+
+it("a checklist never shows a breaking change as a plain pass", () => {
+  render(<CheckList testId="checks" checks={[
+    { name: "tests", ok: true, detail: "1/1 test case(s) pass", items: [] },
+    { name: "contract", ok: true, detail: "1 breaking change(s) vs v1.0.0", items: ["output field 'out' was removed"] },
+  ]} />);
+  const [tests, contract] = [...screen.getByTestId("checks").children].map((li) => li.textContent ?? "");
+  expect(tests).toContain("✅ tests");
+  expect(contract).toContain("⚠️ contract");
+});
+
+it("shows the approver the key the release made: nobody else gets to see it", async () => {
+  const { apiFetch } = await import("../api/client");
+  vi.mocked(apiFetch).mockResolvedValueOnce({ request: { status: "approved" }, deployment: { semver: "1.2.0" }, api_key: "ac_live_first" });
+  show(REQ);
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Approve" })); });
+  const [asked] = notice.mock.lastCall as [{ title: string; body: React.ReactNode }];
+  expect(asked.title).toBe("The API key of prod");
+  expect(render(<>{asked.body}</>).getByTestId("release-key").textContent).toContain("ac_live_first");
+});
+
+it("says when a request expires, a week ahead", () => {
+  const { container } = show({ ...REQ, created_at: new Date().toISOString(), expires_at: "2099-03-05T12:00:00Z" });
+  const said = container.querySelector("header")!.textContent ?? "";
+  expect(said).toMatch(/expires .*2099/);
 });

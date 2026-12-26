@@ -30,6 +30,11 @@ vi.mock("../api/client", () => ({
     return [];
   }),
 }));
+vi.mock("../release/Import", () => ({
+  FORMAT_LABELS: {},
+  FileImport: ({ onDone }: { onDone: (out: unknown) => void }) =>
+    <button type="button" onClick={() => onDone({ id: "wf_i", name: "Brought in", report: ["check the prompt"] })}>import it</button>,
+}));
 const askFor = vi.fn();
 vi.mock("../copilot/copilot", () => ({ useCopilot: { getState: () => ({ askFor }) } }));
 
@@ -95,6 +100,19 @@ describe("HomePage first steps", () => {
     await act(async () => { fireEvent.click(screen.getByTestId("build-prompt-go")); await new Promise((r) => setTimeout(r, 10)); });
     expect(posts).toEqual([{ path: "/projects/prj_default/workflows", body: { name: "Sort support emails by topic" } }]);
     expect(askFor).toHaveBeenCalledWith("Sort support emails by topic.\nThen draft replies.", "build");
+  });
+
+  it("brings an import's notes into view", async () => {
+    const into = vi.fn();
+    Element.prototype.scrollIntoView = into;
+    try {
+      renderHome();
+      await settle();
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "import it" })); });
+      expect(into.mock.contexts).toEqual([screen.getByTestId("import-notes")]);
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
   });
 
   it("brings the model notice into view: it opens below what is on screen, and the button looked dead", async () => {

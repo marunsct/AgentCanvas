@@ -6,6 +6,7 @@ import { apiFetch } from "../api/client";
 import type { ScimCreated, ScimStatus } from "../api/generated";
 import { useCanOrg } from "../api/session";
 import { confirmDialog, toast } from "../ui/dialog";
+import { ShownOnce } from "../ui/ShownOnce";
 import { ago } from "../ui/time";
 
 /** The SCIM base URL as the identity provider reaches it: the API sits under `/api` behind the web container. */
@@ -37,14 +38,9 @@ export function ScimSettings() {
         by its name in the groups table above.
       </p>
       {made && (
-        <div className="callout" role="status" aria-label="new SCIM token">
-          <p><strong>Copy the SCIM token now.</strong> It is not shown again.</p>
-          <div className="row gap">
-            <code className="mono" data-testid="new-scim-token">{made.token}</code>
-            <button type="button" onClick={() => void navigator.clipboard?.writeText(made.token).then(() => toast("Copied"))}>Copy</button>
-            <button type="button" className="link small" onClick={() => setMade(null)}>Done</button>
-          </div>
-        </div>
+        <ShownOnce value={made.token} label="new SCIM token" valueTestId="new-scim-token" onDone={() => setMade(null)}>
+          <strong>Copy the SCIM token now.</strong>
+        </ShownOnce>
       )}
       <p className="small">
         {d.enabled

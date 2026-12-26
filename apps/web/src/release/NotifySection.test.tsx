@@ -19,7 +19,7 @@ apiFetch.mockImplementation(async (path: string, init?: { method?: string; json?
   if (path.endsWith("/notify-rules/test")) return { ok: false, error: "hooks.slack.com answered HTTP 404" };
   if (path.endsWith("/notify-rules") && init?.method === "PUT") return { rules: init.json?.rules ?? [], email_available: false, secrets: {} };
   if (path.endsWith("/notify-rules")) return { rules, email_available: false, secrets: {} };
-  if (path.endsWith("/triggers")) return [{ id: "tr1", kind: "cron", enabled: true, config: { schedule: "0 9 * * 1-5" } }];
+  if (path.endsWith("/triggers")) return [{ id: "tr1", kind: "cron", enabled: true, config: { schedule: "0 9 * * 1-5" } }, { id: "tr_f", kind: "form", enabled: true, config: { title: "Expense request" } }];
   return [];
 });
 
@@ -40,6 +40,13 @@ describe("Publish › Results & alerts (HELP-2)", () => {
     expect(rule.textContent).toContain("only for the schedule");
     expect(rule.textContent).toContain("failing");
     expect(rule.textContent).toContain("Last message (failure): delivered");
+  });
+
+  it("calls a form a form", async () => {
+    renderIt();
+    fireEvent.click(await screen.findByRole("button", { name: "+ Send results or alerts" }));
+    expect(await screen.findByRole("option", { name: "the form “Expense request”" })).toBeTruthy();
+    expect(describeRule({ ...SAVED, trigger_id: "tr_f" } as never, [{ id: "tr_f", kind: "form", config: {} } as never])).toContain("only for its form");
   });
 
   it("adds a rule from plain choices, without JSON, keeping the others", async () => {
