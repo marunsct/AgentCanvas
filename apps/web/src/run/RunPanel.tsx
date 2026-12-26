@@ -22,6 +22,7 @@ import { LiveRunNote } from "./LiveRun";
 import { RunError } from "./RunError";
 import { RunModels } from "./RunModels";
 import { useInputForm } from "./InputForm";
+import { keepRunTab, type RunMode, useRunTab } from "./runTab";
 import { sampleOf, toDraft } from "./inputForm";
 
 /** Open the run's LangSmith trace in a new tab (asks the API for the URL: a plain link carries no sign-in). */
@@ -54,7 +55,7 @@ export function isChat(wf: WF): boolean {
 
 export { sampleInput } from "./inputForm";
 
-type Mode = "form" | "json" | "chat";
+const NO_FILES: Record<string, FileRef[]> = {};
 
 export function RunPanel() {
   const wf = useEditor((s) => s.wf);
@@ -71,13 +72,13 @@ export function RunPanel() {
     next: s.next, usage: s.usage, durationMs: s.durationMs, traced: s.traced, runId: s.runId, warnings: s.warnings,
     rubric: s.rubric, finalOutput: s.finalOutput,
   })));
-  const [modeOverride, setMode] = useState<Mode | null>(null);
+  const modeOverride = useRunTab((s) => (wf ? s.byWf[wf.id]?.mode : undefined));
   if (!wf) return null;
   const builder = can("builder"); // running needs builder (the API answers 403 otherwise)
   const blocked = run.running || run.starting || errors > 0 || !builder;
-  const mode: Mode = modeOverride ?? (isChat(wf) ? "chat" : "form");
+  const mode: RunMode = modeOverride ?? (isChat(wf) ? "chat" : "form");
   const chat = mode === "chat";
-  const modes: [Mode, string, string][] = [
+  const modes: [RunMode, string, string][] = [
     ["form", "Form", "A field for each input of the workflow"], ["json", "JSON", "The whole input as JSON"],
     ["chat", "Chat", "A conversation: each message is a run"],
   ];
@@ -96,7 +97,7 @@ export function RunPanel() {
       <div className="row gap mode-toggle" role="radiogroup" aria-label="input mode">
         {modes.map(([m, label, title]) => (
           <button key={m} type="button" role="radio" aria-checked={mode === m} className={mode === m ? "active" : ""} title={title}
-            onClick={() => setMode(m)}>{label}</button>
+            onClick={() => keepRunTab(wf.id, { mode: m })}>{label}</button>
         ))}
       </div>
       <label className="row small" title="Tools that write, send or execute only record what they would have done">
@@ -211,9 +212,9 @@ function FormInput({ wf, disabled, json }: { wf: WF; disabled: boolean; json: bo
   const form = useInputForm(wf, {
     json, empty: files.length === 0 ? <p className="muted small">This workflow takes no input: press Run.</p> : <></>,
   });
-  const [cont, setCont] = useState(false);
-  const [attached, setAttached] = useState<Record<string, FileRef[]>>({});
   const threadId = useRun((s) => s.threadId);
+  const cont = useRunTab((s) => s.byWf[wf.id]?.cont ?? false) && threadId !== null;
+  const attached = useRunTab((s) => s.byWf[wf.id]?.files ?? NO_FILES);
   const busy = useRun((s) => s.running || s.starting);
   const invalid = !json && form.problem !== null;
   const start = () => {
@@ -230,10 +231,10 @@ function FormInput({ wf, disabled, json }: { wf: WF; disabled: boolean; json: bo
       {files.map((f) => (
         <FilePicker key={f.name} label={f.name} accept={f.accept} multiple={f.multiple} disabled={disabled}
           value={attached[f.name] ?? []} upload={(file) => uploadProjectFile(file, f.accept)}
-          onChange={(v) => setAttached((a) => ({ ...a, [f.name]: v }))} />
+          onChange={(v) => keepRunTab(wf.id, { files: { ...useRunTab.getState().byWf[wf.id]?.files, [f.name]: v } })} />
       ))}
       <label className="row">
-        <input type="checkbox" checked={cont} disabled={!threadId} onChange={(e) => setCont(e.target.checked)} />
+        <input type="checkbox" checked={cont} disabled={!threadId} onChange={(e) => keepRunTab(wf.id, { cont: e.target.checked })} />
         continue thread <code>{threadId ?? "—"}</code>
       </label>
       <button type="button" className="primary" onClick={start} disabled={disabled || invalid}
@@ -253,7 +254,10 @@ export function ChatInput({ wf, disabled }: { wf: WF; disabled: boolean }) {
   const runSeq = useRun((s) => s.runSeq);
   const busy = useRun((s) => s.running || s.starting);
   const running = useRun((s) => s.running);
-  const [text, setText] = useState(() => (threadId ? "" : sampleMessage(wf)));
+  const typed = useRunTab((s) => s.byWf[wf.id]?.chat);
+  const [first] = useState(() => (threadId ? "" : sampleMessage(wf)));
+  const text = typed ?? first;
+  const setText = (chat: string) => keepRunTab(wf.id, { chat });
   const thread = useQuery({
     queryKey: ["thread", threadId, runSeq],
     queryFn: () => apiFetch<{ values: { messages?: ChatMessage[] } }>(`/threads/${threadId}`),

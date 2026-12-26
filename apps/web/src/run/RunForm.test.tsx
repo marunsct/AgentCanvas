@@ -23,6 +23,7 @@ const { RunPanel } = await import("./RunPanel");
 const { useRun } = await import("./runStore");
 const { useEditor } = await import("../editor/store");
 const { useUi } = await import("../editor/ui");
+const { keepRunTab, useRunTab } = await import("./runTab");
 const { useInputDrafts } = await import("./InputForm");
 
 const brief = (channels: Channel[]) => normalize({
@@ -42,6 +43,7 @@ beforeEach(() => {
   useEditor.setState({ wf: brief(CHANNELS), diagnostics: [], pending: [], inflight: false, breakpoints: [], pins: {}, mocks: {} });
   useRun.setState({ threadId: null, runId: null, running: false, starting: false, stopping: false, error: null, output: {}, finalOutput: null, warnings: [] });
   session.startRun.mockClear();
+  useRunTab.setState({ byWf: {} });
   useInputDrafts.setState({ byWf: {} }); // what an earlier test typed
 });
 afterEach(cleanup);
@@ -76,6 +78,24 @@ describe("the run input form", () => {
     mount();
     expect((screen.getByLabelText(/^question/) as HTMLTextAreaElement).value).toBe("Is wind cheaper than coal?");
     expect(JSON.parse(sessionStorage.getItem("agentcanvas.inputDrafts") ?? "{}").wf_1.question).toBe("Is wind cheaper than coal?");
+  });
+
+  it("keeps the mode, the edited JSON, the files and an unsent message while another tab is looked at", () => {
+    const file = { kind: "file", id: "f_1", name: "bill.pdf", media_type: "application/pdf", size: 10 };
+    useEditor.setState({ wf: brief([...CHANNELS, { name: "messages", reducer: "add_messages" }, { name: "bill", type: { type: "object", format: "file" }, io: "in" }]) });
+    mount();
+    fireEvent.click(screen.getByRole("radio", { name: "JSON" }));
+    fireEvent.change(screen.getByLabelText("run input"), { target: { value: '{"question": "half' } });
+    act(() => keepRunTab("wf_1", { files: { bill: [file as never] } }));
+    cleanup();
+    mount();
+    expect((screen.getByLabelText("run input") as HTMLTextAreaElement).value).toBe('{"question": "half');
+    expect(screen.getByText(/bill\.pdf/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: "Chat" }));
+    fireEvent.change(screen.getByLabelText("chat message"), { target: { value: "not sent yet" } });
+    cleanup();
+    mount();
+    expect((screen.getByLabelText("chat message") as HTMLInputElement).value).toBe("not sent yet");
   });
 
   it("follows a state field added after it was shown", () => {
