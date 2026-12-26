@@ -56,6 +56,9 @@ export function fromResult(r: AppResultOut): Outcome {
   };
 }
 
+/** What the app said in a conversation: its answer, its question, or why there is none. */
+const replyOf = (o: Outcome): string => o.error ?? (o.questions[0]?.question || o.note || o.answer || o.text);
+
 export function AppPage() {
   const t = useT();
   const { id = "" } = useParams();
@@ -92,7 +95,7 @@ export function AppPage() {
     setChat((c) => [...c, { role: "you", text }]);
     const done = await follow((on, signal) => runApp(id, { message: text, thread_id: outcome?.threadId }, on, signal),
       { ...START, threadId: outcome?.threadId });
-    const reply = done.error ?? (done.questions[0]?.question || done.note || done.answer || done.text);
+    const reply = replyOf(done);
     if (reply) setChat((c) => [...c, { role: "app", text: reply }]);
   };
 
@@ -102,18 +105,24 @@ export function AppPage() {
     if (info.data?.mode === "chat") setChat((c) => [...c, { role: "you", text }]);
     const done = await follow((on, signal) => answerApp(id, threadId, q, text, on, signal), { ...START, threadId });
     if (info.data?.mode === "chat") {
-      const reply = done.error ?? (done.questions[0]?.question || done.note || done.answer || done.text);
+      const reply = replyOf(done);
       if (reply) setChat((c) => [...c, { role: "app", text: reply }]);
     }
   };
 
-  const open = async (run: Pick<AppRunOut, "run_id">) => {
+  const open = async (run: Pick<AppRunOut, "run_id"> & { title?: string | null }) => {
     abort.current?.abort();
+    let found: Outcome;
     try {
-      setOutcome(fromResult(await apiFetch<AppResultOut>(`/apps/${encodeURIComponent(id)}/runs/${encodeURIComponent(run.run_id)}`)));
+      found = fromResult(await apiFetch<AppResultOut>(`/apps/${encodeURIComponent(id)}/runs/${encodeURIComponent(run.run_id)}`));
     } catch (e) {
-      setOutcome({ ...START, running: false, error: errorText(e) });
+      found = { ...START, running: false, error: errorText(e) };
     }
+    setOutcome(found);
+    if (info.data?.mode !== "chat") return;
+    // a chat shows its answers in the conversation, which goes on from here
+    const reply = replyOf(found);
+    setChat([...(run.title ? [{ role: "you" as const, text: run.title }] : []), ...(reply ? [{ role: "app" as const, text: reply }] : [])]);
   };
 
   if (!info.data) return <div className="page"><QueryStatus q={info} what={t("app.what")} /></div>;

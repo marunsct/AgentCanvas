@@ -1493,7 +1493,7 @@ ul.plain.files { max-height: none; }
 .app-result-json { white-space: pre-wrap; overflow-x: auto; max-height: 360px; }
 .app-result table { border-collapse: collapse; width: 100%; }
 .app-result th, .app-result td { border-bottom: 1px solid var(--border); padding: 4px 8px; text-align: left; vertical-align: top; }
-.app-chat-log { display: flex; flex-direction: column; gap: 10px; margin: 0 0 10px; }
+.app-chat-log { display: flex; flex-direction: column; gap: 10px; margin: 0 0 10px; padding: 0; list-style: none; }
 .app-chat-you { align-self: flex-end; max-width: 80%; background: var(--accent-soft); border-radius: 8px; padding: 6px 10px; }
 .app-chat-app { max-width: 90%; }
 .app-chat textarea { flex: 1; }
