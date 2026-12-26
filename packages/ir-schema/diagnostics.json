@@ -395,7 +395,7 @@
     },
     "W036": {
       "what": "Ask AI saves its answer as text, even when the prompt asks for JSON. A later step reads a single field of that answer, such as state.score.tier. Text has no fields, so the run fails there.",
-      "fix": "Use an AI Agent with an answer format instead: it fills structured_response, whose fields later steps can read. To pick one of a few options, use the step that lets the AI decide. Or read the whole answer, without the field."
+      "fix": "Use an AI Agent with an answer format instead: it fills structured_response, whose fields later steps can read. To pick one of a few options, use “Decide with AI”. Or read the whole answer, without the field."
     },
     "W035": {
       "what": "Ask AI sends only its prompt. This one holds no data field, so the AI never sees what the run was started with or what earlier steps found, and answers every run alike.",
@@ -458,6 +458,11 @@
     }
   },
   "run_errors": [
+    {
+      "pattern": "the condition .* cannot be worked out",
+      "what": "A path's condition reads something that is not there: a field that is still empty, a single field of an answer that was saved as text, or a text compared with a number. The run stops, because it cannot tell which way to go.",
+      "fix": "The message names the field. If an Ask AI step fills it, its answer is text: use an AI Agent with an answer format, or let the step that chooses (“Decide with AI”) pick the path. If the field may stay empty, check it first: has(state.order) && state.order.total > 100."
+    },
     {
       "pattern": "your organisation's safety rule",
       "what": "One of your organisation's guards found a problem (personal data, prompt injection, harmful content, or what an outside checking service flagged) and stopped it: the run's start, its answer, a step that sends, or a tool's answer. Guards apply to every run they cover, whatever the workflow says. When a guard's checking service cannot answer, it stops the text too, unless the guard lets it through.",
@@ -528,7 +533,7 @@
       "fix": "In a loop, add a \u201cChoose a path\u201d step with a way out of it, or a limit add-on on the agent. A long workflow: click empty canvas and raise Recursion limit in the workflow settings."
     },
     {
-      "pattern": "undefined|UndefinedError|KeyError|has no attribute",
+      "pattern": "undefined|UndefinedError|KeyError|has no attribute|template error in .* has not been filled",
       "what": "A step used a data field that had no value yet.",
       "fix": "Check the {{ state.<field> }} names in your prompts match your data fields, and that the run input fills them, e.g. {\"question\": \"\u2026\"}."
     },

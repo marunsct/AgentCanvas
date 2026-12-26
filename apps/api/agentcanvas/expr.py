@@ -23,7 +23,7 @@ import celpy
 import lark
 from celpy.adapter import json_to_cel
 from celpy.evaluation import Evaluator
-from jinja2 import Environment, StrictUndefined, nodes
+from jinja2 import Environment, StrictUndefined, UndefinedError, nodes
 from jinja2.nodes import EvalContext
 from jinja2.runtime import Context
 from jinja2.sandbox import SandboxedEnvironment
@@ -387,9 +387,38 @@ def check_condition(source: str) -> None:
 
 
 def eval_condition(source: str, state: dict[str, Any]) -> bool:
-    program = _compile_cel(source)
-    result = program.evaluate({"state": json_to_cel(_jsonable(state))})
-    return bool(result)
+    program, values = _compile_cel(source), _jsonable(state)
+    try:
+        return bool(program.evaluate({"state": json_to_cel(values)}))
+    except celpy.CELEvalError as exc:  # celpy's own words name Python classes, and quote the whole value
+        raise ExpressionError(f"the condition `{source}` cannot be worked out: {_why_not(source, values)}") from exc
+
+
+_READ = re.compile(r"\bstate((?:\.\w+(?!\w*\s*\()|\[\"[^\"]+\"\])+)")
+_PART = re.compile(r"\.(\w+)|\[\"([^\"]+)\"\]")
+
+
+def _kind(value: Any) -> str:
+    if value is None:
+        return "empty"
+    kinds = ((bool, "true or false"), (str, "a text"), (int | float, "a number"), (list, "a list"))
+    return next((name for of, name in kinds if isinstance(value, of)), "a group of fields")
+
+
+def _why_not(source: str, state: Any) -> str:
+    """Which value of the state a condition could not use, in words; never the value itself."""
+    read = []
+    for m in _READ.finditer(source):
+        value, name = state, ""
+        for part in _PART.finditer(m[1]):
+            key = part[1] or part[2]
+            if not isinstance(value, dict):
+                return f"`{name}` is {_kind(value)}, so it has no field `{key}`"
+            if key not in value:
+                return f"`{name}` has no field `{key}`" if name else f"the field `{key}` has not been filled"
+            value, name = value[key], f"{name}.{key}".lstrip(".")
+        read.append(f"`{name}` is {_kind(value)}")
+    return "it does not fit the kind of its values" + (f" ({', '.join(dict.fromkeys(read))})" if read else "")
 
 
 def eval_expression(source: str, variables: dict[str, Any]) -> Any:
@@ -415,6 +444,15 @@ def eval_cel(source: str, variables: dict[str, Any]) -> Any:
         raise ExpressionError(f"cannot evaluate '{source}': {exc}") from exc
 
 
+_NO_FIELD = re.compile(r"^'dict object' has no attribute '(\w+)'$")
+
+
+def _unfilled(exc: Exception) -> str:
+    """Jinja's "'dict object' has no attribute 'title'" in the words of the workflow; other errors as they are."""
+    m = _NO_FIELD.match(str(exc)) if isinstance(exc, UndefinedError) else None
+    return f"the field `{m[1]}` has not been filled" if m else str(exc)
+
+
 def render_template(source: str, state: dict[str, Any], **names: Any) -> str:
     """Render a sandboxed Jinja template with `state` (and extra names, e.g. `args` for HTTP tool URLs)."""
     token = _deadline.set(time.monotonic() + RENDER_SECONDS)
@@ -427,7 +465,8 @@ def render_template(source: str, state: dict[str, Any], **names: Any) -> str:
             out.append(chunk)
         return "".join(out)
     except Exception as exc:  # MemoryError and RecursionError included: a template must never stop the server
-        raise ExpressionError(f"template error in '{source[:40]}…': {exc}") from exc
+        shown = source if len(source) <= 40 else f"{source[:40]}…"
+        raise ExpressionError(f"template error in '{shown}': {_unfilled(exc)}") from exc
     finally:
         _deadline.reset(token)
 

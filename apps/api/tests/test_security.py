@@ -119,3 +119,38 @@ def test_examples_package_is_dev_only(triage, monkeypatch):
     assert "E080" in [d.code for d in validate(triage)]
     monkeypatch.setenv("AGENTCANVAS_ENV", "dev")
     assert safe_import("examples.tools:send_reply").name == "send_reply"
+
+
+@pytest.mark.parametrize(
+    ("condition", "state", "why"),
+    [
+        ('state.score.tier == "hot"', {"score": "a secret text"}, "`score` is a text, so it has no field `tier`"),
+        ('state.score.tier == "hot"', {"score": None}, "`score` is empty, so it has no field `tier`"),
+        ('state.score.tier == "hot"', {"score": {"tiers": 1}}, "`score` has no field `tier`"),
+        ('state["score"].tier == "hot"', {}, "the field `score` has not been filled"),
+        ("state.n > 3", {"n": "5"}, "it does not fit the kind of its values (`n` is a text)"),
+        ('state.n.contains("x")', {"n": None}, "it does not fit the kind of its values (`n` is empty)"),
+        ("state.n[3] == 1", {"n": [1]}, "it does not fit the kind of its values (`n` is a list)"),
+    ],
+)
+def test_a_condition_that_cannot_be_worked_out_says_why_in_words(condition, state, why):
+    """It said `CELEvalError: ("StringType('…the whole answer…') with type: '<class …" to the person."""
+    with pytest.raises(ExpressionError) as failed:
+        eval_condition(condition, state)
+    assert str(failed.value) == f"the condition `{condition}` cannot be worked out: {why}"
+
+
+def test_explain_says_why_a_path_could_not_be_chosen(triage):
+    """CEL's own error got past the check, and explaining such a run failed."""
+    from agentcanvas.services.explain import _router_decision
+
+    router = next(n for n in triage.nodes if n.type == "core.router")
+    router.config["cases"][0]["when"] = 'state.urgency.level == "high"'
+    got = _router_decision(triage, router.id, {"urgency": "high"})
+    assert got["route"] is None and got["reason"].endswith("`urgency` is a text, so it has no field `level`")
+
+
+def test_a_template_that_reads_an_unfilled_field_says_so_in_words():
+    for template, state in (("Notes of {{ state.title }}", {}), ("{{ state.who.title }}", {"who": {}})):
+        with pytest.raises(ExpressionError, match="the field `title` has not been filled"):
+            render_template(template, state)
