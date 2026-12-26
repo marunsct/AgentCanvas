@@ -105,6 +105,8 @@ missing data fields; test cases against a saved version; filters that stay after
 - Tab left the command palette; links on a decision card were hard to read.
 - One of the new tests would have broken the build of the web image.
 - The Inbox, approval links and forms still said "Failed to fetch" when the server could not be reached.
+- One test left its trace recorder on, so a server test run grew to 6-7 GB. Only the tests: a server sends its spans through a
+  bounded queue.
 
 ## Left open
 
