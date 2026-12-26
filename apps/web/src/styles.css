@@ -827,7 +827,7 @@ label.button:has(+ input:focus-visible) { outline: 2px solid var(--accent); outl
 }
 .publish-drawer-head { padding: 12px 16px 4px; align-items: baseline; }
 .publish-drawer-head h3 { margin: 0; }
-.publish-drawer-head .publish-close { flex: none; margin-left: auto; }
+.publish-drawer-head .publish-close { flex: none; width: auto; margin-left: auto; }
 .publish-drawer-body { flex: 1; min-height: 0; overflow: auto; padding: 12px 16px 16px; }
 /* the Go-live checklist (HELP-8) over the Publish tabs: a short list that scrolls on its own */
 .go-live { margin: 4px 16px 8px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--panel); flex: none; max-height: 45vh; overflow: auto; }
