@@ -23,8 +23,8 @@ from typing import Any
 from urllib.parse import parse_qs, quote, urljoin, urlsplit
 
 import httpx
-from jsonschema import Draft202012Validator
 
+from agentcanvas import schema_check
 from agentcanvas.connectors import hooks
 from agentcanvas.connectors.manifest import (
     Action,
@@ -208,7 +208,7 @@ def _order(value: Any) -> tuple[int, float, str]:
 def check_args(action: Action | Trigger, args: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(args, dict):
         raise InvalidInput(f"{action.name}: the arguments are an object")
-    error = next(iter(Draft202012Validator(action.input_schema).iter_errors(args)), None)
+    error = schema_check.first(action.input_schema, args)
     if error is not None:
         where = ".".join(str(p) for p in error.absolute_path)
         raise InvalidInput(f"{action.name}: {where + ': ' if where else ''}{error.message[:300]}")

@@ -14,17 +14,18 @@ from __future__ import annotations
 import csv
 import io
 import json
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from jsonschema import Draft202012Validator
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
+from agentcanvas import schema_check
 from agentcanvas.db.models import Dataset, DatasetVersion, Run, TestCase, Thread, WorkflowRow
 from agentcanvas.db.repositories import RECORDED_RUN
 from agentcanvas.errors import Conflict, InvalidInput, NotFound
@@ -36,6 +37,7 @@ from agentcanvas.runtime.types import REPLAYABLE
 from agentcanvas.services import run_archive
 
 MAX_EXAMPLES = 10_000
+CHECK_S = 10.0  # checking all of them against the workflow's inputs
 
 
 class ExampleRun(BaseModel):
@@ -192,12 +194,13 @@ def parse_jsonl(content: str) -> list[Example]:
 def check(wf: Workflow, examples: list[Example], first: int = 1) -> None:
     """Every example's input must fit the workflow's input contract (422 listing the first problems)."""
     fields = contract(wf).input
+    until = time.monotonic() + CHECK_S
     problems = []
     for n, ex in enumerate(examples, start=first):
         for name, value in ex.input.items():
             if name not in fields:
                 problems.append(f"example {n}: '{name}' is not an input of this workflow")
-            elif errors := list(Draft202012Validator(fields[name]).iter_errors(value)):
+            elif errors := schema_check.errors(fields[name], value, until=until):
                 problems.append(f"example {n}: '{name}': {errors[0].message}")
         if len(problems) >= 20:
             break

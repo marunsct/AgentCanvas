@@ -30,19 +30,19 @@ import csv
 import io
 import json
 import re
+import time
 from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from functools import reduce
 from typing import Any
 
-from jsonschema import Draft202012Validator
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.exc import TimeoutError as NoConnection
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agentcanvas import i18n, observability
+from agentcanvas import i18n, observability, schema_check
 from agentcanvas.db.models import BatchItem, BatchRun, Deployment, DeploymentApp, Membership, Run, WorkflowRow
 from agentcanvas.errors import DomainError, InvalidInput, NotFound, TooManyRequests, Unavailable
 from agentcanvas.ids import new_id
@@ -65,6 +65,7 @@ LEASE_S = 30.0  # how long a server holds a batch while it starts its rows
 RETRY_S = 60  # a hold or a limit without its own retry time: look again after this
 MAX_PREVIEW = 3
 MAX_CELL = 20_000  # characters in one cell
+CHECK_S = 10.0  # checking all of a file's cells against the form's fields
 DELIMITERS = (",", ";", "\t")
 # what a row shows as its state, and the word its results file uses
 WORDS = {
@@ -174,6 +175,7 @@ def inputs(wf: Workflow, sheet: Sheet, mapping: dict[str, str]) -> list[dict[str
     if not mapping:
         raise InvalidInput(i18n.said("bulk.noMapping"))
     schemas = contract(wf).input
+    until = time.monotonic() + CHECK_S
     out: list[dict[str, Any]] = []
     problems: list[i18n.Said] = []
     for n, row in enumerate(sheet.rows, start=1):
@@ -186,7 +188,7 @@ def inputs(wf: Workflow, sheet: Sheet, mapping: dict[str, str]) -> list[dict[str
                 problems.append(i18n.said("bulk.row.long", row=n, column=column, n=MAX_CELL))
                 continue
             value = _coerce(cell, schemas.get(name, {}))
-            if errors := list(Draft202012Validator(schemas.get(name, {})).iter_errors(value)):
+            if errors := schema_check.errors(schemas.get(name, {}), value, until=until):
                 problems.append(i18n.said("bulk.row.wrong", row=n, column=column, field=name, why=errors[0].message))
             given[name] = value
         if not given:
