@@ -349,6 +349,10 @@ export const useCopilot = create<CopilotState>((set, get) => ({
       const { conversation: c, workflowId: open } = get();
       if (open === workflowId) set({ ghost: null, selection: null, conversation: c && { ...c, pending: null } });
     } catch (e) {
+      if (get().workflowId !== workflowId) { // another workflow was opened meanwhile: the reload below put this one in its place
+        set({ deciding: false });
+        return;
+      }
       set({ error: `Could not accept: ${errorText(e)}`, resend: false }); // the proposal stays open, nothing was saved
       // the draft changed elsewhere: load the latest, so Accept can be pressed again on it
       if (e instanceof ApiError && e.status === 409) await useEditor.getState().load(workflowId).catch(() => undefined);
@@ -366,6 +370,7 @@ export const useCopilot = create<CopilotState>((set, get) => ({
       await apiFetch(`/workflows/${workflowId}/copilot/proposals/${p.id}`, { method: "POST", json: { status: "rejected" } });
       await get().load(workflowId);
     } catch (e) {
+      if (get().workflowId !== workflowId) return; // another workflow was opened meanwhile
       set({ error: `Could not reject: ${errorText(e)}`, resend: false });
       await get().load(workflowId, true).catch(() => undefined); // still open: back on the canvas
     } finally {
