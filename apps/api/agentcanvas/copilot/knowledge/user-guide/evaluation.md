@@ -256,9 +256,10 @@ never wait. Scores appear on runs and as hourly or daily averages on the **Produ
 counted separately (when the judge model has no catalog price, the score's comment says its cost is not counted).
 Each online evaluator shows its [calibration](#calibrate-a-judge-against-people) badge, so you can see whether its
 scores agree with people's before acting on a drift alert.
-Each API server scores four runs at a time and keeps at most 1,000 more waiting; when a slow judge falls further
-behind than that, further runs go unscored (counted in `agentcanvas_online_scoring_dropped_total`) rather than
-piling up in memory. Scoring that is still waiting when a server stops is not resumed.
+Each worker server scores four runs at a time. The runs still to score wait in the database, so a server that stops or
+restarts loses none: another server, or the same one when it is back, scores them (after up to ten minutes when it was
+killed in the middle of one). When slow judges fall behind by 10,000 runs, all servers together, further runs go
+unscored, counted in `agentcanvas_online_scoring_dropped_total`; **Score past runs** can score them later.
 
 During a [staged rollout](publish.md#staged-rollouts-canary-and-shadow) the same evaluators score the candidate's
 runs, and the rollout compares the two versions' means. A shadow rollout's runs are scored too, but their scores are

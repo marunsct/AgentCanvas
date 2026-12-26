@@ -504,3 +504,15 @@ async def test_a_late_score_counts_when_its_run_finished(app, api_client):
         await app.state.online.check_drift(s, online, "greets", wf)
         await s.commit()
     assert len((await api_client.get(f"/v1/workflows/{wf}/alerts")).json()) == 1
+
+
+def test_the_guide_says_what_happens_to_scores_that_wait():
+    """T-11: it said that waiting scores are lost at a restart, and gave another limit than the server has."""
+    from pathlib import Path
+
+    from agentcanvas.services import online
+
+    guide = " ".join((Path(__file__).parents[3] / "docs/user-guide/evaluation.md").read_text().split())
+    assert f"fall behind by {online.MAX_PENDING:,} runs" in guide and "is not resumed" not in guide
+    assert online.CONCURRENCY == 4 and "scores four runs at a time" in guide
+    assert online.LEASE_S == 600 and "after up to ten minutes when it was killed" in guide
