@@ -164,7 +164,7 @@ async def test_an_environment_that_takes_versions_from_staging_refuses_the_draft
     assert ok.status_code == 200 and ok.json()["deployment"]["version_id"] == dev["deployment"]["version_id"]
 
     loop = await api_client.put("/v1/org/environments/staging/rule", json={"must_come_from": "prod"})
-    assert loop.status_code == 422 and "wait for the other" in loop.json()["detail"]
+    assert loop.status_code == 422 and "'staging' and 'prod' would each wait for the other" in loop.json()["detail"]
     self_loop = await api_client.put("/v1/org/environments/qa/rule", json={"must_come_from": "qa"})
     assert self_loop.status_code == 422
     assert [r["environment"] for r in (await api_client.get("/v1/org/environment-rules")).json()] == ["prod"]

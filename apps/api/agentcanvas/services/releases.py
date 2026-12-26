@@ -421,7 +421,7 @@ class ReleaseService:
             seen, at = {env}, source
             while at is not None:  # prod from staging, staging from prod: neither could ever be released
                 if at in seen:
-                    raise InvalidInput(f"'{env}' and '{at}' would each wait for the other: no version could arrive")
+                    raise InvalidInput(f"'{env}' and '{source}' would each wait for the other: no version could arrive")
                 seen.add(at)
                 upstream = await self.s.get(EnvironmentRule, (org_id, at))
                 at = upstream.must_come_from if upstream is not None else None
