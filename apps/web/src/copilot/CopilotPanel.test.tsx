@@ -50,4 +50,14 @@ describe("CopilotPanel (AIQ-12)", () => {
     expect([...useCopilot.getState().selection!.triggers]).toEqual([0]);
     expect(screen.getByRole("button", { name: "Accept the ticked changes" })).toBeTruthy();
   });
+
+  it("keeps the proposal, the question and an error inside the conversation, so they never squeeze it", () => {
+    const pending = { id: "p_2", summary: "Add a step", commands: [], base_version: 1, status: "pending", errors: 0 };
+    useCopilot.setState({ conversation: { ...conversation, pending } as never, selection: null, busy: false,
+      asking: ["openai:gpt-5.5"], error: "it stopped" } as never);
+    show();
+    const log = document.querySelector(".copilot-log")!;
+    for (const id of ["copilot-proposal", "copilot-permission", "copilot-error"]) expect(log.contains(screen.getByTestId(id))).toBe(true);
+    useCopilot.setState({ asking: null, error: null } as never);
+  });
 });

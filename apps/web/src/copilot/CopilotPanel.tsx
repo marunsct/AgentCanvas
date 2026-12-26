@@ -128,7 +128,8 @@ function ProposalCard({ pending, busy, canBuild }: { pending: Proposal; busy: bo
   };
   return (
     <section className="copilot-proposal" data-testid="copilot-proposal" aria-label="Proposed changes">
-      <strong>Proposed: {pending.summary}</strong>
+      <p><strong>Proposed changes</strong></p>
+      <p>{pending.summary}</p>
       {pending.stale
         ? <p className="warn-text small">{pending.problem ?? "The workflow changed since; ask again."}</p>
         : <p className="small muted">
@@ -255,8 +256,10 @@ export function CopilotPanel() {
     setMode(request.mode === "build" && !can("builder") ? "ask" : request.mode);
     void useCopilot.getState().send(request.text, request.mode === "build" && !can("builder") ? "ask" : request.mode);
   }, [request, conversation, busy]);
+  const pending = conversation?.pending;
   const { end, onScroll, follow } = useFollowBottom(
-    [conversation?.messages.length, live?.text.length, live?.activity.length, live?.streaming.length, live?.todos.length],
+    [conversation?.messages.length, live?.text.length, live?.activity.length, live?.streaming.length, live?.todos.length,
+     pending?.id, asking, error],
   );
 
   const submit = (e?: FormEvent) => {
@@ -270,7 +273,6 @@ export function CopilotPanel() {
 
   if (!conversation) return <div className="panel copilot muted" role="status">{error ?? "Loading the Copilot…"}</div>;
   if (!conversation.enabled) return <div className="panel copilot muted">The Copilot is switched off for this project.</div>;
-  const pending = conversation.pending;
   const used = billedTokens(conversation.usage);
 
   return (
@@ -323,8 +325,8 @@ export function CopilotPanel() {
               {live.activity.length > 0 && (
                 <div className="copilot-activity">
                   {live.activity.map((a, i) => (
-                    <div key={i} className={`small ${a.ok ? "muted" : "warn-text"}`}>
-                      {a.ok ? "✓" : "↻"} {toolLabel(a.name)}{a.summary ? `: ${a.summary}` : ""}{!a.ok && a.error ? ` (fixing: ${a.error.slice(0, 120)})` : ""}
+                    <div key={i} className={`small ${a.ok ? "muted" : "warn-text"}`} title={a.ok ? undefined : a.error ?? undefined}>
+                      {a.ok ? "✓" : "↻"} {toolLabel(a.name)}{a.summary ? `: ${a.summary}` : ""}{a.ok ? "" : " (did not work yet, trying again)"}
                     </div>
                   ))}
                 </div>
@@ -336,25 +338,25 @@ export function CopilotPanel() {
             </div>
           </div>
         )}
+        {/* part of the conversation, not boxes under it: on a laptop they left it a few lines high */}
+        {pending && <ProposalCard pending={pending} busy={busy} canBuild={canBuild} />}
+        {asking && !busy && (
+          <div className="copilot-permission" role="alert" data-testid="copilot-permission">
+            <span>The Copilot wants to test the workflow with real models ({asking.join(", ")}), which uses their keys and costs a little.</span>
+            <div className="row gap">
+              <button type="button" className="primary small" onClick={() => void useCopilot.getState().allowRealRuns()}>Allow in this conversation</button>
+              <button type="button" className="small" onClick={() => useCopilot.setState({ asking: null })}>Not now</button>
+            </div>
+          </div>
+        )}
+        {error && (
+          <div className="copilot-error" role="alert" data-testid="copilot-error">
+            <span>{error}</span>
+            {last && !busy && <button type="button" className="small" onClick={() => void useCopilot.getState().retry()}>Try again</button>}
+          </div>
+        )}
         <div ref={end} />
       </div>
-
-      {pending && <ProposalCard pending={pending} busy={busy} canBuild={canBuild} />}
-      {asking && !busy && (
-        <div className="copilot-permission" role="alert" data-testid="copilot-permission">
-          <span>The Copilot wants to test the workflow with real models ({asking.join(", ")}), which uses their keys and costs a little.</span>
-          <div className="row gap">
-            <button type="button" className="primary small" onClick={() => void useCopilot.getState().allowRealRuns()}>Allow in this conversation</button>
-            <button type="button" className="small" onClick={() => useCopilot.setState({ asking: null })}>Not now</button>
-          </div>
-        </div>
-      )}
-      {error && (
-        <div className="copilot-error" role="alert" data-testid="copilot-error">
-          <span>{error}</span>
-          {last && !busy && <button type="button" className="small" onClick={() => void useCopilot.getState().retry()}>Try again</button>}
-        </div>
-      )}
 
       <form className="copilot-input" onSubmit={submit}>
         <textarea aria-label="Message the Copilot" rows={2} value={text}

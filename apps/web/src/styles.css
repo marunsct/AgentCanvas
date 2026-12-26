@@ -915,9 +915,9 @@ ul.cards, .wizard-questions { list-style: none; padding: 0; margin: 0; }
 .copilot-brief, .copilot-proposal {
   border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 12px 14px; background: var(--panel-2); box-shadow: var(--shadow-sm);
 }
-/* the cards around the conversation give way to it: each is capped and scrolls, so none can cover the panel */
+/* the brief stays above the conversation, capped, and scrolls; a proposal is a part of the conversation, at its end */
 .copilot > .copilot-brief { flex: none; max-height: 35%; overflow-y: auto; padding-block: 8px; }
-.copilot > .copilot-proposal { flex: 0 1 auto; min-height: 120px; max-height: 45%; overflow-y: auto; padding-bottom: 0; }
+.copilot-log > .copilot-proposal { flex: none; padding-bottom: 0; }
 .copilot-proposal .proposal-actions { position: sticky; bottom: 0; background: var(--panel-2); padding: 8px 0; }
 .copilot-proposal > p:last-child { margin-top: 0; padding-bottom: 6px; }
 .copilot-brief summary { display: flex; align-items: center; gap: 8px; cursor: pointer; }
