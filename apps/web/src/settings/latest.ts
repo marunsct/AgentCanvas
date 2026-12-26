@@ -2,7 +2,7 @@
 interface Action { submittedAt: number; error: unknown }
 
 /** The action started last: an earlier failure is old news once something else was tried. */
-export function latest<T extends Action>(...actions: T[]): T {
+export function latest(...actions: Action[]): Action {
   return actions.reduce((a, b) => (b.submittedAt > a.submittedAt ? b : a));
 }
 

@@ -60,6 +60,14 @@ export function kindDefaults(kind: Kind): Partial<Draft> {
   return { kind };
 }
 
+const PORTS: Partial<Record<Kind, Record<string, string>>> = { smtp: { starttls: "587", tls: "465", none: "25" }, imap: { tls: "993", starttls: "143" } };
+
+/** Another encryption, with its usual port, unless a port of the person's own is typed. */
+export function withSecurity(d: Draft, security: string): Partial<Draft> {
+  const usual = PORTS[d.kind] ?? {};
+  return !d.port.trim() || Object.values(usual).includes(d.port.trim()) ? { security, port: usual[security] ?? d.port } : { security };
+}
+
 /** The draft as the API takes it: only the settings of its kind (and of its sign-in scheme), the secret if typed. */
 export function toBody(d: Draft): { name: string; kind: Kind; config: Record<string, unknown>; secret?: Record<string, string>; environment?: string } {
   const config: Record<string, unknown> = {};
@@ -140,7 +148,7 @@ export function ActionConnections() {
   });
   const clear = () => { save.reset(); test.reset(); remove.reset(); };
   const edit = (c: ActionConnectionOut | null) => { setEditing(c); setDraft(c ? toDraft(c) : { ...EMPTY }); clear(); };
-  const last = latest<{ submittedAt: number; error: unknown }>(save, test, remove);
+  const last = latest(save, test, remove);
   return (
     <section className="settings-card" aria-label={t("connection.list")}>
       <h2>{t("settings.nav.action-connections")}</h2>
@@ -258,7 +266,7 @@ export function ConnectionForm({ draft, setDraft, editing, pending, onSave, onCa
             {text("port", t("connection.port"), "993")}
             <label className="stack">
               <span>{t("connection.encryption")}</span>
-              <select aria-label={t("connection.encryption")} value={draft.security} onChange={(e) => set({ security: e.target.value })}>
+              <select aria-label={t("connection.encryption")} value={draft.security} onChange={(e) => set(withSecurity(draft, e.target.value))}>
                 <option value="tls">{t("connection.tls", { port: "993" })}</option>
                 <option value="starttls">{t("connection.starttls", { port: "143" })}</option>
               </select>
@@ -273,7 +281,7 @@ export function ConnectionForm({ draft, setDraft, editing, pending, onSave, onCa
           {text("port", t("connection.port"), "587")}
           <label className="stack">
             <span>{t("connection.encryption")}</span>
-            <select aria-label={t("connection.encryption")} value={draft.security} onChange={(e) => set({ security: e.target.value })}>
+            <select aria-label={t("connection.encryption")} value={draft.security} onChange={(e) => set(withSecurity(draft, e.target.value))}>
               <option value="starttls">{t("connection.starttls", { port: "587" })}</option>
               <option value="tls">{t("connection.tls", { port: "465" })}</option>
               <option value="none">{t("connection.noTls")}</option>

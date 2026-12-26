@@ -109,7 +109,7 @@ function OrgGuards() {
   });
   const clear = () => { save.reset(); remove.reset(); };
   const edit = (g: OrgGuardOut | null) => { setEditing(g); setDraft(g ? guardDraft(g) : { ...NEW_GUARD }); clear(); };
-  const last = latest<{ submittedAt: number; error: unknown }>(save, remove);
+  const last = latest(save, remove);
   const stageLabel = (s: string) => options.data?.stages.find((x) => x.value === s)?.label ?? s;
   return (
     <section className="settings-card" aria-label="guards">
@@ -407,7 +407,7 @@ function GuardConnections() {
   });
   const clear = () => { save.reset(); test.reset(); remove.reset(); };
   const edit = (c: GuardConnectionOut | null) => { setEditing(c); setDraft(c ? connectionDraft(c) : { ...NEW_CONNECTION }); clear(); };
-  const last = latest<{ submittedAt: number; error: unknown }>(save, test, remove);
+  const last = latest(save, test, remove);
   return (
     <section className="settings-card" aria-label="guard connections">
       <h2>Guard connections</h2>

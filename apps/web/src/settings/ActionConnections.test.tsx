@@ -16,7 +16,7 @@ const KEPT = { id: "acn_1", name: "Tickets", kind: "http_auth", kind_label: "Web
 apiFetch.mockImplementation(async (path: string, init?: { method?: string }) =>
   init?.method === "POST" && path.endsWith("/test") ? { ok: true, error: null } : init?.method ? KEPT : [KEPT]);
 
-const { ActionConnections, toBody, EMPTY, kindDefaults } = await import("./ActionConnections");
+const { ActionConnections, toBody, EMPTY, kindDefaults, withSecurity } = await import("./ActionConnections");
 
 afterEach(() => { cleanup(); apiFetch.mockClear(); builder.is = true; });
 
@@ -116,6 +116,13 @@ describe("Settings › Mailboxes and webhooks", () => {
     expect(toBody({ ...EMPTY, name: "K", kind: "http_auth", scheme: "api_key", header: "X-Key", hosts: "A.example.com", username: "u", secret: "k" }))
       .toEqual({ name: "K", kind: "http_auth", config: { scheme: "api_key", header: "X-Key", hosts: ["a.example.com"] }, secret: { token: "k" } });
     expect(toBody({ ...EMPTY, name: "B", kind: "http_auth", scheme: "basic", hosts: "h.example.com", username: "u", secret: "p" }).secret).toEqual({ password: "p" });
+  });
+
+  it("picks the usual port with the encryption, and leaves another one alone", () => {
+    const smtp = { ...EMPTY, ...kindDefaults("smtp") };
+    expect(withSecurity(smtp, "tls")).toEqual({ security: "tls", port: "465" });
+    expect(withSecurity({ ...smtp, port: "2525" }, "tls")).toEqual({ security: "tls" });
+    expect(withSecurity({ ...EMPTY, ...kindDefaults("imap") }, "starttls")).toEqual({ security: "starttls", port: "143" });
   });
 
   it("a connection can be one environment's only", () => {
