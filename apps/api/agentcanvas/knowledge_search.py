@@ -27,7 +27,7 @@ MAX_FILTER = 20  # fields a search filter may name
 FUSED = 50  # hybrid search fuses the best 50 of each ranking
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")  # a knowledge base's name: also its file name in exports
 
-_WORD = re.compile(r"[a-z0-9]+(?:'[a-z]+)?")
+_WORD = re.compile(r"[^\W_]+(?:'[^\W\d_]+)?")  # letters and digits of any script
 # A markdown ATX heading line (matched on the right-stripped line). Deliberately simple so matching stays linear:
 # the optional closing `#`s are trimmed in Python, not by a lazy group followed by `\s*#*\s*$` (cubic backtracking).
 _HEADING = re.compile(r" {0,3}#{1,6}[ \t]+(.*)")

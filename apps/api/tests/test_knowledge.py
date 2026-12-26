@@ -89,6 +89,37 @@ def test_builtin_embedder_matches_word_forms_and_typos():
     assert ks.builtin_embed(["same"]) == ks.builtin_embed(["same"])  # deterministic: exports search the same way
 
 
+@pytest.mark.parametrize(
+    ("query", "found"),
+    [
+        ("Müller", "de"),
+        ("отпуск", "ru"),
+        ("ΑΔΕΙΑ", "el"),
+        ("休暇", "ja"),
+        ("naïve", "fr"),
+        ("l'été", "fr"),
+        ("25", "de"),
+    ],
+)
+def test_words_of_every_script_are_found(query, found):
+    """Only a to z counted as letters: "Müller" was searched for as "m" and "ller", and a word in another script not
+    at all."""
+    texts = {
+        "de": "Frau Müller genehmigt 25 Tage Urlaub",
+        "ru": "Каждый сотрудник получает отпуск",
+        "el": "Κάθε εργαζόμενος παίρνει αδεια",
+        "ja": "有給 休暇 は 毎年 です",
+        "fr": "Une idée naïve pour l'été",
+        "en": "The mill is closed in July",
+    }
+    chunks = [{"id": k, "doc_id": k, "title": "", "source": k, "text": t} for k, t in texts.items()]
+    for c, v in zip(chunks, ks.builtin_embed([c["text"] for c in chunks]), strict=True):
+        c["vector"] = v
+    for mode in ("keyword", "semantic", "hybrid"):
+        hits = ks.search(ks.Index(chunks), query, mode=mode, top_k=1)
+        assert [h["doc_id"] for h in hits] == [found], mode
+
+
 def _index() -> ks.Index:
     docs = {
         "vacation": "Everyone gets 25 vacation days a year; up to 5 carry over.",
