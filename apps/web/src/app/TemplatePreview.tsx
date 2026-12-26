@@ -50,15 +50,17 @@ export function setupNote(t: Pick<TemplateInfo, "needs">): string | null {
 
 const providers = (models: string[]) => [...new Set(models.map((m) => m.split(":")[0]))].join(" and ");
 
-export function TemplatePreview({ template: t, defaultModel, ready, health, busy, onUse, onClose }: {
-  template: TemplateInfo; defaultModel: string | null; ready: boolean | undefined; health?: ModelHealth; busy: boolean;
+export function TemplatePreview({ template: t, defaultModel, ready, health, busy, error, onUse, onClose }: {
+  template: TemplateInfo; defaultModel: string | null; ready: boolean | undefined; health?: ModelHealth; busy: boolean; error?: Error | null;
   onUse: () => void; onClose: () => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [anyway, setAnyway] = useState(false);
   useEffect(() => {
     const before = document.activeElement;
-    box.current?.querySelector<HTMLElement>("button.primary, a.primary, button")?.focus();
+    // the button is at the end: going to it must not scroll a long preview's title and steps out of sight
+    const find = (what: string) => box.current?.querySelector<HTMLElement>(what);
+    (find("button.primary, a.primary") ?? find("button"))?.focus({ preventScroll: true });
     return () => { if (before instanceof HTMLElement) before.focus(); };
   }, []);
   const onKey = (e: React.KeyboardEvent) => {
@@ -105,6 +107,7 @@ export function TemplatePreview({ template: t, defaultModel, ready, health, busy
           ? <ModelGate what="This template" health={health} onAnyway={() => setAnyway(true)} anyway="Use it anyway" onCancel={onClose} />
           : (
             <div className="dialog-actions">
+              {error && <p className="error-text small" role="alert">{error.message}</p>}
               <button type="button" className="cancel" onClick={onClose}>Cancel</button>
               <button type="button" className="primary" disabled={busy} onClick={onUse} data-testid="use-template">Use this template</button>
             </div>

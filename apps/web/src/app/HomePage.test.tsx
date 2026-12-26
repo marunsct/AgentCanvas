@@ -9,6 +9,7 @@ let setup: { done: boolean; default_model: { model: string } | null } = { done: 
 let workflows: { id: string; name: string; version: number; updated_at: string }[] = [];
 let copilotSettings: { enabled: boolean; resolved: { model: string; origin: string } | null } = { enabled: true, resolved: null };
 let health: { status: string; detail: string; model?: string } | null = null;
+let refused: string | null = null; // what the server answers a POST with instead
 let hang = true; // POSTs never answer: the round trip that used to leave the buttons enabled
 const TEMPLATE = {
   id: "approval_workflow", name: "Approval workflow", description: "Drafts, then waits for a person.", node_count: 2,
@@ -20,6 +21,7 @@ vi.mock("../api/client", () => ({
   apiFetch: vi.fn(async (path: string, init?: { method?: string; json?: unknown }) => {
     if (init?.method === "POST") {
       posts.push({ path, body: init.json });
+      if (refused) throw new Error(refused);
       return hang ? new Promise(() => undefined) : { id: "wf_new" };
     }
     if (path.includes("/copilot-settings")) return copilotSettings;
@@ -39,6 +41,7 @@ beforeEach(() => {
   setup = { done: true, default_model: { model: "ollama:qwen3" } };
   workflows = [];
   hang = true;
+  refused = null;
   copilotSettings = { enabled: true, resolved: null };
   health = null;
 });
@@ -58,6 +61,33 @@ describe("HomePage (W-4)", () => {
     await act(async () => { fireEvent.click(button); await new Promise((r) => setTimeout(r, 0)); });
     await act(async () => { fireEvent.click(button); }); // the second click of a double-click, a moment later
     expect(posts).toHaveLength(1);
+  });
+
+  it("says why a workflow could not be made where it was asked for, not below the templates", async () => {
+    refused = "the name is too long";
+    renderHome();
+    await settle();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Create empty" })); });
+    await settle();
+    const why = screen.getByRole("alert");
+    expect(why.textContent).toBe("the name is too long");
+    expect(why.compareDocumentPosition(screen.getByTestId("template-gallery")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(screen.getByTestId("template-approval_workflow"));
+    await act(async () => { fireEvent.click(screen.getByTestId("use-template")); });
+    await settle();
+    expect(screen.getByTestId("template-preview").textContent).toContain("the name is too long"); // the preview is what is on screen
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+  });
+
+  it("opens a template's preview at its title: the button at its end takes the focus without scrolling to it", async () => {
+    renderHome();
+    await settle();
+    const focus = vi.spyOn(HTMLElement.prototype, "focus");
+    try {
+      fireEvent.click(screen.getByTestId("template-approval_workflow"));
+      expect(focus.mock.contexts).toEqual([screen.getByTestId("use-template")]);
+      expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
+    } finally { focus.mockRestore(); }
   });
 
   it("starts one guided build on a double-click", async () => {

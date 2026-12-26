@@ -124,6 +124,7 @@ export function HomePage() {
         <input placeholder={t("home.workflowName")} value={name} onChange={(e) => setName(e.target.value)} aria-label={t("home.workflowNameLabel")} />
         <button type="submit" className={fresh ? "" : "primary"} disabled={create.isPending}>{t("home.createEmpty")}</button>
       </form>
+      {create.error && !create.variables?.template && <p className="error-text" role="alert">{(create.error as Error).message}</p>}
       <h3>{t("home.orTemplate")}</h3>
       <TabList prefix="start" label={t("home.startFrom")} value={picker} onChange={setPicker} tabs={[
         { id: "templates", label: t("home.templates"), testId: "picker-templates" },
@@ -135,7 +136,6 @@ export function HomePage() {
           {templates.data && <TemplateGallery templates={templates.data} busy={create.isPending} onPick={setPreview} />}
         </> : <PackGallery projectId={PROJECT_ID} />}
       </TabPanel>
-      {create.error && <p className="error-text">{(create.error as Error).message}</p>}
       <h3>{t("home.orImport")}</h3>
       <FileImport projectId={PROJECT_ID} onDone={onImported} />
       {imported && (
@@ -168,7 +168,8 @@ export function HomePage() {
       {fresh ? <>{newWorkflow}<h2 className="home-list-title">{t("home.yourWorkflows")}</h2><WorkflowList /></> : <><WorkflowList />{newWorkflow}</>}
       {preview && (
         <TemplatePreview template={preview} defaultModel={model} ready={ready} health={health} busy={create.isPending}
-          onClose={() => setPreview(null)}
+          error={create.variables?.template ? create.error as Error | null : null}
+          onClose={() => { setPreview(null); if (create.error) create.reset(); }}
           onUse={() => create.mutate({ name: name.trim() || preview.name, template: preview.id })} />
       )}
     </div>
