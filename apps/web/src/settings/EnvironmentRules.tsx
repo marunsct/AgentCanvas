@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { apiFetch } from "../api/client";
 import type { ReleaseRule } from "../api/generated";
 import { toast } from "../ui/dialog";
+import { latestError } from "./latest";
 
 type Draft = {
   required_approvals: number; approver_roles: string[]; allow_self: boolean; must_come_from: string;
@@ -78,7 +79,7 @@ function RuleRow({ env, envs, rule, admin }: { env: string; envs: string[]; rule
           {rule?.configured && <button type="button" className="small" disabled={remove.isPending} onClick={() => remove.mutate()}>Remove rule</button>}
         </div>
       )}
-      {(save.error || remove.error) && <p className="error-text small" role="alert">{((save.error || remove.error) as Error).message}</p>}
+      {latestError(save, remove) && <p className="error-text small" role="alert">{latestError(save, remove)!.message}</p>}
     </fieldset>
   );
 }

@@ -103,12 +103,12 @@ export function parseCron(expr: string): Fields | string {
     const [lo, hi] = RANGES[i];
     const set = new Set<number>();
     for (const part of parts[i].split(",")) {
-      const [rng, stepS] = part.split("/");
-      const step = stepS === undefined ? 1 : Number(stepS);
+      const [rng, stepS, ...more] = part.split("/");
+      const step = stepS === undefined ? 1 : /^\d+$/.test(stepS) && !more.length ? Number(stepS) : NaN;
       const num = (x: string) => (x.toUpperCase() in NAMES[i] ? NAMES[i][x.toUpperCase()] : /^\d+$/.test(x) ? Number(x) : NaN);
       let a: number, b: number;
       if (rng === "*") [a, b] = [lo, hi];
-      else if (rng.includes("-")) [a, b] = rng.split("-", 2).map(num) as [number, number];
+      else if (rng.includes("-")) [a, b] = /^[^-]+-[^-]+$/.test(rng) ? (rng.split("-").map(num) as [number, number]) : [NaN, NaN];
       else { a = num(rng); b = stepS === undefined ? a : hi; }
       if (!Number.isInteger(step) || step < 1 || !(lo <= a && a <= b && b <= hi)) return t("cron.wrong.value", { value: part, lo, hi });
       for (let x = a; x <= b; x += step) set.add(i === 4 ? x % 7 : x);
@@ -134,6 +134,10 @@ function localParts(t: number, tz: string) {
   };
 }
 
+/** How far ahead the next runs are looked for: past three 29 Februaries, and short enough that a schedule that never
+ * runs ("0 0 31 2 *") does not hold up the page at every key press. */
+const HORIZON_MS = 21 * 366 * 86_400_000;
+
 /** The next `n` times after `from` that `expr` runs in the time zone `tz`; none for a schedule or zone that cannot be
  * read. A preview: around a daylight-saving change it may differ from the server's by that hour. */
 export function nextRuns(expr: string, tz: string, from: Date, n = 3): Date[] {
@@ -143,7 +147,7 @@ export function nextRuns(expr: string, tz: string, from: Date, n = 3): Date[] {
   const out: Date[] = [];
   let t = Math.floor(from.getTime() / 60_000) * 60_000 + 60_000;
   try {
-    for (let i = 0; i < 100_000 && out.length < n; i++) {
+    for (const until = t + HORIZON_MS; t < until && out.length < n;) {
       const p = localParts(t, tz);
       const dayOk = fields.domAny || fields.dowAny ? dom.has(p.day) && dow.has(p.weekday) : dom.has(p.day) || dow.has(p.weekday);
       if (!month.has(p.month) || !dayOk) {

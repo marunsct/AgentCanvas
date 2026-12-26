@@ -45,8 +45,8 @@ export function speakable(text: string): string {
     .replace(/```[\s\S]*?```/g, " (code) ")
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/https?:\/\/\S+/g, "a link") // before the marks: an address may have _, # and ~ in it
     .replace(/[*_`#>|~]+/g, " ")
-    .replace(/https?:\/\/\S+/g, "a link")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 4000);

@@ -35,7 +35,9 @@ function interpreter(schema: RJSFSchema): Interpreter {
   return v;
 }
 
-const pathOf = (location: string) => location.replace(/^#/, "").split("/").filter(Boolean).map(decodeURIComponent);
+// a JSON pointer in a URI fragment: "~1" stands for a slash in a name, "~0" for a tilde
+const pathOf = (location: string) => location.replace(/^#/, "").split("/").filter(Boolean)
+  .map((seg) => decodeURIComponent(seg).replaceAll("~1", "/").replaceAll("~0", "~"));
 // error `property`: `.a.0`, with `["a.b"]` for keys that are not plain names (RJSF's `toPath` splits on every dot
 // and bracket, so `errorSchemaOf` parses it back instead of `toErrorSchema`)
 const IDENTIFIER = /^(?:[A-Za-z_$][\w$]*|\d+)$/;

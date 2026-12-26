@@ -20,7 +20,7 @@ export const STRATEGIES = [
 
 /** A name the server accepts, from what someone typed ("HR Handbook" -> "hr-handbook"). */
 export function suggestName(text: string): string {
-  return text.toLowerCase().trim().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 64);
+  return text.toLowerCase().trim().replace(/[^a-z0-9_-]+/g, "-").replace(/^[-_]+|-+$/g, "").slice(0, 64);
 }
 
 /** Files to upload, and the ones refused before uploading (too big or an unknown type). */

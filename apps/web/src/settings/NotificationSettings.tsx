@@ -11,6 +11,7 @@ import { toast } from "../ui/dialog";
 import { ShownOnce } from "../ui/ShownOnce";
 import { QueryStatus } from "../ui/QueryStatus";
 import { CHANNEL } from "./YourNotices";
+import { latestError } from "./latest";
 
 const EXAMPLE = {
   email: "approvals@example.com", slack: "https://hooks.slack.com/services/…", teams: "https://….logic.azure.com/workflows/…",
@@ -63,6 +64,7 @@ export function NotificationSettings() {
   });
   if (!q.data) return <section className="settings-card"><h2>{t("notify.title")}</h2><QueryStatus q={q} what={t("notify.what")} /></section>;
   const d = q.data;
+  const failed = latestError(save, test);
   const links = d.approval_links ?? "decide"; // what the server and the organisation's limits let a link do
   const addresses = to.split(/[\s,;]+/).filter(Boolean);
   const changed: Record<string, unknown> = {
@@ -141,8 +143,8 @@ export function NotificationSettings() {
         <button type="button" disabled={test.isPending || !((d.email.enabled && d.email.available) || d.slack || d.teams || d.webhook_url)}
           onClick={() => test.mutate()}>{t("notify.test")}</button>
       </div>
-      {save.error && <p className="error-text small" role="alert">{(save.error as Error).message}</p>}
-      {tested && (
+      {failed && <p className="error-text small" role="alert">{failed.message}</p>}
+      {tested && !test.error && (
         <ul className="small" aria-label={t("notify.testResults")}>
           {tested.map((r) => <li key={r.channel}>{r.ok ? t("notify.testSent", { channel: t(CHANNEL[r.channel] ?? r.channel) })
             : t("notify.testFailed", { channel: t(CHANNEL[r.channel] ?? r.channel), error: r.error ?? "" })}</li>)}

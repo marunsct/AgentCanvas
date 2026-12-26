@@ -28,6 +28,28 @@ describe("run input form", () => {
     expect(fields[4].properties).toEqual(["name", "email"]);
   });
 
+  it("puts what a block reads and no block writes first, and marks what must be filled in", () => {
+    const wf = normalize({ ...brief({}, [{ name: "tone" }, { name: "summary" }, { name: "score", type: { type: "number", "x-required": true } }]),
+      nodes: [
+        { id: "a", type: "core.llm", name: "a", config: { prompt: "{{ state.tone }} {{ state['summary'] }} {{ state.score }}", output: "draft" } },
+        { id: "b", type: "core.set", name: "b", config: { values: { score: "1" } } },
+        { id: "c", type: "core.code", name: "c", config: { writes: ["summary"] } },
+      ] });
+    const fields = inputFields(wf);
+    expect(fields.filter((f) => ["tone", "summary", "score", "draft"].includes(f.name)).map((f) => [f.name, f.primary, f.required]))
+      .toEqual([["draft", false, undefined], ["tone", true, undefined], ["summary", false, undefined], ["score", false, true]]);
+  });
+
+  it("asks for JSON, not for lines, where a list does not hold texts", () => {
+    const kind = (type: object, sample?: unknown) => inputFields(normalize({ id: "w", name: "w", metadata: sample ? { sample_input: { x: sample } } : {},
+      state: { channels: [{ name: "x", type, io: "in" }] } } as never))[0].kind;
+    expect(kind({ type: "array", items: { type: "number" } })).toBe("list");
+    expect(kind({ type: "array" }, [1, 2])).toBe("list");
+    expect(kind({ type: "array", items: { type: "string" } }, [1])).toBe("lines");
+    expect(fromDraft({ name: "x", kind: "list", primary: true }, "  ")).toEqual({ value: [] });
+    expect(fromDraft({ name: "x", kind: "object", primary: true }, "")).toEqual({ value: {} });
+  });
+
   it("starts from the workflow's sample input (a template's), not empty fields", () => {
     const wf = brief({ sample_input: { question: "Which energy grows fastest?", topics: ["solar", "wind"], lead: { name: "Ada" } } });
     const fields = inputFields(wf);

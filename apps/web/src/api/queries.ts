@@ -19,6 +19,7 @@ export let WORKSPACE_ID: string | null = null;
 
 const PROJECT_KEY = "agentcanvas.project";
 const WORKSPACE_KEY = "agentcanvas.workspace";
+const FOLLOWED = "agentcanvas.followed"; // the project and page `followProject` last started over for
 
 function stored(key: string): string | null {
   try { return localStorage.getItem(key); } catch { return null; /* storage blocked */ }
@@ -54,6 +55,9 @@ export async function chooseProject(): Promise<string> {
   PROJECT_NAME = chosen.name;
   store(PROJECT_KEY, PROJECT_ID);
   setProjectRole(chosen.role);
+  try { // following it worked: the same link may be followed again after going back to another project
+    if (sessionStorage.getItem(FOLLOWED)?.startsWith(`${PROJECT_ID} `)) sessionStorage.removeItem(FOLLOWED);
+  } catch { /* storage blocked */ }
   return PROJECT_ID;
 }
 
@@ -64,8 +68,8 @@ export function followProject(id: string): boolean {
   if (id === PROJECT_ID) return false;
   const marker = `${id} ${location.pathname}`;
   try {
-    if (sessionStorage.getItem("agentcanvas.followed") === marker) return false;
-    sessionStorage.setItem("agentcanvas.followed", marker);
+    if (sessionStorage.getItem(FOLLOWED) === marker) return false;
+    sessionStorage.setItem(FOLLOWED, marker);
   } catch {
     return false;
   }

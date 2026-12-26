@@ -11,6 +11,7 @@ import { useCan } from "../api/session";
 import { roleOptions, useRoles } from "./OrgRoles";
 import { confirmDialog, toast } from "../ui/dialog";
 import { QueryStatus } from "../ui/QueryStatus";
+import { latestError } from "./latest";
 
 
 /** What the form names: an email is a person, anything else a SCIM group's name. */
@@ -45,7 +46,7 @@ export function ProjectMembers() {
     onSuccess: () => qc.invalidateQueries({ queryKey: key }),
   });
   const name = (m: ProjectMemberOut) => (m.kind === "group" ? `group ${m.group}` : m.display_name ?? m.email ?? m.user_id ?? "");
-  const error = (set.error ?? remove.error) as Error | null;
+  const error = latestError(set, remove);
   return (
     <section className="settings-card" aria-label="Project members">
       <h2>Members</h2>

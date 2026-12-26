@@ -27,7 +27,8 @@ export function Frames() {
             <div className="frame-label" style={{ color: g.color }}>
               <span title="double-click to rename" onDoubleClick={async () => {
                 const label = (await promptDialog({ title: "Rename the frame", confirm: "Rename", input: { label: "Label", value: g.label, required: true } }))?.trim();
-                if (label && label !== g.label) dispatch([{ op: "UpdateMeta", metadata: renameGroup(wf, g.id, label) }]);
+                const now = useEditor.getState().wf; // what changed while the question stood open stays
+                if (now && label && label !== g.label) dispatch([{ op: "UpdateMeta", metadata: renameGroup(now, g.id, label) }]);
               }}>{g.label}</span>
               <button type="button" className="link small" aria-label={`remove frame ${g.label}`}
                 onClick={() => dispatch([{ op: "UpdateMeta", metadata: removeGroup(wf, g.id) }])}>✕</button>

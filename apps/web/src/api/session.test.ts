@@ -4,7 +4,7 @@ vi.mock("./client", () => ({ apiFetch: vi.fn() }));
 vi.mock("./auth", () => ({ portalUrl: () => null }));
 
 import { apiFetch } from "./client";
-import { can, loadMe, ME, useMe } from "./session";
+import { can, hasPermission, isRunOnly, loadMe, ME, useMe, type Me } from "./session";
 
 describe("session state", () => {
   beforeEach(() => vi.mocked(apiFetch).mockReset());
@@ -30,5 +30,22 @@ describe("session state", () => {
     await loadMe();
     off();
     expect(seen).toEqual(["builder"]);
+  });
+});
+
+describe("what an organisation role may do", () => {
+  const me = (role: string, permissions?: string[]) => ({ id: "u", email: "", org_id: "o", role, memberships: {}, permissions }) as unknown as Me;
+
+  it("is what /me lists; without a list only admins may", () => {
+    expect(hasPermission(me("viewer", ["audit.read"]), "audit.read")).toBe(true);
+    expect(hasPermission(me("admin", ["audit.read"]), "members.manage")).toBe(false); // a custom role that lacks it
+    expect([hasPermission(me("admin"), "audit.read"), hasPermission(me("builder"), "audit.read")]).toEqual([true, false]);
+  });
+
+  it("someone who may run apps and not read the workspace sees the apps only", () => {
+    expect(isRunOnly(me("viewer", ["apps.use"]))).toBe(true);
+    expect(isRunOnly(me("viewer", ["apps.use", "workspace.read"]))).toBe(false);
+    expect(isRunOnly(me("viewer", []))).toBe(false);
+    expect([isRunOnly(me("user")), isRunOnly(me("viewer")), isRunOnly(me("admin"))]).toEqual([true, false, false]);
   });
 });

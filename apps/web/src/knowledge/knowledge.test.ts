@@ -6,6 +6,7 @@ describe("knowledge helpers (S24)", () => {
     expect(suggestName("HR Handbook 2026!")).toBe("hr-handbook-2026");
     expect(NAME_PATTERN.test(suggestName("  Product docs "))).toBe(true);
     expect(NAME_PATTERN.test("Bad Name")).toBe(false);
+    for (const typed of ["_drafts", "- _2026 plans", "Ä-Team", "x".repeat(80)]) expect(suggestName(typed), typed).toMatch(NAME_PATTERN); // "_drafts" left Create dead, with no reason
   });
 
   it("drops a trailing dash, so the page keeps what was typed and names it only when sending", () => {

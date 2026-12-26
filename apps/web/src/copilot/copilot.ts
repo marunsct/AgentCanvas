@@ -191,6 +191,17 @@ export function stopCopilotStream(): void {
   copilotStream = null;
 }
 
+/** Do something to the open workflow's conversations; what it is refused for is said in the panel. */
+async function told(what: string, act: (workflowId: string) => Promise<void>): Promise<void> {
+  const { workflowId } = useCopilot.getState();
+  if (!workflowId) return;
+  try {
+    await act(workflowId);
+  } catch (e) {
+    if (useCopilot.getState().workflowId === workflowId) useCopilot.setState({ error: `Could not ${what}: ${errorText(e)}`, resend: false });
+  }
+}
+
 export const useCopilot = create<CopilotState>((set, get) => ({
   workflowId: null,
   conversation: null,
@@ -349,6 +360,10 @@ export const useCopilot = create<CopilotState>((set, get) => ({
       const { conversation: c, workflowId: open } = get();
       if (open === workflowId) set({ ghost: null, selection: null, conversation: c && { ...c, pending: null } });
     } catch (e) {
+      if (get().workflowId !== workflowId) { // another workflow was opened meanwhile: the reload below put this one in its place
+        set({ deciding: false });
+        return;
+      }
       set({ error: `Could not accept: ${errorText(e)}`, resend: false }); // the proposal stays open, nothing was saved
       // the draft changed elsewhere: load the latest, so Accept can be pressed again on it
       if (e instanceof ApiError && e.status === 409) await useEditor.getState().load(workflowId).catch(() => undefined);
@@ -366,6 +381,7 @@ export const useCopilot = create<CopilotState>((set, get) => ({
       await apiFetch(`/workflows/${workflowId}/copilot/proposals/${p.id}`, { method: "POST", json: { status: "rejected" } });
       await get().load(workflowId);
     } catch (e) {
+      if (get().workflowId !== workflowId) return; // another workflow was opened meanwhile
       set({ error: `Could not reject: ${errorText(e)}`, resend: false });
       await get().load(workflowId, true).catch(() => undefined); // still open: back on the canvas
     } finally {
@@ -373,26 +389,22 @@ export const useCopilot = create<CopilotState>((set, get) => ({
     }
   },
 
-  openThread: async (id) => {
-    const { workflowId } = get();
-    if (!workflowId) return;
+  openThread: (id) => told("open the conversation", async (workflowId) => {
     await apiFetch(`/workflows/${workflowId}/copilot/threads/${id}/open`, { method: "POST" });
-    set({ ghost: null, selection: null, error: null, cost: null });
+    // the yes to real models was for the conversation it was given in
+    set({ ghost: null, selection: null, error: null, cost: null, realRuns: false, asking: null });
     await get().load(workflowId);
-  },
+  }),
 
-  deleteThread: async (id) => {
-    const { workflowId } = get();
-    if (!workflowId) return;
+  deleteThread: (id) => told("delete the conversation", async (workflowId) => {
     await apiFetch(`/workflows/${workflowId}/copilot/threads/${id}`, { method: "DELETE" });
+    if (get().conversation?.id === id) set({ realRuns: false, asking: null });
     await get().load(workflowId);
-  },
+  }),
 
-  newChat: async () => {
-    const { workflowId } = get();
-    if (!workflowId) return;
+  newChat: () => told("start a new chat", async (workflowId) => {
     await apiFetch(`/workflows/${workflowId}/copilot`, { method: "DELETE" });
     set({ ghost: null, error: null, cost: null, realRuns: false, asking: null });
     await get().load(workflowId);
-  },
+  }),
 }));

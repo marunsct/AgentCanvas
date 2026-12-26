@@ -11,6 +11,7 @@ import { useSecretNames } from "../api/queries";
 import { canOrg } from "../api/session";
 import { confirmDialog } from "../ui/dialog";
 import { RECRAWL_CHOICES, sharePointPlace, sourceKind, syncSummary } from "./knowledge";
+import { latestError } from "../settings/latest";
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -37,7 +38,7 @@ export function Sources({ kbId, builder, onChange }: { kbId: string; builder: bo
     onSettled: done,
   });
   const remove = useMutation({ mutationFn: (id: string) => apiFetch(`${base}/${id}`, { method: "DELETE" }), onSuccess: done });
-  const error = create.error ?? patch.error ?? sync.error ?? remove.error;
+  const error = latestError(create, patch, sync, remove);
   const list = sources.data ?? [];
   if (!builder && list.length === 0) return null;
 

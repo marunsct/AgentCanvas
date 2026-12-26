@@ -23,10 +23,11 @@ export function grid(results: ExperimentResultOut[], targets: number): GridRow[]
   return [...rows.values()].sort((a, b) => a.position - b.position || a.repetition - b.repetition);
 }
 
-/** Whether a finished result passed every evaluator (undefined while it runs). */
-export function passed(r: ExperimentResultOut | undefined): boolean | undefined {
+/** Whether a finished result passed every evaluator (undefined while it runs). A `pairwise` judge says which of two
+ * answers is better, not whether this one is right: it does not count, as on the server. */
+export function passed(r: ExperimentResultOut | undefined, pairwise: readonly string[] = []): boolean | undefined {
   if (!r || r.status !== "done") return undefined;
-  return r.scores.every((s) => s.passed);
+  return r.scores.every((s) => s.passed || pairwise.includes(s.evaluator));
 }
 
 export interface EvaluatorDelta { evaluator: string; before: number | null; after: number | null; delta: number | null }
@@ -51,17 +52,17 @@ export function compare(
   const names = [...new Set([...(a?.evaluators ?? []), ...(b?.evaluators ?? [])].map((e) => e.evaluator))];
   const mean = (s: typeof a, name: string) => s?.evaluators.find((e) => e.evaluator === name)?.mean ?? null;
   // an example passes when every run of it did (an experiment may run each example several times); unknown while any runs
-  const outcome = (rs: ExperimentResultOut[], t: number) => {
+  const outcome = (exp: ExperimentOut, rs: ExperimentResultOut[], t: number) => {
     const out = new Map<string, boolean | undefined>();
     for (const r of rs.filter((x) => x.target === t)) {
-      const p = passed(r);
+      const p = passed(r, exp.pairwise);
       const seen = out.has(r.example_id) ? out.get(r.example_id) : true;
       out.set(r.example_id, seen === undefined || p === undefined ? undefined : seen && p);
     }
     return out;
   };
-  const was = outcome(beforeResults, targets[0]);
-  const now = outcome(afterResults, targets[1]);
+  const was = outcome(before, beforeResults, targets[0]);
+  const now = outcome(after, afterResults, targets[1]);
   const improved: string[] = [];
   const regressed: string[] = [];
   for (const [id, p] of now) {

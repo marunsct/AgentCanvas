@@ -83,6 +83,14 @@ def test_a_cut_moves_the_version_everywhere_and_the_unreleased_changes_into_its_
             release.cut(copy, refused)
 
 
+def test_release_candidates_are_cut_in_their_order(copy: Path):
+    for version in ["99.0.0-beta", "99.0.0-rc", "99.0.0-rc.9", "99.0.0-rc.10", "99.0.0"]:
+        release.cut(copy, version, dt.date(2027, 1, 15))  # rc.10 was "not newer than" rc.9
+    for refused in ["99.0.0-rc.11", "98.9.9"]:
+        with pytest.raises(release.ReleaseError, match="not newer"):
+            release.cut(copy, refused)
+
+
 def test_a_cut_refuses_files_that_already_disagree(copy: Path):
     docker = copy / "infra" / "Dockerfile.web"
     docker.write_text(docker.read_text().replace('ARG VERSION="', 'ARG VERSION="0.0.1-', 1))
