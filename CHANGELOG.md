@@ -7,6 +7,20 @@ All notable changes to AgentCanvas. Versions follow [semver](https://semver.org)
 The product pass ([PLAN.md](docs/developer/history/product-plan-2026-10.md): one app shell, Settings, the Copilot), the hardening passes and the deep
 review of 2026-10-29 ([HARDENING.md](docs/developer/hardening.md)); no version has been tagged for them yet.
 
+### Three urgent fixes, 2026-12-27
+
+Found by the test as three personas; the rest of its fixes follow.
+
+- **An e-mail went out though the person pressed Reject**, when no step read the decision; the Copilot built such workflows.
+  That is an error now (E135), and Go live says so. **Workflows that are published already keep running as they are: open
+  those with an approval once and look for E135.**
+- **The person who asked in Slack, Teams, by e-mail or through the API could approve their own request**, in a step that
+  excludes the person who asked. Now they cannot; someone in a chat whom we cannot identify may not decide there either.
+  Visitors of forms and share links are anonymous and cannot be recognised.
+- **A `$ref` with an address in a JSON Schema made the server fetch it**, past the address checks, also `file://`. Anyone who
+  may edit a workflow could write one, and so could an imported OpenAPI file or an MCP server. Nothing is fetched any more.
+  A pattern in a JSON Schema can no longer stop the server either.
+
 ### End-to-end browser test of 2026-12-26
 
 Every page, menu and option was used in the browser, with a scripted and with a real local model; these are the fixes.

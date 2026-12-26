@@ -10,6 +10,16 @@ Merging, deleting branches and anything outward-facing stay with you: work is de
 - No version bump or tag (yours to decide); `CHANGELOG.md` "Unreleased" and `HARDENING.md` are kept current.
 - Prefer checks that grow with the product (driven by the OpenAPI document or the template list) over lists to maintain.
 
+## 2026-12-27 (three urgent fixes)
+
+- E135 (an approval nobody reads) is an error in the editor, on publishing and for exports, but not for a version that is
+  published already (`build_errors`): an update must not stop running workflows. The changelog asks people to look at them.
+- Any step between the approval and the action that reads the decision counts, also an AI step or a script: we cannot see
+  what it does with it.
+- Who asked is kept in the run's labels. A claimed address can only refuse, never allow.
+- One checker for every JSON Schema people write (`schema_check.py`, also in the exports). Patterns run on RE2; what cannot
+  be checked is refused on save (E004) or when used, and is never valid. One second per value.
+
 ## 2026-12-26 (end-to-end browser test)
 
 Judgment calls made while fixing what the browser test found, on `claude/e2e-pass`.

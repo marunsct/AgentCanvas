@@ -103,9 +103,9 @@ class CrewAIAdapter:
 
     def generate(self, wf: Workflow, registry: Any = None) -> str:
         """The workflow as a CrewAI flow (a Python module)."""
-        from agentcanvas.validation import validate
+        from agentcanvas.validation import build_errors, validate
 
-        errors = [d.model_dump() for d in validate(wf, registry or default_registry()) if d.severity == "error"]
+        errors = [d.model_dump() for d in build_errors(validate(wf, registry or default_registry()))]
         errors += [b for b in self._blocked(wf) if b not in errors]
         if errors:
             raise WorkflowHasErrors("; ".join(f"{d['code']} {d['message']}" for d in errors), errors=errors)
