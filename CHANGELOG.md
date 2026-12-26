@@ -23,6 +23,21 @@ Every page, menu and option was used in the browser, with a scripted and with a 
 - The "Set up a model first" notice comes into view when it opens below what is on screen.
 - A session that ends while the sign-in server is down says so, with Sign in again, and keeps the page.
 
+#### Runs, debugging and the Inbox
+- Every breakpoint stops the run, also after an approval, Continue or a fork. A run paused at one, or whose question a
+  state edit removed, can be continued.
+- A stopped run says *stopped* on the canvas, in Run history and on Runs, which can filter for it; a failed step reads
+  *failed* in Explain and summaries.
+- The Run tab says when a run is real, and names the steps that can send or change something.
+- Results and streamed text are readable, with Copy; JSON is one click away. Totals count the whole run after an approval.
+- The Run tab keeps its mode, JSON, files and unsent message, and after a reload shows a run that still goes on or waits.
+- Answers to "Ask a person" are sent as typed ("0042" stays "0042"), Enter sends, and empty answers are not sent. Each
+  approval names its step, and "See the run" opens the decision.
+- Chat follows new messages and is offered only for workflows that take messages.
+- Runs and Inbox filters survive a reload; Timeline and Explain show the trajectory on frameworks without history.
+- Fixed: cut trajectory names, no gap between Trajectory and Delete, card numbers over port labels, mixed text of parallel
+  steps, a blank page for a mangled approval link, an error on saving a file without ruff, a 404 on opening Publish.
+
 ### Product review of 2026-12-23
 
 Fixes from the seven-angle review ([product-review-2026-12-23.md](docs/developer/product-review-2026-12-23.md)).

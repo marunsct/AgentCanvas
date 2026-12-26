@@ -28,6 +28,19 @@ A local model sends one block per call and ran out of 16 with a finished proposa
 on a cloud model; the conversation's token limit still holds. The Deep Agents engine has the 24 steps but not the word.
 Reverse: `MAX_STEPS` and `WRAP_UP` in `copilot/service.py`.
 
+### E2E-4: runs, debugging and the Inbox
+- **Typed answers:** only a valid JSON object or list is parsed; numbers, `true` and `null` stay text, because "0042" was
+  being changed. Reverse: `typedAnswer` in `apps/web/src/inbox/value.ts`.
+- **Forks from the Timeline** carry pins, mocks, dry run and breakpoints, like a run. Reverse: `forkRun` in
+  `apps/web/src/run/session.ts`.
+- **Statuses `done` and `stopped`** come from the last run while the thread stays idle, which avoids a migration. Reverse:
+  `last_status` and the two filter values in `api/v1/runs.py`.
+- **"This run is real"** uses the server's blast radius: any web request counts, also a GET; pinned steps do not. The
+  default stays a real run. Reverse: `LiveRunNote`.
+- **App actions that only read** no longer count as writing, in the blast radius and so in the policy "Writes need
+  approval"; one the server does not know still counts as a write. Reverse: `validation/blast.py`.
+- **A run that goes on or waits** is remembered per browser tab. Reverse: `reattach` in `session.ts`.
+
 ## 2026-12-24 (enterprise readiness)
 
 The work packages that answer the [enterprise review of 2026-12-23](enterprise-review-2026-12-23.md), built in their own
