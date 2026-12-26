@@ -82,6 +82,27 @@ describe("leaving a workflow while the Copilot's proposal is being accepted", ()
   });
 });
 
+describe("the permission to test on real models", () => {
+  it("is for the conversation it was given in, not for the next one opened", async () => {
+    useCopilot.setState({ realRuns: true, asking: ["openai:gpt"] });
+    await useCopilot.getState().openThread("c2");
+    expect(useCopilot.getState()).toMatchObject({ realRuns: false, asking: null });
+    vi.mocked(postStream).mockResolvedValue(undefined);
+    await useCopilot.getState().send("test it", "build");
+    expect(vi.mocked(postStream).mock.calls[0]![1]).toMatchObject({ allow_real_runs: false });
+  });
+
+  it("ends with a new conversation, and with the workflow", async () => {
+    useCopilot.setState({ realRuns: true, asking: ["m"] });
+    await useCopilot.getState().newChat();
+    expect(asked[0]).toMatchObject({ path: "/workflows/wf_a/copilot", method: "DELETE" });
+    expect(useCopilot.getState()).toMatchObject({ realRuns: false, asking: null });
+    useCopilot.setState({ realRuns: true, asking: ["m"] });
+    await moveTo("wf_b");
+    expect(useCopilot.getState()).toMatchObject({ realRuns: false, asking: null });
+  });
+});
+
 describe("an answer as it streams", () => {
   const answer = (events: object[], then?: () => Promise<void>) =>
     vi.mocked(postStream).mockImplementation(async (_p, _b, onEvent) => {

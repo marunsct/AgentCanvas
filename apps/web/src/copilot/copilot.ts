@@ -382,7 +382,8 @@ export const useCopilot = create<CopilotState>((set, get) => ({
     const { workflowId } = get();
     if (!workflowId) return;
     await apiFetch(`/workflows/${workflowId}/copilot/threads/${id}/open`, { method: "POST" });
-    set({ ghost: null, selection: null, error: null, cost: null });
+    // the yes to real models was for the conversation it was given in
+    set({ ghost: null, selection: null, error: null, cost: null, realRuns: false, asking: null });
     await get().load(workflowId);
   },
 
@@ -390,6 +391,7 @@ export const useCopilot = create<CopilotState>((set, get) => ({
     const { workflowId } = get();
     if (!workflowId) return;
     await apiFetch(`/workflows/${workflowId}/copilot/threads/${id}`, { method: "DELETE" });
+    if (get().conversation?.id === id) set({ realRuns: false, asking: null });
     await get().load(workflowId);
   },
 
