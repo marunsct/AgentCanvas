@@ -183,6 +183,7 @@ function StreamedOutput({ wf }: { wf: WF }) {
  * not decide, rather than failing with 403 when pressed. */
 export function Pauses({ workflowId, onStop }: { workflowId: string; onStop?: () => void }) {
   const run = useRun(useShallow((s) => ({ interrupts: s.interrupts, running: s.running, starting: s.starting })));
+  const wf = useEditor((s) => s.wf);
   const asked = run.interrupts.filter((i) => i.kind !== "timer").map((i) => i.id);
   const inbox = useQuery({
     queryKey: ["inbox", "run", workflowId, asked.join(",")],
@@ -193,10 +194,11 @@ export function Pauses({ workflowId, onStop }: { workflowId: string; onStop?: ()
   const items = new Map((inbox.data ?? []).map((i) => [i.id, i]));
   return run.interrupts.map((intr) => {
     const item = items.get(intr.id);
+    const at = wf?.nodes.find((n) => n.id === intr.canvas_node_id);
     return (
       <div key={intr.id} data-testid="run-pause">
         {item && <WhoDecides item={item} />}
-        <DecisionCard intr={intr} busy={run.starting || !can("reviewer") || item?.may_decide === false}
+        <DecisionCard intr={intr} step={at?.label ?? at?.name ?? item?.node_label ?? undefined} busy={run.starting || !can("reviewer") || item?.may_decide === false}
           onDecide={(v) => void resumeRun(v, intr.id)} onStop={onStop} />
       </div>
     );

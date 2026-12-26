@@ -544,6 +544,7 @@ p a, small a, .small a, li > a:not([class]), td a:not([class]), td a[title] { te
 .value-editor { margin: 8px 0; }
 .value-editor textarea, .value-editor input:not([type="checkbox"]) { width: 100%; }
 @media (max-width: 600px) { .value-fields > div { grid-template-columns: 1fr; } }
+.interrupt-card .card-step { margin: 0 0 2px; font-weight: 600; }
 .json.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
 .stream { margin: 4px 0 12px; overflow-wrap: anywhere; }
 .run-output-field { margin: 8px 0 12px; }
