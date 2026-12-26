@@ -375,7 +375,7 @@ function Experiments({ wfId, wfFramework, elements, redTeam = false }: {
             </button>
           </div>
           {targets.map((t, i) => (
-            <div className="row gap" key={i}>
+            <div className="row gap experiment-target" key={i}>
               <select aria-label={`target ${i + 1} version`} value={t.version} onChange={(e) => setTarget(i, { version: e.target.value })}>
                 <option value="">draft</option>
                 {versions.data?.map((v) => <option key={v.id} value={v.semver}>v{v.semver}</option>)}
@@ -513,7 +513,7 @@ function Results({ wfId, exp }: { wfId: string; exp: ExperimentOut }) {
     <div className="results" data-testid="results">
       <h3>{exp.name}</h3>
       {exp.error && <p className="error-text">{exp.error}</p>}
-      <table className="table small">
+      <div className="table-scroll"><table className="table small">
         <thead>
           <tr><th />{exp.summary.map((s) => <th key={s.target}>{s.label}</th>)}</tr>
           <tr className="muted">
@@ -575,7 +575,7 @@ function Results({ wfId, exp }: { wfId: string; exp: ExperimentOut }) {
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
       {diffRow && <OutputDiff row={diffRow} labels={exp.summary.map((s) => s.label)} />}
     </div>
   );
@@ -585,7 +585,7 @@ function Results({ wfId, exp }: { wfId: string; exp: ExperimentOut }) {
 function OutputDiff({ row, labels }: { row: ReturnType<typeof grid>[number]; labels: string[] }) {
   const channels = [...new Set(row.cells.flatMap((c) => Object.keys(c?.output ?? {})))];
   return (
-    <table className="table small" data-testid="output-diff">
+    <div className="table-scroll"><table className="table small" data-testid="output-diff">
       <thead><tr><th>Data field</th>{labels.map((l) => <th key={l}>{l}</th>)}</tr></thead>
       <tbody>
         {channels.map((ch) => {
@@ -611,7 +611,7 @@ function OutputDiff({ row, labels }: { row: ReturnType<typeof grid>[number]; lab
           );
         })}
       </tbody>
-    </table>
+    </table></div>
   );
 }
 

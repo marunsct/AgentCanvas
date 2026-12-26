@@ -746,6 +746,12 @@ summary h4 { display: inline; }
 .table td.failed { background: var(--tint-err); }
 .table tr.changed td:first-child { font-weight: 600; }
 .evaluation .tabs { position: static; margin: 0 -32px 0; padding: 0 24px; }
+/* a target's changed settings go on lines of their own, under it */
+.experiment-target { flex-wrap: wrap; }
+.experiment-target > select { flex: 1 1 200px; width: auto; }
+.override-editor { flex: none; }
+.override-editor:has(.row) { flex: 1 1 100%; }
+.override-editor > button.link { width: auto; white-space: nowrap; }
 .evaluation .badge { margin-right: 4px; }
 .dataset-view, .results { border-top: 1px solid var(--border); margin-top: 14px; padding-top: 10px; }
 

@@ -127,10 +127,11 @@ def _out(exp: Experiment, summary: list[TargetSummary]) -> ExperimentOut:
     )  # fmt: skip
 
 
-def _result(r: ExperimentResult) -> ExperimentResultOut:
+def _result(r: ExperimentResult, ended: bool) -> ExperimentResultOut:
+    # an experiment that was cancelled or failed leaves rows as they were: nothing of it is running or waiting any more
     return ExperimentResultOut(
         id=r.id, target=r.target, example_id=r.example_id, position=r.position, repetition=r.repetition,
-        status=r.status, run_id=r.run_id,
+        status="cancelled" if ended and r.status != "done" else r.status, run_id=r.run_id,
         thread_id=r.thread_id, run_status=r.run_status, error=r.error, output=r.output, trajectory=r.trajectory,
         scores=[Score.model_validate(s) for s in r.scores or []], tokens_in=r.tokens_in, tokens_out=r.tokens_out,
         cost_usd=r.cost_usd, latency_ms=r.latency_ms,
@@ -335,13 +336,13 @@ async def experiment_results(
     """The results by example, then target, a page at a time (an experiment has up to 5000; the next page's
     cursor: `X-Next-Cursor`, `Link`)."""
     svc = ExperimentService(session)
-    await svc.get(exp_id)
+    ended = (await svc.get(exp_id)).status != "running"
     start = paging.int_cursor(cursor)
     start = offset if start is None else start
     found = await svc.results(exp_id, limit + 1, start)
     rows, more = paging.page(found, limit, lambda _: "")
     paging.next_link(request, response, str(start + limit) if more is not None else None)
-    return [_result(r) for r in rows]
+    return [_result(r, ended) for r in rows]
 
 
 @router.post("/experiments/{exp_id}/cancel", response_model=ExperimentOut)
