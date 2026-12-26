@@ -68,3 +68,40 @@ describe("Members: signing someone out", () => {
     expect(apiFetch).not.toHaveBeenCalledWith(expect.stringContaining("/sign-out"), expect.anything());
   });
 });
+
+describe("Members: inviting", () => {
+  const invite = async (email: string, role: string) => {
+    fireEvent.change(await screen.findByLabelText("email"), { target: { value: email } });
+    fireEvent.change(screen.getByLabelText("role"), { target: { value: role } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Invite" })); });
+  };
+  const sent = () => apiFetch.mock.calls.filter(([, init]) => init?.method === "PUT").map(([, init]) => init.json);
+
+  it("asks before it changes the role of someone who is already here", async () => {
+    await renderIt();
+    await screen.findByText("Ana");
+    dialog.confirmDialog.mockResolvedValue(false);
+    await invite("Ana@example.com", "admin");
+    expect(dialog.confirmDialog.mock.calls[0][0]).toMatchObject({ title: "ana@example.com is already a member", body: "Their role is builder. Change it to admin?" });
+    expect(sent()).toEqual([]);
+    dialog.confirmDialog.mockResolvedValue(true);
+    await invite("Ana@example.com", "admin");
+    expect(sent()).toEqual([{ email: "Ana@example.com", role: "admin" }]);
+  });
+
+  it("says when nothing would change, and invites someone new without asking", async () => {
+    await renderIt();
+    await screen.findByText("Ana");
+    await invite("ana@example.com", "builder");
+    expect(dialog.toast).toHaveBeenCalledWith("ana@example.com is already here as builder", "info");
+    expect(sent()).toEqual([]);
+    await invite("bo@example.com", "viewer");
+    expect(sent()).toEqual([{ email: "bo@example.com", role: "viewer" }]);
+    expect(dialog.toast).toHaveBeenCalledWith("Invited bo@example.com as viewer");
+    expect(dialog.confirmDialog).not.toHaveBeenCalled();
+    // an address without a domain name is a typing mistake
+    const box = screen.getByLabelText("email") as HTMLInputElement;
+    fireEvent.change(box, { target: { value: "a@b" } });
+    expect(box.checkValidity()).toBe(false);
+  });
+});
