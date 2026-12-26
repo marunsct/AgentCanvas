@@ -61,3 +61,11 @@ it("starts one experiment for a double click", async () => {
   await act(async () => { fireEvent.click(run, { detail: 2 }); });
   expect(posts.map(([path]) => path)).toEqual(["/workflows/wf1/experiments"]);
 });
+
+it("keeps the open tab in the address, so a reload or a copied link opens it", async () => {
+  show("?tab=experiments&red_team=1");
+  expect(await screen.findByRole("button", { name: "▶ Run red team" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("tab", { name: "Annotation queues" }));
+  expect(screen.getByTestId("where").textContent).toBe("?tab=queues");
+  expect(screen.getByRole("tab", { name: "Annotation queues" }).getAttribute("aria-selected")).toBe("true");
+});

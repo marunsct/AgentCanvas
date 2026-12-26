@@ -47,9 +47,11 @@ const short = (v: unknown) => {
 
 export function EvaluationPage() {
   const { id = "" } = useParams();
-  const [params] = useSearchParams(); // ?tab=experiments&red_team=1: a link from the Evaluation page or the palette
+  // the tab is in the address, so a reload or a copied link opens it (?tab=experiments&red_team=1: a link from the
+  // Evaluation page or the palette)
+  const [params, setParams] = useSearchParams();
   const asked = params.get("tab") as Tab | null;
-  const [tab, setTab] = useState<Tab>(asked && TABS.includes(asked) ? asked : "datasets");
+  const tab: Tab = asked && TABS.includes(asked) ? asked : "datasets";
   const redTeam = params.get("red_team") === "1";
   const wf = useQuery({
     queryKey: ["workflow", id],
@@ -65,12 +67,12 @@ export function EvaluationPage() {
       <nav className="tabs" role="tablist">
         {TABS.map((t) => (
           <button type="button" role="tab" key={t} aria-selected={tab === t} className={tab === t ? "active" : ""}
-            onClick={() => setTab(t)}>{{ datasets: "Datasets", evaluators: "Evaluators", experiments: "Experiments", gates: "Release gates", production: "Production", queues: "Annotation queues", finetune: "Fine-tuning" }[t]}</button>
+            onClick={() => setParams({ tab: t }, { replace: true })}>{{ datasets: "Datasets", evaluators: "Evaluators", experiments: "Experiments", gates: "Release gates", production: "Production", queues: "Annotation queues", finetune: "Fine-tuning" }[t]}</button>
         ))}
       </nav>
       {tab === "datasets" && <Datasets wfId={id} channels={wf.data?.ir.state?.channels ?? []} />}
       {tab === "evaluators" && <Evaluators wfId={id} />}
-      {tab === "experiments" && <Experiments wfId={id} wfFramework={wf.data?.ir.framework ?? "langchain"} redTeam={redTeam}
+      {tab === "experiments" && <Experiments key={String(redTeam)} wfId={id} wfFramework={wf.data?.ir.framework ?? "langchain"} redTeam={redTeam}
         elements={[...(wf.data?.ir.nodes ?? []), ...(wf.data?.ir.resources ?? [])]} />}
       {tab === "gates" && <Gates wfId={id} />}
       {tab === "production" && <Production wfId={id} />}
