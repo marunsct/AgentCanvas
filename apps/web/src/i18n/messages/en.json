@@ -1207,6 +1207,8 @@
  "release.request.evidence": "Evidence (taken {when})",
  "release.request.finished": "finished",
  "release.request.gate": "Release gate",
+ "release.request.key": "This release made the first key for calling the workflow in this environment. Give it to whoever calls it.",
+ "release.request.keyTitle": "The API key of {environment}",
  "release.request.kind.promote": "promoted from {environment}",
  "release.request.kind.promoteAny": "promoted from a version",
  "release.request.kind.publish": "publish",

@@ -160,7 +160,7 @@ export function PublishSection({ wfId }: { wfId: string }) {
         </ShownOnce>
       )}
       <ApprovalSection wfId={wfId} />
-      <EnvironmentLadder wfId={wfId} deployments={deps.data ?? []}
+      <EnvironmentLadder wfId={wfId} deployments={deps.data ?? []} onNewKey={(deployment, k) => setKey({ deployment, key: k })}
         environments={[...offered, ...(deps.data ?? []).map((d) => d.environment).filter((e) => !offered.includes(e))]} />
       <h4>{t("publish.deployments")}</h4>
       <ul className="version-list">

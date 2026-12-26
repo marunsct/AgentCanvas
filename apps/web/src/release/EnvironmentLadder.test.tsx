@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, expect, it, vi } from "vitest";
 import type { DeploymentOut } from "../api/generated";
 
+const keys: [string, string][] = [];
 const posts: { path: string; json: unknown }[] = [];
 let breaking: { severity: string; message: string }[] = [];
 let answer: unknown = { deployment: { semver: "1.0.0" } };
@@ -28,14 +29,14 @@ const toast = vi.fn();
 vi.mock("../ui/dialog", () => ({ confirmDialog: vi.fn(async () => true), toast: (m: string) => toast(m) }));
 
 const { EnvironmentLadder } = await import("./EnvironmentLadder");
-afterEach(() => { cleanup(); breaking = []; posts.length = 0; toast.mockReset(); });
+afterEach(() => { cleanup(); keys.length = 0; breaking = []; posts.length = 0; toast.mockReset(); });
 
 const STAGING = { id: "dep_s", environment: "staging", version_id: "ver_2", semver: "1.1.0", active: true } as DeploymentOut;
 
 function show(deployments = [STAGING]) {
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <EnvironmentLadder wfId="wf_1" environments={["dev", "staging", "prod"]} deployments={deployments} />
+      <EnvironmentLadder wfId="wf_1" environments={["dev", "staging", "prod"]} deployments={deployments} onNewKey={(...a) => keys.push(a)} />
     </QueryClientProvider>,
   );
 }
@@ -88,4 +89,11 @@ it("a promotion that breaks the target's callers says what breaks, on a button t
   expect(asked).toMatchObject({ confirm: "Promote the breaking change", danger: true });
   expect(render(<>{asked.body}</>).getByTestId("breaking-changes").textContent).toContain("One change breaks whoever calls v1.0.0, live in prod now");
   expect(posts).toEqual([]);
+});
+
+it("hands over the key an environment's first release makes: it is shown only then", async () => {
+  show();
+  answer = { deployment: { id: "dep_p", semver: "1.1.0" }, api_key: "ac_live_first" };
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Promote to prod" })); });
+  expect(keys).toEqual([["dep_p", "ac_live_first"]]);
 });

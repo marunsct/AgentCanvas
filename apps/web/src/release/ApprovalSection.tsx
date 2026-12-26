@@ -9,7 +9,8 @@ import { Link } from "react-router";
 import { apiFetch } from "../api/client";
 import type { ApproveOut, Check, ReleaseRequestOut } from "../api/generated";
 import { rich, t, useT } from "../i18n";
-import { promptDialog, toast } from "../ui/dialog";
+import { noticeDialog, promptDialog, toast } from "../ui/dialog";
+import { ShownOnce } from "../ui/ShownOnce";
 import { ago, exact } from "../ui/time";
 import { CodeChanges } from "./CodeChanges";
 import { planText, rulesText } from "./rollout";
@@ -83,6 +84,13 @@ export function ReleaseRequestCard({ req, showWorkflow = false, highlighted = fa
         toast(a.deployment ? t("release.request.live", { version: req.semver, environment: req.environment })
           : rollout && a.request?.status === "approved" ? t("release.request.rolling", { version: req.semver, environment: req.environment })
             : t("release.request.needsMore"));
+        // the first release of an environment makes its key; this card is gone once the list is read again
+        if (a.api_key) {
+          void noticeDialog({
+            title: t("release.request.keyTitle", { environment: req.environment }), confirm: t("notify.webhook.done"),
+            body: <ShownOnce value={a.api_key} label={t("publish.keyName")} testId="release-key">{t("release.request.key")}</ShownOnce>,
+          });
+        }
       } else toast(what === "reject" ? t("release.request.rejected") : t("release.request.withdrawn"));
       done();
     } catch (e) {

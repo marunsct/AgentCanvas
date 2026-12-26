@@ -1207,6 +1207,8 @@
  "release.request.evidence": "Nachweise (erfasst {when})",
  "release.request.finished": "beendet",
  "release.request.gate": "Freigabeprüfung",
+ "release.request.key": "Diese Freigabe hat den ersten Schlüssel für Aufrufe des Workflows in dieser Umgebung erstellt. Geben Sie ihn an die aufrufende Person oder Anwendung weiter.",
+ "release.request.keyTitle": "Der API-Schlüssel von {environment}",
  "release.request.kind.promote": "übernommen aus {environment}",
  "release.request.kind.promoteAny": "übernommen aus einer Version",
  "release.request.kind.publish": "Veröffentlichung",

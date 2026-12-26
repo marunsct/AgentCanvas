@@ -16,7 +16,8 @@ vi.mock("../api/client", () => ({
   }),
 }));
 const prompt = vi.fn(async () => "fine by me");
-vi.mock("../ui/dialog", () => ({ promptDialog: (...a: unknown[]) => prompt(...(a as [])), toast: vi.fn() }));
+const notice = vi.fn();
+vi.mock("../ui/dialog", () => ({ noticeDialog: (...a: unknown[]) => notice(...a), promptDialog: (...a: unknown[]) => prompt(...(a as [])), toast: vi.fn() }));
 
 const { CheckList, ReleaseRequestCard } = await import("./ApprovalSection");
 afterEach(() => { cleanup(); posts.length = 0; });
@@ -105,4 +106,14 @@ it("a checklist never shows a breaking change as a plain pass", () => {
   const [tests, contract] = [...screen.getByTestId("checks").children].map((li) => li.textContent ?? "");
   expect(tests).toContain("✅ tests");
   expect(contract).toContain("⚠️ contract");
+});
+
+it("shows the approver the key the release made: nobody else gets to see it", async () => {
+  const { apiFetch } = await import("../api/client");
+  vi.mocked(apiFetch).mockResolvedValueOnce({ request: { status: "approved" }, deployment: { semver: "1.2.0" }, api_key: "ac_live_first" });
+  show(REQ);
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Approve" })); });
+  const [asked] = notice.mock.lastCall as [{ title: string; body: React.ReactNode }];
+  expect(asked.title).toBe("The API key of prod");
+  expect(render(<>{asked.body}</>).getByTestId("release-key").textContent).toContain("ac_live_first");
 });

@@ -10,6 +10,7 @@ interface Ask {
   body?: React.ReactNode;
   confirm?: string; // the confirming button's label (default "OK")
   cancel?: string;
+  notice?: boolean; // something to read, nothing to decide: no Cancel
   danger?: boolean; // the confirming button reads as destructive
   input?: { value?: string; label?: string; placeholder?: string; required?: boolean };
 }
@@ -31,6 +32,11 @@ function ask(a: Ask): Promise<string | boolean | null> {
 /** True when the person confirms, false when they cancel (button, Escape, or a click outside). */
 export async function confirmDialog(a: Omit<Ask, "input">): Promise<boolean> {
   return (await ask(a)) === true;
+}
+
+/** Something the person must see before they go on (a secret shown once), with one button to close it. */
+export async function noticeDialog(a: Pick<Ask, "title" | "body" | "confirm">): Promise<void> {
+  await ask({ ...a, notice: true });
 }
 
 /** The text entered, or null when cancelled. An `input.required` dialog cannot be confirmed empty. */
@@ -67,7 +73,8 @@ function DialogView({ d }: { d: Open }) {
   const before = useRef<Element | null>(null);
   const cancel = () => d.resolve(d.input ? null : false);
   // a destructive confirm starts on Cancel (WAI-ARIA dialog pattern): a stray or repeated Enter must not delete
-  const start = d.danger && !d.input ? "button.cancel" : "input, button.confirm";
+  // and a notice on what it shows (its Copy button), so that Enter does not put it away unread
+  const start = d.notice ? "button" : d.danger && !d.input ? "button.cancel" : "input, button.confirm";
   useEffect(() => {
     before.current = document.activeElement;
     const first = box.current?.querySelector<HTMLElement>(start);
@@ -85,7 +92,7 @@ function DialogView({ d }: { d: Open }) {
   };
   const blocked = Boolean(d.input?.required && !value.trim());
   return (
-    <div className="dialog-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) cancel(); }}>
+    <div className="dialog-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget && !d.notice) cancel(); }}>
       <form ref={box} className="dialog" role="dialog" aria-modal="true" aria-labelledby={`dlg-${d.id}`} onKeyDown={onKey}
         data-testid="dialog" onSubmit={(e) => { e.preventDefault(); if (!blocked) d.resolve(d.input ? value : true); }}>
         <h2 id={`dlg-${d.id}`}>{d.title}</h2>
@@ -98,7 +105,7 @@ function DialogView({ d }: { d: Open }) {
           </label>
         )}
         <div className="dialog-actions">
-          <button type="button" className="cancel" onClick={cancel}>{d.cancel ?? t("common.cancel")}</button>
+          {!d.notice && <button type="button" className="cancel" onClick={cancel}>{d.cancel ?? t("common.cancel")}</button>}
           <button type="submit" className={`confirm ${d.danger ? "danger-solid" : "primary"}`} disabled={blocked}>{d.confirm ?? t("common.ok")}</button>
         </div>
       </form>

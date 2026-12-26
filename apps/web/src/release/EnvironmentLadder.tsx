@@ -55,8 +55,9 @@ function History({ dep, onRollback }: { dep: DeploymentOut; onRollback: (version
   );
 }
 
-export function EnvironmentLadder({ wfId, environments, deployments }: {
+export function EnvironmentLadder({ wfId, environments, deployments, onNewKey }: {
   wfId: string; environments: string[]; deployments: DeploymentOut[];
+  onNewKey: (deployment: string, key: string) => void; // an environment's first release makes its key, shown once
 }) {
   const t = useT();
   const qc = useQueryClient();
@@ -95,6 +96,7 @@ export function EnvironmentLadder({ wfId, environments, deployments }: {
       method: "POST", json: { from_environment: from, to_environment: to },
     });
     toast("request" in out ? t("ladder.waiting", { version: out.request.semver, to }) : t("ladder.promoted", { version: out.deployment.semver, to }));
+    if (!("request" in out) && out.api_key) onNewKey(out.deployment.id, out.api_key);
     refresh(byEnv.get(to)?.id);
   });
   const rollback = (d: DeploymentOut, version?: string) => run(async () => {
