@@ -2,6 +2,7 @@
  * environments. Each limit is off (null: everything the role allows) until ticked; the API refuses a limit beyond
  * what the role, the maker or the service account may. */
 import { useQuery } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { apiFetch } from "../api/client";
 import type { OrgSettingsOut, PermissionOut } from "../api/generated";
 import { basePermissions } from "./OrgRoles";
@@ -42,6 +43,11 @@ interface Props { value: Limits; onChange: (l: Limits) => void; role: string; la
 export function TokenLimits({ value, onChange, role, label, extraScopes = [] }: Props) {
   const { perms, projects, environments } = useLimitChoices();
   const set = (patch: Partial<Limits>) => onChange({ ...value, ...patch });
+  // a lower role takes its permissions' boxes away: one still ticked could not be unticked, and the API refuses it
+  const may = perms.length ? new Set([...scopeChoices(perms, role), ...extraScopes].map((s) => s.key)) : null;
+  const kept = may && value.scopes?.filter((k) => may.has(k));
+  const lost = Boolean(kept && kept.length < value.scopes!.length);
+  useEffect(() => { if (lost) set({ scopes: kept! }); }); // eslint-disable-line react-hooks/exhaustive-deps -- settles in one step
   const group = (
     what: "scopes" | "project_ids" | "environments", title: string, options: { key: string; label: string; hint?: string }[],
   ) => {
