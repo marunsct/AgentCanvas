@@ -195,8 +195,8 @@
         "tables"
       ],
       "pack_url": "lead-qualification.acpack",
-      "sha256": "5d70d8f6048935c38a0c5d162398b781edf9fb46ae2eb8dea3890836daf8a984",
-      "size": 3021,
+      "sha256": "ae9e863892b6dd60dc2ca752d5cc07c6ec914c1828915cface1d40629d0ad4ea",
+      "size": 3075,
       "needs": {
         "models": [
           "anthropic:claude-haiku-5-5",
@@ -263,8 +263,8 @@
         "send email"
       ],
       "pack_url": "meeting-notes.acpack",
-      "sha256": "edcd7a1f210dc03a025c6be47f425ebd7105ef92ac0798de4674c33acc2a3085",
-      "size": 3185,
+      "sha256": "93fe3e4d74f034e09f4e14b4e6e04053f25c6a148b788719cfc2e6ae4b0954fd",
+      "size": 3252,
       "needs": {
         "models": [
           "anthropic:claude-haiku-5-5"

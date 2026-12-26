@@ -85,7 +85,7 @@
       "name": "take_notes",
       "label": "Take notes",
       "config": {
-        "system_prompt": "You turn meeting transcripts into concise notes. Only list action items someone actually agreed to do; use null for an unknown owner or due date.",
+        "system_prompt": "You turn meeting transcripts into concise notes. Write them in the transcript's language. List the action items: what someone agreed to do, or what was asked for and nobody took on. Set an owner or due date nobody named to null.",
         "response_format": {
           "title": "MeetingNotes",
           "type": "object",
@@ -123,9 +123,14 @@
                       "string",
                       "null"
                     ],
-                    "description": "ISO date"
+                    "description": "As it was said: a date, or a word such as Friday"
                   }
-                }
+                },
+                "required": [
+                  "owner",
+                  "task",
+                  "due_date"
+                ]
               }
             }
           }

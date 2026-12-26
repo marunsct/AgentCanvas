@@ -134,3 +134,27 @@ def test_a_text_people_read_is_the_text_alone_in_their_language_with_nothing_mad
 def test_an_answer_no_person_reads_first_passes_on_what_it_cannot_know(name):
     prompts = [str(n["config"].get("prompt") or n["config"].get("system_prompt")) for n in _nodes(DOCS[name])]
     assert any("a colleague will check and get back to them" in p for p in prompts)
+
+
+def _objects(schema: Any) -> Iterator[dict[str, Any]]:
+    if isinstance(schema, dict):
+        if isinstance(schema.get("properties"), dict):
+            yield schema
+        for v in schema.values():
+            yield from _objects(v)
+
+
+@pytest.mark.parametrize("name", DOCS)
+def test_a_field_a_text_may_not_give_can_be_empty(name):
+    """An optional text without null comes back as the word "null" or "None" from a small model, which a table or a
+    mail then shows; asked for every time and allowed to be null, it is empty."""
+    for n in _nodes(DOCS[name]):
+        for schema in _objects(n["config"].get("response_format")):
+            optional = set(schema["properties"]) - set(schema.get("required", []))
+            assert not [k for k in optional if "string" in str(schema["properties"][k].get("type"))], n["name"]
+
+
+def test_the_invoice_fields_may_all_be_missing():
+    config = next(_nodes(DOCS["data_extraction"]))["config"]
+    fields = config["response_format"]["properties"].values()
+    assert all("null" in f["type"] for f in fields) and "to null" in config["system_prompt"]

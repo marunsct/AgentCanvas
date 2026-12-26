@@ -47,26 +47,40 @@
       "name": "extract",
       "label": "Extract fields",
       "config": {
-        "system_prompt": "Extract the invoice fields from the user's text. Use null for anything missing.",
+        "system_prompt": "Extract the invoice fields from the user's text. Use only what the text says. Set every field the text does not give to null.",
         "response_format": {
           "title": "Invoice",
           "type": "object",
           "required": [
             "vendor",
-            "total"
+            "total",
+            "currency",
+            "due_date"
           ],
           "properties": {
             "vendor": {
-              "type": "string"
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "total": {
-              "type": "number"
+              "type": [
+                "number",
+                "null"
+              ]
             },
             "currency": {
-              "type": "string"
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "due_date": {
-              "type": "string",
+              "type": [
+                "string",
+                "null"
+              ],
               "description": "ISO date"
             }
           }

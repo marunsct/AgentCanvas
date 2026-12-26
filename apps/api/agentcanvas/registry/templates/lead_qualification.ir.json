@@ -81,26 +81,42 @@
       "name": "score_lead",
       "label": "Score the lead",
       "config": {
-        "system_prompt": "You qualify B2B sales leads. Judge the need, budget, authority and timeline from what the lead says; never guess facts that are not there. Hot = clear need, budget and a timeline under 3 months.",
+        "system_prompt": "You qualify B2B sales leads. Judge the need, budget, authority and timeline from what the lead says; never guess facts that are not there. Set every field the lead does not give to null. Hot = clear need, budget and a timeline under 3 months.",
         "response_format": {
           "title": "LeadScore",
           "type": "object",
           "required": [
+            "company",
+            "need",
+            "budget",
+            "timeline",
             "score",
             "tier"
           ],
           "properties": {
             "company": {
-              "type": "string"
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "need": {
-              "type": "string"
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "budget": {
-              "type": "string"
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "timeline": {
-              "type": "string"
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "score": {
               "type": "integer",
