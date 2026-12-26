@@ -173,6 +173,17 @@ async def test_ai_text_sent_without_approval_is_in_the_way(app, api_client, heal
     checks = _by_id(await _go_live(api_client, wf))
     assert checks["approvals"]["status"] == "todo" and checks["approvals"]["fix"]["to"] == "node:n_s"
     assert checks["ai_notice"]["status"] == "warn"
+    cur = (await api_client.get(f"/v1/workflows/{wf}")).json()  # an approval nobody looks at is no approval
+    ir = cur["ir"]
+    ir["state"]["channels"].append({"name": "approved"})
+    ir["nodes"].append({"id": "n_ok", "type": "core.approval", "name": "ask",
+                        "config": {"show": "out", "output": "approved"}})  # fmt: skip
+    ir["edges"][1]["target"]["node"] = "n_ok"
+    ir["edges"].append({"id": "e4", "kind": "flow", "source": {"node": "n_ok"}, "target": {"node": "n_s"}})
+    r = await api_client.put(f"/v1/workflows/{wf}", json={"ir": ir}, headers={"If-Match": str(cur["version"])})
+    assert r.status_code == 200, r.text
+    checks = _by_id(await _go_live(api_client, wf))
+    assert checks["approvals"]["status"] == "todo" and "even when the person rejects" in checks["approvals"]["why"]
     # and with no mail server the e-mail could not go at all
     assert checks["connections"]["status"] == "todo" and checks["connections"]["fix"]["to"] == "node:n_s"
 

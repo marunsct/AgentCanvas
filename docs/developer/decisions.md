@@ -51,7 +51,15 @@ The run error is seen by more people than the run's data. Reverse: `ExpressionEr
 - Not refused on save, only when used: the types of data fields and the schema files of events.
 - TypeScript exports read 1.0 as whole and round whole numbers above 2^53, as JavaScript does.
 
-### PT-8: smaller choices in the web app
+### PT-8: an approval must be read
+- E135 is an error in the editor, on publishing and for exports, but not for a version that is published already, in any
+  framework (`build_errors`): an update must not stop running workflows. The changelog asks people to look at them.
+- Any step between the approval and the action that reads the decision counts, also an AI step or a script: we cannot see
+  what it does with it. An action that shows the decision itself is a message about the decision.
+- The Copilot's extra question costs one model call for each answer in Build mode that proposed nothing and asked nothing.
+  In Ask mode there is none.
+
+### PT-9: smaller choices in the web app
 - Pages with several actions show the error of the last action only.
 - "Copy" of everything leaves out the arrows from Start and to Finish, as those two are not copied.
 - Event streams end lines only at CR and LF.

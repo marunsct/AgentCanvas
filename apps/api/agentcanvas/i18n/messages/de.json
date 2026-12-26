@@ -101,6 +101,7 @@
  "golive.alerts.ok": "Fehler gehen an {to}.",
  "golive.alerts.title": "Jemand erfährt, wenn es fehlschlägt",
  "golive.and": "{some} und {last}",
+ "golive.approvals.ignored": "„{step}“ läuft auch dann, wenn die Person ablehnt: Kein Schritt liest die Entscheidung.",
  "golive.approvals.none": "Es sendet nichts nach außen.",
  "golive.approvals.ok": "{n, plural, one {# Schritt, der etwas auslöst: Er kommt} other {# Schritte, die etwas auslösen: Jeder kommt}} nach einer Genehmigung oder sendet Text, den keine KI geschrieben hat.",
  "golive.approvals.somewhere": "Ein Schritt sendet von der KI geschriebene Inhalte ohne Genehmigung.",

@@ -32,6 +32,16 @@ independent stand-ins of the hosted products) and an end user with a real local 
   written as text, form fields as objects with labels, a time limit as a plain number. In four everyday requests to a local
   model, refused calls fell from 21 to 6.
 
+#### Approvals, checks and the Copilot
+- **An e-mail went out though the person pressed Reject**, when no step read the decision; the Copilot built such workflows.
+  That is an error now (E135), and Go live says so. **Workflows that are published already keep running as they are: open
+  those with an approval once and look for E135.**
+- A condition or a template with a function or filter there is not (`toLowerCase()`, `|date`) is an error in the editor;
+  it said "No problems" and every run failed.
+- The Copilot no longer answers "Done, accept the proposal" with nothing proposed: it is asked once more, and an answer
+  without a proposal says so.
+- The Copilot does not change a script that another workflow runs too, unless it is told to; the proposal names that one.
+
 #### App connectors
 - A field named `items`, `keys` or `values` is read as the field; a list from an app came out as program text.
 - Google Sheets, Add a row: the sheet chosen from the list gets the row, also one named like a cell (Q4). **Steps set up

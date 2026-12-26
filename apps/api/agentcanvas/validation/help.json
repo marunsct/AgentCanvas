@@ -77,12 +77,12 @@
       "fix": "Connect each path (the dots on its right) to exactly one step, or to Finish."
     },
     "E013": {
-      "what": "A condition (rule) is not written correctly.",
-      "fix": "Check the rule in the Inspector. Example of a valid rule: state.priority == \"high\"."
+      "what": "A condition (rule) is not written correctly, or uses a function there is not.",
+      "fix": "Check the rule in the Inspector. Examples: state.priority == \"high\", state.text.contains(\"refund\"), state.answer.matches(\"(?i)yes\") for upper and lower case, size(state.items) > 0."
     },
     "E014": {
-      "what": "The text template has a typo, usually unbalanced {{ }} brackets.",
-      "fix": "Every {{ needs a matching }}. Example: Hello {{ state.name }}."
+      "what": "The text template has a typo, usually unbalanced {{ }} brackets, or uses a filter or function there is not.",
+      "fix": "Every {{ needs a matching }}. Examples: Hello {{ state.name }}, {{ state.name|upper }}, {{ state.rows|length }}."
     },
     "E015": {
       "what": "This step is a dead end: nothing comes after it.",
@@ -243,6 +243,10 @@
       "what": "The block takes a saved prompt the project does not have, or a label the prompt does not have. Publishing would pin the block\u2019s own text, which nobody chose for this release.",
       "fix": "Save the prompt under Settings \u203a Prompts, point the label at a version, or unlink the setting so the block keeps its own text.",
       "link": {"to": "/settings/prompts", "label": "Open Prompts"}
+    },
+    "E135": {
+      "what": "This step sends or changes something outside. An “Ask for approval” step comes before it, but nothing on the way looks at the answer, so the step runs even when the person presses Reject.",
+      "fix": "Add a “Choose a path” step after the approval, with the decision as its condition, for example state.approved == true. Lead that path to this step, and the other path to Finish or back to the step that writes the text."
     },
     "E150": {
       "what": "A block uses a custom block, tool or script from the organisation library, and this project pins no version of the library, or the version it pins does not have it.",

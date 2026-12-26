@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator
+from datetime import date, datetime, time, timedelta
 
-from jinja2 import TemplateSyntaxError
+from jinja2 import TemplateSyntaxError, meta, nodes
 from jinja2.sandbox import SandboxedEnvironment
 
 from agentcanvas import schema_check
@@ -15,6 +16,34 @@ from agentcanvas.validation.analysis import SECRET_PATTERNS, iter_formatted, ite
 from agentcanvas.validation.engine import Diagnostic, ValidationContext, error, rule, warning
 
 _jinja = SandboxedEnvironment()
+# what a value in a template can be asked for: `{{ state.name.upper() }}`
+_METHODS = {
+    n for t in (str, bytes, int, float, list, tuple, dict, set, date, datetime, time, timedelta) for n in dir(t)
+}
+_GLOBALS = set(_jinja.globals) - {"lipsum"}  # runs leave it out (`expr`)
+_LOOP = {"caller", "super", "loop", "varargs", "kwargs"}
+
+
+def _unknown_in_template(tree: nodes.Template) -> str | None:
+    """A filter, a test, a function or a method templates do not have. The first two stop a run even where a value is
+    missing; a method no kind of value has can never work."""
+    for f in tree.find_all((nodes.Filter, nodes.Test)):
+        kind, known = ("filter", _jinja.filters) if isinstance(f, nodes.Filter) else ("test", _jinja.tests)
+        if f.name not in known:
+            return f"templates have no {kind} '{f.name}'"
+    calls = list(tree.find_all(nodes.Call))
+    undeclared = meta.find_undeclared_variables(tree) if calls else set()
+    for call in calls:
+        if isinstance(call.node, nodes.Name) and call.node.name in undeclared - _GLOBALS - _LOOP:
+            return f"templates have no {call.node.name}()"
+        if isinstance(call.node, nodes.Getattr) and call.node.attr not in _METHODS and not _of_jinja(call.node.node):
+            return f"templates have no .{call.node.attr}()"
+    return None
+
+
+def _of_jinja(node: nodes.Node) -> bool:
+    """`loop.cycle(…)`, `ns.x()`: a helper of the template language itself, not a value of the run."""
+    return isinstance(node, nodes.Name) and node.name not in ("state", "args", "input", "item")
 
 
 def _label(schema: dict, at: list) -> str:
@@ -93,9 +122,11 @@ def expressions_compile(ctx: ValidationContext) -> Iterator[Diagnostic]:
                     yield error("E013", f"'{el.name}': {exc}", node_id=el.id, path=path)
             elif fmt in ("prompt", "template", "url_template"):
                 try:
-                    _jinja.parse(value)
+                    unknown = _unknown_in_template(_jinja.parse(value))
                 except TemplateSyntaxError as exc:
-                    yield error("E014", f"'{el.name}': template error: {exc.message}", node_id=el.id, path=path)
+                    unknown = exc.message
+                if unknown:
+                    yield error("E014", f"'{el.name}': template error: {unknown}", node_id=el.id, path=path)
 
 
 @rule

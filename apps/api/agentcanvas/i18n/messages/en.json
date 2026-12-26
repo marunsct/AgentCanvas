@@ -101,6 +101,7 @@
  "golive.alerts.ok": "Failures go to {to}.",
  "golive.alerts.title": "Someone hears when it fails",
  "golive.and": "{some} and {last}",
+ "golive.approvals.ignored": "“{step}” runs even when the person rejects: no step reads the decision.",
  "golive.approvals.none": "It sends nothing out.",
  "golive.approvals.ok": "{n, plural, one {# step that acts} other {# steps that act}}: each comes after an approval, or sends text no AI wrote.",
  "golive.approvals.somewhere": "A step sends AI-written content without an approval.",

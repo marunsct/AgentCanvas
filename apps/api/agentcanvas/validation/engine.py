@@ -155,6 +155,16 @@ def has_errors(diags: list[Diagnostic]) -> bool:
     return any(x.severity == "error" for x in diags)
 
 
+# Errors that came after people had published such workflows: the editor, a new version and an export refuse them; a
+# version that is published already keeps running in a framework that checks the workflow each time it is built.
+NOT_AT_BUILD = {"E135"}
+
+
+def build_errors(diags: list[Diagnostic]) -> list[Diagnostic]:
+    """The errors that stop a framework from building a workflow that is already published or saved."""
+    return [d for d in diags if d.severity == "error" and d.code not in NOT_AT_BUILD]
+
+
 def error(code: str, message: str, **kw) -> Diagnostic:
     return Diagnostic(code=code, severity="error", message=message, **kw)
 

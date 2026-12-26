@@ -366,6 +366,9 @@ def _approvals(say: Say, wf: Workflow, doc: dict[str, Any], diagnostics: list[Di
     acting = [n for n in _walk(doc.get("nodes")) if _acts(n)]
     if not acting:
         return say.check("approvals", "skip", "none")
+    ignored = next((d for d in diagnostics if d.code == "E135"), None)
+    if ignored and (node := next((n for n in acting if n.get("id") == ignored.node_id), None)):
+        return say.check("approvals", "todo", "ignored", say.open("step", f"node:{node['id']}"), step=_label(node))
     w130 = [d for d in diagnostics if d.code == "W130"]
     if w130:
         node = next((n for n in acting if n.get("id") == w130[0].node_id), None)

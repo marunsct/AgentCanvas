@@ -635,10 +635,32 @@ def _compile_cel(source: str):
     return _BoundedRunner(_cel_env, ast, _FUNCTIONS)
 
 
+_MACROS = {"all", "exists", "exists_one", "filter", "map", "min", "reduce"}  # x.exists(y, …): the condition language's
+_KNOWN = {n for n in {**base_functions, **_FUNCTIONS} if n.isidentifier()} | {"has", "dyn"}
+_MEANT = {  # what models and people write from other languages -> what to write here
+    "toLowerCase": "matches('(?i)…')", "lowerAscii": "matches('(?i)…')", "lower": "matches('(?i)…')",
+    "includes": "contains('…')", "startswith": "startsWith('…')", "endswith": "endsWith('…')", "len": "size(…)",
+    "length": "size(…)",
+}  # fmt: skip
+
+
+def _unknown_function(ast: lark.Tree) -> str | None:
+    """A function or a method the condition language does not have: it compiled, and every run stopped there."""
+    for call in ast.iter_subtrees():
+        if call.data not in ("ident_arg", "dot_ident_arg", "member_dot_arg"):
+            continue
+        name = str(call.children[1 if call.data == "member_dot_arg" else 0])
+        if name not in _KNOWN and not (call.data == "member_dot_arg" and name in _MACROS):
+            instead = f"; write {_MEANT[name]}" if name in _MEANT else ""
+            return f"conditions have no {name}(){instead}"
+    return None
+
+
 def check_condition(source: str) -> None:
-    """Raise ExpressionError if the condition does not compile, or is too long or nests macros too deeply (used by
-    the validator)."""
-    _compile_cel(source)
+    """Raise ExpressionError if the condition does not compile, names a function there is not, is too long or nests
+    macros too deeply (used by the validator)."""
+    if unknown := _unknown_function(_compile_cel(source).ast):
+        raise ExpressionError(f"the condition cannot run: {unknown}")
 
 
 def eval_condition(source: str, state: dict[str, Any]) -> bool:
