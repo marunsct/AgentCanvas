@@ -321,6 +321,13 @@ async def test_a_manifest_is_checked(api_client):
     bad = dict(files)
     bad["workflows/greeter/triggers.yaml"] = "- {name: x, kind: webhook, config: {secret: whsec_planted}}\n"
     assert (await api_client.post(f"{P}/manifest/plan", json={"files": bad})).status_code == 422
+    listed = dict(files)
+    root = yaml.safe_load(files["agentcanvas.yaml"])
+    listed["agentcanvas.yaml"] = yaml.safe_dump({**root, "secrets": ["API_TOKEN"]})  # names alone: every environment's
+    assert changed(await plan(api_client, listed)) == []
+    listed["agentcanvas.yaml"] = yaml.safe_dump({**root, "secrets": [["API_TOKEN"]]})  # was a 500
+    bad = await api_client.post(f"{P}/manifest/plan", json={"files": listed})
+    assert bad.status_code == 422 and "UPPER_SNAKE_CASE" in bad.text
     # the downloaded zip, sent back as it is, plans to nothing
     archive = base64.b64encode((await api_client.get(f"{P}/manifest")).content).decode()
     p = await ok(await api_client.post(f"{P}/manifest/plan", json={"archive": archive}))

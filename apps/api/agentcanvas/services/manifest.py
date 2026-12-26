@@ -572,7 +572,7 @@ class SecretKind(Kind):
         out: dict[str, Any] = {}
         given = root.get("secrets") or {}
         if isinstance(given, list):  # a list of names: every environment's
-            given = {n: [EVERY] for n in given}
+            given = {str(n): [EVERY] for n in given}
         for name, envs in _mapping(given, ROOT, "secrets: NAME: [environments]").items():
             if not SECRET_NAME.match(str(name)):
                 raise InvalidInput(f"{ROOT}: secret '{name}' is not an UPPER_SNAKE_CASE name", file=ROOT)
