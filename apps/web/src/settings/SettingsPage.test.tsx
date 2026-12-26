@@ -40,6 +40,15 @@ function at(path: string) {
 }
 
 describe("Settings", () => {
+  it("lists only their own sections for someone who only runs apps", async () => {
+    as("user");
+    await act(async () => { at("/settings/secrets"); }); // a builder's section by its address: their first one
+    expect(screen.queryByTestId("settings-section-secrets")).toBeNull();
+    const own = SECTIONS.filter((s) => s.group === "You").map((s) => `settings-${s.id}`);
+    const listed = SECTIONS.map((s) => `settings-${s.id}`).filter((id) => screen.queryByTestId(id));
+    expect(listed).toEqual(own);
+  });
+
   it("lists the audit log for admins only, and opens the first section when none is named", async () => {
     as("admin");
     await act(async () => { at("/settings"); });

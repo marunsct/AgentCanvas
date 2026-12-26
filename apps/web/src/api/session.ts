@@ -110,6 +110,11 @@ export function useRunOnly(): boolean {
   return isRunOnly(useMe((s) => s.me));
 }
 
+/** Whether they only run apps here too: not when the current project gives them a role that reads its workflows. */
+export function useAppsOnly(): boolean {
+  return useMe((s) => isRunOnly(s.me) && !(s.me.project_permissions ?? []).includes("workspace.read"));
+}
+
 /** `hasPermission`, for components. */
 export function usePermission(permission: string): boolean {
   return hasPermission(useMe((s) => s.me), permission);

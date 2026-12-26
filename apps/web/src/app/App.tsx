@@ -4,6 +4,7 @@ import { createBrowserRouter, createRoutesFromElements, Navigate, Outlet, Route,
 import { DialogHost } from "../ui/dialog";
 import { GlobalErrors } from "../ui/GlobalErrors";
 import { shouldRetry } from "../api/retry";
+import { ForBuilders } from "./ForBuilders";
 import { AppShell, RouteBoundary } from "./AppShell";
 import { AuthGate } from "./AuthGate";
 import { HomePage } from "./HomePage";
@@ -103,30 +104,32 @@ export const consoleRoutes = createRoutesFromElements(
 );
 
 // a data router: the Workspace asks before another page or Back drops unsaved code (useBlocker needs one)
-const routes = createRoutesFromElements(
+export const routes = createRoutesFromElements(
   <Route element={<Root />}>
-    <Route path="/workflows/:id" element={<EditorPage />} />
+    <Route path="/workflows/:id" element={<ForBuilders><EditorPage /></ForBuilders>} />
     <Route element={<AppShell />}>
       <Route path="/" element={<Home />} />
       <Route path="/apps" element={<AppsPage />} />
       <Route path="/apps/:id" element={<AppPage />} />
-      <Route path="/workflows/:id/evaluation" element={<KnownWorkflow><EvaluationPage /></KnownWorkflow>} />
-      <Route path="/workflows/:id/go-live" element={<GoLivePage />} />
-      <Route path="/evaluation" element={<EvaluationIndex />} />
-      <Route path="/workflows/:id/workspace" element={<KnownWorkflow><WorkspacePage /></KnownWorkflow>} />
       <Route path="/settings/:section?" element={<SettingsPage />} />
       <Route path="/oauth/callback" element={<OAuthCallback />} />
-      <Route path="/playground" element={<PlaygroundPage />} />
-      <Route path="/runs" element={<RunsPage />} />
-      <Route path="/live" element={<LivePage />} />
       <Route path="/inbox" element={<InboxOrWaiting />} />
       <Route path="/waiting" element={<WaitingPage />} />
-      <Route path="/memory" element={<MemoryPage />} />
-      <Route path="/knowledge" element={<KnowledgePage />} />
-      <Route path="/wizards/:key?" element={<WizardsPage />} />
-      <Route path="/tables" element={<TablesPage />} />
-      <Route path="/workspace" element={<WorkspacePage />} />
-      <Route path="/events" element={<EventsPage />} />
+      <Route element={<ForBuilders />}>
+        <Route path="/workflows/:id/evaluation" element={<KnownWorkflow><EvaluationPage /></KnownWorkflow>} />
+        <Route path="/workflows/:id/go-live" element={<GoLivePage />} />
+        <Route path="/evaluation" element={<EvaluationIndex />} />
+        <Route path="/workflows/:id/workspace" element={<KnownWorkflow><WorkspacePage /></KnownWorkflow>} />
+        <Route path="/playground" element={<PlaygroundPage />} />
+        <Route path="/runs" element={<RunsPage />} />
+        <Route path="/live" element={<LivePage />} />
+        <Route path="/memory" element={<MemoryPage />} />
+        <Route path="/knowledge" element={<KnowledgePage />} />
+        <Route path="/wizards/:key?" element={<WizardsPage />} />
+        <Route path="/tables" element={<TablesPage />} />
+        <Route path="/workspace" element={<WorkspacePage />} />
+        <Route path="/events" element={<EventsPage />} />
+      </Route>
       <Route path="/guide/:page?" element={<GuidePage />} />
       {operatorPages}
       {/* the addresses these had before Settings existed */}
