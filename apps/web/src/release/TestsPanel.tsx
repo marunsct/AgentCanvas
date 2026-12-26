@@ -10,6 +10,7 @@ import type { WF } from "../ir/model";
 import { InputModeToggle, useInputForm } from "../run/InputForm";
 import { confirmDialog, toast } from "../ui/dialog";
 import { QueryStatus } from "../ui/QueryStatus";
+import { useSubmitOnce } from "../ui/useSubmitOnce";
 
 export function TestsPanel() {
   const wf = useEditor((s) => s.wf);
@@ -30,9 +31,10 @@ export function TestsPanel() {
   });
   const [runId, setRunId] = useState("");
   const record = useMutation({
-    mutationFn: () => apiFetch(`/runs/${runId.trim()}/test-case`, { method: "POST", json: { name: `recorded ${runId.trim().slice(-6)}` } }),
+    mutationFn: () => apiFetch(`/runs/${runId.trim()}/test-case`, { method: "POST", json: { name: `recorded ${runId.trim().slice(-6)}`, workflow_id: wf!.id } }),
     onSuccess: () => { setRunId(""); void qc.invalidateQueries({ queryKey: key }); },
   });
+  const recordOnce = useSubmitOnce(async () => { if (runId.trim()) await record.mutateAsync(); });
   if (!wf) return null;
   const list = cases.data ?? [];
   return (
@@ -56,7 +58,7 @@ export function TestsPanel() {
         <p className="muted">{canBuild ? "Run the workflow, then “Save as test case” in the Run tab." : "No test cases yet."}</p>
       )}
       {canBuild && (
-        <form className="row gap" onSubmit={(e) => { e.preventDefault(); if (runId.trim()) record.mutate(); }}>
+        <form className="row gap" {...recordOnce}>
           <input placeholder="run_… (e.g. a production run)" value={runId} onChange={(e) => setRunId(e.target.value)} aria-label="record run id" />
           <button type="submit" className="small">Record as test</button>
         </form>

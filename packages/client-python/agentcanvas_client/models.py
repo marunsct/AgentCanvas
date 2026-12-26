@@ -2401,6 +2401,8 @@ class FromOpenAPIOut(TypedDict):
 
 class FromRunIn(TypedDict):
     name: str
+    #: the workflow the test case is meant for: a run of another one is refused
+    workflow_id: NotRequired[str | None]
 
 
 class FromRunsIn(TypedDict):

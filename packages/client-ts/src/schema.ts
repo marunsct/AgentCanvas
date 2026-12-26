@@ -2394,6 +2394,8 @@ export interface FromOpenAPIOut {
 
 export interface FromRunIn {
   name: string;
+  /** the workflow the test case is meant for: a run of another one is refused */
+  workflow_id?: string | null;
 }
 
 export interface FromRunsIn {

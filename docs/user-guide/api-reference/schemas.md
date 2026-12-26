@@ -2427,6 +2427,7 @@ see `attachments`).
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `name` | string | yes |  |
+| `workflow_id` | string or null |  | the workflow the test case is meant for: a run of another one is refused |
 
 ## FromRunsIn { #fromrunsin }
 
