@@ -53,7 +53,12 @@ export function TablesPage() {
   });
   const remove = useMutation({
     mutationFn: (t: TableOut) => apiFetch(`${base}/${t.id}`, { method: "DELETE" }),
-    onSuccess: (_, t) => { toast(`Deleted ${t.name}`); setSelected(null); refresh(); },
+    onSuccess: (_, t) => { // only the list is read again: the deleted table's rows are gone (a 404)
+      toast(`Deleted ${t.name}`);
+      qc.setQueryData<TableOut[]>(TABLES, (old) => old?.filter((o) => o.id !== t.id));
+      setSelected(null);
+      void qc.invalidateQueries({ queryKey: TABLES, exact: true });
+    },
   });
   const removeRow = useMutation({
     mutationFn: ({ table, id }: { table: string; id: string }) => apiFetch(`${base}/${table}/rows/${id}`, { method: "DELETE" }),

@@ -67,6 +67,23 @@ describe("Tables", () => {
     expect(deletes()).toEqual(["/projects/prj_default/tables/tbl_1/rows/trw_1"]);
   });
 
+  it("does not ask for the rows of a table it has just deleted", async () => {
+    const standard = apiFetch.getMockImplementation()!;
+    let tables = [LEADS];
+    apiFetch.mockImplementation(async (path: string, init?: { method?: string }) => {
+      if (init?.method === "DELETE") { tables = []; return null; }
+      if (path.includes("/rows") && !tables.length) throw new Error("table not found");
+      return path.includes("/rows") ? ROWS : tables;
+    });
+    renderIt();
+    await screen.findByTestId("table-rows");
+    apiFetch.mockClear();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Delete" })); });
+    expect(await screen.findByTestId("tables-empty")).toBeTruthy();
+    expect(apiFetch.mock.calls.map(([path]) => path)).toEqual(["/projects/prj_default/tables/tbl_1", "/projects/prj_default/tables"]);
+    apiFetch.mockImplementation(standard);
+  });
+
   it("lets a viewer read and download, not change", async () => {
     builder.is = false;
     renderIt();

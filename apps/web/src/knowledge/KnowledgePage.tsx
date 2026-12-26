@@ -40,6 +40,11 @@ export function KnowledgePage() {
     mutationFn: (body: Record<string, unknown>) =>
       apiFetch<KnowledgeBaseOut>(`/projects/${PROJECT_ID}/knowledge`, { method: "POST", json: body }),
     onSuccess: (kb) => { setSelected(kb.id); setName(""); refresh(); },
+  const deleted = (id: string) => { // only the list is read again: what is open belongs to what is gone (404s)
+    qc.setQueryData<KnowledgeBaseOut[]>(["knowledge", PROJECT_ID], (old) => old?.filter((k) => k.id !== id));
+    setSelected(null);
+    void qc.invalidateQueries({ queryKey: ["knowledge", PROJECT_ID], exact: true });
+  };
   });
   const current = kbs.data?.find((k) => k.id === selected) ?? kbs.data?.[0] ?? null;
   const hasSample = kbs.data?.some((k) => k.name === "handbook");
@@ -85,7 +90,8 @@ export function KnowledgePage() {
             </button>
           ))}
         </nav>
-        {current && <KnowledgeBase key={current.id} kb={current} builder={builder} onChange={refresh} onDeleted={() => { setSelected(null); refresh(); }} />}
+        {current && <KnowledgeBase key={current.id} kb={current} builder={builder} onChange={() => { create.reset(); refresh(); }}
+          onDeleted={() => { create.reset(); deleted(current.id); }} />}
       </div>
     </div>
   );
