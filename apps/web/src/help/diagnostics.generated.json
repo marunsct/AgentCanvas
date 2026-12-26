@@ -393,6 +393,10 @@
       "what": "There are more steps in a row than one run may take (the recursion limit), so a run stops before it reaches Finish.",
       "fix": "Click empty canvas and raise Recursion limit in the workflow settings to at least the number of steps, or do more in each step."
     },
+    "W036": {
+      "what": "Ask AI saves its answer as text, even when the prompt asks for JSON. A later step reads a single field of that answer, such as state.score.tier. Text has no fields, so the run fails there.",
+      "fix": "Use an AI Agent with an answer format instead: it fills structured_response, whose fields later steps can read. To pick one of a few options, use the step that lets the AI decide. Or read the whole answer, without the field."
+    },
     "W035": {
       "what": "Ask AI sends only its prompt. This one holds no data field, so the AI never sees what the run was started with or what earlier steps found, and answers every run alike.",
       "fix": "Click the step and insert the data field the prompt is about, for example: Write a polite reply to this message: {{ state.message }}. If the answer is not meant to depend on any data, you can leave it."

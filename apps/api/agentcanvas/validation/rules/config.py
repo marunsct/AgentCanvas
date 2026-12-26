@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 from functools import cache
 
@@ -208,3 +209,31 @@ def prompts_get_the_data(ctx: ValidationContext) -> Iterator[Diagnostic]:
                 path="config.prompt",
                 hint="insert the field it is about, e.g. {{ state.message }}",
             )
+
+
+@rule
+def text_has_no_fields(ctx: ValidationContext) -> Iterator[Diagnostic]:
+    """W036: Ask AI saves its answer as text, also when the prompt asks for JSON, so a later step that reads a field of
+    it (`state.score.tier`) fails the run. (A method of a text, `state.answer.contains("x")`, is fine.)"""
+    writers = {str(n.config.get("output")): n for n in ctx.wf.nodes if n.type == "core.llm" and not n.disabled}
+    several = [w for n in ctx.wf.nodes for w in [n.config.get("output")] if n.type != "core.llm" and w in writers]
+    for name in several:  # another step may fill it with an object
+        writers.pop(str(name), None)
+    if not writers:
+        return
+    read = re.compile(r"\bstate\.(" + "|".join(map(re.escape, writers)) + r")(?:\.(\w+)\b(?!\s*\()|\[)")
+    told = set()
+    for n in ctx.wf.nodes:
+        for _, text in iter_strings(n.config):
+            for m in read.finditer(text):
+                step = writers[m[1]]
+                if n.disabled or step.id in told:
+                    continue
+                told.add(step.id)
+                yield warning(
+                    "W036",
+                    f"'{n.name}' reads a field inside '{m[1]}', but '{step.name}' saves it as text, which has none",
+                    node_id=step.id,
+                    path="config.output",
+                    hint="use an AI Agent with an answer format: it fills structured_response with the fields",
+                )

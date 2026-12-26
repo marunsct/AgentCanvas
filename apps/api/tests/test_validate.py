@@ -477,3 +477,20 @@ def test_a_prompt_that_passes_no_data_is_warned_about(triage):
     for c in triage.state.channels:
         c.io = "out"
     assert not warned()  # the run is started with nothing: there is no data to pass on
+
+
+def test_reading_a_field_of_an_ask_ai_answer_is_warned_about(triage):
+    """A Copilot built "score the lead as JSON", then a path on `state.score.tier`: its run failed there."""
+
+    def warned() -> list[str]:
+        return [d.node_id or "" for d in validate(triage) if d.code == "W036"]
+
+    step = next(n for n in triage.nodes if n.type == "core.llm")
+    later = next(n for n in triage.nodes if n.type == "core.router")
+    name = step.config["output"]
+    for whole in (f"state.{name}", f'state.{name}.contains("hot")', f"state.{name}2.tier"):
+        later.config["cases"][0]["when"] = whole
+        assert not warned(), whole
+    for part in (f'state.{name}.tier == "hot"', f"state.{name}[0]"):
+        later.config["cases"][0]["when"] = part
+        assert warned() == [step.id], part
