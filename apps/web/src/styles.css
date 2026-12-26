@@ -1388,6 +1388,7 @@ button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background:
 .list-tools h2 { margin: 0; }
 .list-tools input[type=search] { width: 220px; }
 .list-tools select { width: auto; max-width: 100%; }
+.list-tools + .inbox-list { margin-top: 12px; }
 
 /* phones (PLAN section 5: Inbox, a share page and Runs work at 390 px): the Runs table becomes one card per conversation */
 @media (max-width: 640px) {

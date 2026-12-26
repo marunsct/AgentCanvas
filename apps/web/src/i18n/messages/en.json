@@ -728,6 +728,8 @@
  "inbox.releases.title": "Releases waiting for approval",
  "inbox.seeConversation": "see the conversation",
  "inbox.seeRun": "see the run",
+ "inbox.thenFailed": "Your decision on {step} was taken, but {workflow} then failed, so what was to follow has not been done.",
+ "inbox.thenFailedClose": "Close",
  "inbox.stopped": "Stopped: the run's wait was cancelled",
  "inbox.title": "Inbox",
  "inbox.together.all": "Choose all {n} like this",

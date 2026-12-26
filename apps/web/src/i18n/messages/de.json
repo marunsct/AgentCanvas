@@ -728,6 +728,8 @@
  "inbox.releases.title": "Veröffentlichungen, die auf Genehmigung warten",
  "inbox.seeConversation": "Unterhaltung ansehen",
  "inbox.seeRun": "Lauf ansehen",
+ "inbox.thenFailed": "Ihre Entscheidung zu {step} wurde übernommen, aber {workflow} ist danach fehlgeschlagen. Was folgen sollte, ist nicht passiert.",
+ "inbox.thenFailedClose": "Schließen",
  "inbox.stopped": "Gestoppt: Das Warten des Laufs wurde abgebrochen",
  "inbox.title": "Posteingang",
  "inbox.together.all": "Alle {n} dieser Art auswählen",
