@@ -22,6 +22,7 @@ vi.mock("./inputForm", async (original) => {
 const { RunPanel } = await import("./RunPanel");
 const { useRun } = await import("./runStore");
 const { useEditor } = await import("../editor/store");
+const { useUi } = await import("../editor/ui");
 const { useInputDrafts } = await import("./InputForm");
 
 const brief = (channels: Channel[]) => normalize({
@@ -134,5 +135,34 @@ describe("New conversation during a run", () => {
     mount();
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Stop and start a new conversation" })));
     expect(useRun.getState().threadId).toBe("t1");
+  });
+});
+
+describe("a run of a workflow that acts", () => {
+  const acting = { nodes: [
+    { node_id: "n_1", name: "send_reply", capabilities: [{ effect: "message_send", source: "send_reply", gated: true }] },
+    { node_id: "n_2", name: "draft", capabilities: [{ effect: "spend", source: "draft", gated: false }] },
+  ] };
+  beforeEach(() => {
+    apiFetch.mockImplementation((async (path: string) => (path.endsWith("/blast-radius") ? acting : { values: { messages: [] } })) as never);
+    const wf = brief(CHANNELS);
+    useEditor.setState({ wf: { ...wf, nodes: [{ id: "n_1", type: "action.email", name: "send_reply", label: "Send reply" }] as never } });
+  });
+  afterEach(() => { useUi.setState({ dryRun: false }); apiFetch.mockImplementation(async () => ({ values: { messages: [] } })); });
+
+  it("says so beside Dry run, naming the steps that send, until Dry run is ticked", async () => {
+    mount();
+    expect((await screen.findByTestId("live-run")).textContent)
+      .toBe("This run is real: “Send reply” can send or change things outside. Tick Dry run to only see what it would do.");
+    fireEvent.click(screen.getByLabelText("dry run"));
+    expect(screen.queryByTestId("live-run")).toBeNull();
+  });
+
+  it("says nothing when the only one is pinned: it is replayed", async () => {
+    useEditor.setState({ pins: { n_1: { sent: true } } });
+    mount();
+    await vi.waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/workflows/wf_1/blast-radius"));
+    await act(async () => {});
+    expect(screen.queryByTestId("live-run")).toBeNull();
   });
 });

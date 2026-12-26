@@ -82,6 +82,8 @@ def _gated_by_humans(wf: Workflow) -> set[str]:
 
 
 def blast_radius(wf: Workflow, registry: Registry | None = None) -> BlastRadius:
+    from agentcanvas.connectors import blocks
+
     registry = registry or default_registry()
     res = {r.id: r for r in wf.resources}
     wired: dict[str, list[Resource]] = {}
@@ -97,7 +99,10 @@ def blast_radius(wf: Workflow, registry: Registry | None = None) -> BlastRadius:
         listed = n.config.get("approve_tools")  # names; a malformed setting (the schema reports it) gates nothing
         approve = {t for t in listed if isinstance(t, str)} if isinstance(listed, list) else set()
         nb = NodeBlast(node_id=n.id, name=n.name)
-        for effect in sorted(node_side_effects(n, m) if m else set()):
+        effects = node_side_effects(n, m) if m else set()
+        if n.type == "connector.action" and not blocks.writes(n.config):  # it only reads from the app
+            effects -= {"external_write"}
+        for effect in sorted(effects):
             nb.capabilities.append(Capability(effect=effect, source=n.name, gated=gate_all))
         for r in wired.get(n.id, []):
             if r.type.startswith("model.") or r.type.startswith("mw."):

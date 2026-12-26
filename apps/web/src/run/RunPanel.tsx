@@ -18,6 +18,7 @@ import { promptDialog } from "../ui/dialog";
 import { FilePicker } from "../ui/FilePicker";
 import type { FileRef } from "../ir/files";
 import { fileFields, uploadProjectFile, withFiles } from "./files";
+import { LiveRunNote } from "./LiveRun";
 import { RunError } from "./RunError";
 import { RunModels } from "./RunModels";
 import { useInputForm } from "./InputForm";
@@ -103,6 +104,7 @@ export function RunPanel() {
           onChange={(e) => useUi.getState().setDryRun(e.target.checked)} aria-label="dry run" />
         Dry run (tools that change things are only recorded)
       </label>
+      {builder && !dryRun && <LiveRunNote wf={wf} />}
       {chat ? <ChatInput wf={wf} disabled={blocked} /> : <FormInput wf={wf} json={mode === "json"} disabled={blocked || busyEditing} />}
       {errors > 0 && <p className="muted">{errors} problem(s) must be fixed before you can run — see Problems at the bottom; each one says how to fix it.</p>}
       {!builder && <p className="muted small">Your role can look at runs but not start them.</p>}
