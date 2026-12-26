@@ -28,7 +28,8 @@ import { HelpText } from "../help/HelpText";
 import { FrameworkBadges } from "./Frameworks";
 import { NewerVersionNotice, PresenceBar } from "./PresenceBar";
 import { usePresenceChannel } from "./presence";
-import { MoreMenu } from "./MoreMenu";
+import { MoreMenu, useHistory } from "./MoreMenu";
+import { IN_MORE, useBarLevel } from "./barLevel";
 import { HelpDrawer, useFirstVisitHelp } from "../help/HelpDrawer";
 import { useEditor } from "./store";
 import { recallView } from "./viewMemory";
@@ -54,9 +55,7 @@ export function SaveState({ saving, unsaved, retrying = null }: { saving: boolea
 
 /** Undo and Redo, off when there is nothing to undo or redo (or the person cannot edit). */
 export function HistoryButtons({ canBuild }: { canBuild: boolean }) {
-  // an edit still being saved can be undone too: the press waits for the save (its step joins the stack then)
-  const canUndo = useEditor((s) => s.undoStack.length > 0 || s.pending.length > 0 || s.inflight);
-  const canRedo = useEditor((s) => s.redoStack.length > 0);
+  const { canUndo, canRedo } = useHistory();
   return (
     <div className="toolbar-group" role="group" aria-label="History">
       <button type="button" onClick={() => useEditor.getState().undo()} title="Undo (Ctrl/⌘+Z)" aria-label="Undo"
@@ -125,6 +124,8 @@ export function EditorPage() {
   const inbox = useInbox();
   const pendingDecisions = inbox.data?.length ?? 0;
   useFirstVisitHelp();
+  const [bar, setBar] = useState<HTMLElement | null>(null);
+  const level = useBarLevel(bar); // on a narrow window, what does not fit on the bar moves into More
   const copilotRequest = useCopilot((s) => s.request);
   useEffect(() => { if (copilotRequest) { useUi.getState().setPublish(null); setSideTab("copilot"); } }, [copilotRequest]);
   const sideRequest = useUi((s) => s.side);
@@ -200,7 +201,7 @@ export function EditorPage() {
 
   return (
     <div className="editor">
-      <header className="topbar">
+      <header ref={setBar} className="topbar">
         <Link to="/" className="brand">AgentCanvas</Link>
         <span className="crumb" title={wf.name}>/ {wf.name}</span>
         {canBuild
@@ -209,24 +210,24 @@ export function EditorPage() {
         <FrameworkBadges />
         <PresenceBar />
         <span className="spacer" />
-        <div className="toolbar-group" role="group" aria-label="Editor mode">
+        {level < IN_MORE.mode && <div className="toolbar-group" role="group" aria-label="Editor mode">
           <button type="button" className={simple ? "active" : ""} aria-pressed={simple} data-testid="simple-toggle"
             onClick={() => useUi.getState().setSimple(true)}
             title="Only the blocks and panels a first workflow needs">Simple</button>
           <button type="button" className={simple ? "" : "active"} aria-pressed={!simple} data-testid="full-toggle"
             onClick={() => useUi.getState().setSimple(false)} title="Every block, panel and tool">Full</button>
-        </div>
-        <Link to={`/workflows/${wf.id}/evaluation`} className="inbox-link" data-testid="evaluation-link"
-          title="Datasets, evaluators and experiments: check this workflow's answers before you publish">Evaluate</Link>
-        <Link to="/inbox" className="inbox-link" data-testid="inbox-link">
+        </div>}
+        {level < IN_MORE.evaluate && <Link to={`/workflows/${wf.id}/evaluation`} className="inbox-link" data-testid="evaluation-link"
+          title="Datasets, evaluators and experiments: check this workflow's answers before you publish">Evaluate</Link>}
+        {level < IN_MORE.inbox && <Link to="/inbox" className="inbox-link" data-testid="inbox-link">
           Inbox{pendingDecisions > 0 && <span className="badge warn">{pendingDecisions}</span>}
-        </Link>
-        <div className="toolbar-group" role="group" aria-label="Canvas tools">
+        </Link>}
+        {level < IN_MORE.tools && <div className="toolbar-group" role="group" aria-label="Canvas tools">
           <button type="button" onClick={() => useUi.getState().openPalette()} title="Command palette (Ctrl/⌘+K)">⌘K</button>
           <button type="button" onClick={() => void useEditor.getState().tidy?.()} title="Auto-layout (ELK)">Tidy</button>
-        </div>
-        <MoreMenu wfId={wf.id} blast={blast} simple={simple} />
-        <HistoryButtons canBuild={canBuild} />
+        </div>}
+        <MoreMenu wfId={wf.id} blast={blast} simple={simple} level={level} pending={pendingDecisions} canBuild={canBuild} />
+        {level < IN_MORE.history && <HistoryButtons canBuild={canBuild} />}
         <EditorActions onTab={setTab} />
       </header>
       <NewerVersionNotice />
