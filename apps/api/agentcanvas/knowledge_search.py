@@ -418,7 +418,8 @@ def jsonl_row(c: dict[str, Any], *, keep_vector: bool) -> str:
 
 def load_jsonl(text: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """(header, chunks) from `dump_jsonl` output, with built-in vectors recomputed."""
-    rows = [json.loads(line) for line in text.splitlines() if line.strip()]
+    # not splitlines: a chunk may hold U+2028, which JSON leaves as it is
+    rows = [json.loads(line) for line in text.split("\n") if line.strip()]
     if not rows or "knowledge_base" not in rows[0]:
         raise ValueError("not a knowledge base file: the first line names the knowledge base")
     header, chunks = rows[0], rows[1:]
