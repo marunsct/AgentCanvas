@@ -27,7 +27,7 @@ from agentcanvas.services import run_archive
 from agentcanvas.services.explain import explain
 from agentcanvas.services.run_search import RunFilters, when
 from agentcanvas.services.secrets import hide_secrets
-from agentcanvas.services.testcases import Expect, check
+from agentcanvas.services.testcases import Expect, check, withdraw_questions
 from agentcanvas.validation.help import run_error_help
 
 RUN_TIMEOUT_S = 120.0
@@ -191,6 +191,9 @@ class RunAccess:
                 return {"ok": False, "error": f"the test run waited {RUN_TIMEOUT_S:g} s for a free run slot (the "
                         "organisation's runs-at-once limit) and was stopped; try again later"}  # fmt: skip
             return {"ok": False, "error": f"the test run took longer than {RUN_TIMEOUT_S:g} s and was stopped"}
+        async with self.sessionmaker() as s:  # nobody answers a test run: its question must not wait in the Inbox
+            await withdraw_questions(s, [thread_id])
+            await s.commit()
         status, error, output, route = "error", None, {}, []
         for ev in handle.events:
             if ev["type"] == "STEP_STARTED" and ev.get("canvas_node_id") and ev["canvas_node_id"] not in route:
