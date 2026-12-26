@@ -1661,9 +1661,9 @@ class SyncOperations(SyncBase):
         """
         return self._request("GET", "/v1/workflows/{wf_id}/go-live", path={"wf_id": wf_id}, timeout=timeout)
 
-    def get_group(self, group_id: str, *, timeout: float | None = None) -> Any:
+    def get_group(self, group_id: str, *, excludedattributes: str | None = None, timeout: float | None = None) -> Any:
         r"""Get Group (`GET /scim/v2/Groups/{group_id}`)."""
-        return self._request("GET", "/scim/v2/Groups/{group_id}", path={"group_id": group_id}, timeout=timeout)
+        return self._request("GET", "/scim/v2/Groups/{group_id}", path={"group_id": group_id}, query={"excludedAttributes": excludedattributes}, timeout=timeout)
 
     def get_incident(self, incident_id: str, *, timeout: float | None = None) -> m.IncidentOut:
         r"""Get Incident (`GET /v1/org/incidents/{incident_id}`)."""

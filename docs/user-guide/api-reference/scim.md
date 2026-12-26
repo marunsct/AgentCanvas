@@ -62,6 +62,7 @@ Get Group
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `group_id` | path | string | yes |  |
+| `excludedAttributes` | query | string or null |  |  |
 
 | Answer | Meaning | Body |
 |---|---|---|

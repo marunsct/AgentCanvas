@@ -2056,7 +2056,7 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /** Get Group (`GET /scim/v2/Groups/{group_id}`). */
-  getGroup(groupId: string, options: CallOptions = {}): Promise<unknown> {
+  getGroup(groupId: string, options: CallOptions & { query?: { excludedAttributes?: string | null } } = {}): Promise<unknown> {
     return this.request("GET", "/scim/v2/Groups/{group_id}", { ...options, path: { group_id: groupId } });
   }
 

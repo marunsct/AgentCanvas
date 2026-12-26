@@ -41308,6 +41308,22 @@
               "title": "Group Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "excludedAttributes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Excludedattributes"
+            }
           }
         ],
         "responses": {

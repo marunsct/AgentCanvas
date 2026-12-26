@@ -339,6 +339,7 @@ What the provider can do:
 |---|---|
 | Assign a user to the app | Adds the person (matched by email, `userName`) as a member with the `viewer` role. Someone who already belongs to another organisation still has to accept, as with an invitation. |
 | Deactivate a user (`active: false`) | Suspends the membership: no access and their API tokens stop, but nothing is deleted. Reactivating restores it. |
+| Change a user's address (`userName`) | Someone invited who has not signed in yet gets the new address. For someone who has, it is refused (`409`), and the rest of the change is applied: their address follows their sign-in, and changes here when they next sign in with the new one. |
 | Remove a user | Removes the membership (the account stays: they may belong to other organisations). |
 | Push a group with members | Members get the role the group's **name** has in the groups table (see above); a person in several groups gets the strongest, and `viewer` when none gives one. |
 | Remove a group | Its members lose the role it gave. |
