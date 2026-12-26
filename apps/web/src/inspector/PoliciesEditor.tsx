@@ -1,28 +1,18 @@
 /** Node runtime policies (FR-NODE-07): retry, timeout, cache, error route, trace, bypass. */
 import { useEditor } from "../editor/store";
 import type { IRNode, NodePolicies } from "../ir/model";
-
-const num = (v: string) => (v.trim() === "" ? null : Number(v));
+import { NumberSetting } from "./SettingInput";
 
 /** Retries, timeout and cache: what a block has of its own and what the workflow gives every block (`node_defaults`). */
 export function PolicyFields({ p, update }: { p: NodePolicies; update: (patch: Record<string, unknown>) => void }) {
   return (
     <>
-      <label>
-        Retries (max attempts)
-        <input type="number" min={1} max={20} value={p.retry?.max_attempts ?? ""} placeholder="off"
-          onChange={(e) => update({ retry: num(e.target.value) === null ? null : { max_attempts: num(e.target.value) } })} />
-      </label>
-      <label>
-        Timeout (seconds)
-        <input type="number" min={0} step="any" value={p.timeout?.run_timeout ?? ""} placeholder="none"
-          onChange={(e) => update({ timeout: num(e.target.value) === null ? null : { run_timeout: num(e.target.value) } })} />
-      </label>
-      <label>
-        Cache TTL (seconds)
-        <input type="number" min={1} value={p.cache?.ttl ?? ""} placeholder="no cache"
-          onChange={(e) => update({ cache: num(e.target.value) === null ? null : { ttl: num(e.target.value) } })} />
-      </label>
+      <NumberSetting label="Retries (max attempts)" placeholder="off" value={p.retry?.max_attempts} rule={{ min: 1, max: 20, whole: true }}
+        onNumber={(n) => update({ retry: n === null ? null : { max_attempts: n } })} />
+      <NumberSetting label="Timeout (seconds)" placeholder="none" step="any" value={p.timeout?.run_timeout} rule={{ min: 0, above: true }}
+        onNumber={(n) => update({ timeout: n === null ? null : { run_timeout: n } })} />
+      <NumberSetting label="Cache TTL (seconds)" placeholder="no cache" value={p.cache?.ttl} rule={{ min: 1, whole: true }}
+        onNumber={(n) => update({ cache: n === null ? null : { ttl: n } })} />
     </>
   );
 }

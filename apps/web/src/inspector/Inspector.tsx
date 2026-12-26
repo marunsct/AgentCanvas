@@ -8,10 +8,12 @@ import { useState } from "react";
 import { findElement, isResource, type IRNode, type IRResource, nameProblem } from "../ir/model";
 import { ConfigForm } from "./ConfigForm";
 import { MockPanel, PinPanel } from "./DebugAids";
+import { DiagnosticFix } from "./DiagnosticFix";
 import { ConnectPanel } from "./ConnectPanel";
 import { BusinessAppPanel } from "./ConnectorFields";
 import { McpBrowser } from "./McpBrowser";
 import { ScriptPanel } from "./ScriptPanel";
+import { TextSetting } from "./SettingInput";
 import { PoliciesEditor } from "./PoliciesEditor";
 import { WiredPorts } from "./WiredPorts";
 import { WorkflowPanel } from "./WorkflowPanel";
@@ -55,8 +57,8 @@ export function Inspector() {
   const res = isResource(wf, el.id);
   const m = manifests.get(el.type);
   const mine = diagnostics.filter((d) => d.node_id === el.id);
-  const update = (patch: Record<string, unknown>) =>
-    dispatch([res ? { op: "UpdateResource", id: el.id, patch } : { op: "UpdateNode", id: el.id, patch }]);
+  const update = (patch: Record<string, unknown>, ...opts: [{ debounceMs: number }?]) =>
+    dispatch([res ? { op: "UpdateResource", id: el.id, patch } : { op: "UpdateNode", id: el.id, patch }], ...opts);
 
   return (
     <div className="panel-body" key={el.id}>
@@ -77,8 +79,8 @@ export function Inspector() {
       {!res && (
         <label>
           Label
-          <input defaultValue={el.label ?? ""} key={`label-${el.id}-${el.label ?? ""}`} aria-label="block label" readOnly={!canBuild}
-            onBlur={(e) => canBuild && e.target.value !== (el.label ?? "") && update({ label: e.target.value || null })} />
+          <TextSetting value={el.label ?? ""} aria-label="block label" readOnly={!canBuild}
+            onText={(raw) => canBuild && update({ label: raw || null }, { debounceMs: 400 })} />
         </label>
       )}
       {!res && <EnginePicker node={el as IRNode} />}
@@ -89,6 +91,7 @@ export function Inspector() {
             <li key={i} className={d.severity}>
               <b>{d.code}</b> {d.message}{d.hint ? ` — ${d.hint}` : ""}
               <HelpText help={diagnosticHelp(d)} />
+              <DiagnosticFix d={d} />
             </li>
           ))}
         </ul>

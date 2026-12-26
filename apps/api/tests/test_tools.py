@@ -114,6 +114,12 @@ def test_mcp_approval_rules():
     filtered = {d.code for d in validate(mcp_wf({**discovered, "tool_filter": ["lookup_order"]}))}
     assert "W002" not in filtered  # the destructive tool is not offered to the agent
     assert "E042" in errors(mcp_wf({"transport": "stdio", "command": "python", "url": None}))
+    # just added, with no address yet: it was told that it starts a program and that an admin must allow it
+    new = mcp_wf()
+    for config in ({}, {"url": ""}):
+        new.resources[1].config = config
+        said = [(d.code, d.path, d.message) for d in validate(new, edition="hosted") if d.severity == "error"]
+        assert said == [("E004", "config.url", "'support' needs “Server URL”")]
 
 
 def test_an_agent_that_can_act_in_a_browser_without_approval_is_warned():

@@ -1,12 +1,12 @@
 /** Workflow-level settings shown when nothing is selected. */
 import { useQuery } from "@tanstack/react-query";
-import { type InputHTMLAttributes, useState } from "react";
 import { apiFetch } from "../api/client";
 import type { SpendOut } from "../api/types";
 import { useEditor } from "../editor/store";
 import { FrameworkPicker } from "../editor/Frameworks";
 import { MAX_ALERTS, parseAlertShares } from "./budget";
 import { PolicyFields } from "./PoliciesEditor";
+import { type NumberRule, NumberSetting, SettingInput, TextSetting } from "./SettingInput";
 import { StateDesigner } from "./StateDesigner";
 
 export function WorkflowPanel() {
@@ -24,16 +24,13 @@ export function WorkflowPanel() {
       </label>
       <label>
         Description
-        <textarea defaultValue={wf.description} rows={2} key={`desc-${wf.description}`}
-          onBlur={(e) => e.target.value !== wf.description && dispatch([{ op: "UpdateMeta", description: e.target.value }])} />
+        <TextSetting multiline value={wf.description ?? ""} rows={2}
+          onText={(description) => dispatch([{ op: "UpdateMeta", description }], { debounceMs: 400 })} />
       </label>
       <FrameworkPicker />
       <div className="row gap">
-        <label>
-          Recursion limit
-          <input type="number" min={1} max={10000} value={s.recursion_limit ?? 50}
-            onChange={(e) => dispatch([{ op: "UpdateSettings", patch: { recursion_limit: Number(e.target.value) || 50 } }], { debounceMs: 400 })} />
-        </label>
+        <NumberSetting label="Recursion limit" value={s.recursion_limit ?? 50} rule={{ min: 1, max: 10_000, whole: true }} required
+          onNumber={(n) => dispatch([{ op: "UpdateSettings", patch: { recursion_limit: n } }], { debounceMs: 400 })} />
         <label>
           Durability
           <select value={s.durability ?? "async"} onChange={(e) => dispatch([{ op: "UpdateSettings", patch: { durability: e.target.value } }])}>
@@ -83,36 +80,18 @@ function TraceRedactEditor() {
   );
 }
 
-const BUDGET_FIELDS: [key: string, label: string, step: number][] = [
-  ["max_tokens", "Tokens per run", 1],
-  ["max_cost_usd", "USD per run", 0.01],
-  ["max_seconds", "Seconds per run", 1],
-  ["thread_max_tokens", "Tokens per conversation", 1],
-  ["thread_max_cost_usd", "USD per conversation", 0.01],
-  ["daily_max_cost_usd", "USD per day (all runs)", 0.01],
-  ["monthly_max_cost_usd", "USD per month (all runs)", 0.01],
+const TOKENS = { min: 1, whole: true };
+const MORE_THAN_0 = { min: 0, above: true };
+const BUDGET_FIELDS: [key: string, label: string, step: number, rule: NumberRule][] = [
+  ["max_tokens", "Tokens per run", 1, TOKENS],
+  ["max_cost_usd", "USD per run", 0.01, MORE_THAN_0],
+  ["max_seconds", "Seconds per run", 1, MORE_THAN_0],
+  ["thread_max_tokens", "Tokens per conversation", 1, TOKENS],
+  ["thread_max_cost_usd", "USD per conversation", 0.01, MORE_THAN_0],
+  ["daily_max_cost_usd", "USD per day (all runs)", 0.01, MORE_THAN_0],
+  ["monthly_max_cost_usd", "USD per month (all runs)", 0.01, MORE_THAN_0],
 ];
 
-
-/**
- * A text field for a setting that is saved as it is typed: it keeps what is typed while that is not a valid value yet
- * ("0.0" on the way to "0.05"), and shows the setting again when it changes elsewhere (undo, redo, the Copilot); an
- * uncontrolled field kept showing the old value.
- */
-function SettingInput<T>({ value, toText, fromText, onText, ...rest }: {
-  value: T; toText: (v: T) => string; fromText: (raw: string) => T | undefined; onText: (raw: string) => void;
-} & Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange">) {
-  const [text, setText] = useState(() => toText(value));
-  const [shown, setShown] = useState(value);
-  if (JSON.stringify(value) !== JSON.stringify(shown)) {
-    setShown(value);
-    if (JSON.stringify(fromText(text)) !== JSON.stringify(value)) setText(toText(value));
-  }
-  return <input {...rest} value={text} onChange={(e) => { setText(e.target.value); onText(e.target.value); }} />;
-}
-
-const numberText = (v: number | null | undefined) => (v == null ? "" : String(v));
-const textNumber = (raw: string) => (raw.trim() === "" ? null : Number(raw));
 const sharesText = (v: number[] | null | undefined) => (v ? v.map((x) => Math.round(x * 100)).join(", ") : "");
 
 /** Budgets (FR-X-15): the runner stops a run that goes over; empty = no limit. */
@@ -120,21 +99,13 @@ function BudgetEditor() {
   const budget = useEditor((s) => s.wf?.settings.budget) as Record<string, number | null | undefined> | null | undefined;
   const alertAt = (budget as { alert_at?: number[] | null } | null | undefined)?.alert_at;
   const dispatch = useEditor((s) => s.dispatch);
-  const set = (key: string, raw: string) => {
-    const v = raw.trim() === "" ? null : Number(raw);
-    if (v !== null && !(v > 0)) return;
-    dispatch([{ op: "UpdateSettings", patch: { budget: { [key]: v } } }], { debounceMs: 400 });
-  };
   return (
     <details className="budget" open={Boolean(budget && Object.values(budget).some((v) => v != null))}>
       <summary>Budget</summary>
       <div className="budget-grid">
-        {BUDGET_FIELDS.map(([key, label, step]) => (
-          <label key={key}>
-            {label}
-            <SettingInput type="number" min={step} step={step} placeholder="no limit" aria-label={`budget ${label}`}
-              value={budget?.[key] ?? null} toText={numberText} fromText={textNumber} onText={(raw) => set(key, raw)} />
-          </label>
+        {BUDGET_FIELDS.map(([key, label, step, rule]) => (
+          <NumberSetting key={key} label={label} name={`budget ${label}`} step={step} rule={rule} placeholder="no limit" value={budget?.[key]}
+            onNumber={(n) => dispatch([{ op: "UpdateSettings", patch: { budget: { [key]: n } } }], { debounceMs: 400 })} />
         ))}
         <label>
           Alert at (% of day or month, up to {MAX_ALERTS})

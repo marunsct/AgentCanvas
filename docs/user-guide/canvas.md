@@ -60,6 +60,10 @@ one. In a prompt or any text setting, **Insert data** lists the data fields with
 the cursor is; under the text, each inserted field reads as a named pill (a field the workflow does not have is
 marked). **Set values** takes rows of a data field and its value, with no JSON to write.
 
+A block that saves its result in a field the workflow does not have yet (a new **Add row**, **Send email** or
+**Search knowledge** block) says so under **Problems** and in its own settings: **Add the data field** adds it with the
+right type. Rename a field and the panel offers to update every place that uses the old name.
+
 ### File and image fields
 
 Pick **file** or **image** as a data field's type for something a person attaches: a screenshot, a photo, a PDF, a

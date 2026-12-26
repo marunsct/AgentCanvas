@@ -27,6 +27,7 @@ export type Triggers = number[] | null;
 export type CreatedAt = string;
 export type Code = string;
 export type EdgeId = string | null;
+export type Field = string | null;
 export type Hint = string | null;
 export type Message = string;
 export type NodeId = string | null;
@@ -322,7 +323,7 @@ export type Chat = boolean;
 /**
  * the input field the visitor's message goes to
  */
-export type Field = string | null;
+export type Field1 = string | null;
 export type Description4 = string;
 /**
  * the deployment's environment (prod, staging…)
@@ -335,7 +336,7 @@ export type Accept = string | null;
 /**
  * the file input a visitor's attachments go to
  */
-export type Field1 = string;
+export type Field2 = string;
 /**
  * true: the field is a list of files
  */
@@ -361,7 +362,7 @@ export type Mode1 = string;
 /**
  * an output field of the workflow
  */
-export type Field2 = string;
+export type Field3 = string;
 /**
  * how it shows: auto picks by the value
  */
@@ -385,7 +386,7 @@ export type Note = string | null;
 export type Questions = {
   [k: string]: unknown;
 }[];
-export type Field3 = string;
+export type Field4 = string;
 export type Kind6 = "text" | "markdown" | "table" | "file" | "json";
 export type Label7 = string;
 export type Result = ResultItem[];
@@ -2053,7 +2054,7 @@ export type Result4 = {
 } | null;
 export type Description12 = string;
 export type Value8 = string;
-export type Field4 = string;
+export type Field5 = string;
 export type Message8 = string;
 export type Severity1 = "breaking" | "compatible";
 export type Where1 = "input" | "output" | "context" | "pauses";
@@ -6280,7 +6281,7 @@ export type SessionIdleMinutes = number | null;
  * every web sign-in ends this many hours after it started (cookie sessions)
  */
 export type SessionMaxHours = number | null;
-export type Field5 = string;
+export type Field6 = string;
 export type Title22 = string;
 export type Detail8 = string | null;
 /**
@@ -6312,7 +6313,7 @@ export type Cursor = string | null;
 /**
  * the field to fill in, e.g. channel
  */
-export type Field6 = string;
+export type Field7 = string;
 /**
  * look inside this folder (an option with `folder`)
  */
@@ -7766,7 +7767,7 @@ export type Deployments1 = PromptUsedDeployment[];
  * the block's name (inside subflows: their names first, '/' between)
  */
 export type Block2 = string;
-export type Field7 = string;
+export type Field8 = string;
 export type Label34 = string;
 export type NodeId3 = string;
 export type Blocks5 = PromptUsedBlock[];
@@ -8022,7 +8023,7 @@ export type Default2 = string | null;
 /**
  * item: that action's field, chosen with its picker
  */
-export type Field8 = string | null;
+export type Field9 = string | null;
 /**
  * item: every field the answer gives
  */
@@ -9465,7 +9466,7 @@ export type ExpiresAt7 = string;
  * how many fields the page leaves out
  */
 export type Hidden = number;
-export type Field9 = string;
+export type Field10 = string;
 export type Label40 = string;
 export type Input11 = SummaryField[];
 /**
@@ -12312,6 +12313,7 @@ export interface CommandResult {
 export interface Diagnostic {
   code: Code;
   edge_id?: EdgeId;
+  field?: Field;
   hint?: Hint;
   message: Message;
   node_id?: NodeId;
@@ -12988,7 +12990,7 @@ export interface AppInfo {
  */
 export interface InputShape {
   chat?: Chat;
-  field?: Field;
+  field?: Field1;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -13008,7 +13010,7 @@ export interface FormShape {
  */
 export interface AttachShape {
   accept?: Accept;
-  field: Field1;
+  field: Field2;
   multiple?: Multiple;
 }
 /**
@@ -13043,7 +13045,7 @@ export interface Sample {
  * via the `definition` "LayoutItem".
  */
 export interface LayoutItem {
-  field: Field2;
+  field: Field3;
   kind?: Kind5;
   label?: Label6;
 }
@@ -13067,7 +13069,7 @@ export interface AppResultOut {
  * via the `definition` "ResultItem".
  */
 export interface ResultItem {
-  field: Field3;
+  field: Field4;
   kind: Kind6;
   label: Label7;
   value?: Value2;
@@ -14497,7 +14499,7 @@ export interface Context1 {
  * via the `definition` "ContractChange".
  */
 export interface ContractChange {
-  field: Field4;
+  field: Field5;
   message: Message8;
   severity: Severity1;
   where: Where1;
@@ -18037,7 +18039,7 @@ export interface OperatorQuotas {
  * via the `definition` "OptionNeed".
  */
 export interface OptionNeed {
-  field: Field5;
+  field: Field6;
   title: Title22;
 }
 /**
@@ -18073,7 +18075,7 @@ export interface OptionProblem {
 export interface OptionsIn {
   connection?: Connection;
   cursor?: Cursor;
-  field: Field6;
+  field: Field7;
   folder?: Folder5;
   identity?: Identity;
   project_id?: ProjectId10;
@@ -19051,7 +19053,7 @@ export interface PromptUsedDraft {
  */
 export interface PromptUsedBlock {
   block: Block2;
-  field: Field7;
+  field: Field8;
   label: Label34;
   node_id: NodeId3;
 }
@@ -19188,7 +19190,7 @@ export interface QuestionOut {
   connection_kinds?: ConnectionKinds;
   connector?: Connector1;
   default?: Default2;
-  field?: Field8;
+  field?: Field9;
   fields?: Fields8;
   help?: Help;
   id: Id100;
@@ -20227,7 +20229,7 @@ export interface SummaryApproval {
  * via the `definition` "SummaryField".
  */
 export interface SummaryField {
-  field: Field9;
+  field: Field10;
   label: Label40;
   value?: Value14;
 }

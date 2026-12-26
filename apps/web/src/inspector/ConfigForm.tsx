@@ -4,7 +4,7 @@ import { getDefaultFormState, type RJSFSchema } from "@rjsf/utils";
 import { BUTTON_TEMPLATES, withItemDefaults } from "../ui/rjsfTemplates";
 import { validator } from "../ui/validator";
 import { useMemo } from "react";
-import type { NodeManifest } from "../api/types";
+import type { Diagnostic, NodeManifest } from "../api/types";
 import { routeEdgeChanges } from "../canvas/connect";
 import { useEditor } from "../editor/store";
 import type { IRNode, IRResource } from "../ir/model";
@@ -13,6 +13,7 @@ import { ConnectorActionsField, ConnectorArgsField } from "./ConnectorFields";
 import { JsonSchemaField } from "./JsonSchemaField";
 import { SecretRefField } from "./SecretRefField";
 import { SubgraphField } from "./SubgraphField";
+import { configErrors } from "./configErrors";
 import { diffToMergePatch, uiSchemaFromFormats } from "./schema";
 import { waitUi } from "./wait";
 import { WIDGETS } from "./widgets";
@@ -21,6 +22,7 @@ const FIELDS = {
   json_schema: JsonSchemaField, subgraph: SubgraphField, secret_ref: SecretRefField,
   connector_actions: ConnectorActionsField, connector_args: ConnectorArgsField, key_values: KeyValuesField,
 };
+const NONE: Diagnostic[] = [];
 const text = (v: unknown) => (typeof v === "string" ? v : undefined);
 
 /** `readonly`: a viewer sees the settings but cannot change them (the form used to accept edits the server refused). */
@@ -40,6 +42,11 @@ export function ConfigForm({ element, manifest, isResource, readonly = false }: 
   const filled = useMemo(
     () => getDefaultFormState(validator, schema as RJSFSchema, element.config ?? {}) as Record<string, unknown>,
     [schema, element.config]);
+  // the server's findings are about the settings as they were saved: none while an edit is on its way
+  const saved = useEditor((s) => (s.pending.length || s.inflight ? NONE : s.diagnostics));
+  const errors = useMemo(
+    () => configErrors(schema as RJSFSchema, element.config ?? {}, saved.filter((d) => d.node_id === element.id)),
+    [schema, element.config, element.id, saved]);
 
   return (
     <Form
@@ -49,7 +56,7 @@ export function ConfigForm({ element, manifest, isResource, readonly = false }: 
         elementId: isResource ? undefined : element.id,
       }}
       templates={{ ButtonTemplates: BUTTON_TEMPLATES }}
-      liveValidate showErrorList={false} noHtml5Validate idPrefix={`cfg_${element.id}`} readonly={readonly}
+      extraErrors={errors} showErrorList={false} noHtml5Validate idPrefix={`cfg_${element.id}`} readonly={readonly}
       onChange={(e) => {
         if (readonly) return;
         const next = (e.formData ?? {}) as Record<string, unknown>;

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { accepts, fileSchema, isFileRef, isFileSchema, isImage, schemaFor, typeLabel } from "./files";
@@ -32,7 +33,7 @@ describe("file fields (G-5)", () => {
   it("can be picked in the state designer", () => {
     const dispatch = vi.fn();
     useEditor.setState({ wf: triage(), dispatch, selected: null, diagnostics: [] });
-    render(<StateDesigner />);
+    render(<QueryClientProvider client={new QueryClient()}><StateDesigner /></QueryClientProvider>);
     const first = useEditor.getState().wf!.state.channels[0].name;
     fireEvent.change(screen.getByLabelText(`${first} type`), { target: { value: "image" } });
     const [[commands]] = dispatch.mock.calls as [[{ op: string; channels: { name: string; type: unknown }[] }[]]];

@@ -91,6 +91,10 @@ def local_mcp(ctx: ValidationContext) -> Iterator[Diagnostic]:
         if r.type != "mcp.server":
             continue
         target = str(r.config.get("url") or r.config.get("command") or "")
+        if not target and r.config.get("transport") != "stdio":  # new, with nothing filled in: it starts no program
+            if "url" not in r.config:  # an empty one is what `config_matches_schema` reports
+                yield error("E004", f"'{r.name}' needs “Server URL”", node_id=r.id, path="config.url")
+            continue
         local = r.config.get("transport") == "stdio" or not target.startswith(("http://", "https://"))
         if local and not ctx.allow_local_mcp:
             yield error(
