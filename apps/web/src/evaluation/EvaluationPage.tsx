@@ -95,6 +95,7 @@ function Datasets({ wfId, channels }: { wfId: string; channels: Channel[] }) {
     onSuccess: (d) => { setName(""); setOpen(d.id); void qc.invalidateQueries({ queryKey: key }); },
   });
   const once = useSubmitOnce(() => create.mutateAsync());
+  const download = useMutation({ mutationFn: (d: DatasetOut) => apiDownload(`/datasets/${d.id}/export`, `${d.name}.jsonl`) });
   const builder = can("builder");
   return (
     <section className="pad">
@@ -115,13 +116,14 @@ function Datasets({ wfId, channels }: { wfId: string; channels: Channel[] }) {
                 <td><button type="button" className="link" onClick={() => setOpen(d.id)}>{d.name}</button></td>
                 <td>v{d.version}</td><td>{d.examples}</td>
                 <td className="small">{Object.entries(d.splits).map(([s, n]) => `${s || "(none)"}: ${n}`).join(", ")}</td>
-                <td><button type="button" className="link small" onClick={() => void apiDownload(`/datasets/${d.id}/export`, `${d.name}.jsonl`)}>Export</button></td>
+                <td><button type="button" className="link small" disabled={download.isPending} onClick={() => download.mutate(d)}>Export</button></td>
               </tr>
             ))}
           </tbody>
         </table>
       )}
-      {open && <DatasetView dsId={open} channels={channels} onGone={() => { setOpen(null); void qc.invalidateQueries({ queryKey: key }); }} />}
+      {download.error && <p role="alert" className="error-text">{errorText(download.error)}</p>}
+      {open && <DatasetView key={open} dsId={open} channels={channels} onGone={() => { setOpen(null); void qc.invalidateQueries({ queryKey: key }); }} />}
     </section>
   );
 }

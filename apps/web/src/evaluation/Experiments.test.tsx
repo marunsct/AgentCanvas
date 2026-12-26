@@ -95,3 +95,36 @@ it("says why an evaluator was not deleted", async () => {
   await act(async () => { fireEvent.click(document.querySelector("[data-testid=dialog] button.confirm")!); });
   expect((await screen.findByRole("alert")).textContent).toContain("refused");
 });
+
+it("opens another dataset at its latest version, whichever version of the last one was shown", async () => {
+  const { apiFetch } = await import("../api/client");
+  const usual = vi.mocked(apiFetch).getMockImplementation()!;
+  const asked: string[] = [];
+  vi.mocked(apiFetch).mockImplementation((async (path: string, init?: object) => {
+    asked.push(path);
+    if (path === "/workflows/wf1/datasets") return ["One", "Two"].map((name, i) => ({ id: `d${i + 1}`, name, version: 3, examples: 0, splits: {} }));
+    if (path.endsWith("/versions")) return [3, 2, 1].map((number) => ({ id: `v${number}`, number, examples: number }));
+    const of = /^\/datasets\/(d\d)(?:\?version=(\d))?$/.exec(path);
+    if (of) return { id: of[1], name: of[1], version: Number(of[2] ?? 3), items: [] };
+    return usual(path, init as never);
+  }) as never);
+  try {
+    show("?tab=datasets");
+    fireEvent.click(await screen.findByRole("button", { name: "One" }));
+    await screen.findByRole("option", { name: /^v2/ });
+    fireEvent.change(screen.getByLabelText("dataset version"), { target: { value: "2" } });
+    expect(await screen.findByText("Older versions are read-only.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Two" }));
+    expect(await screen.findByRole("heading", { name: "d2" })).toBeTruthy();
+    expect(screen.queryByText("Older versions are read-only.")).toBeNull();
+    expect(asked).not.toContain("/datasets/d2?version=2");
+  } finally { vi.mocked(apiFetch).mockImplementation(usual); }
+});
+
+it("says why a dataset could not be exported", async () => {
+  const { apiDownload } = await import("../api/client");
+  vi.mocked(apiDownload).mockRejectedValueOnce(new Error("The server cannot be reached"));
+  show("?tab=datasets");
+  fireEvent.click(await screen.findByRole("button", { name: "Export" }));
+  expect(await screen.findByText("The server cannot be reached")).toBeTruthy(); // nothing happened, and nothing was said
+});
