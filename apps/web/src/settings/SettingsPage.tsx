@@ -9,6 +9,7 @@ import { hasPermission, useCan, useCanOrg, useMe, type Role } from "../api/sessi
 import { CopilotSettings } from "../copilot/CopilotSettings";
 import { useUi } from "../editor/ui";
 import { msg, useT } from "../i18n";
+import { LanguageSwitcher } from "../i18n/LanguageSwitcher";
 import { TraceExportSettings } from "../observability/TraceExportSettings";
 import { ThemeSwitcher } from "../theme/ThemeSwitcher";
 import { PageHeader } from "../ui/PageHeader";
@@ -148,11 +149,15 @@ function EditorMode() {
 }
 
 function Appearance() {
+  const t = useT();
   return (
     <section className="settings-card" aria-label="Appearance">
       <h2>Appearance</h2>
       <p className="muted small">Your colour theme. System follows your computer's light or dark setting.</p>
       <ThemeSwitcher />
+      <h3>{t("shell.language")}</h3>
+      <p className="muted small">{t("settings.appearance.language")}</p>
+      <LanguageSwitcher testId="settings-language" />
       <h3>Editor</h3>
       <p className="muted small">
         Simple shows only the blocks and panels a first workflow needs; Full shows everything. This is the mode the

@@ -1,16 +1,16 @@
 /** The frame around every page except the editor (which has its own bar and borrows `PersonMenu`): one top bar with
  * the project, the product's pages, Settings and the person's menu, so moving between pages never goes through Home. */
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Activity, AppWindow, BookOpen, Brain, Building2, ChevronDown, Ellipsis, FlaskConical, FolderCode, Globe, Inbox, LayoutGrid, LifeBuoy, LogOut, type LucideIcon, Plus, Radio, Settings, Sparkles, Table2, User, Wand2 } from "lucide-react";
 import { Suspense, useMemo } from "react";
 import { NavLink, Outlet, useLocation } from "react-router";
 import { maturaMode, signInEnabled, signOut, switchOrganisation } from "../api/auth";
 import { apiFetch } from "../api/client";
-import { savePreference } from "../api/preferences";
 import { PROJECT_ID, PROJECT_NAME, switchProject, useInbox, useWaiting, WORKSPACE_ID, WORKSPACES, chooseWorkspace } from "../api/queries";
 import { useCan, useCanOrg, useMe, useRunOnly } from "../api/session";
 import { useNewItems } from "../inbox/useNewItems";
-import { type Locale, LOCALES, msg, setLocale, useI18n, useT } from "../i18n";
+import { msg, useT } from "../i18n";
+import { LanguageSwitcher } from "../i18n/LanguageSwitcher";
 import { ThemeSwitcher } from "../theme/ThemeSwitcher";
 import { promptDialog } from "../ui/dialog";
 import { Menu } from "../ui/Menu";
@@ -189,8 +189,6 @@ function ProjectSwitcher() {
 /** Who is signed in: their role, the organisation (and switching it in Matura mode), the theme, signing out. */
 export function PersonMenu() {
   const t = useT();
-  const qc = useQueryClient();
-  const locale = useI18n((s) => s.locale);
   const me = useMe((s) => s.me);
   const orgs = Object.keys(me.memberships);
   const initial = me.email ? me.email.slice(0, 1).toUpperCase() : <User {...ICON} />;
@@ -218,14 +216,7 @@ export function PersonMenu() {
           <p className="menu-heading">{t("shell.theme")}</p>
           <ThemeSwitcher />
           <p className="menu-heading">{t("shell.language")}</p>
-          <select aria-label={t("shell.languageLabel")} data-testid="language-switcher" value={locale === "pseudo" ? "en" : locale}
-            onChange={(e) => {
-              void setLocale(e.target.value);
-              // then what the server wrote for the person (a wizard's questions, who decides an item) comes again, in it
-              void savePreference({ locale: e.target.value as Locale }).then(() => qc.invalidateQueries());
-            }}>
-            {LOCALES.map((l) => <option key={l.id} value={l.id} lang={l.id}>{l.label}</option>)}
-          </select>
+          <LanguageSwitcher testId="language-switcher" />
           <hr />
           <NavLink to="/guide" role="menuitem" data-testid="guide-link" onClick={close}><LifeBuoy {...ICON} /> {t("shell.userGuide")}</NavLink>
           {/* the service's operators only (OPS-7b): every organisation on this server */}

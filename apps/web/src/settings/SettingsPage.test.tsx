@@ -106,6 +106,7 @@ describe("Settings", () => {
     fireEvent.click(screen.getByTestId("nav-more"));
     expect(screen.queryByTestId("playground-link")).toBeNull();
     expect(screen.getByRole("radiogroup", { name: "Colour theme" })).toBeTruthy();
+    expect([...(screen.getByTestId("settings-language") as HTMLSelectElement).options].map((o) => o.textContent)).toEqual(["English", "Deutsch"]);
     cleanup();
     as("builder");
     await act(async () => { at("/"); });
