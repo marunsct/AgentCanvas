@@ -76,6 +76,52 @@ def test_templates_cannot_run_for_long_or_build_huge_values(template):
     assert time.monotonic() - started < 3
 
 
+@pytest.mark.parametrize(
+    "made",
+    [
+        "'x' * 9000000 ~ i", "doc[i:]", "doc.upper()", "doc|upper", "doc + 'x'", "'{}{}'.format(doc, i)",
+        "words.split()", "range(90000)|list", "nums + [i]", "nums[1:]", "nums.copy()", "twice()",
+    ],
+)  # fmt: skip
+def test_what_a_template_keeps_is_limited_in_all(made, monkeypatch):
+    """Each of these is within the limit for one value; kept in a list for a second they were gigabytes."""
+    monkeypatch.setattr("agentcanvas.expr.RENDER_SECONDS", 30.0)  # not what stops it on a slow machine
+    template = (
+        "{% macro twice() %}{{ doc }}{{ 1 }}{% endmacro %}{% set all = [] %}{% for i in range(9000) %}"
+        "{% set _ = all.append(" + made + ") %}{% endfor %}{{ all|length }}"
+    )
+    state = {"doc": "é" * 3_000_000, "words": "ab " * 300_000, "nums": list(range(900_000))}
+    names = "".join("{% set " + k + " = state." + k + " %}" for k in state)
+    with pytest.raises(ExpressionError, match="more than 200 MB of texts and lists in all"):
+        render_template(names + template, state)
+
+
+def test_a_template_block_kept_many_times_is_counted():
+    template = "{% set all = [] %}{% for i in range(9000) %}{% set t %}{{ state.doc }}{{ i }}{% endset %}"
+    template += "{% set _ = all.append(t) %}{% endfor %}"
+    with pytest.raises(ExpressionError, match="more than 200 MB"):
+        render_template(template, {"doc": "x" * 3_000_000})
+
+
+def test_what_a_condition_builds_is_limited_in_all(monkeypatch):
+    monkeypatch.setattr("agentcanvas.expr.CEL_SECONDS", 30.0)
+    with pytest.raises(ExpressionError, match="more than 200 MB"):
+        eval_condition(
+            "state.n.map(x, state.doc + state.doc).size() > 0", {"n": list(range(5000)), "doc": "x" * 5_000_000}
+        )
+    assert eval_condition("state.n.map(x, state.doc + 'b')[1] == 'ab'", {"n": [1, 2], "doc": "a"})
+
+
+def test_reading_long_values_many_times_builds_nothing():
+    state = {"doc": "x" * 9_000_000, "items": [{"text": "word " * 200, "n": n} for n in range(3000)]}
+    assert render_template("{% for i in range(500) %}{{ state.doc|length }}{% endfor %}", state)
+    template = (
+        "{% set ns = namespace(s='') %}{% for i in state['items'] %}{% set ns.s = ns.s ~ i.n %}{% endfor %}{{ ns.s }}"
+    )
+    assert render_template(template, state) == "".join(str(n) for n in range(3000))
+    assert len(render_template("{% for i in state['items'] %}{{ i.text|trim|upper }}{% endfor %}", state)) == 999 * 3000
+
+
 def test_bounded_templates_still_render_ordinary_ones():
     state = {"x": list(range(10)), "name": "Ann"}
     for template, out in [

@@ -14,6 +14,7 @@ import json
 import math
 import re
 import string
+import sys
 import time
 from collections.abc import Callable
 from functools import lru_cache
@@ -25,7 +26,7 @@ from celpy.adapter import json_to_cel
 from celpy.evaluation import Evaluator
 from jinja2 import Environment, StrictUndefined, UndefinedError, nodes
 from jinja2.nodes import EvalContext
-from jinja2.runtime import Context
+from jinja2.runtime import Context, Macro
 from jinja2.sandbox import SandboxedEnvironment
 from jinja2.visitor import NodeTransformer
 
@@ -39,20 +40,34 @@ class ExpressionError(ValueError):
 # ------------------------------------------------------------- bounded templates ----
 # A template renders inside the server process, on its event loop. The sandbox stops escapes but not a template that
 # loops for hours or builds a string of gigabytes, so every render has a time limit (checked at each loop step, call,
-# attribute and operator) and every way to build something big is checked before it allocates.
+# attribute and operator) and every way to build something big is checked before it allocates. A template can keep what
+# it builds (in a list), so there is also a limit on all of it together.
 RENDER_SECONDS = 1.0  # a template that takes longer stops with an error
 MAX_TEXT = 10_000_000  # characters a template may output, or build into one string
 MAX_ITEMS = 1_000_000  # items a template may build into one list
+MAX_MADE = 200_000_000  # bytes of all the texts and lists one template, or one condition, may build
 MAX_INT_BITS = 100_000  # an integer a template computes (about 30,000 digits)
 MAX_JSON_INDENT = 100
 MAX_PRECISION = 400  # digits `round` may keep or drop: a float has no more
 MAX_SCAN = 20_000_000_000  # steps of the filters whose work grows with the square of the text (about a second)
 
 _deadline: contextvars.ContextVar[float | None] = contextvars.ContextVar("template_deadline", default=None)
+_made: contextvars.ContextVar[list[int] | None] = contextvars.ContextVar("built_bytes", default=None)
 
 
 class TemplateTooBig(ExpressionError):
     pass
+
+
+def _count(value: Any, each: int = 0) -> Any:
+    """`value`, just built, counted towards what one template may build in all (`each`: bytes of one of its items, when
+    they are new too)."""
+    made = _made.get()
+    if made is not None and isinstance(value, str | bytes | list | tuple):
+        made[0] += sys.getsizeof(value) + (each * len(value) if isinstance(value, list | tuple) else 0)
+        if made[0] > MAX_MADE:
+            raise TemplateTooBig(f"it builds more than {MAX_MADE // 1_000_000} MB of texts and lists in all")
+    return value
 
 
 def _tick() -> None:
@@ -193,7 +208,7 @@ def _filter(check: Callable[..., Any]) -> Callable[[Callable[..., Any]], Callabl
         def bounded(*args: Any, **kwargs: Any) -> Any:
             _tick()
             got = check(*args, **kwargs)
-            return f(*got, **kwargs) if got is not None else f(*args, **kwargs)
+            return _count(f(*got, **kwargs) if got is not None else f(*args, **kwargs))
 
         return bounded
 
@@ -304,11 +319,23 @@ def _text_check(*args: Any, **kwargs: Any) -> None:
 
 
 class _Steps(NodeTransformer):
-    """Every `for` loop steps through a counter that checks the time; every `~` checks the size it builds."""
+    """Every `for` loop steps through a counter that checks the time; every `~` checks the size it builds, and a
+    `{% set %}` block and a slice are counted."""
 
     def visit_For(self, node: nodes.For) -> nodes.Node:
         self.generic_visit(node)
         node.iter = nodes.Filter(node.iter, "_ac_steps", [], [], None, None, lineno=node.lineno)
+        return node
+
+    def visit_AssignBlock(self, node: nodes.AssignBlock) -> nodes.Node:
+        self.generic_visit(node)
+        node.filter = nodes.Filter(node.filter, "_ac_count", [], [], None, None, lineno=node.lineno)
+        return node
+
+    def visit_Getitem(self, node: nodes.Getitem) -> nodes.Node:
+        self.generic_visit(node)
+        if isinstance(node.arg, nodes.Slice):  # Jinja cuts it itself: `getitem` below is not asked
+            return nodes.Filter(node, "_ac_count", [], [], None, None, lineno=node.lineno)
         return node
 
     def visit_Concat(self, node: nodes.Concat) -> nodes.Node:
@@ -325,7 +352,21 @@ def _steps(iterable: Any) -> Any:
 
 def _concat(parts: list[Any]) -> str:
     _refuse_size(_text_size(parts), MAX_TEXT)
-    return "".join(str(p) for p in parts)
+    return _count("".join(str(p) for p in parts))
+
+
+def _listed(value: Any) -> list[Any]:
+    """The `list` filter: what `batch` and `map` hand out is built here, item by item."""
+    if isinstance(value, str | bytes | list | tuple | dict):
+        _refuse_size(len(value), MAX_ITEMS)
+        return list(value)
+    out: list[Any] = []
+    for item in value:
+        if len(out) % 1000 == 0:
+            _tick()
+            _refuse_size(len(out), MAX_ITEMS)
+        out.append(_count(item) if isinstance(item, list) else item)
+    return _count(out, each=32)
 
 
 def _finalize(value: Any) -> Any:
@@ -349,7 +390,9 @@ class BoundedEnvironment(SandboxedEnvironment):
             self.filters[name] = _filter(check)(self.filters[name])
         for name in _TEXT_FILTERS:  # outside the check above: it may write the value itself
             self.filters[name] = _filter(_text_check)(self.filters[name])
+        self.filters["list"] = _listed
         self.filters["_ac_steps"] = _steps
+        self.filters["_ac_count"] = _count
         self.filters["_ac_concat"] = _concat
 
     def _parse(self, source: str, name: str | None, filename: str | None) -> nodes.Template:
@@ -369,7 +412,7 @@ class BoundedEnvironment(SandboxedEnvironment):
             _refuse_size(len(left) + len(right), _limit(left))
         elif operator == "%" and isinstance(left, str | bytes):
             _check_percent(left, right)
-        return super().call_binop(context, operator, left, right)
+        return _count(super().call_binop(context, operator, left, right))
 
     def call(__self, __context: Any, __obj: Any, *args: Any, **kwargs: Any) -> Any:
         _tick()
@@ -382,7 +425,12 @@ class BoundedEnvironment(SandboxedEnvironment):
             items = list(args[0])
             _refuse_size(len(owner) + len(items), MAX_ITEMS)
             args = (items,)
-        return super().call(__context, __obj, *args, **kwargs)
+        got = super().call(__context, __obj, *args, **kwargs)
+        if isinstance(owner, str | bytes):
+            return _count(got, each=50) if got is not owner else got  # `split` builds a text for each item
+        if isinstance(__obj, Macro) or getattr(__obj, "__name__", "") == "copy":
+            return _count(got)
+        return got
 
     def getattr(self, obj: Any, attribute: str) -> Any:
         _tick()
@@ -400,7 +448,7 @@ class BoundedEnvironment(SandboxedEnvironment):
 
         def checked(*args: Any, **kwargs: Any) -> str:
             _check_format(fmt, () if is_map else args, args[0] if is_map and args else kwargs)
-            return wrapped(*args, **kwargs)
+            return _count(wrapped(*args, **kwargs))
 
         return checked
 
@@ -436,15 +484,27 @@ class _BoundedEvaluator(Evaluator):
             raise ConditionTooSlow(f"the condition took longer than {CEL_SECONDS:g} s")
         return super().visit_children(tree)
 
+    def addition(self, tree: lark.Tree) -> Any:
+        """`+` puts two texts or lists together, and `map` keeps what it makes for each item."""
+        got = super().addition(tree)
+        if len(tree.children) == 2:
+            try:
+                _count(got)
+            except TemplateTooBig as exc:
+                raise ConditionTooSlow(str(exc)) from None
+        return got
+
 
 class _BoundedRunner(celpy.InterpretedRunner):
     def evaluate(self, context: Any) -> Any:
         token = _cel_deadline.set(time.monotonic() + CEL_SECONDS)
+        built = _made.set([0])
         try:
             return _BoundedEvaluator(ast=self.ast, activation=self.new_activation()).evaluate(context)
         except ConditionTooSlow as exc:
             raise ExpressionError(str(exc)) from None
         finally:
+            _made.reset(built)
             _cel_deadline.reset(token)
 
 
@@ -554,6 +614,7 @@ def _unfilled(exc: Exception) -> str:
 def render_template(source: str, state: dict[str, Any], **names: Any) -> str:
     """Render a sandboxed Jinja template with `state` (and extra names, e.g. `args` for HTTP tool URLs)."""
     token = _deadline.set(time.monotonic() + RENDER_SECONDS)
+    built = _made.set([0])
     try:
         out: list[str] = []
         size = 0
@@ -566,6 +627,7 @@ def render_template(source: str, state: dict[str, Any], **names: Any) -> str:
         shown = source if len(source) <= 40 else f"{source[:40]}…"
         raise ExpressionError(f"template error in '{shown}': {_unfilled(exc)}") from exc
     finally:
+        _made.reset(built)
         _deadline.reset(token)
 
 
