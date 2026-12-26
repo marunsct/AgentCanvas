@@ -1,10 +1,18 @@
 /** Add an example to a dataset with one field per workflow input and expected output, instead of typing JSON;
- * "As JSON" stays for nested values. A field's text is read as JSON when it is a number, true/false, a list or an
- * object, and as text otherwise. */
+ * "As JSON" stays for nested values. What is typed for a text field stays as typed; for any other it is read as JSON
+ * when it is a number, true/false, a list or an object, and as text otherwise. */
 import { useState } from "react";
 import { useSubmitOnce } from "../ui/useSubmitOnce";
 
-interface Channel { name: string; io?: string | null }
+export interface Channel { name: string; io?: string | null; type?: Record<string, unknown> | null }
+
+/** Whether a schema only takes text (or nothing): what is typed for it stays as typed, "42" and "true" too. */
+export function isText(schema: unknown): boolean {
+  if (!schema || typeof schema !== "object") return false;
+  const { type, anyOf } = schema as { type?: unknown; anyOf?: unknown };
+  if (Array.isArray(anyOf)) return anyOf.some(isText) && anyOf.every((x) => isText(x) || (x as { type?: unknown } | null)?.type === "null");
+  return type === "string";
+}
 
 export function readValue(text: string): unknown {
   const t = text.trim();
@@ -14,8 +22,9 @@ export function readValue(text: string): unknown {
   return text;
 }
 
-function collect(values: Record<string, string>): Record<string, unknown> {
-  return Object.fromEntries(Object.entries(values).filter(([, v]) => v.trim() !== "").map(([k, v]) => [k, readValue(v)]));
+export function collect(values: Record<string, string>, channels: Channel[]): Record<string, unknown> {
+  const text = new Set(channels.filter((c) => isText(c.type)).map((c) => c.name));
+  return Object.fromEntries(Object.entries(values).filter(([, v]) => v.trim() !== "").map(([k, v]) => [k, text.has(k) ? v : readValue(v)]));
 }
 
 export function ExampleForm({ channels, busy, onAdd }: {
@@ -40,7 +49,7 @@ export function ExampleForm({ channels, busy, onAdd }: {
     try {
       example = json
         ? { input: JSON.parse(rawIn || "{}"), reference: rawRef.trim() ? JSON.parse(rawRef) : {}, split }
-        : { input: collect(input), reference: collect(reference), split };
+        : { input: collect(input, channels), reference: collect(reference, channels), split };
     } catch (e) {
       setError(`Not valid JSON: ${(e as Error).message}`);
       return;

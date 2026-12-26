@@ -17,10 +17,10 @@ import { Queues } from "./Queues";
 import { ScoreBadge } from "./ScoreBadge";
 import { confirmDialog, toast } from "../ui/dialog";
 import { EvaluatorForm, useEvaluatorKinds } from "./EvaluatorForm";
-import { ExampleForm } from "./ExampleForm";
+import { type Channel, ExampleForm } from "./ExampleForm";
 import { FineTune } from "./FineTune";
 import { GenerateExamples } from "./GenerateExamples";
-import { fromRows, OverrideEditor } from "./OverrideEditor";
+import { fromRows, OverrideEditor, type Row } from "./OverrideEditor";
 import { PageHeader } from "../ui/PageHeader";
 import { useSubmitOnce } from "../ui/useSubmitOnce";
 import { NEW_RED_TEAM, RedTeamFields, redTeamBody, type RedTeamDraft } from "./RedTeam";
@@ -28,6 +28,7 @@ import { GateForm, useRedTeamText } from "./GateForm";
 import { numberIn } from "./rules";
 import { CALIBRATED_KINDS, CalibrateForm, CalibrationBadge } from "./Calibration";
 
+const NO_CHANNELS: Channel[] = [];
 type Tab = "datasets" | "evaluators" | "experiments" | "gates" | "production" | "queues" | "finetune";
 const TABS: Tab[] = ["datasets", "evaluators", "experiments", "gates", "production", "queues", "finetune"];
 
@@ -56,7 +57,7 @@ export function EvaluationPage() {
   const wf = useQuery({
     queryKey: ["workflow", id],
     queryFn: () => apiFetch<{ name: string; ir: {
-      framework?: string; state?: { channels?: { name: string; io?: string | null }[] };
+      framework?: string; state?: { channels?: Channel[] };
       nodes?: Element[]; resources?: Element[];
     } }>(`/workflows/${id}`),
   });
@@ -83,7 +84,7 @@ export function EvaluationPage() {
 }
 
 // ------------------------------------------------------------------------------------------------ datasets ----
-function Datasets({ wfId, channels }: { wfId: string; channels: { name: string; io?: string | null }[] }) {
+function Datasets({ wfId, channels }: { wfId: string; channels: Channel[] }) {
   const qc = useQueryClient();
   const key = ["datasets", wfId];
   const list = useQuery({ queryKey: key, queryFn: () => apiFetch<DatasetOut[]>(`/workflows/${wfId}/datasets`) });
@@ -125,7 +126,7 @@ function Datasets({ wfId, channels }: { wfId: string; channels: { name: string; 
   );
 }
 
-function DatasetView({ dsId, channels, onGone }: { dsId: string; channels: { name: string; io?: string | null }[]; onGone: () => void }) {
+function DatasetView({ dsId, channels, onGone }: { dsId: string; channels: Channel[]; onGone: () => void }) {
   const qc = useQueryClient();
   const [version, setVersion] = useState<number | null>(null);
   const key = ["dataset", dsId];
@@ -309,7 +310,7 @@ function TryEvaluator({ evaluatorId }: { evaluatorId: string }) {
 }
 
 // --------------------------------------------------------------------------------------------- experiments ----
-interface TargetDraft { version: string; changes: { element: string; field: string; value: string }[]; label: string; framework: string }
+interface TargetDraft { version: string; changes: Row[]; label: string; framework: string }
 const NEW_TARGET: TargetDraft = { version: "", changes: [], label: "", framework: "" };
 
 type Element = { id: string; name: string; label?: string | null; type: string; config?: Record<string, unknown> };
