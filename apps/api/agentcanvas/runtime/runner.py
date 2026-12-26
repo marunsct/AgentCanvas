@@ -33,6 +33,7 @@ from agentcanvas.db.models import (
     Deployment,
     InterruptTask,
     Run,
+    RunCallback,
     RunEvent,
     RunScore,
     SpendArchive,
@@ -56,10 +57,9 @@ from agentcanvas.runtime.tracing import trace_ref
 from agentcanvas.runtime.trajectory import compact
 from agentcanvas.runtime.types import CLIENT_TOOL, REPLAYABLE, ResumeSpec, RunMode, RunSpec
 from agentcanvas.security import run_content
-from agentcanvas.services import dispatch, offboarding, outbound, version_code
+from agentcanvas.services import continuations, dispatch, offboarding, outbound, version_code
 from agentcanvas.services.approvers import (
     answered,
-    asked_labels,
     escalate_at,
     node_approvers,
     over,
@@ -723,6 +723,7 @@ class Runner:
         environment: str | None = None,
         readmit: bool = False,
         code_commit: str | None = None,
+        keep_callback: bool = True,
     ) -> RunHandle:
         """Start a run. `context=None` reuses the context of the last run on `context_from` (default: this thread).
         A deployment's run takes only files given to that deployment (`visitor_hash`: a share link's visitor, whose
@@ -740,7 +741,8 @@ class Runner:
         hand-over knows it); `readmit`: a hand-over of a trigger's run that never began (it waited in the run
         queue): holds and policies are checked again, as for the trigger's new runs. `code_commit`: the workspace
         commit whose files it loads, for a run of what is about to become a version (a publish's tests and gate); a
-        run with a `version_id` loads its version's."""
+        run with a `version_id` loads its version's. `keep_callback`: an answer's run calls back where the run that
+        asked was to (services/callbacks.py); not when the caller answers and gets the result itself."""
         if self.draining:
             raise Unavailable("this server is restarting; retry the request", retry_after=5)
         # the caller (a route, a trigger, a job) read what to run with a session of its own: its connection goes back
@@ -898,7 +900,8 @@ class Runner:
                     asked_by = select(InterruptTask.requested_by).where(InterruptTask.id.in_(decided))
                     askers = (await s.scalars(asked_by)).all()
                     requested_by = next((u for u in askers if u), None)
-                    row.labels = {**(row.labels or {}), **await asked_labels(s, decided)} or None
+                    if again := await continuations.callback_of(s, decided) if keep_callback else None:
+                        s.add(RunCallback(run_id=run_id, deployment_id=again.deployment_id, url=again.url))
                     # a trigger's run stays nobody's when a person answers its approval: what comes after it acts as
                     # the organisation, like what came before (a pause a person's own message led to is theirs)
                     started_by_nobody = thread is not None and thread.created_by is None and org_id is not None
@@ -912,6 +915,10 @@ class Runner:
                         .where(InterruptTask.kind == "timer")
                         .values(status="cancelled", decided_at=datetime.now(UTC))
                     )
+                if resume is not None or handed_over:
+                    held_by = queue_key if handed_over else None
+                    kept = await continuations.labels_after(s, thread_id, decided, held_by)
+                    row.labels = {**(row.labels or {}), **kept} or None
                 if self.dispatch:  # role api: a worker runs it, from what its row keeps (services/dispatch.py)
                     row.queued, row.handover = True, True
                     row.pending = _pending_of(

@@ -244,8 +244,9 @@ class SyncOperations(SyncBase):
         r"""Api Run Get (`GET /v1/deployments/{dep_id}/runs/{run_id}`).
 
         A run of this deployment: `running` while it works (or waits for a run slot), then its output, the pauses it
-        waits for, or its error. Any server answers; a run another deployment made (or, signed in, another person) is not
-        found.
+        waits for, or its error. A paused run stays `interrupted`; once its pause is answered, `continued_as` names the
+        run that went on: read that one for the final output. Any server answers; a run another deployment made (or,
+        signed in, another person) is not found.
         """
         return self._request("GET", "/v1/deployments/{dep_id}/runs/{run_id}", path={"dep_id": dep_id, "run_id": run_id}, timeout=timeout)
 

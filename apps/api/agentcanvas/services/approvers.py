@@ -153,7 +153,7 @@ UNKNOWN = "?"  # a person started it and the chat app did not say who: nobody he
 
 
 async def asked_labels(session: AsyncSession, ids: Collection[str]) -> dict[str, str]:
-    """What the runs these items paused say about who asked: the runs that go on from them say it too."""
+    """What the runs these items paused say about who asked (the runs that go on from them say it too)."""
     out: dict[str, str] = {}
     q = select(Run.labels).join(InterruptTask, InterruptTask.run_id == Run.id).where(InterruptTask.id.in_(list(ids)))
     for labels in (await session.scalars(q)).all():

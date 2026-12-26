@@ -205,6 +205,10 @@ class ApiEndUserIn(TypedDict):
 
 
 class ApiResult(TypedDict):
+    #: for a paused run whose pause was answered since: the id of the run that went on from it (the newest, when it paused again), which GET answers too
+    continued_as: NotRequired[str | None]
+    #: how the run named in `continued_as` is
+    continued_status: NotRequired[Literal["success", "interrupted", "error", "cancelled", "running"] | None]
     error: NotRequired[str | None]
     #: marks the output as AI-generated (AI Act Art. 50)
     generated_by: NotRequired['GeneratedBy']

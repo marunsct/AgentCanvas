@@ -887,6 +887,37 @@
       },
       "ApiResult": {
         "properties": {
+          "continued_as": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "for a paused run whose pause was answered since: the id of the run that went on from it (the newest, when it paused again), which GET answers too",
+            "title": "Continued As"
+          },
+          "continued_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "success",
+                  "interrupted",
+                  "error",
+                  "cancelled",
+                  "running"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "how the run named in `continued_as` is",
+            "title": "Continued Status"
+          },
           "error": {
             "anyOf": [
               {
@@ -52681,7 +52712,7 @@
     },
     "/v1/deployments/{dep_id}/runs/{run_id}": {
       "get": {
-        "description": "A run of this deployment: `running` while it works (or waits for a run slot), then its output, the pauses it\nwaits for, or its error. Any server answers; a run another deployment made (or, signed in, another person) is not\nfound.",
+        "description": "A run of this deployment: `running` while it works (or waits for a run slot), then its output, the pauses it\nwaits for, or its error. A paused run stays `interrupted`; once its pause is answered, `continued_as` names the\nrun that went on: read that one for the final output. Any server answers; a run another deployment made (or,\nsigned in, another person) is not found.",
         "operationId": "api_run_get_v1_deployments__dep_id__runs__run_id__get",
         "parameters": [
           {

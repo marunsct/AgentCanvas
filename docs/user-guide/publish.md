@@ -482,7 +482,9 @@ answers at once with the `run_id` (and its address in the `Location` header). As
 slot, then gives the same answer `runs/wait` would have. Any API server answers, also after the one that ran it
 restarted: a finished run's result is kept with the run, for as long as the organisation keeps conversations. A
 run that a server restart stopped is continued by another server, and the `GET` answers with the run that continues
-it (its own `run_id`). Only runs of the deployment whose key you send are found (signed in with OAuth, only your
+it (its own `run_id`). A run that paused for a person or at a Wait step stays `interrupted`: once someone answers (in
+the Inbox, by a link, in Slack) or the time comes, the conversation goes on as another run, and the `GET` names it in
+`continued_as`, with its state in `continued_status`. Read that run for the final output. Only runs of the deployment whose key you send are found (signed in with OAuth, only your
 own); any other id answers `404`.
 
 ### Be called back when a run ends
@@ -496,6 +498,11 @@ and `deployment_id`:
 {"type": "run.finished", "deployment_id": "dep_…", "run_id": "run_…", "thread_id": "th_…",
  "status": "success", "output": {…}, "interrupts": [], "error": null}
 ```
+
+A run that pauses calls back with `"status": "interrupted"`. When its pause is answered later, the run that goes on
+calls back at the same address once it ends, with its own `run_id`, the same `thread_id`, and `first_run_id`, the run
+you started; when that one pauses too, again. If you answer the pause yourself with `resume`, its answer is the
+result: a callback comes only when you name a `callback_url` there too.
 
 - **First create the deployment's callback secret:** **Callback secret** next to the deployment under **Publish ›
   Publish & API** (or `POST /v1/deployments/{id}/callback-secret`, as a builder). It is shown once; creating a new one replaces

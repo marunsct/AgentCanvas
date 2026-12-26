@@ -225,6 +225,8 @@ one parent.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `continued_as` | string or null |  | for a paused run whose pause was answered since: the id of the run that went on from it (the newest, when it paused again), which GET answers too |
+| `continued_status` | one of `"success"`, `"interrupted"`, `"error"`, `"cancelled"`, `"running"` or null |  | how the run named in `continued_as` is |
 | `error` | string or null |  |  |
 | `generated_by` | [`GeneratedBy`](#generatedby) |  | marks the output as AI-generated (AI Act Art. 50) |
 | `interrupts` | array of object |  |  |
