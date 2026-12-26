@@ -38,6 +38,19 @@ Every page, menu and option was used in the browser, with a scripted and with a 
 - Fixed: cut trajectory names, no gap between Trajectory and Delete, card numbers over port labels, mixed text of parallel
   steps, a blank page for a mangled approval link, an error on saving a file without ruff, a 404 on opening Publish.
 
+#### Canvas and toolbar
+- Pasted or added blocks are selected alone, so Delete no longer removes the originals too, and a second paste no longer
+  lands on the first. Cut, duplicate, select all, Shift/Ctrl-click selection and Ctrl+Y are new, and copied blocks can be
+  pasted into another workflow, another tab or after a reload.
+- Undo also covers moving blocks and Tidy. Tidy and Go to in the command palette work on a workflow just opened.
+- Problems no longer calls an empty workflow ready, and warns when the steps exceed the recursion limit (W031) or an
+  import left a placeholder (W034).
+- In a narrow window the top bar's items move into More; the guided build's card sits under the palette and folds; the
+  Copilot's preview bar stays compact; the minimap covers neither blocks nor the zoom buttons.
+- The palette says when a search finds nothing; the frameworks list closes with Escape or a click elsewhere. "Group of
+  steps" is no longer in the palette, where it could never be filled: select steps and choose Subgraph.
+- After a reload you no longer see yourself as another person editing.
+
 #### Block settings
 - Lists in a block's settings (rules, choices, tools) stand one below the other again, and the Submit button that did
   nothing is gone.

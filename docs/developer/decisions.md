@@ -83,6 +83,16 @@ Reverse: `MAX_STEPS` and `WRAP_UP` in `copilot/service.py`.
 - **A missing `ruff`** is a note on the file, and is hidden from the Copilot, which would try to fix it. Reverse:
   `UNCHECKED` in `workspace/store.py`.
 
+### E2E-9: the canvas
+- **"Group of steps" is out of the palettes**: added empty, it has errors nobody can fix. Reverse: the `GROUP_TYPE` filter
+  in `editor/simple.ts`.
+- **Copied blocks are kept in the browser's localStorage**, so they survive a reload and reach other tabs; they are cleared
+  on sign-out and on switching account or organisation. Reverse: `saveClip` and `loadClip` in `canvas/clipboard.ts`.
+- **Shift-click adds to the selection** (Shift-drag still draws a box). Reverse: `MULTI_SELECT` in `Canvas.tsx`.
+- **The minimap is hidden at 701-1000 px**, where it covered the zoom buttons. Reverse: one media rule in `styles.css`.
+- **A path longer than the recursion limit** (W031) is a warning, not an error: branches may take a shorter way. Reverse:
+  `path_fits_the_step_limit` in `rules/graph.py`.
+
 ## 2026-12-24 (enterprise readiness)
 
 The work packages that answer the [enterprise review of 2026-12-23](enterprise-review-2026-12-23.md), built in their own
