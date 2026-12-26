@@ -103,6 +103,16 @@ export async function apiFetch<T>(
   }
 }
 
+/** The file's name in a `Content-Disposition`: `filename*` is the real one ("Umsätze.csv", percent-encoded UTF-8) when
+ * the plain `filename` beside it could only be ASCII ("Umsatze.csv"). Null when the header names none. */
+export function downloadName(header: string | null): string | null {
+  const real = /filename\*=UTF-8''([^;]+)/i.exec(header ?? "")?.[1];
+  if (real) {
+    try { return decodeURIComponent(real.trim()); } catch { /* garbled: the plain one */ }
+  }
+  return /filename="?([^";]+)"?/.exec(header ?? "")?.[1] ?? null;
+}
+
 /** Download a file the API serves (a plain link would not carry the bearer token); `json` makes it a POST with
  * that body, for exports that take options. */
 export async function apiDownload(path: string, fallbackName: string, json?: unknown): Promise<void> {
@@ -110,7 +120,7 @@ export async function apiDownload(path: string, fallbackName: string, json?: unk
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(json),
   });
   if (!res.ok) throw await failed(res);
-  const name = /filename="?([^";]+)"?/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? fallbackName;
+  const name = downloadName(res.headers.get("content-disposition")) ?? fallbackName;
   const url = URL.createObjectURL(await res.blob());
   const a = Object.assign(document.createElement("a"), { href: url, download: name });
   document.body.append(a);
