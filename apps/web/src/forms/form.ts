@@ -3,6 +3,7 @@
 import type { FormInfo, FormSent, FormStatus, TriggerFormField } from "../api/generated";
 import type { Channel, WF } from "../ir/model";
 import { t } from "../i18n";
+import { invalidFields } from "../api/invalid";
 
 export type { FormInfo, FormSent, FormStatus };
 export type FormField = TriggerFormField;
@@ -29,8 +30,8 @@ export function friendly(status: number, detail?: string): string {
 }
 
 async function problem(res: Response): Promise<FormError> {
-  const body = (await res.json().catch(() => ({}))) as { detail?: unknown };
-  return new FormError(res.status, friendly(res.status, typeof body.detail === "string" ? body.detail : undefined));
+  const body = (await res.json().catch(() => ({}))) as { detail?: unknown; errors?: unknown };
+  return new FormError(res.status, friendly(res.status, invalidFields(body.errors) ?? (typeof body.detail === "string" ? body.detail : undefined)));
 }
 
 export async function loadForm(token: string): Promise<FormInfo> {
