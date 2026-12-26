@@ -18,6 +18,7 @@ from typing import Any
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.store.memory import InMemoryStore
 
+from agentcanvas.db.session import checkpoints_beside
 from agentcanvas.log import get_logger
 
 log = get_logger(__name__)
@@ -140,8 +141,7 @@ def _sqlite_path(url: str) -> str:
     raw = url.split(":///", 1)[1]
     if raw in ("", ":memory:"):
         return ":memory:"
-    p = Path(raw)
-    return str(p.with_name(p.stem + ".checkpoints" + (p.suffix or ".db")))
+    return str(checkpoints_beside(Path(raw)))
 
 
 SETUP_LOCK = 0x6163_7365_7475_70  # Postgres advisory lock id held while migrating the checkpoint/store tables

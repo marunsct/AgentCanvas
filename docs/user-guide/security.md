@@ -28,7 +28,8 @@ database unless the operator points it at another one (`AGENTCANVAS_PERSISTENCE_
 | Each project's workspace (its code and `sandbox.json`) | a git repository per project on the workspaces volume |
 
 Logs and metrics go wherever your platform collects the containers' output and scrapes `/metrics`. A local
-installation with SQLite keeps the database in one file on that computer.
+installation with SQLite keeps the database in two files on that computer: `agentcanvas.db`, and
+`agentcanvas.checkpoints.db` with the conversations' saved state and long-term memory.
 
 ## Encryption
 

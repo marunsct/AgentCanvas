@@ -92,7 +92,7 @@ the local admin): don't expose it to other people. For a shared server follow [D
 |---|---|
 | Web app | <http://localhost:5173> |
 | API | <http://localhost:8000> (health: `/healthz`, interactive API docs: `/docs`) |
-| Data | `apps/api/agentcanvas.db` (SQLite) and `apps/api/workspaces/` (one git repo per project) |
+| Data | `apps/api/agentcanvas.db` and `apps/api/agentcanvas.checkpoints.db` (SQLite: the database, and the conversations' saved state; [copy both or neither](disaster-recovery.md#making-backups)) and `apps/api/workspaces/` (one git repo per project) |
 | Sign-in | none: in local mode every request is the built-in admin `dev@localhost` |
 
 ### 1. Install the prerequisites
@@ -295,7 +295,7 @@ from **Settings › Members**.
 ## Stop, reset and update
 
 - **Stop:** Ctrl+C in both terminals.
-- **Reset to a clean slate:** stop the API, then `rm apps/api/agentcanvas.db && rm -rf apps/api/workspaces`.
+- **Reset to a clean slate:** stop the API, then `rm -f apps/api/agentcanvas*.db* && rm -rf apps/api/workspaces`.
 - **Update:** `git pull && make setup`, then restart both servers. Migrations run at startup.
 
 ## Troubleshooting
