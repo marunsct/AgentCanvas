@@ -54,8 +54,8 @@ one Slack has for that person, with the same checks as the Inbox:
 
 - they must be a member of the organisation, with a role in the project that may decide (reviewer or above);
 - if the step names who decides (roles, groups or people), they must be one of them;
-- if your organisation does not let people approve their own runs, the person who wrote the message cannot approve
-  it;
+- if your organisation does not let people approve their own runs, or the step says **Not the person who started the
+  run**, the person who wrote the message cannot approve it, here or in the Inbox;
 - people of another workspace (Slack Connect) cannot decide: their workspace says what their address is.
 
 Anyone else is told, in a message only they see, why they cannot decide. The decision is in the audit log
