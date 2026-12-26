@@ -16,7 +16,7 @@ stopped local server shows here, before the run, rather than as its error.
   tab, opening the Publish drawer or another panel loses nothing, and a new schedule or test case starts from it.
 - **JSON** mode: the same input as JSON, for lists of objects or values the form does not cover; switching between
   Form and JSON keeps what you typed.
-- **Chat** mode: for workflows built around the `messages` data field. Type a message and **Send**; each message
+- **Chat** mode: offered for workflows that take the `messages` data field. Type a message and **Send**; each message
   continues the same conversation (thread). A template's chat starts with its sample message in the box.
 - **File and image inputs**: a workflow input typed *file* or *image* ([File and image fields](canvas.md#file-and-image-fields))
   gets a box under the input: **Attach a file** or drop one on it. Images show a preview; the box refuses a file that is
@@ -30,6 +30,9 @@ While a run streams, each card shows its status (running, *done*, waiting, *stop
 tokens and time. The Run tab shows streamed output, the run's totals (tokens, latency, cost when the model has
 catalog prices; a run you approved or continued counts from its start), and what it gave: each output field as text
 with **Copy**, a conversation by its last answer, and all of it under **As JSON**.
+
+After a reload, or when you come back to the workflow in the same browser tab, a run that still goes on or waits is
+shown again.
 
 **■ Stop** reads *Stopping…* until the run has ended. In chat, **New conversation** during a run reads **Stop and
 start a new conversation**: the run is stopped first. If the connection to the server drops during a run, the Run
@@ -227,7 +230,8 @@ under a step the model replies and tool calls, the **helper agents** a Planning 
 own replies and tools), agents of other frameworks that answered, steps inside subflows, and the frames you drew
 around steps. Each row shows its time, tokens and a bar placed on the run's timeline; click a row's name to show
 that step on the canvas, and the arrow to open arguments, replies and results. Runs are kept with their events,
-so the tree works for past runs too; runs from before this version show a note instead.
+so the tree works for past runs too; runs from before this version show a note instead. On a framework that saves no
+checkpoints, the **Timeline** and **Explain** tabs show this tree.
 
 ## Find conversations by meaning
 
