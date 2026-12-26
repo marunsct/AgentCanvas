@@ -277,6 +277,7 @@ async def run_designed(
     in_order: bool = False,
     saver: Any = None,
     fail: list[str] | None = None,
+    more: list[Any] | None = None,
 ):
     from langgraph.checkpoint.memory import InMemorySaver
     from langgraph.graph import END, START, MessagesState, StateGraph
@@ -307,7 +308,7 @@ async def run_designed(
         node_id="n_a", name="helper", framework="stand_in", label="Stand-in", api="openai", requires="json",
         source="import json\n" + STAND_IN, model=model,
         # the tool block "lookup" gives the tool "lookup_order"
-        tools=[tagged(as_tool(lookup_order), "lookup"), as_tool(stock)],
+        tools=[tagged(as_tool(lookup_order), "lookup"), as_tool(stock), *(more or [])],
         approve_tools=approve if isinstance(approve, list) else ["lookup_order"] if approve else None,
     )  # fmt: skip
     g = StateGraph(MessagesState)
@@ -379,6 +380,31 @@ async def test_nothing_runs_twice_over_several_pauses_and_a_restart():
     graph, *_ = await run_designed(**kw)
     out = await graph.ainvoke(Command(resume=YES), cfg)
     assert ran == ["pens", "ink", "A1", "B2", "A1"] and out["messages"][-1].content == "Done"
+
+
+@pytest.mark.parametrize("approve", [False, ["book", "lookup"]], ids=["free", "approved first"])
+async def test_a_question_an_mcp_tool_asks_pauses_a_designed_agent(approve):
+    """The tool's server asks in the middle of the call: a person answers, and the call goes on where it was."""
+    from test_interop import booking_server
+
+    from agentcanvas.adapters.langchain.nodes import mcp_tools
+
+    done, ran = [], []
+    booking = AIMessage(content="", tool_calls=[{"name": "book", "args": {"day": "Friday"}, "id": "c_b"}])
+    replies = [ask("A1"), booking, AIMessage(content="Booked."), AIMessage(content="never asked for")]
+    graph, cfg, out, Command = await run_designed(
+        approve=approve, replies=replies, ran=ran, in_order=True, more=await mcp_tools(booking_server(done))
+    )
+    if approve:
+        for call in ("lookup_order", "book"):
+            assert call in out["__interrupt__"][0].value["value"]["input"] and done == []
+            out = await graph.ainvoke(Command(resume=YES), cfg)
+    assert out["__interrupt__"][0].value["prompt"] == "Which seat?" and done == []
+    out = await graph.ainvoke(Command(resume={"seat": 0}), cfg)
+    assert "minimum" in out["__interrupt__"][0].value["error"] and done == []
+    out = await graph.ainvoke(Command(resume={"seat": 7}), cfg)
+    assert out["messages"][-1].content == "Booked."
+    assert done == [("accept", {"seat": 7})] and ran == ["A1"]  # nothing ran twice
 
 
 async def test_an_approved_call_cut_off_by_a_crash_is_not_run_again():

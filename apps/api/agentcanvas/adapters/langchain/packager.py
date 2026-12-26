@@ -57,6 +57,7 @@ RUNTIME_FILES = [
     "adapters/langchain/bridge.py",
     "adapters/langchain/gateway.py",
     "adapters/langchain/interop.py",
+    "adapters/langchain/mcp_questions.py",
     "adapters/langchain/nodes.py",
     "adapters/langchain/parts.py",
     "adapters/langchain/rerun.py",

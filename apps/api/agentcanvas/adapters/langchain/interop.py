@@ -8,6 +8,7 @@ point. Frameworks are imported only when such a step runs, so none of them is a 
 from __future__ import annotations
 
 import asyncio
+import functools
 import inspect
 import json
 import uuid
@@ -20,6 +21,7 @@ from typing import Any
 from langchain_core.messages import AIMessage
 from langchain_core.tools import ToolException
 from langgraph.config import get_stream_writer
+from langgraph.errors import GraphBubbleUp
 from langgraph.types import interrupt
 
 from agentcanvas.expr import render_template
@@ -538,6 +540,8 @@ def mcp_agent_node(
         called = found[tool].model_copy(update={"handle_tool_error": False})
         try:
             answer = await called.ainvoke(args)
+        except GraphBubbleUp:  # the server asks a person something: the run pauses here
+            raise
         except ToolException as exc:
             if not isinstance(exc, Withheld) or exc.failed:
                 raise AgentError(f"the tool '{tool}' that '{name}' calls answered with an error: {exc}") from None
@@ -644,7 +648,11 @@ def _conversation(state: Any) -> str:
     return f"The conversation so far:\n{earlier}\n\nThe latest message:\n{turns[-1][1]}"
 
 
-WAITING = "This tool call is waiting for a person's approval. Do not call it again; say you are waiting."
+def _is_mcp(t: Any) -> bool:
+    return "mcp" in (getattr(t, "metadata", None) or {})
+
+
+WAITING = "This tool call is waiting for a person. Do not call it again; say you are waiting."
 
 
 def part_contract(output: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -702,8 +710,9 @@ def designed_agent_node(
     the step fails saying how. `module` may be a part (`parts.PartModule`): the agent then runs in its framework's own
     environment. `check`: what a tool answered as the agent may read it (the server's organisation guards)."""
     from langgraph.config import get_config
-    from langgraph.errors import GraphBubbleUp, GraphInterrupt
+    from langgraph.errors import GraphInterrupt
 
+    from agentcanvas.adapters.langchain import mcp_questions
     from agentcanvas.adapters.langchain.bridge import model_bridge
     from agentcanvas.adapters.langchain.rerun import Journal, Key
 
@@ -733,20 +742,25 @@ def designed_agent_node(
             ) from None
         config = get_config()
         waiting: list[GraphInterrupt] = []
-        journal = Journal(dict(config)) if approve else None
+        # a tool of an MCP server may ask a person something itself
+        journal = Journal(dict(config)) if approve or any(_is_mcp(t) for t in tools) else None
         decided: dict[Key, bool] = {}  # what a person answered, per call they were asked about
+        told: dict[Key, list[Any]] = {}  # what a person answered a tool that asked, per call
         if journal is not None:
             await journal.load()
-            for question in list(journal.asked):
+            for at, pause in enumerate(list(journal.pauses)):
+                call_, payload = pause["call"], pause.get("payload")
                 try:
-                    allowed = _approve(node_id, name, framework, question)
+                    said = interrupt(payload) if payload else _approve(node_id, name, framework, call_)
                 except GraphInterrupt:
-                    if decided or not journal.settled:  # not answered yet: the same question again
+                    if at or not journal.settled:  # not answered yet: the same question again
                         raise
                     journal.reset()  # the step is run again from its checkpoint (time travel): everything anew
                     break
-                nth = sum(1 for call, _ in decided if call == question) + 1
-                decided[(question, nth)] = allowed
+                if payload:
+                    told.setdefault((call_, pause["nth"]), []).append(said)
+                else:
+                    decided[(call_, sum(1 for c, _ in decided if c == call_) + 1)] = said
 
         async def ask_first(j: Journal, key: Key) -> str | None:
             """What the agent is told instead of the call running, or None: a person approved this very call."""
@@ -758,7 +772,7 @@ def designed_agent_node(
             if key not in decided:
                 if j.paused:  # one question at a time: this call is asked about when the step goes on
                     return WAITING
-                j.ask(key[0])
+                j.ask(key)
                 await j.save()
                 token = var_child_runnable_config.set(config)  # frameworks may run tools outside the step's context
                 try:
@@ -775,6 +789,26 @@ def designed_agent_node(
             await j.save()
             return None
 
+        def tool_asks(j: Journal, key: Key, held: list[Any], payload: dict[str, Any]) -> Any:
+            """What a person answers the tool's question; without an answer yet the call stops here (GraphBubbleUp)."""
+            from langchain_core.runnables.config import var_child_runnable_config
+
+            if held:
+                return held.pop(0)
+            if j.paused:  # one question at a time
+                raise GraphBubbleUp
+            j.ask(key, payload)
+            token = var_child_runnable_config.set(config)
+            try:
+                said = interrupt(payload)
+            except GraphInterrupt as asked:
+                waiting.append(asked)
+                raise
+            finally:
+                var_child_runnable_config.reset(token)
+            j.paused = False
+            return said
+
         async def call(t: Any, args: dict[str, Any]) -> Any:
             if journal is None:
                 return await answer_of(t, args)
@@ -785,23 +819,30 @@ def designed_agent_node(
                 return known["answer"]
             # `approve_tools` names tool blocks (or the tools they give): a block's tools carry its name
             gated = t.name in approve or (getattr(t, "metadata", None) or {}).get("ac_resource") in approve
-            if gated and (told := await ask_first(journal, key)) is not None:
+            if gated and (instead := await ask_first(journal, key)) is not None:
                 if key in decided:
-                    journal.finish(key, answer=told)
-                return told
+                    journal.finish(key, answer=instead)
+                return instead
+            keep = gated or key in told  # it may have changed something: never run again
+            token = mcp_questions.PAUSE.set(functools.partial(tool_asks, journal, key, told.get(key, [])))
             try:
                 answer = await answer_of(t, args)
             except GraphBubbleUp:
-                raise
+                if not journal.paused:
+                    raise
+                journal.hold(key)
+                return WAITING
             except Exception as exc:
                 journal.finish(
                     key, error=str(exc) if isinstance(exc, ToolException) else f"{type(exc).__name__}: {exc}"
                 )
-                if gated:
+                if keep:
                     await journal.save()
                 raise
+            finally:
+                mcp_questions.PAUSE.reset(token)
             journal.finish(key, answer=answer)
-            if gated:
+            if keep:
                 await journal.save()
             return answer
 

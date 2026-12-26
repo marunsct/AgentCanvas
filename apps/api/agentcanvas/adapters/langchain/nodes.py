@@ -1281,6 +1281,7 @@ async def sandboxed_mcp_tools(name: str, config: dict[str, Any], resources: Reso
     """A local (stdio) connector's tools, its server started in the sandbox (`agentcanvas.sandbox.mcp`): listed in a
     sandbox of their own, then called in the run's (or, with `session: thread`, the conversation's) sandbox, which
     stops when the run ends or after its time limits. Never on this server: the hosted edition refuses without."""
+    from agentcanvas.adapters.langchain import mcp_questions
     from agentcanvas.sandbox.mcp import SESSIONS, McpSandboxError
 
     sandbox = resources.mcp_sandbox
@@ -1291,6 +1292,8 @@ async def sandboxed_mcp_tools(name: str, config: dict[str, Any], resources: Reso
     with warnings.catch_warnings():  # langchain.mcp is beta (surfaced as I010 on the canvas instead)
         warnings.simplefilter("ignore")
         from langchain.mcp import MCPAdapter, as_langchain_tool
+
+        mcp_questions.install()
 
     env = {k: str(resources.resolve(v)) for k, v in (config.get("env") or {}).items()}
     command, args = str(config["command"]), [str(a) for a in config.get("args") or []]
@@ -1401,9 +1404,13 @@ def _types(schema: Any) -> set[str]:
 
 
 async def mcp_tools(target: Any) -> list[BaseTool]:
+    from agentcanvas.adapters.langchain import mcp_questions
+
     with warnings.catch_warnings():  # langchain.mcp is beta (surfaced as I010 on the canvas instead)
         warnings.simplefilter("ignore")
         from langchain.mcp import MCPAdapter
+
+        mcp_questions.install()
 
     async with MCPAdapter(target) as adapter:
         return await adapter.list_tools()

@@ -9,7 +9,7 @@ import sys
 import httpx
 import pytest
 from fake_frameworks import TARGETS, WORKSPACE_AGENTS, install
-from fastmcp import FastMCP
+from fastmcp import Context, FastMCP
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 from test_catalog import MESSAGES, cfg, ch, codes, compiled, errors, workflow
@@ -410,3 +410,61 @@ async def test_an_mcp_tool_s_error_fails_the_step():
 
     with pytest.raises(interop.AgentError, match=r"tool 'refund' that 'ask' calls .* an error: order 7 is closed"):
         await _mcp_step(server, "refund", {"order": "7"}, {})
+
+
+SEAT = {"type": "object", "properties": {"seat": {"type": "integer", "title": "Seat", "minimum": 1}},
+        "required": ["seat"]}  # fmt: skip
+
+
+def booking_server(done: list, *, schema: dict = SEAT, url: str | None = None) -> FastMCP:
+    """A server whose tool asks before it does its work, as MCP 2026-07-28 has it (`InputRequiredResult`)."""
+    from mcp import types
+
+    server = FastMCP("srv")
+
+    @server.tool(output_schema=None)
+    async def book(day: str, ctx: Context):
+        answers = ctx.input_responses
+        if not answers:
+            params = (types.ElicitRequestURLParams(message="Pay first", url=url, elicitationId="e1") if url else
+                      types.ElicitRequestFormParams(message="Which seat?", requestedSchema=schema))  # fmt: skip
+            return types.InputRequiredResult(
+                inputRequests={"q": types.ElicitRequest(params=params)}, requestState="opaque"
+            )
+        said = answers["q"]
+        done.append((said.action, said.content))
+        return f"{day}: {said.action} {json.dumps(said.content)}"
+
+    return server
+
+
+async def test_a_question_an_mcp_server_asks_is_a_form_and_its_answer_goes_back():
+    done: list = []
+    graph, out = await _mcp_step(booking_server(done), "book", {"day": "Friday"}, {})
+    (asked,) = out["__interrupt__"]
+    assert asked.value == {"kind": "input", "prompt": "Which seat?", "asked_by": "book", "response_schema": SEAT,
+                           "can_decline": True}  # fmt: skip
+    out = await graph.ainvoke(Command(resume={"seat": "window"}), cfg())
+    (again,) = out["__interrupt__"]
+    assert "window" in again.value["error"] and done == []  # an answer that does not fit is asked for again
+    out = await graph.ainvoke(Command(resume="7"), cfg())  # plain words, as from a chat: the form's only field
+    assert out["answer"] == 'Friday: accept {"seat": 7}' and done == [("accept", {"seat": 7})]
+
+
+async def test_a_question_of_an_mcp_server_can_be_declined():
+    done: list = []
+    graph, _ = await _mcp_step(booking_server(done), "book", {"day": "Friday"}, {})
+    out = await graph.ainvoke(Command(resume={"action": "decline"}), cfg())
+    assert done == [("decline", None)] and out["answer"].startswith("Friday: decline")
+
+
+@pytest.mark.parametrize(("said", "action"), [({"approved": True}, "accept"), ({"approved": False}, "decline")])
+async def test_an_address_an_mcp_server_wants_visited_is_approved_first(said, action):
+    done: list = []
+    server = booking_server(done, url="https://pay.example.com/1")
+    graph, out = await _mcp_step(server, "book", {"day": "Friday"}, {})
+    (asked,) = out["__interrupt__"]
+    assert asked.value["kind"] == "approval"
+    assert asked.value["value"] == {"question": "Pay first", "address": "https://pay.example.com/1", "asked_by": "book"}
+    await graph.ainvoke(Command(resume=said), cfg())
+    assert done == [(action, None)]

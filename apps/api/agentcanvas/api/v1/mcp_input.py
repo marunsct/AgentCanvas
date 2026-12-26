@@ -119,6 +119,8 @@ def answer(interrupt: dict[str, Any], response: Any, approve_value: Any) -> tupl
     if response["action"] == "cancel":
         return "dismissed", None
     if response["action"] == "decline":
+        if _obj(interrupt.get("payload")).get("can_decline"):  # a connector's tool asks: it is told so
+            return "resume", {"action": "decline"}
         return ("resume", approve_value(False, None)) if deciding else ("declined", None)
     if deciding:
         approve, comment = content.get("approve"), content.get("comment")

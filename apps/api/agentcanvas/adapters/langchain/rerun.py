@@ -40,12 +40,18 @@ class Journal:
 
     def clear(self) -> None:
         self.replies: list[dict[str, Any] | None] = []  # what the model answered, in order
-        self.asked: list[str] = []  # the calls a person was asked about, in order
+        # what a person was asked, in order: about a call ("payload" is None), or by a tool in the middle of its call
+        self.pauses: list[dict[str, Any]] = []
         self.started: set[Key] = set()  # approved calls that began
         self.done: dict[Key, dict[str, Any]] = {}  # what each call answered
         self._asks = 0
         self._seen: Counter[str] = Counter()
         self.paused = False  # a call of this pass waits for a person
+
+    @property
+    def asked(self) -> list[str]:
+        """The calls a person was asked to approve, in order."""
+        return [p["call"] for p in self.pauses if p.get("payload") is None]
 
     async def load(self) -> None:
         if self._saver is None:
@@ -59,10 +65,11 @@ class Journal:
             self._seq = entry["seq"]
             for event in entry["events"]:
                 self._apply(event)
-        if not self.asked:  # paused before the journal was kept: the question itself says which call it was about
+        if not self.pauses:  # paused before the journal was kept: the question itself says which call it was about
             for task, channel, value in writes:
                 if task == self.task and channel == "__interrupt__":
-                    self.asked += [q for i in value or () if (q := _question(getattr(i, "value", None)))][:1]
+                    asked = [q for i in value or () if (q := _question(getattr(i, "value", None)))][:1]
+                    self.pauses += [{"call": q, "payload": None} for q in asked]
 
     def _apply(self, event: dict[str, Any]) -> None:
         kind = event["kind"]
@@ -71,9 +78,11 @@ class Journal:
         elif kind == "reply":
             self.replies.append(event["reply"])
         elif kind == "asked":
-            self.asked.append(event["call"])
+            self.pauses.append(event)
         elif kind == "started":
             self.started.add((event["call"], event["nth"]))
+        elif kind == "held":
+            self.started.discard((event["call"], event["nth"]))
         elif kind == "done":
             self.done[(event["call"], event["nth"])] = event["answer"]
 
@@ -96,10 +105,17 @@ class Journal:
         self._seen[call] += 1
         return call, self._seen[call]
 
-    def ask(self, call: str) -> None:
-        self.asked.append(call)
-        self.note(kind="asked", call=call)
+    def ask(self, key: Key, payload: dict[str, Any] | None = None) -> None:
+        """A person is asked about this call, or (`payload`) the tool asks a person before it answers."""
+        event = {"kind": "asked", "call": key[0], "nth": key[1], "payload": payload}
+        self.pauses.append(event)
+        self.note(**event)
         self.paused = True
+
+    def hold(self, key: Key) -> None:
+        """The call stopped to ask a person something: it is made again with the answer."""
+        self.started.discard(key)
+        self.note(kind="held", call=key[0], nth=key[1])
 
     def start(self, key: Key) -> None:
         self.started.add(key)
@@ -112,7 +128,8 @@ class Journal:
     @property
     def settled(self) -> bool:
         """A call a person was asked about has been run or turned down."""
-        return any(call in self.asked for call, _ in (*self.started, *self.done))
+        about = {p["call"] for p in self.pauses}
+        return any(call in about for call, _ in (*self.started, *self.done))
 
     def made(self, key: Key) -> bool:
         """The agent made this approved call, or another call of the same tool, about which the person was asked."""

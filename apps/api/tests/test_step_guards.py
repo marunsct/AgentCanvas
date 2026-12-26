@@ -83,7 +83,7 @@ async def test_an_mcp_step(guarded):
 async def test_an_mcp_steps_error_is_checked_too(guarded):
     from fastmcp.exceptions import ToolError
 
-    action, _ = guarded
+    assert guarded
     server = FastMCP("srv")
 
     @server.tool

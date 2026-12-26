@@ -277,6 +277,15 @@ buying something. To let it click, type or upload only with a person's say-so, a
 (`browser_navigate`, `browser_snapshot`) needs no approval. The canvas warns (**W028**) about each of those tools an
 agent can use without approval, wherever the browser runs.
 
+### When an app's server asks a question
+
+Some tools ask before they do their work ("Which seat?"). The run then pauses and the question arrives in the **Inbox**
+(and in chat, e-mail approvals and the MCP and A2A clients of the published agent) as a form with the fields the server
+asked for, naming the tool that asks. An answer that does not fit the form is asked for again; **Do not answer** tells
+the server so, and the tool decides what to do then. When a server wants somebody to open an address, approving means
+it may count on it. This works in agents, in the **Remote agent (MCP)** step and in agents designed for another
+framework. It needs a server that asks the way MCP `2026-07-28` does.
+
 ### Published tools are pinned
 
 An app's server can change after you reviewed its tools: a new tool appears, or a description is rewritten to steer
