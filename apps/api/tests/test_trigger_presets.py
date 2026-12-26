@@ -145,6 +145,7 @@ def test_sendgrid_signed_event_webhook_is_an_ecdsa_signature_over_timestamp_and_
     check("sendgrid", pem.decode(), body, headers)
     assert refused("sendgrid", shown, body + b" ", headers)
     assert refused("sendgrid", shown, body, {**headers, "X-Twilio-Email-Event-Webhook-Timestamp": "1700000001"})
+    assert refused("sendgrid", shown, body, headers, now=NOW + 2 * 86400)  # a copy somebody kept
     with pytest.raises(ValueError):
         wa.load_public_key("not a key")
 
@@ -172,7 +173,8 @@ def test_every_preset_reads():
     presets = wa.presets()
     assert {"github", "stripe", "slack", "shopify", "zendesk", "typeform", "twilio", "mailgun", "sendgrid",
             "postmark", "generic"} <= set(presets)  # fmt: skip
-    for p in presets.values():
+    for p in presets.values():  # a sender that signs the time has it checked: a kept copy is refused one day
+        assert p.tolerance_s or "{timestamp}" not in p.payload, p.label
         assert p.setup and (p.scheme == "basic" or p.scheme in ("mailgun",) or p.signature_header)
 
 
