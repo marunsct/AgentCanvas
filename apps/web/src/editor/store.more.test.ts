@@ -61,6 +61,15 @@ describe("moving blocks", () => {
     ed().redo();
     expect(ed().layout.n1).toEqual({ x: 50, y: 0 });
     expect([ed().undoStack.length, ed().redoStack.length]).toEqual([1, 0]);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(sent("/layout")[1].json).toEqual({ positions: { n1: { x: 50, y: 0 } } }); // where undo and redo left it is saved too
+  });
+
+  it("saves nothing while a block is still being dragged", async () => {
+    for (const x of [10, 20, 30]) ed().setPositions({ n1: { x, y: 0 } });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(ed().layout.n1).toEqual({ x: 30, y: 0 });
+    expect(asked).toEqual([]);
   });
 
   it("waits for a new block to be saved first, since the server drops the place of a block it does not know", async () => {
