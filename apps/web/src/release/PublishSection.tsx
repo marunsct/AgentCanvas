@@ -147,6 +147,7 @@ export function PublishSection({ wfId }: { wfId: string }) {
         }}>{t("publish.anyway.button")}</button>
       )}
       {checks && <CheckList checks={checks} testId="publish-checklist" />}
+      {checks && useEditor.getState().wf?.nodes.length === 0 && <p className="callout small" role="status" data-testid="publish-empty">{t("publish.empty")}</p>}
       {waiting && <p className="callout small" role="status" data-testid="publish-waiting">{t("publish.waiting", waiting)}</p>}
       {live && <Published {...live} />}
       {live && <DraftRunners key={`${live.environment} ${live.semver}`} wfId={wfId} environment={live.environment} semver={live.semver} />}

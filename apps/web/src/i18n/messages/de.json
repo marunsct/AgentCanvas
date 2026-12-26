@@ -1097,6 +1097,7 @@
  "publish.draft.bound": "Ab jetzt wird {environment} v{version} ausgeführt.",
  "publish.draft.kind": "{kind, select, webhook {Webhook} cron {Zeitplan} email {E-Mail} form {Formular} app {App-Ereignis} other {{kind}}}",
  "publish.draft.note": "{n, plural, one {Ein Auslöser dieses Workflows führt} other {# Auslöser dieses Workflows führen}} noch den Entwurf aus, nicht die gerade veröffentlichte Version ({kinds}): Jede Änderung wirkt sofort.",
+ "publish.empty": "Dieser Workflow hat noch keine Schritte: Aufrufe gelingen, aber es passiert nichts.",
  "publish.environment": "Umgebung",
  "publish.goApi": "Zu Veröffentlichen & API",
  "publish.keyName": "API-Schlüssel",

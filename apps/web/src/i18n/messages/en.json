@@ -1097,6 +1097,7 @@
  "publish.draft.bound": "They run {environment} v{version} from now on.",
  "publish.draft.kind": "{kind, select, webhook {webhook} cron {schedule} email {e-mail} form {form} app {app event} other {{kind}}}",
  "publish.draft.note": "{n, plural, one {One thing that starts this workflow still runs} other {# things that start this workflow still run}} the draft, not what you just published ({kinds}): every edit changes what it does at once.",
+ "publish.empty": "This workflow has no steps yet: calls to it succeed, but nothing happens.",
  "publish.environment": "environment",
  "publish.goApi": "Go to Publish & API",
  "publish.keyName": "API key",

@@ -64,6 +64,22 @@ it("creates a deployment's callback secret after asking, and shows it once", asy
   expect((await screen.findByTestId("callback-secret")).textContent).toContain("whsec_shown_once");
 });
 
+it("says that a workflow without steps does nothing, and only then", async () => {
+  held = false;
+  const publish = async () => {
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter><PublishSection wfId="wf_1" /></MemoryRouter></QueryClientProvider>);
+    await act(async () => { fireEvent.click(await screen.findByRole("button", { name: "Publish to prod" })); });
+    await screen.findByTestId("publish-checklist");
+  };
+  await publish();
+  expect(screen.getByTestId("publish-empty").textContent).toContain("no steps");
+  cleanup();
+  (wf.nodes as unknown[]).push({ id: "n1" });
+  await publish();
+  expect(screen.queryByTestId("publish-empty")).toBeNull();
+  wf.nodes.length = 0;
+});
+
 it("a publish the environment's rule holds for approval says it waits, with its checklist", async () => {
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
