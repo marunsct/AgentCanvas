@@ -13,16 +13,17 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import shutil
 import subprocess
+import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from agentcanvas.log import get_logger
-
-log = get_logger(__name__)
 MAX_FILE_BYTES = 1_000_000
+MAX_NAME_BYTES = 255  # a file or folder name, on every common file system
+MAX_PATH_BYTES = 1_000
 CODE_DIRS = ("scripts", "tools", "nodes", "events")
 WORKFLOWS_DIR = "flows"
 WORKFLOW_CODE_DIRS = ("scripts", "tools", "nodes")
@@ -36,6 +37,15 @@ TEXT_SUFFIXES = {".py", ".mjs", ".json", ".md", ".txt", ".toml", ".yaml", ".yml"
 REVISION_TTL_S = 1.0
 GIT_TIMEOUT_S = 60.0  # a git that hangs (a full disk, a stuck network volume) is stopped, not waited for forever
 _REVISIONS: dict[Path, tuple[float, str]] = {}  # workspace root -> (when, revision), see `Workspace.revision`
+
+
+UNCHECKED = "unchecked"  # the code of the one item `Workspace.lint` gives when ruff could not check the file
+
+
+def ruff_path() -> str:
+    """ruff on the PATH, else the one installed next to this Python (a server started by its full path)."""
+    beside = Path(sys.executable).parent / "ruff"
+    return shutil.which("ruff") or (str(beside) if beside.is_file() else "ruff")
 
 
 class WorkspaceError(ValueError):
@@ -122,6 +132,8 @@ class Workspace:
         rel = rel.strip().lstrip("/")
         if not rel or "\x00" in rel:
             raise WorkspaceError("a file path is required")
+        if len(rel.encode()) > MAX_PATH_BYTES or any(len(p.encode()) > MAX_NAME_BYTES for p in rel.split("/")):
+            raise WorkspaceError(f"the file path is too long: '{rel[:80]}…'")
         target = (self.root / rel).resolve()
         if target != self.root and self.root not in target.parents:
             raise WorkspaceError(f"'{rel}' is outside the workspace")
@@ -229,8 +241,6 @@ class Workspace:
     def replace_library(self, files: dict[str, str] | None, message: str) -> None:
         """Make `org/` hold exactly `files` (paths inside it; None: no `org/` at all) as one commit: the only way its
         files change. An `org/` folder the project had before the library is refused, not overwritten."""
-        import shutil
-
         base = self.root / LIBRARY_DIR
         if base.is_symlink() or (base.exists() and not base.is_dir()):
             raise WorkspaceError(f"'{LIBRARY_DIR}' is not a folder: rename it before pinning the organisation library")
@@ -276,23 +286,26 @@ class Workspace:
 
     def lint(self, rel: str, text: str | None = None) -> list[dict[str, Any]]:
         """ruff diagnostics for a Python file (M5-T2): [{line, column, end_line, end_column, code, message}]. With
-        `text`, that content is checked as if saved at `rel` (a proposed file not written yet)."""
+        `text`, that content is checked as if saved at `rel` (a proposed file not written yet). When ruff is missing
+        or hangs, one item says so (`UNCHECKED`): the file is saved by then, so it is not a failure."""
         p = self.resolve(rel)
         if p.suffix != ".py":
             return []
         target = ["--stdin-filename", str(p), "-"] if text is not None else [str(p)]
         try:
+            args = ["check", "--output-format=json", "--no-cache", "--isolated", "--select", "E,F,W,B", *target]
             proc = subprocess.run(
-                ["ruff", "check", "--output-format=json", "--no-cache", "--isolated", "--select", "E,F,W,B", *target],
+                [ruff_path(), *args],
                 input=text,
                 capture_output=True,
                 text=True,
                 check=False,
                 timeout=30,
             )
-        except FileNotFoundError:  # no ruff on the server's PATH: the file is saved, only its problems are not shown
-            log.warning("ruff is not on the PATH: Python files in the workspace are saved without being checked")
-            return []
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            why = "took too long" if isinstance(exc, subprocess.TimeoutExpired) else "is not installed on this server"
+            at = {"line": 1, "column": 1, "end_line": 1, "end_column": 1}
+            return [{**at, "code": UNCHECKED, "message": f"the code was not checked: ruff {why}"}]
         try:
             found = json.loads(proc.stdout or "[]")
         except json.JSONDecodeError:

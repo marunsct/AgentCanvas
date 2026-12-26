@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -16,12 +16,13 @@ vi.mock("../api/client", () => ({ ApiError: class extends Error {}, apiFetch, SL
 vi.mock("../api/session", () => ({ can: () => true, canOrg: () => true, useCan: () => true, useCanOrg: () => true, ME: { role: "builder" } }));
 
 const { KnowledgePage } = await import("./KnowledgePage");
+const { DialogHost } = await import("../ui/dialog");
 
 afterEach(cleanup);
 
 function renderPage() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(<QueryClientProvider client={qc}><MemoryRouter><KnowledgePage /></MemoryRouter></QueryClientProvider>);
+  render(<QueryClientProvider client={qc}><MemoryRouter><KnowledgePage /><DialogHost /></MemoryRouter></QueryClientProvider>);
 }
 
 describe("KnowledgePage (W-12)", () => {
@@ -77,5 +78,46 @@ describe("KnowledgePage (W-12)", () => {
     fireEvent.change(screen.getByLabelText("text"), { target: { value: "Some text" } });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Add text" })); });
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull()); // the old failure stayed on screen
+  });
+
+  const file = (name: string) => new File(["x"], name);
+
+  it("says that none of several files went in when one cannot be read, and drops old refusals", async () => {
+    renderPage();
+    fireEvent.click(await screen.findByText("Add documents"));
+    const input = screen.getByLabelText("upload files");
+    apiFetch.mockImplementationOnce(async () => { throw new Error("'b.png' is a picture; reading it needs OCR"); });
+    await act(async () => { fireEvent.change(input, { target: { files: [file("a.txt"), file("b.png"), file("c.exe")] } }); });
+    const said = () => screen.queryAllByRole("alert").map((a) => a.textContent);
+    await waitFor(() => expect(said()).toEqual([
+      "'b.png' is a picture; reading it needs OCR. None of the 2 files were added: leave that one out and upload the others again.",
+      "Not uploaded: c.exe: not a supported file type",
+    ]));
+    apiFetch.mockImplementationOnce(async () => { throw new Error("'b.png' is a picture"); });
+    await act(async () => { fireEvent.change(input, { target: { files: [file("b.png")] } }); });
+    await waitFor(() => expect(said()).toEqual(["'b.png' is a picture"])); // one file: nothing else was left out
+    await act(async () => { fireEvent.change(input, { target: { files: [file("a.txt"), file("c.exe")] } }); });
+    await waitFor(() => expect(said()).toEqual(["Not uploaded: c.exe: not a supported file type"])); // next to what went in
+    fireEvent.change(screen.getByLabelText("text title"), { target: { value: "Note" } });
+    fireEvent.change(screen.getByLabelText("text"), { target: { value: "Some text" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Add text" })); });
+    await waitFor(() => expect(said()).toEqual([]));
+  });
+
+  it("does not ask for what was in a knowledge base it has just deleted", async () => {
+    let there = true;
+    apiFetch.mockImplementation(async (path: string, init?: unknown) => {
+      if ((init as { method?: string } | undefined)?.method === "DELETE") { there = false; return null as never; }
+      if (path.endsWith("/knowledge")) return there ? [kb] : [];
+      return path.endsWith("/documents") ? docs : [];
+    });
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Guide" })); // its chunks are open too
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/knowledge/kb1/documents/d2/chunks"));
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    apiFetch.mockClear();
+    await act(async () => { fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" })); });
+    expect(await screen.findByTestId("knowledge-empty")).toBeTruthy();
+    expect(apiFetch.mock.calls.map(([path]) => path)).toEqual(["/knowledge/kb1", "/projects/prj_default/knowledge"]);
   });
 });

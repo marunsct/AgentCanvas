@@ -17,6 +17,7 @@ vi.mock("./LibraryPanel", async (real) => ({ ...(await real<typeof import("./Lib
 
 const { WorkspacePage } = await import("./WorkspacePage");
 const { DialogHost } = await import("../ui/dialog");
+const { useMe } = await import("../api/session");
 
 // CodeMirror measures text ranges, which jsdom does not lay out
 const empty = () => Object.assign([], { item: () => null }) as unknown as DOMRectList;
@@ -43,6 +44,9 @@ beforeEach(() => {
     if (path.endsWith("/files")) return Object.keys(server).map((p) => ({ path: p, size: 1, modified: 0 }));
     const file = decodeURIComponent(path.split("/files/")[1] ?? "");
     if (init?.method === "PUT") {
+      if (init.headers?.["If-None-Match"] === "*" && file in server) {
+        throw new ApiError(409, { detail: `'${file}' already exists`, path: file });
+      }
       const base = init.headers?.["If-Match"]?.replaceAll('"', "");
       if (base !== undefined && base !== ver(server[file])) {
         throw new ApiError(409, { detail: `'${file}' was changed by someone else since you opened it`, version: ver(server[file]) });
@@ -53,7 +57,7 @@ beforeEach(() => {
     return { path: file, content: server[file], diagnostics: [], version: ver(server[file]) };
   });
 });
-afterEach(cleanup);
+afterEach(() => { cleanup(); useMe.setState((s) => ({ me: { ...s.me, role: "admin" } })); });
 
 let router: ReturnType<typeof createMemoryRouter>;
 function renderPage(file = "tools/a.py") {
@@ -167,6 +171,43 @@ describe("WorkspacePage", () => {
     await ready();
     expect(screen.queryByTestId("library-read-only")).toBeNull();
     expect(screen.getByTestId("publish-to-library")).toBeTruthy();
+  });
+
+  const newFile = (path: string) => {
+    fireEvent.change(screen.getByLabelText("new file path"), { target: { value: path } });
+    fireEvent.click(screen.getByRole("button", { name: "New file" }));
+  };
+
+  it("opens the file that is there instead of writing starter code over it", async () => {
+    server["tools/crm.py"] = "KEEP = 1\n";
+    renderPage();
+    await ready();
+    newFile(" /tools//crm.py ");
+    await waitFor(() => expect(router.state.location.search).toBe("?file=tools%2Fcrm.py"));
+    await waitFor(() => expect(text()).toBe("KEEP = 1\n"));
+    expect(server["tools/crm.py"]).toBe("KEEP = 1\n");
+    expect(screen.getByTestId("toasts").textContent).toContain("tools/crm.py exists already");
+    newFile("tools/new_one.py"); // a new one still gets its starter code
+    await waitFor(() => expect(text()).toContain("def new_one("));
+  });
+
+  it("says what is wrong with a path that leaves the workspace", async () => {
+    renderPage();
+    await ready();
+    newFile("../evil.py");
+    expect((await screen.findByText(/has no \. or \.\. in it/)).getAttribute("role")).toBe("alert");
+    expect(apiFetch.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(false);
+  });
+
+  it("offers a viewer nothing that ends in a refusal", async () => {
+    useMe.setState((s) => ({ me: { ...s.me, role: "viewer" } }));
+    renderPage();
+    await ready();
+    for (const name of ["New file", "+ Script step", "Save", "Rename / move…", "Delete", "Publish to library…", /sandbox\.json/]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
+    expect(screen.getByTestId("file-read-only")).toBeTruthy();
+    expect(view().state.readOnly).toBe(true);
   });
 
   it("leaves without asking when nothing is unsaved", async () => {

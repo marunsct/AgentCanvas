@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../api/client", () => ({ apiFetch: vi.fn() }));
+vi.mock("../api/client", () => ({ ApiError: class extends Error {}, apiFetch: vi.fn() }));
 vi.mock("../run/sse", () => ({ postStream: vi.fn() }));
 import { apiFetch } from "../api/client";
 import { postStream } from "../run/sse";
@@ -79,6 +79,7 @@ describe("Copilot store", () => {
     await useCopilot.getState().send("build it", "build");
     expect(useCopilot.getState().error).toBe("The model server did not answer."); // it was wiped by the reload
     expect(useCopilot.getState().last).toEqual({ text: "build it", mode: "build" }); // so "Try again" can resend it
+    expect(useCopilot.getState().resend).toBe(true);
 
     vi.mocked(postStream).mockImplementationOnce(async (_p, _b, onEvent) => { onEvent({ type: "error", message: "Out of credit." } as never); });
     await useCopilot.getState().send("build it", "build");
@@ -87,6 +88,16 @@ describe("Copilot store", () => {
     vi.mocked(postStream).mockResolvedValueOnce(undefined);
     await useCopilot.getState().send("again", "build");
     expect(useCopilot.getState().error).toBeNull(); // the next answer starts clean
+  });
+
+  it("says the server cannot be reached, not the browser's own words for it", async () => {
+    vi.mocked(postStream).mockReset();
+    vi.mocked(apiFetch).mockResolvedValue(conversation(null));
+    await useCopilot.getState().load("wf_1");
+    vi.mocked(postStream).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await useCopilot.getState().send("build it", "build");
+    expect(useCopilot.getState().error).toMatch(/cannot be reached/);
+    expect(useCopilot.getState().resend).toBe(true);
   });
 
   it("allowing real test runs carries the turn on instead of sending the whole request again", async () => {

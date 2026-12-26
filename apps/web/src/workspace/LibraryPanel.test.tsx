@@ -9,6 +9,7 @@ vi.mock("../api/client", () => ({ ApiError: class extends Error {}, apiFetch: (p
 
 const { LibraryPanel, PublishToLibrary, publishable } = await import("./LibraryPanel");
 const { DialogHost } = await import("../ui/dialog");
+const { useMe } = await import("../api/session");
 
 const versions = [
   { tag: "v2", message: "angle brackets", created_at: "2026-12-24T00:00:00Z", blocks: [] },
@@ -32,7 +33,7 @@ beforeEach(() => {
     throw new Error(`unexpected ${path}`);
   });
 });
-afterEach(cleanup);
+afterEach(() => { cleanup(); useMe.setState((s) => ({ me: { ...s.me, role: "admin" } })); });
 
 function show(ui: React.ReactNode) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -59,6 +60,15 @@ describe("the organisation library panel (DEV-9b)", () => {
     expect(ask.textContent).toContain("angle brackets");
     fireEvent.click(within(ask).getByRole("button", { name: "Pin" }));
     await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/projects/prj_default/library", { method: "PUT", json: { tag: "v2" } }));
+  });
+
+  it("shows a viewer the pinned version without buttons that would be refused", async () => {
+    useMe.setState((s) => ({ me: { ...s.me, role: "viewer" } }));
+    show(<LibraryPanel />);
+    await waitFor(() => expect(screen.getByTestId("library-panel").textContent).toContain("A newer version is out: v2."));
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/org/library?limit=50", undefined));
+    expect(within(screen.getByTestId("library-panel")).queryAllByRole("button")).toEqual([]);
+    expect(screen.queryByTestId("library-version")).toBeNull();
   });
 
   it("publishes a file as a new version on top of the newest one", async () => {

@@ -74,6 +74,9 @@ async def list_tools(
     except Exception as exc:  # network errors, protocol errors, auth failures
         if (found := _connection_problem(exc)) is not None:
             raise found from exc
+        if isinstance(exc, KeyError) and "is not set" in str(exc):  # a `$secret` or `$var` of its settings
+            page = "Variables" if str(exc.args[0]).startswith("variable") else "Secrets"
+            raise InvalidInput(f"could not list tools of '{name}': {exc.args[0]}. Add it in Settings > {page}") from exc
         raise UpstreamError(f"could not list tools of '{name}': {type(exc).__name__}: {exc}") from exc
 
 

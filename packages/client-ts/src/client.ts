@@ -4799,10 +4799,11 @@ export class AgentCanvasClient extends BaseClient {
    * Save File (`PUT /v1/projects/{project_id}/files/{path}`).
    *
    * Save a file. With If-Match, a file changed (or deleted) since that version is refused with 409 and its current
-   * `version`, rather than silently undoing the other change; without it the save is unconditional.
+   * `version`, rather than silently undoing the other change. With `If-None-Match: *` the file must be new: one that
+   * is there already is refused with 409, its `path` and `version`. Without either the save is unconditional.
    */
-  saveFile(projectId: string, path: string, body: S.FileSave, options: CallOptions & { ifMatch?: string | null } = {}): Promise<S.SavedFile> {
-    return this.request("PUT", "/v1/projects/{project_id}/files/{path}", { ...options, path: { project_id: projectId, path: path }, headers: { ...options.headers, "If-Match": options.ifMatch }, body, bodyKind: "json" });
+  saveFile(projectId: string, path: string, body: S.FileSave, options: CallOptions & { ifMatch?: string | null; ifNoneMatch?: string | null } = {}): Promise<S.SavedFile> {
+    return this.request("PUT", "/v1/projects/{project_id}/files/{path}", { ...options, path: { project_id: projectId, path: path }, headers: { ...options.headers, "If-Match": options.ifMatch, "If-None-Match": options.ifNoneMatch }, body, bodyKind: "json" });
   }
 
   /** Schemas (`GET /scim/v2/Schemas`). */

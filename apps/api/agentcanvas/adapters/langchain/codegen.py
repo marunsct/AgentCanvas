@@ -23,6 +23,7 @@ from agentcanvas.filecontent import file_fields
 from agentcanvas.ir.models import Workflow
 from agentcanvas.registry import Registry
 from agentcanvas.validation import has_errors, validate
+from agentcanvas.workspace.store import ruff_path
 
 _env = Environment(
     loader=FileSystemLoader(Path(__file__).parent / "templates"),
@@ -110,8 +111,9 @@ def ruff_format(source: str) -> str:
     answer is stopped: the request fails (503) instead of holding its thread, or the event loop, for good."""
     try:
         proc = subprocess.run(
-            ["ruff", "format", "-"], input=source, capture_output=True, text=True, check=False, timeout=RUFF_TIMEOUT_S
-        )
+            [ruff_path(), "format", "-"], input=source, capture_output=True, text=True, check=False,
+            timeout=RUFF_TIMEOUT_S,
+        )  # fmt: skip
     except subprocess.TimeoutExpired:
         raise Unavailable(f"formatting the generated code took longer than {RUFF_TIMEOUT_S:g} s: try again") from None
     if proc.returncode != 0:

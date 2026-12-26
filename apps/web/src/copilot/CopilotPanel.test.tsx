@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -59,5 +59,24 @@ describe("CopilotPanel (AIQ-12)", () => {
     const log = document.querySelector(".copilot-log")!;
     for (const id of ["copilot-proposal", "copilot-permission", "copilot-error"]) expect(log.contains(screen.getByTestId(id))).toBe(true);
     useCopilot.setState({ asking: null, error: null } as never);
+  });
+
+  it("offers Try again only for a message that got no answer", () => {
+    const failed = { busy: false, last: { text: "build it", mode: "build" }, conversation: conversation as never };
+    useCopilot.setState({ ...failed, error: "Could not accept: it changed", resend: false } as never);
+    show();
+    expect(screen.getByTestId("copilot-error").textContent).toBe("Could not accept: it changed");
+    act(() => useCopilot.setState({ error: "The model server did not answer.", resend: true } as never));
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    useCopilot.setState({ error: null, resend: false, last: null } as never);
+  });
+
+  it("holds Accept while the proposal is being accepted", () => {
+    const pending = { id: "p_3", summary: "Add a step", commands: [], notes: ["n"], base_version: 1, status: "pending", errors: 0 };
+    useCopilot.setState({ conversation: { ...conversation, pending } as never, selection: null, busy: false, deciding: true } as never);
+    show();
+    expect((screen.getByRole("button", { name: "Accept" }) as HTMLButtonElement).disabled).toBe(true);
+    act(() => useCopilot.setState({ deciding: false } as never));
+    expect((screen.getByRole("button", { name: "Accept" }) as HTMLButtonElement).disabled).toBe(false);
   });
 });

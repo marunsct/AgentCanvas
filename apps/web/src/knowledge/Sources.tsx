@@ -85,7 +85,7 @@ export function Sources({ kbId, builder, onChange }: { kbId: string; builder: bo
                   ) : <span className="small">{ACCESS_CHOICES.find((c) => c.value === accessChoice(s))?.label}</span>}
                 </td>
                 <td className="muted small" data-testid="kb-source-last">{s.running ? "Syncing…" : syncSummary(s.last)}</td>
-                <td className="row gap">
+                <td className="row gap wrap">
                   {builder && (
                     <button type="button" disabled={s.running || (sync.isPending && sync.variables === s.id)}
                       onClick={() => sync.mutate(s.id)}>
@@ -113,7 +113,7 @@ export function Sources({ kbId, builder, onChange }: { kbId: string; builder: bo
       )}
       {error != null && <p className="error-box" role="alert">{errorText(error)}</p>}
       {builder && adding === null && (
-        <div className="row gap">
+        <div className="row gap wrap">
           <button type="button" onClick={() => setAdding("google_drive")}>Add a Google Drive folder…</button>
           <button type="button" onClick={() => setAdding("sharepoint")}>Add a SharePoint library…</button>
           <button type="button" onClick={() => setAdding("confluence")}>Add a Confluence space…</button>
@@ -188,7 +188,7 @@ function DriveForm({ saving, onAdd, onCancel }: { saving: boolean; onAdd: (body:
         <span>Or a folder id</span>
         <input aria-label="folder id" placeholder="the end of the folder's address" value={pasted} onChange={(e) => setPasted(e.target.value)} />
       </label>
-      <div className="row gap">
+      <div className="row gap wrap">
         <button type="button" className="primary" disabled={!id || saving}
           onClick={() => onAdd({ connector: "google_drive", name, config: { folder_id: id } })}>
           {here || pasted.trim() ? `Follow ${name}` : "Follow My Drive"}
@@ -231,7 +231,7 @@ function ConfluenceForm({ saving, onAdd, onCancel }: { saving: boolean; onAdd: (
         ))}
         {spaces.data?.length === 0 && <li className="muted small">The service connection sees no spaces.</li>}
       </ul>
-      <div className="row gap">
+      <div className="row gap wrap">
         <button type="button" className="primary" disabled={!space || saving}
           onClick={() => space && onAdd({ connector: "confluence", name: space.name, config: { space_id: space.id } })}>
           {space ? `Follow ${space.name}` : "Pick a space"}
@@ -291,7 +291,7 @@ function SharePointForm({ saving, onAdd, onCancel }: { saving: boolean; onAdd: (
         <span>Or a library id</span>
         <input aria-label="library id" placeholder="b!… (List document libraries gives it)" value={pasted} onChange={(e) => setPasted(e.target.value)} />
       </label>
-      <div className="row gap">
+      <div className="row gap wrap">
         <button type="button" className="primary" disabled={!config || saving}
           onClick={() => config && onAdd({ connector: "sharepoint", name, config })}>
           {config ? `Follow ${name}` : "Open a library to follow it"}
@@ -340,7 +340,7 @@ function S3Form({ saving, onAdd, onCancel }: { saving: boolean; onAdd: (body: Re
         </select>
         <Link to="/settings/secrets">Add a secret…</Link>
       </div>
-      <div className="row gap">
+      <div className="row gap wrap">
         <button type="submit" className="primary" disabled={!ready || saving}>Follow the bucket</button>
         <button type="button" onClick={onCancel}>Cancel</button>
       </div>

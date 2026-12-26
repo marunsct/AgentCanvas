@@ -3847,13 +3847,14 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("GET", "/v1/auth/saml/slo", timeout=timeout)
 
-    async def save_file(self, project_id: str, path: str, body: m.FileSave, *, if_match: str | None = None, timeout: float | None = None) -> m.SavedFile:
+    async def save_file(self, project_id: str, path: str, body: m.FileSave, *, if_match: str | None = None, if_none_match: str | None = None, timeout: float | None = None) -> m.SavedFile:
         r"""Save File (`PUT /v1/projects/{project_id}/files/{path}`).
 
         Save a file. With If-Match, a file changed (or deleted) since that version is refused with 409 and its current
-        `version`, rather than silently undoing the other change; without it the save is unconditional.
+        `version`, rather than silently undoing the other change. With `If-None-Match: *` the file must be new: one that
+        is there already is refused with 409, its `path` and `version`. Without either the save is unconditional.
         """
-        return await self._request("PUT", "/v1/projects/{project_id}/files/{path}", path={"project_id": project_id, "path": path}, headers={"If-Match": if_match}, json=body, timeout=timeout)
+        return await self._request("PUT", "/v1/projects/{project_id}/files/{path}", path={"project_id": project_id, "path": path}, headers={"If-Match": if_match, "If-None-Match": if_none_match}, json=body, timeout=timeout)
 
     async def schemas(self, *, timeout: float | None = None) -> Any:
         r"""Schemas (`GET /scim/v2/Schemas`)."""

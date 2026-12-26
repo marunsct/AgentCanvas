@@ -36,7 +36,8 @@ preferences. The *Q&A from memory* template answers from facts saved in the `kno
 ## The Memory page
 
 **Memory** in the top bar lists what has been remembered, per space and owner (for example
-`memories/user/usr_dev`). Pick a namespace to see its items, search within it, delete single items, or erase the
+`memories/user/usr_dev`; a space of a workflow in this project shows the workflow's name). Administrators see every
+space, everyone else only their own memories. Pick a namespace to see its items, search within it, delete single items, or erase the
 whole namespace (for example everything one end user asked you to forget).
 
 ## Semantic search

@@ -53,10 +53,15 @@ export function TablesPage() {
   });
   const remove = useMutation({
     mutationFn: (t: TableOut) => apiFetch(`${base}/${t.id}`, { method: "DELETE" }),
-    onSuccess: (_, t) => { toast(`Deleted ${t.name}`); setSelected(null); refresh(); },
+    onSuccess: (_, t) => { // only the list is read again: the deleted table's rows are gone (a 404)
+      toast(`Deleted ${t.name}`);
+      qc.setQueryData<TableOut[]>(TABLES, (old) => old?.filter((o) => o.id !== t.id));
+      setSelected(null);
+      void qc.invalidateQueries({ queryKey: TABLES, exact: true });
+    },
   });
   const removeRow = useMutation({
-    mutationFn: (id: string) => apiFetch(`${base}/${current!.id}/rows/${id}`, { method: "DELETE" }),
+    mutationFn: ({ table, id }: { table: string; id: string }) => apiFetch(`${base}/${table}/rows/${id}`, { method: "DELETE" }),
     onSuccess: refresh,
   });
   const download = useMutation({ mutationFn: (t: TableOut) => apiDownload(`${base}/${t.id}/csv`, `${t.name}.csv`) });
@@ -129,7 +134,11 @@ export function TablesPage() {
                         {shown.map((c) => <td key={c}>{r.values[c] ?? ""}</td>)}
                         <td className="muted small" title={`${exact(r.created_at)}${r.step ? ` · by ${r.step}` : ""}${r.run_id ? ` · run ${r.run_id}` : ""}`}>{ago(r.created_at)}</td>
                         {canBuild && <td><button type="button" className="link small" aria-label={`remove row ${r.id}`} disabled={removeRow.isPending}
-                          onClick={() => removeRow.mutate(r.id)}>Remove</button></td>}
+                          onClick={async () => {
+                            const values = shown.map((c) => r.values[c]).filter(Boolean).join(", ");
+                            if (await confirmDialog({ title: `Remove this row of ${current.name}?`, body: `${values.length > 200 ? `${values.slice(0, 200)}…` : values || "An empty row"}. This cannot be undone.`,
+                              confirm: "Remove", danger: true })) removeRow.mutate({ table: current.id, id: r.id });
+                          }}>Remove</button></td>}
                       </tr>
                     ))}
                   </tbody>

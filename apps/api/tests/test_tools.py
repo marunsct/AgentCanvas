@@ -173,6 +173,19 @@ async def test_mcp_inspect_endpoint(app, api_client):
     assert other.status_code == 404  # only a project of the caller's organisation lends its secrets
 
 
+async def test_browsing_tools_without_a_secret_the_server_needs_says_which(api_client):
+    """It said `KeyError: "secret 'CRM_KEY' is not set for this project"`."""
+    for ref, page in (({"$secret": "CRM_KEY"}, "Secrets"), ({"$var": "CRM_KEY"}, "Variables")):
+        config = {"url": "https://mcp.example.com/mcp", "headers": {"X-Api-Key": ref}}
+        r = await api_client.post("/v1/mcp/inspect?project_id=prj_default", json={"name": "crm", "config": config})
+        assert r.status_code == 422, r.text
+        what = "secret" if page == "Secrets" else "variable"
+        expected = (
+            f"could not list tools of 'crm': {what} 'CRM_KEY' is not set for this project. Add it in Settings > {page}"
+        )
+        assert r.json()["detail"] == expected
+
+
 # ------------------------------------------------------------------------------------------------ HTTP ----
 def api_transport() -> httpx.MockTransport:
     def handle(request: httpx.Request) -> httpx.Response:

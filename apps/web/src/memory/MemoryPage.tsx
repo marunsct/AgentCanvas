@@ -7,7 +7,8 @@ import { QueryStatus } from "../ui/QueryStatus";
 import type { NamespaceOut as Namespace, MemoryItem } from "../api/generated";
 import { confirmDialog } from "../ui/dialog";
 import { PageHeader } from "../ui/PageHeader";
-import { useCan } from "../api/session";
+import { useWorkflows } from "../api/queries";
+import { useCan, useCanOrg } from "../api/session";
 import { ago, exact } from "../ui/time";
 import { EmptyState } from "../ui/EmptyState";
 import { useDebounced } from "../ui/useDebounced";
@@ -21,11 +22,15 @@ export const SEARCH_DELAY_MS = 300;
 export function MemoryPage() {
   const qc = useQueryClient();
   const canBuild = useCan("builder");
+  const seesAll = useCanOrg("admin"); // the server lists everyone's memories to administrators only
   const [open, setOpen] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const spaces = useQuery({ queryKey: ["memory", "namespaces"], queryFn: () => apiFetch<Namespace[]>("/memory/namespaces") });
   const current = selected ?? spaces.data?.[0]?.namespace ?? null;
+  // a workflow's memories are kept under its id: show its name (one of another project keeps the id)
+  const workflows = useWorkflows(Boolean(spaces.data?.some((s) => s.parts?.[1] === "workflow")));
+  const named = (s: string) => s.split("/").map((p, i) => (i === 2 && workflows.data?.items.find((w) => w.id === p)?.name) || p).join("/");
   const q = useDebounced(search.trim(), SEARCH_DELAY_MS); // one search when the typing pauses, not one per key
   const items = useQuery({
     queryKey: ["memory", "items", current, q],
@@ -47,7 +52,8 @@ export function MemoryPage() {
       <PageHeader title="Memory" description={<>What agents and memory nodes remember across conversations, per space and owner.</>} />
       <QueryStatus q={spaces} what="memory spaces" />
       {spaces.data?.length === 0 && (
-        <EmptyState icon={Brain} title="Nothing has been remembered yet" testId="memory-empty">
+        <EmptyState icon={Brain} title={seesAll ? "Nothing has been remembered yet" : "Nothing is remembered about you"} testId="memory-empty">
+          {!seesAll && <>You see your own memories; those of other people and of whole workflows are shown to administrators.{" "}</>}
           Agents with long-term memory, and Remember blocks, store what they learn here, per space and person.
           Documents for workflows to search go in <Link to="/knowledge">Knowledge</Link>.
         </EmptyState>
@@ -55,8 +61,8 @@ export function MemoryPage() {
       <div className="memory-layout">
         <nav aria-label="memory namespaces">
           {spaces.data?.map((s) => (
-            <button type="button" key={s.namespace} className={s.namespace === current ? "active" : ""}
-              onClick={() => setSelected(s.namespace)}>{s.namespace}</button>
+            <button type="button" key={s.namespace} className={s.namespace === current ? "active" : ""} title={s.namespace}
+              onClick={() => setSelected(s.namespace)}>{named(s.namespace)}</button>
           ))}
         </nav>
         {current && (
@@ -64,7 +70,7 @@ export function MemoryPage() {
             <div className="row gap">
               <input placeholder="Search memories…" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="search memories" />
               {canBuild && <button type="button" className="danger" disabled={erase.isPending}
-                onClick={async () => { if (await confirmDialog({ title: `Erase every memory under ${current}?`, body: "This cannot be undone.", confirm: "Erase all", danger: true })) erase.mutate(current); }}>
+                onClick={async () => { if (await confirmDialog({ title: `Erase every memory under ${named(current)}?`, body: "This cannot be undone.", confirm: "Erase all", danger: true })) erase.mutate(current); }}>
                 Erase all
               </button>}
             </div>
