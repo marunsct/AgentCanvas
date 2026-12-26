@@ -8,7 +8,7 @@ export function SecretRefField(props: FieldProps) {
   const secrets = useSecretNames();
   const name = (formData as { $secret?: string } | undefined)?.$secret ?? "";
   const id = fieldPathId.$id;
-  const known = !name || (secrets.data ?? []).some((s) => s.name === name);
+  const known = !name || !secrets.data || secrets.data.some((s) => s.name === name); // not read (yet): nothing to say
   return (
     <div className="schema-field secret-ref">
       <label htmlFor={id}>{schema.title ?? "Secret"}</label>
@@ -18,7 +18,7 @@ export function SecretRefField(props: FieldProps) {
       <datalist id={`${id}-secrets`}>
         {[...new Set((secrets.data ?? []).map((s) => s.name))].map((n) => <option key={n} value={n} />)}
       </datalist>
-      {!known && <p className="small error-text">No project secret named {name}. Add it on the <Link to="/workspace">Workspace</Link> page.</p>}
+      {!known && <p className="small error-text">No project secret named {name}. Add it in <Link to="/settings/secrets">Settings › Secrets</Link>.</p>}
       {schema.description && <p className="small muted">{schema.description}</p>}
     </div>
   );
