@@ -51,7 +51,8 @@ def chunk_text(
         return []
     if strategy == "fixed":
         step = size - overlap
-        parts = [text[i : i + size] for i in range(0, len(text), step)]
+        # the last window starts where the one before it does not already reach the end of the text
+        parts = [text[i : i + size] for i in range(0, max(1, len(text) - overlap), step)]
         return [{"text": p.strip(), "page": page, "heading": None} for p in parts if p.strip()]
     if strategy == "markdown":
         out: list[dict[str, Any]] = []

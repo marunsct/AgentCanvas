@@ -8,6 +8,7 @@ import io
 import json
 import socket
 import zipfile
+from itertools import pairwise
 
 import httpx
 import pytest
@@ -30,8 +31,18 @@ def test_chunking_strategies():
     sentences = ks.chunk_text("One. Two! Three? " * 40, strategy="sentences", size=100)
     assert len(sentences) > 3 and all(len(c["text"]) <= 100 for c in sentences)
     fixed = ks.chunk_text("x" * 1000, strategy="fixed", size=400, overlap=100, page=3)
-    assert [len(c["text"]) for c in fixed] == [400, 400, 400, 100] and fixed[0]["page"] == 3
+    assert [len(c["text"]) for c in fixed] == [400, 400, 400] and fixed[0]["page"] == 3
     assert ks.chunk_text("word " * 500, strategy="paragraphs", size=300)  # a long paragraph is split at words
+
+
+@pytest.mark.parametrize("length", [1, 99, 100, 101, 780, 800, 801, 1500, 1501, 5000])
+def test_fixed_windows_cover_the_text_and_none_repeats_the_one_before(length):
+    """A text a little shorter than a window gave a second chunk that held only the end of the first: found twice, it
+    took two of a search's places."""
+    text = "".join(chr(0x4E00 + i) for i in range(length))  # each character once
+    parts = [c["text"] for c in ks.chunk_text(text, strategy="fixed", size=800, overlap=100)]
+    assert all(b not in a for a, b in pairwise(parts))
+    assert parts[0] + "".join(p[100:] for p in parts[1:]) == text
 
 
 def test_markdown_headings_are_parsed_in_linear_time():
