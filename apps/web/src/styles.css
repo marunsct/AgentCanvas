@@ -746,6 +746,10 @@ summary h4 { display: inline; }
 .table td.failed { background: var(--tint-err); }
 .table tr.changed td:first-child { font-weight: 600; }
 .evaluation .tabs { position: static; margin: 0 -32px 0; padding: 0 24px; }
+.dataset-view > .row:first-child > select { flex: 0 1 260px; width: auto; }
+.dataset-view > .row:first-child > button.link { width: auto; white-space: nowrap; }
+.evaluator-form > .row > input, .evaluator-form > .row > select { flex: 1 1 200px; width: auto; }
+.evaluator-form .checkboxes { display: flex; flex-wrap: wrap; gap: 2px 14px; }
 /* a target's changed settings go on lines of their own, under it */
 .experiment-target { flex-wrap: wrap; }
 .experiment-target > select { flex: 1 1 200px; width: auto; }

@@ -100,7 +100,7 @@ function Datasets({ wfId, channels }: { wfId: string; channels: Channel[] }) {
     <section className="pad">
       {builder && (
         <form className="row gap" {...once}>
-          <input required placeholder="New dataset name" aria-label="dataset name" value={name} onChange={(e) => setName(e.target.value)} />
+          <input required placeholder="New dataset name" aria-label="dataset name" value={name} onChange={(e) => { setName(e.target.value); if (create.isError) create.reset(); }} />
           <button type="submit" disabled={create.isPending}>Create dataset</button>
           {create.error && <span role="alert" className="error-text">{errorText(create.error)}</span>}
         </form>
@@ -136,27 +136,32 @@ function DatasetView({ dsId, channels, onGone }: { dsId: string; channels: Chann
   });
   const versions = useQuery({ queryKey: [...key, "versions", ds.data?.version], queryFn: () => apiFetch<DatasetVersionOut[]>(`/datasets/${dsId}/versions`) });
   const changed = () => { setVersion(null); void qc.invalidateQueries({ queryKey: key }); void qc.invalidateQueries({ queryKey: ["datasets"] }); };
+  // what the latest action was refused for: the next one, whichever it is, clears it
+  const [error, setError] = useState<unknown>(null);
+  const tell = { onMutate: () => setError(null), onError: (e: unknown) => setError(e) };
   const add = useMutation({
+    ...tell,
     mutationFn: (example: { input: Record<string, unknown>; reference: Record<string, unknown>; split: string }) =>
       apiFetch(`/datasets/${dsId}/examples`, { method: "POST", json: { examples: [example] } }),
     onSuccess: changed,
   });
-  const fromTests = useMutation({ mutationFn: () => apiFetch(`/datasets/${dsId}/examples/from-test-cases`, { method: "POST", json: {} }), onSuccess: changed });
+  const fromTests = useMutation({ ...tell, mutationFn: () => apiFetch(`/datasets/${dsId}/examples/from-test-cases`, { method: "POST", json: {} }), onSuccess: changed });
   const upload = useMutation({
+    ...tell,
     mutationFn: async (file: File) => apiFetch(`/datasets/${dsId}/import`, {
       method: "POST", json: { format: file.name.endsWith(".csv") ? "csv" : "jsonl", content: await file.text(), split: null },
     }),
     onSuccess: changed,
   });
-  const remove = useMutation({ mutationFn: (exId: string) => apiFetch(`/datasets/${dsId}/examples/${exId}`, { method: "DELETE" }), onSuccess: changed });
-  const drop = useMutation({ mutationFn: () => apiFetch(`/datasets/${dsId}`, { method: "DELETE" }), onSuccess: onGone });
-  const push = useMutation({ mutationFn: () => apiFetch(`/datasets/${dsId}/langsmith/push`, { method: "POST", json: { version } }), onSuccess: changed });
-  const pull = useMutation({ mutationFn: () => apiFetch(`/datasets/${dsId}/langsmith/pull`, { method: "POST" }), onSuccess: changed });
+  const remove = useMutation({ ...tell, mutationFn: (exId: string) => apiFetch(`/datasets/${dsId}/examples/${exId}`, { method: "DELETE" }), onSuccess: changed });
+  const drop = useMutation({ ...tell, mutationFn: () => apiFetch(`/datasets/${dsId}`, { method: "DELETE" }), onSuccess: onGone });
+  const push = useMutation({ ...tell, mutationFn: () => apiFetch(`/datasets/${dsId}/langsmith/push`, { method: "POST", json: { version } }), onSuccess: changed });
+  const pull = useMutation({ ...tell, mutationFn: () => apiFetch(`/datasets/${dsId}/langsmith/pull`, { method: "POST" }), onSuccess: changed });
   const review = useMutation({
+    ...tell,
     mutationFn: (body: { approve?: string[]; reject?: string[] }) => apiFetch(`/datasets/${dsId}/examples/review`, { method: "POST", json: body }),
     onSuccess: changed,
   });
-  const error = add.error ?? fromTests.error ?? upload.error ?? remove.error ?? drop.error ?? push.error ?? pull.error ?? review.error;
   if (!ds.data) return <QueryStatus q={ds} what="the dataset" />;
   const d = ds.data;
   const latest = version === null;
@@ -192,7 +197,7 @@ function DatasetView({ dsId, channels, onGone }: { dsId: string; channels: Chann
           </>
         )}
       </p>
-      {error && <p role="alert" className="error-text">{errorText(error)}</p>}
+      {error != null && <p role="alert" className="error-text">{errorText(error)}</p>}
       {waiting.length > 0 && (
         <p className="small warn-text" data-testid="pending-review">
           {waiting.length} generated example{waiting.length === 1 ? "" : "s"} wait for review: experiments and release gates leave them out until approved.
@@ -285,6 +290,7 @@ function Evaluators({ wfId }: { wfId: string }) {
       )}
       {trying && <TryEvaluator key={trying} evaluatorId={trying} />}
       {calibrating && list.data?.some((e) => e.id === calibrating) && (
+      {remove.error && <p role="alert" className="error-text">{errorText(remove.error)}</p>}
         <CalibrateForm key={calibrating} wfId={wfId} evaluator={list.data.find((e) => e.id === calibrating)!} />
       )}
     </section>
@@ -456,6 +462,7 @@ function Experiments({ wfId, wfFramework, elements, redTeam = false }: {
       )}
       {selected && (
         <>
+      {cancel.error && <p role="alert" className="error-text">{errorText(cancel.error)}</p>}
           <Results key={selected.id} wfId={wfId} exp={selected} />
           <div className="row gap small">
             Compare with
