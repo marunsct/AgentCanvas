@@ -54,7 +54,7 @@ conflict instead of overwriting it.
 ## Data fields
 
 Click an empty spot on the canvas to open the **Workflow** panel. There you set the name, description,
-recursion limit (the maximum number of steps per run), **durability** (how eagerly checkpoints are written:
+recursion limit (the maximum number of steps per run; the server may set a lower one), **durability** (how eagerly checkpoints are written:
 *exit* fastest, *async* default, *sync* for workflows with side effects), **Defaults for every block** (retries,
 timeout and cache that a block uses unless it sets its own under Runtime policies; only LangChain flows apply
 them), **Hide these fields from traces** (comma-separated field names whose values never reach a trace), a
