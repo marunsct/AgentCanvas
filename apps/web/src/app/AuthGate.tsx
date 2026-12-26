@@ -1,10 +1,11 @@
 /** Holds the app back until sign-in is settled (M7-T1: at once in dev mode, after the OIDC redirect otherwise)
  * and the session's project is chosen (M7-T2). */
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
-import { fetchAuthConfig, initAuth, signInEnabled, switchAccount } from "../api/auth";
+import { fetchAuthConfig, initAuth, letSignIn, signInEnabled, switchAccount } from "../api/auth";
 import { ApiError } from "../api/client";
 import { chooseProject } from "../api/queries";
 import { canOrg, isRunOnly, loadMe, useMe } from "../api/session";
+import { t } from "../i18n";
 
 const ClosingOrganisation = lazy(() => import("./ClosingOrganisation").then((m) => ({ default: m.ClosingOrganisation })));
 
@@ -30,6 +31,11 @@ function closing(e: Error): boolean {
   return e instanceof ApiError && e.problem.code === "organisation_deleting" && useMe.getState().loaded && canOrg("admin");
 }
 
+/** The API was called without a session: its own words tell a program what to send, not a person what to do. */
+function notSignedIn(e: Error): boolean {
+  return e instanceof ApiError && e.status === 401 && /^sign in: /.test(e.message);
+}
+
 export function AuthGate({ children }: { children: ReactNode }) {
   const [state, setState] = useState<"pending" | "ready" | Error>("pending");
   useEffect(() => {
@@ -53,9 +59,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
   return (
     <div className="page" role="alert">
       <h2>Could not sign in</h2>
-      <p className="error-text">{state.message}</p>
+      <p className="error-text">{notSignedIn(state) ? t("signIn.needed") : state.message}</p>
       <div className="row gap">
-        <button type="button" onClick={() => location.assign("/")}>Try again</button>
+        <button type="button" onClick={() => { letSignIn(); location.assign("/"); }}>Try again</button>
         {otherAccount}
       </div>
     </div>

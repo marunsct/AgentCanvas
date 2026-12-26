@@ -2027,5 +2027,6 @@
  "workflows.sortLabel": "Workflows sortieren",
  "workflows.status": "Status",
  "workflows.triggers": "Auslöser",
- "workflows.what": "Workflows"
+ "workflows.what": "Workflows",
+ "signIn.needed": "Sie sind nicht angemeldet."
 }
