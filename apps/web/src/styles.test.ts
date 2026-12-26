@@ -33,6 +33,15 @@ describe("link buttons in a row", () => {
   });
 });
 
+describe("a tick box in a form", () => {
+  it("stands beside its words at the left: 'simulated user' and 'red team' were centred alone in the page", () => {
+    document.body.innerHTML = `<form class="policy-form"><label id="box" class="row small"><input type="checkbox">simulated user</label>
+      <label id="field">Name<input></label></form>`;
+    expect(styleOf("#box").flexDirection).toBe("row");
+    expect(styleOf("#field").flexDirection).toBe("column"); // a field keeps its label above it
+  });
+});
+
 describe("keyboard focus", () => {
   it("can be seen on tick boxes and radio buttons, which have no border to colour", () => {
     // jsdom knows no :focus-visible: read which elements the rule that hides the outline is for
