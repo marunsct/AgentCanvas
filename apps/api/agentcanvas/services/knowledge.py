@@ -273,7 +273,10 @@ async def public_address(host: str, port: int) -> str:
     try:
         infos = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
     except OSError as exc:
-        raise InvalidInput(f"cannot resolve '{host}': {exc}") from None
+        log.info("knowledge.host_not_found", host=host, error=str(exc))
+        raise InvalidInput(
+            f"'{host}' was not found: check the address, and that this server can look up names on the internet"
+        ) from None
     addresses = [str(info[4][0]) for info in infos]
     for a in addresses:
         if not is_public(a):  # NAT64 and other IPv6 forms of a private IPv4 address too (RT-15)

@@ -3,8 +3,10 @@ block on the server and in exports, and retrieval scores."""
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
+import socket
 import zipfile
 
 import httpx
@@ -438,6 +440,19 @@ async def test_an_upload_with_one_bad_file_adds_none_of_them(api_client):
     retry = await api_client.post(f"{k}/documents", files=[leave, pension])
     assert retry.status_code == 201 and [d["name"] for d in retry.json()] == ["leave.md", "pension.md"]
     assert (await api_client.get(k)).json()["documents"] == 2
+
+
+async def test_a_web_address_that_does_not_exist_is_said_in_words(api_client, monkeypatch):
+    """It said "[Errno -2] Name or service not known"."""
+
+    async def unknown(*_a: object, **_k: object) -> list:
+        raise socket.gaierror(-2, "Name or service not known")
+
+    kb = await new_kb(api_client, "typo")
+    monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", unknown)
+    r = await api_client.post(f"/v1/knowledge/{kb['id']}/documents/url", json={"url": "https://docs.exmaple.test/a"})
+    assert r.status_code == 422
+    assert r.json()["detail"].startswith("'docs.exmaple.test' was not found: check the address"), r.text
 
 
 async def test_web_pages_are_fetched_safely(app, api_client):
