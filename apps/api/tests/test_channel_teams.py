@@ -502,6 +502,26 @@ async def test_approvals_can_be_kept_to_the_inbox_and_the_answer_still_comes_in_
 
 
 # ----------------------------------------------------------------------------------------------- outbox ---
+async def test_a_message_with_a_file_is_answered_and_says_the_file_is_not_read(app, api_client, ms):
+    _, binding = await connect(api_client, ms)
+    html = {"contentType": "text/html", "content": "<p>please check this</p>"}  # Teams' copy of the message
+    file = {"contentType": teams.FILE, "name": "invoice.pdf", "content": {"downloadUrl": "https://x.example/1"}}
+    act = activity("please check this", kind="personal") | {"attachments": [html, file]}
+    await send(api_client, binding, act, ms=ms)
+    await settle(app)
+    assert [card_text(body) for _, body in ms.of("POST")] == [channels.FILES_LEFT, channels.WORKING]
+    assert "You asked: please check this" in card_text(ms.of("PUT")[-1][1])
+    picture = activity("", aid="1700000000300", kind="personal") | {"attachments": [{"contentType": "image/*"}]}
+    await send(api_client, binding, picture, ms=ms)
+    await settle(app)
+    assert card_text(ms.of("POST")[-1][1]) == channels.FILES_ONLY
+    n = len(ms.of("POST"))
+    plain = activity("no file", aid="1700000000400", kind="personal") | {"attachments": [html]}
+    await send(api_client, binding, plain, ms=ms)
+    await settle(app)
+    assert [card_text(body) for _, body in ms.of("POST")[n:]] == [channels.WORKING]
+
+
 async def test_replies_are_tried_again_and_a_deleted_working_message_is_posted_anew(app, api_client, ms):
     _, binding = await connect(api_client, ms)
     ms.fail["PUT"] = 503

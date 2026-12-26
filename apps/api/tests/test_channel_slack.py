@@ -471,6 +471,31 @@ async def test_a_new_message_while_an_approval_waits_starts_nothing(app, api_cli
 
 
 # ----------------------------------------------------------------------------------------------- outbox ---
+async def test_a_message_with_a_file_is_answered_and_says_the_file_is_not_read(app, api_client, slack):
+    _, binding = await connect(api_client, slack)
+
+    async def dm(text: str, ts: str, **more) -> None:
+        event = {"type": "message", "channel_type": "im", "user": "U1", "text": text, "ts": ts, "channel": "D1", **more}
+        await send(
+            api_client, binding, {"type": "event_callback", "team_id": "T1", "event_id": f"Ev{ts}", "event": event}
+        )
+        await settle(app)
+
+    shared = {"subtype": "file_share", "files": [{"id": "F1", "name": "invoice.pdf"}]}
+    await dm("please check this", "1700000000.000100", **shared)
+    assert [m["text"] for m in slack.of("chat.postMessage")] == [channels.FILES_LEFT, channels.WORKING]
+    assert slack.of("chat.update")[-1]["text"] == "You asked: please check this"
+    slack.clear()
+    await dm("", "1700000001.000100", **shared)  # nothing to run: said, not left unanswered
+    assert [m["text"] for m in slack.of("chat.postMessage")] == [channels.FILES_ONLY] and not slack.of("chat.update")
+    slack.clear()
+    await dm("to everyone", "1700000002.000100", subtype="thread_broadcast")
+    assert slack.of("chat.update")[-1]["text"] == "You asked: to everyone"
+    slack.clear()
+    await dm("edited", "1700000003.000100", subtype="message_changed")
+    assert not slack.calls
+
+
 async def test_replies_are_tried_again_and_a_deleted_working_message_is_posted_anew(app, api_client, slack):
     _, binding = await connect(api_client, slack)
     slack.fail["chat.update"] = "ratelimited"

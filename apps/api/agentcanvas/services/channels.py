@@ -79,6 +79,8 @@ WAITS_APPROVAL = "This conversation waits for an approval: use the buttons above
 TOO_MANY = "Too many messages for now: please try again in a minute."
 OFF = "This assistant is not available any more: ask the people who built it."
 NO_TEXT_INPUT = "This assistant cannot take messages: its workflow has no text input. Tell the people who built it."
+FILES_ONLY = "I cannot read files here: please write your message as text."
+FILES_LEFT = "I cannot read files here, so I answer your text only."
 ASKS = "Reply in this thread to answer."
 TIMER = "This waits before it goes on; the answer comes here when it is done."
 SCOPES = ["app_mentions:read", "chat:write", "im:history", "users:read", "users:read.email"]
@@ -292,6 +294,7 @@ class Incoming:
     ts: str
     thread_ts: str  # the thread it belongs to (its own ts when it starts one)
     text: str
+    files: bool = False  # it came with files, which are not read
 
     @property
     def key(self) -> str:
@@ -300,7 +303,8 @@ class Incoming:
 
 def incoming(b: Bound, body: dict[str, Any]) -> Incoming | None:
     """The message an event carries, if it is one to answer: a mention of the bot, or a direct message to it. The
-    bot's own messages, other bots', edits, deletions and other workspaces' are not."""
+    bot's own messages, other bots', edits, deletions and other workspaces' are not. One with files, or sent to the
+    channel from a thread too, is a person's message like any other."""
     ev = body.get("event")
     if not isinstance(ev, dict) or body.get("type") != "event_callback":
         return None
@@ -311,16 +315,19 @@ def incoming(b: Bound, body: dict[str, Any]) -> Incoming | None:
     kind = ev.get("type")
     if kind == "message" and ev.get("channel_type") != "im":
         return None
-    if kind not in ("app_mention", "message") or ev.get("subtype") or ev.get("bot_id"):
+    if kind not in ("app_mention", "message") or ev.get("bot_id"):
+        return None
+    if ev.get("subtype") not in (None, "", "file_share", "thread_broadcast"):
         return None
     user = str(ev.get("user") or "")
     if not user or user == b.bot_user:
         return None
     text = plain(str(ev.get("text") or ""), b.bot_user)
     ts, channel = str(ev.get("ts") or ""), str(ev.get("channel") or "")
-    if not text or not ts or not channel:
+    files = bool(ev.get("files"))
+    if not (text or files) or not ts or not channel:
         return None
-    return Incoming(team, channel, user, ts, str(ev.get("thread_ts") or ts), text)
+    return Incoming(team, channel, user, ts, str(ev.get("thread_ts") or ts), text, files)
 
 
 def end_user(dep_id: str, team: str, user: str) -> str:
