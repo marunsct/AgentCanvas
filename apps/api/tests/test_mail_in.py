@@ -88,6 +88,33 @@ def test_an_answer_written_between_quoted_lines_is_kept_whole():
     assert mail_in.strip_quoted(text) == text  # nothing would be left: the whole text is the message
 
 
+OF_ORDER = "From: Max <max@example.org>\nDate: Mon, 21 Dec 2026\nSubject: Order 4711\nTo: Ada\n\nPlease send 5 chairs."
+
+
+@pytest.mark.parametrize(
+    ("subject", "body"),
+    [
+        ("Fwd: Order", f"Please handle this.\n\n---------- Forwarded message ---------\n{OF_ORDER}"),  # Gmail
+        ("Order", f"-------- Weitergeleitete Nachricht --------\n{OF_ORDER.replace('From', 'Von')}"),  # Thunderbird
+        ("Order", f"See below.\n\nBegin forwarded message:\n\n{OF_ORDER}"),  # Apple Mail
+        ("WG: Order", f"Bitte bearbeiten.\n\n{OF_ORDER.replace('From', 'Von').replace('Date', 'Gesendet')}"),  # Outlook
+        ("FW: Order", f"Please.\n\n-----Original Message-----\n{OF_ORDER}"),
+        ("Fwd: Re: Order", f"Look:\n\nOn Mon, 21 Dec 2026, Max wrote:\n> {OF_ORDER}"),
+    ],
+)
+def test_a_forwarded_message_keeps_what_is_forwarded(subject, body):
+    mail = mail_in.parse_mime(message(subject=subject, body=body))
+    assert mail.text == mail.full_text and "Please send 5 chairs." in mail.text
+    # and when the mail service cut it as a reply
+    posted = {"Subject": subject, "TextBody": body, "StrippedTextReply": "Please handle this."}
+    assert mail_in.from_postmark(posted, b"x").text == mail_in.from_postmark(posted, b"x").full_text
+
+
+def test_a_reply_to_a_forwarded_message_is_still_a_reply():
+    old = f"On Mon, 21 Dec 2026, Bo wrote:\n\n---------- Forwarded message ---------\n{OF_ORDER}"
+    assert mail_in.parse_mime(message(subject="Re: Fwd: Order", body=f"Done.\n\n{old}")).text == "Done."
+
+
 def test_html_mail_becomes_text_without_scripts():
     html = (
         "<html><head><style>p{}</style></head><body><p>Hello&nbsp;<b>there</b></p><ul><li>one</li><li>two</li>"

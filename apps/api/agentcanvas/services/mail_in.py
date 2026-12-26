@@ -225,20 +225,42 @@ _OUTLOOK_FROM = re.compile(r"^\s*\**(From|Von|De|Van|Da)\**\s*:\s*\S", re.I)
 _OUTLOOK_NEXT = re.compile(r"^\s*\**(Sent|Date|Gesendet|Datum|Envoyé|Enviado|Verzonden|To|An|À)\**\s*:", re.I)
 
 
-def strip_quoted(text: str) -> str:
-    """The new part of a reply: up to where the quoted message starts (a reply header, an Outlook header block, or
-    the `>` lines that end it). The whole text when nothing is left (an answer written between quoted lines)."""
+# a forwarded message: the marker mail programs write above it, or (Outlook writes none) how the subject starts
+_FORWARDED = re.compile(
+    r"^\s*(-{2,}\s*(Forwarded message|Weitergeleitete Nachricht|Message transféré|Mensaje reenviado|"
+    r"Doorgestuurd bericht|Messaggio inoltrato)\s*-{2,}|Begin forwarded message:|Anfang der weitergeleiteten "
+    r"(Nachricht|E-Mail):|Début du message (transféré|réexpédié)\s*:|Inicio del mensaje reenviado:|"
+    r"Begin doorgestuurd bericht:|Inizio messaggio inoltrato:)\s*$",
+    re.I,
+)
+_FORWARD_SUBJECT = re.compile(r"^\s*(Fwd?|WG|TR|RV|ENC|Doorst)\s*:", re.I)
+
+
+def _quote_starts(text: str, subject: str) -> int | None:
+    """The line the quoted part of a reply starts at (past the last one: nothing is quoted); None for a forwarded
+    message: who forwards an e-mail sends what is in it."""
+    if _FORWARD_SUBJECT.match(subject):
+        return None
     lines = text.splitlines()
-    cut = len(lines)
     for i, line in enumerate(lines):
+        if _FORWARDED.match(line):
+            return None
         joined = line + " " + (lines[i + 1] if i + 1 < len(lines) else "")
         if any(p.match(line) or p.match(joined) for p in _REPLY_HEADER):
-            cut = i
-            break
+            return i
         if _OUTLOOK_FROM.match(line) and any(_OUTLOOK_NEXT.match(n) for n in lines[i + 1 : i + 4]):
-            cut = i
-            break
-    kept = lines[:cut]
+            return i
+    return len(lines)
+
+
+def strip_quoted(text: str, subject: str = "") -> str:
+    """The new part of a reply: up to where the quoted message starts (a reply header, an Outlook header block, or
+    the `>` lines that end it). The whole text of a forwarded message, and when nothing is left (an answer written
+    between quoted lines)."""
+    cut = _quote_starts(text, subject)
+    if cut is None:
+        return text.strip()
+    kept = text.splitlines()[:cut]
     while kept and (not kept[-1].strip() or kept[-1].lstrip().startswith(">")):
         kept.pop()
     out = "\n".join(kept).strip()
@@ -296,12 +318,15 @@ def build(
     first = _addresses(sender or header("from"))
     name, address = first[0] if first else ("", "")
     full = (text or html_to_text(html)).replace("\r\n", "\n").strip()[:MAX_TEXT]
-    new = (stripped.strip() if stripped and stripped.strip() else strip_quoted(full))[:MAX_TEXT]
+    subject = _one_line(header("subject"), MAX_SUBJECT)
+    # the mail service's own cut, but never of a forwarded message
+    cut = stripped.strip() if stripped and _quote_starts(full, subject) is not None else ""
+    new = (cut or strip_quoted(full, subject))[:MAX_TEXT]
     mail = Mail(
         sender=address, sender_name=name,
         to=[a for _, a in _addresses(header("to"))], cc=[a for _, a in _addresses(header("cc"))],
         reply_to=[a for _, a in _addresses(header("reply-to"))],
-        subject=_one_line(header("subject"), MAX_SUBJECT), text=new, full_text=full,
+        subject=subject, text=new, full_text=full,
         message_id=_one_line(header("message-id"), 300), in_reply_to=_one_line(header("in-reply-to"), 300),
         date=_date(header("date")), raw_hash=raw_hash, skipped=list(skipped or []),
     )  # fmt: skip

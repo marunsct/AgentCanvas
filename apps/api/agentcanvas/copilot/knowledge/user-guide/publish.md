@@ -788,7 +788,8 @@ Under **Publish › Triggers & schedules**:
 
   Each part of the e-mail that should fill an input field is picked from a list (**Message**, without the quoted
   replies below it; **Subject**; **Sender's address** or **name**; **Whole message text**; **Attachments**…), with
-  a first guess from the field's name; **Wait for a test e-mail** keeps the next e-mail to check the fields instead
+  a first guess from the field's name (a forwarded message is kept whole: only a reply's quoted text is cut);
+  **Wait for a test e-mail** keeps the next e-mail to check the fields instead
   of running it. Without a choice the e-mail's own fields (`from`, `from_name`, `to`, `cc`, `subject`, `text`,
   `full_text`, `message_id`, `in_reply_to`, `date`, `attachments`) are the input. HTML mail is read as text.
   Attachments become files of the run (up to ten, of the kinds a run takes and at most the upload limit each;
