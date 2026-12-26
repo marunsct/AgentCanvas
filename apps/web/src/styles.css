@@ -1212,6 +1212,8 @@ button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background:
 .settings-subcard { border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 8px 12px 10px; margin: 8px 0; display: grid; gap: 6px; }
 .row.wrap { flex-wrap: wrap; }
 .table td.actions { text-align: right; white-space: nowrap; }
+.table td.actions > button.link { width: auto; }
+.table td.actions > button.link + button.link { margin-left: 16px; } /* they read "TrajectoryDelete" */
 @media (max-width: 760px) {
   .settings-layout { grid-template-columns: 1fr; }
   .settings-rail { position: static; flex-direction: row; flex-wrap: wrap; }
@@ -1409,7 +1411,8 @@ ul.plain.files { max-height: none; }
 .trajectory ul { list-style: none; margin: 0; padding: 0; }
 .trajectory-row > .row { align-items: center; min-height: 26px; font-size: 12px; }
 .trajectory-label { max-width: 46ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.trajectory-toggle { width: 18px; padding: 0; }
+button.trajectory-label { width: auto; } /* more than button.link's 100%: that pushed the names out and cut them */
+button.trajectory-toggle { width: 18px; padding: 0; flex-shrink: 0; }
 .trajectory-bar { position: relative; width: 120px; height: 6px; border-radius: 3px; background: var(--border, #ccc); flex-shrink: 0; }
 .trajectory-bar > span { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: var(--accent); }
 .trajectory-detail { margin: 2px 0 6px 40px; max-height: 220px; overflow: auto; }
