@@ -318,6 +318,33 @@ def test_the_parser_follows_the_event_stream_format():
     assert [(e.data, e.retry, e.id) for e in events] == [("no-space", 1500, None), ("x", 1500, None)]
 
 
+@pytest.mark.parametrize("size", [1, 2, 7, 1000])
+def test_an_event_is_the_same_whatever_pieces_it_comes_in(size):
+    """The AG-UI route writes JSON unescaped: U+2028 and U+0085 (text from PDFs) ended a line, and the event was cut."""
+    text = 'event: note\r\ndata: {"t": "Zoë\u2028x\x85y"}\r\n\r\ndata: one\r\ndata: two\r\n\r\nevent: last\rdata: end\r\r'
+    raw = text.encode()
+    pieces = [raw[i : i + size] for i in range(0, len(raw), size)]
+    expected = [("note", '{"t": "Zoë\u2028x\x85y"}'), ("message", "one\ntwo"), ("last", "end")]
+    kind = {"content-type": "text/event-stream"}
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, headers=kind, content=iter(pieces))
+
+    with Client("https://ac.example/api", transport=httpx.MockTransport(answer)) as api:
+        assert [(e.event, e.data) for e in api.api_ag_ui("dep", {})] == expected
+
+    async def read() -> list[tuple[str, str]]:
+        async def body():
+            for piece in pieces:
+                yield piece
+
+        transport = httpx.MockTransport(lambda _: httpx.Response(200, headers=kind, content=body()))
+        async with AsyncClient("https://ac.example/api", transport=transport) as api:
+            return [(e.event, e.data) async for e in await api.api_ag_ui("dep", {})]
+
+    assert asyncio.run(read()) == expected
+
+
 def test_answers_that_are_not_json():
     api = scripted([httpx.Response(200, content=b"PK\x03\x04", headers={"content-type": "application/zip"}),
                     httpx.Response(204), httpx.Response(307, headers={"location": "https://trace"})], [])  # fmt: skip
