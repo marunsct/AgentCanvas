@@ -179,6 +179,16 @@ async def test_import_and_export(api_client):
     )
     assert missing.status_code == 422 and "no column 'name'" in missing.json()["detail"]
 
+    # no column is an input (another workflow's file, or "Who"): it made examples with nothing in them
+    for content, mapping in (
+        ("Who,reference.out\nDi,Hello Di\n", None), ("name,b\nDi,x\n", {"reference": {"out": "b"}}),
+    ):  # fmt: skip
+        body = {"format": "csv", "content": content, "mapping": mapping}
+        refused = await api_client.post(f"{base}/import", json=body)
+        assert refused.status_code == 422, refused.text
+        assert "no column of the file fills an input" in refused.json()["detail"] and "(who" in refused.json()["detail"]
+    assert len((await api_client.get(base)).json()["items"]) == 3  # nothing was added
+
     exported = await api_client.get(f"{base}/export")
     assert exported.headers["content-type"].startswith("application/x-ndjson")
     lines = [json.loads(line) for line in exported.text.splitlines()]
