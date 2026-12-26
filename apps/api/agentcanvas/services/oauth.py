@@ -325,7 +325,8 @@ class Connections:
                     "(Settings > My app sign-ins > Sign-in credentials)"
                 )
             secret = fernet.decrypt(found.client_secret_enc).decode() if found.client_secret_enc else None
-            return found.client_id, secret
+            if found.resources is not None or not await self._forgotten(meta, found.client_id, secret):
+                return found.client_id, secret
         if meta.cimd and self.public_url.startswith("https://"):
             return self.public_url + CLIENT_METADATA_PATH, None
         if not meta.registration_endpoint:
@@ -343,12 +344,28 @@ class Connections:
         if not isinstance(client_id, str) or not client_id:
             raise UpstreamError(f"{host_of(meta.issuer)} registered no client")
         secret = reg.get("client_secret") if isinstance(reg.get("client_secret"), str) else None
-        s.add(OAuthClient(
-            org_id=org_id, issuer=meta.issuer, redirect_uri=self.redirect_uri, client_id=client_id,
-            client_secret_enc=fernet.encrypt(secret.encode()) if secret else None,
-        ))  # fmt: skip
+        if found is None:
+            found = OAuthClient(org_id=org_id, issuer=meta.issuer, redirect_uri=self.redirect_uri)
+            s.add(found)
+        found.client_id, found.client_secret_enc = client_id, fernet.encrypt(secret.encode()) if secret else None
         await s.commit()
         return client_id, secret
+
+    async def _forgotten(self, meta: ServerAuth, client_id: str, secret: str | None) -> bool:
+        """Whether the authorization server no longer knows a client we registered (its data was reset, the
+        registration expired). It would tell the person's browser, never us; so its token endpoint is asked, with a
+        refresh token that does not exist: `invalid_client` is a client it does not know (RFC 6749 section 5.2),
+        anything else, no answer included, one it does."""
+        form = {"grant_type": "refresh_token", "refresh_token": secrets.token_urlsafe(16), "client_id": client_id}
+        try:
+            await _post_form(meta.token_endpoint, form, secret, _public(self, meta.resource))
+        except TokenRefused as exc:
+            if exc.error == "invalid_client":
+                log.info("oauth.client_forgotten", issuer=meta.issuer)
+                return True
+        except UpstreamError:
+            pass
+        return False
 
     def _need_public_url(self) -> None:
         if not self.public_url:

@@ -340,7 +340,7 @@ one shared key. Each person connects their own account, once:
 
 Behind the scenes AgentCanvas follows the MCP authorization standard against whatever server the block points at: it finds
 the server's sign-in settings itself, uses the server's client-metadata-document support or registers itself with the
-server, and signs in with PKCE. Tokens are stored encrypted with the organisation's key and renewed as needed; if the app
+server, and signs in with PKCE. It registers again by itself when the server no longer knows it. Tokens are stored encrypted with the organisation's key and renewed as needed; if the app
 revokes access, the connection shows *expired* and runs say to connect it again. A provider that supports neither client
 metadata documents nor dynamic registration (GitHub and Slack style) needs an app made at the provider: an admin registers the
 redirect address shown under **Settings › My app sign-ins › Sign-in credentials** there, then enters the client id and secret with
