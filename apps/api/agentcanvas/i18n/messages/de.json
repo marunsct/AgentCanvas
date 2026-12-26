@@ -335,6 +335,7 @@
  "role.level.project": "Ihre Rolle „{name}“ in diesem Projekt reicht dafür nicht; es braucht mindestens „{level}“ („{needed}“)",
  "role.permission.org": "Ihre Rolle „{name}“ reicht dafür nicht: Es braucht die Berechtigung „{needed}“",
  "role.permission.project": "Ihre Rolle „{name}“ in diesem Projekt reicht dafür nicht: Es braucht die Berechtigung „{needed}“",
+ "role.token": "Dieses API-Token ist auf einzelne Berechtigungen beschränkt, und „{needed}“ gehört nicht dazu",
  "share.aiNotice": "Sie chatten mit einem KI-Assistenten. Antworten können falsch sein.",
  "share.aiNoticeInternal": "Sie nutzen einen KI-Assistenten. Antworten können falsch sein: Prüfen Sie sie, bevor Sie sich darauf verlassen.",
  "slack.approve": "Genehmigen",

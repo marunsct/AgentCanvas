@@ -4786,6 +4786,8 @@ class PolicyOut(TypedDict):
     id: str
     #: CEL: which elements the policy is about
     match: str
+    #: those of `environments` the organisation does not have (any more): nothing is checked there
+    missing_environments: list[str]
     name: str
     #: CEL: what must hold for each of them
     require: str
@@ -6989,6 +6991,8 @@ class SpendingCapsOut(TypedDict):
     #: the latest alerts, newest first
     alerts: 'list[SpendCapAlertOut]'
     organisation: 'ScopeCaps'
+    #: the organisation's own share; null: the server's applies
+    own_warn_percent: NotRequired[int | None]
     projects: 'list[ScopeCaps]'
     #: the server's caps for every organisation (0: none)
     server: dict[str, float]

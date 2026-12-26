@@ -55,6 +55,11 @@ async def test_local_and_compatible_servers(api_client):
     assert dm["base_url"] == "https://openrouter.ai/api/v1" and dm["api_key"] == {
         "$secret": "OPENAI_COMPATIBLE_API_KEY"
     }
+    for bad in ("not a url", "openrouter.ai/api/v1", "ftp://llm.example.com", "https://"):
+        body = {"model": "openai_compatible:m", "base_url": bad}
+        r = await api_client.put(URL, json=body)
+        assert r.status_code == 422 and "is not a server address" in r.json()["detail"], (bad, r.text)
+        assert "is not a server address" in (await api_client.post(f"{URL}/test", json=body)).json()["error"]
     assert (await api_client.put(URL, json={"model": "nowhere:x"})).status_code == 422
 
 

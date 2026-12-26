@@ -11,6 +11,7 @@ const capUse = (period: "day" | "month", limit: number | null, spent: number) =>
   ({ period, period_start: period === "day" ? "2026-11-10" : "2026-11", limit_usd: limit, spent_usd: spent });
 const CAPS: SpendingCapsOut = {
   warn_percent: 80,
+  own_warn_percent: null,
   server: { max_cost_usd_day: 0, max_cost_usd_month: 500 },
   organisation: { id: null, name: "Acme", own: { max_cost_usd_day: 10, max_cost_usd_month: null },
     day: capUse("day", 10, 10.5), month: capUse("month", 500, 42) },
@@ -22,7 +23,8 @@ apiFetch.mockImplementation(async (path: string) => (path === "/org/spending/cap
 
 const { SpendingCaps } = await import("./SpendingCaps");
 
-afterEach(() => { cleanup(); apiFetch.mockClear(); });
+const answer = apiFetch.getMockImplementation()!;
+afterEach(() => { cleanup(); apiFetch.mockReset(); apiFetch.mockImplementation(answer); });
 
 function show() {
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><SpendingCaps /></QueryClientProvider>);
@@ -60,5 +62,32 @@ describe("Settings › Spending › Spending caps", () => {
     await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/projects/prj_default/spending-caps", {
       method: "PUT", json: { max_cost_usd_day: 5, max_cost_usd_month: null },
     }));
+  });
+
+  it("saving one row keeps what is typed in another", async () => {
+    show();
+    const support = await screen.findByLabelText("Support: cap a day") as HTMLInputElement;
+    fireEvent.change(support, { target: { value: "5" } });
+    fireEvent.change(screen.getByLabelText("Organisation: cap a day"), { target: { value: "25" } });
+    // each read has new numbers: what was spent goes on
+    apiFetch.mockImplementation(async (path: string) => (path === "/org/spending/caps"
+      ? { ...CAPS, organisation: { ...CAPS.organisation, own: { max_cost_usd_day: 25, max_cost_usd_month: null }, day: capUse("day", 25, 11) } } : {}));
+    const rows = within(screen.getByTestId("spend-caps")).getAllByRole("row");
+    await act(async () => { fireEvent.click(within(rows[1]).getByRole("button", { name: "Save" })); });
+    await screen.findByText(/\$11\.00 of \$25\.00/);
+    expect(support.value).toBe("5");
+  });
+
+  it("shows the alert share that was set, and clears it back to the server's", async () => {
+    apiFetch.mockImplementation(async (path: string) => (path === "/org/spending/caps" ? { ...CAPS, warn_percent: 60, own_warn_percent: 60 } : {}));
+    show();
+    const alert = await screen.findByLabelText("Alert at percent of a cap") as HTMLInputElement;
+    expect(alert.value).toBe("60");
+    fireEvent.change(alert, { target: { value: "" } });
+    const rows = within(screen.getByTestId("spend-caps")).getAllByRole("row");
+    await act(async () => { fireEvent.click(within(rows[1]).getByRole("button", { name: "Save" })); });
+    expect(apiFetch).toHaveBeenCalledWith("/org/settings", {
+      method: "PUT", json: { limits: { max_cost_usd_day: 10, max_cost_usd_month: null, cost_warn_percent: null } },
+    });
   });
 });

@@ -138,7 +138,7 @@ export function NotificationSettings() {
       <div className="row gap">
         <button type="button" className="primary" disabled={save.isPending || !Object.keys(changed).length}
           onClick={() => save.mutate(changed)}>{t("common.save")}</button>
-        <button type="button" disabled={test.isPending || !(d.email.enabled || d.slack || d.teams || d.webhook_url)}
+        <button type="button" disabled={test.isPending || !((d.email.enabled && d.email.available) || d.slack || d.teams || d.webhook_url)}
           onClick={() => test.mutate()}>{t("notify.test")}</button>
       </div>
       {save.error && <p className="error-text small" role="alert">{(save.error as Error).message}</p>}

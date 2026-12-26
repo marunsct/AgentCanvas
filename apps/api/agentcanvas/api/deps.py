@@ -666,6 +666,8 @@ async def role_policy(
     user.permissions = perms
     if needed is None or needed in (perms or frozenset()):
         return
+    if user.scopes is not None and needed not in user.scopes:  # a token's own limit, whatever its role
+        raise Forbidden(i18n.said("role.token", needed=needed))
     role = user.role if in_project else user.org_role
     name = user.custom_role if user.custom_role and role == user.org_role else role  # a project's own role: its base
     where = "project" if in_project else "org"

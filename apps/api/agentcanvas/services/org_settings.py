@@ -43,6 +43,7 @@ too, so an operator's ceiling limits an organisation that set nothing itself.
 
 from __future__ import annotations
 
+import re
 import time
 from typing import Annotated, Any, Literal
 
@@ -263,6 +264,10 @@ def audit_reads(server: Settings, own: dict[str, Any] | None) -> str:
     return floor_level(server, "audit_reads", own)
 
 
+# a mail domain: labels of letters, digits and hyphens with a dot between them, or this computer's own name
+DOMAIN = re.compile(r"localhost|([^\W_]([\w-]*[^\W_])?\.)+[^\W_]([\w-]*[^\W_])?\.?", re.IGNORECASE)
+
+
 def within(domain: str, domains: list[str]) -> bool:
     """`domain` is one of `domains` or a subdomain of one."""
     d = domain.lower().strip().rstrip(".")
@@ -301,6 +306,8 @@ def check(server: Settings, changes: dict[str, Any], org_settings: dict[str, Any
                 f"the server limits this to {top:g}{unit} (AGENTCANVAS_{key.upper()}): lower it, not higher"
             )
     domains, wider = changes.get("action_email_domains"), server.action_email_domains
+    if bad := [d for d in domains or [] if not DOMAIN.fullmatch(d.strip())]:
+        raise InvalidInput(f"not a domain: {', '.join(bad)} (give domains such as example.com)")
     if domains is not None and wider and (outside := [d for d in domains if not within(d, wider)]):
         raise InvalidInput(
             f"the server lets Send email steps reach {', '.join(wider)} only (AGENTCANVAS_ACTION_EMAIL_DOMAINS): "

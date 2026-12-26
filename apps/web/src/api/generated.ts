@@ -7395,6 +7395,10 @@ export type Id95 = string;
  * CEL: which elements the policy is about
  */
 export type Match1 = string;
+/**
+ * those of `environments` the organisation does not have (any more): nothing is checked there
+ */
+export type MissingEnvironments = string[];
 export type Name96 = string;
 /**
  * CEL: what must hold for each of them
@@ -10459,6 +10463,10 @@ export type TokensOut7 = number;
  * the latest alerts, newest first
  */
 export type Alerts1 = SpendCapAlertOut[];
+/**
+ * the organisation's own share; null: the server's applies
+ */
+export type OwnWarnPercent = number | null;
 export type Projects7 = ScopeCaps[];
 /**
  * the share of a cap, in percent, at which an alert is raised
@@ -18721,6 +18729,7 @@ export interface PolicyOut {
   environments: Environments7;
   id: Id95;
   match: Match1;
+  missing_environments: MissingEnvironments;
   name: Name96;
   require: Require1;
   runtime: Runtime1;
@@ -21043,6 +21052,7 @@ export interface SpendWorkflow {
 export interface SpendingCapsOut {
   alerts: Alerts1;
   organisation: ScopeCaps;
+  own_warn_percent?: OwnWarnPercent;
   projects: Projects7;
   server: Server2;
   warn_percent: WarnPercent;

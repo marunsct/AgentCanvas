@@ -23523,6 +23523,14 @@
             "title": "Match",
             "type": "string"
           },
+          "missing_environments": {
+            "description": "those of `environments` the organisation does not have (any more): nothing is checked there",
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Environments",
+            "type": "array"
+          },
           "name": {
             "maxLength": 120,
             "minLength": 1,
@@ -23586,7 +23594,8 @@
           "runtime",
           "id",
           "created_at",
-          "runtime_since"
+          "runtime_since",
+          "missing_environments"
         ],
         "title": "PolicyOut",
         "type": "object"
@@ -34456,6 +34465,18 @@
           },
           "organisation": {
             "$ref": "#/components/schemas/ScopeCaps"
+          },
+          "own_warn_percent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the organisation's own share; null: the server's applies",
+            "title": "Own Warn Percent"
           },
           "projects": {
             "items": {

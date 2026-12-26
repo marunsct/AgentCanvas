@@ -4653,6 +4653,7 @@ What the person exporting a pack says about it.
 | `environments` | array of string | yes | enforce only when publishing to these, and in their runs; 'draft' names the runs of a draft, a trigger's that names no environment included (empty: always, also in the editor) |
 | `id` | string | yes |  |
 | `match` | string | yes | CEL: which elements the policy is about |
+| `missing_environments` | array of string | yes | those of `environments` the organisation does not have (any more): nothing is checked there |
 | `name` | string | yes |  |
 | `require` | string | yes | CEL: what must hold for each of them |
 | `runtime` | one of `"off"`, `"warn"`, `"block"` | yes | when a run starts: block refuses a run that breaks it, warn lets the run go on and notes the breach, off leaves it to the editor and publishing. Policies from before run-start checks warn |
@@ -6700,6 +6701,7 @@ Fields left out keep their value; `null` for a limit removes it.
 |---|---|---|---|
 | `alerts` | array of [`SpendCapAlertOut`](#spendcapalertout) | yes | the latest alerts, newest first |
 | `organisation` | [`ScopeCaps`](#scopecaps) | yes |  |
+| `own_warn_percent` | integer or null |  | the organisation's own share; null: the server's applies |
 | `projects` | array of [`ScopeCaps`](#scopecaps) | yes |  |
 | `server` | object of number | yes | the server's caps for every organisation (0: none) |
 | `warn_percent` | integer | yes | the share of a cap, in percent, at which an alert is raised |

@@ -77,7 +77,7 @@ ROUTINE = {
     "sync_knowledge_source", "set_document_meta", "clear_unanswered",
     # the Copilot, presence, the person's own preferences and invitations, memory items
     "send_message", "stop_turn", "code_help", "decide_proposal", "accept_proposal", "choose_chat_model", "new_chat",
-    "open_thread", "rename_thread", "heartbeat", "leave", "put_preferences", "decline_invitation", "delete_item",
+    "open_thread", "rename_thread", "leave", "put_preferences", "decline_invitation", "delete_item",
     # starting an OAuth sign-in (the connection itself is made by `callback`)
     "authorize",
     # Matura's own feed of changes (its rows are audited by what they change)

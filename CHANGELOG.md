@@ -116,6 +116,26 @@ Every page, menu and option was used in the browser, with a scripted and with a 
 - Memory shows workflow names and says when others' memories are hidden. Tables: removing a row asks first.
 - Long values no longer widen Memory, Tables, Workspace or app results.
 
+#### Settings
+- A requested deletion of the organisation can be taken back after a reload: an admin gets a page to take it back, export the
+  data and see legal holds.
+- Policies: environments are ticked from a list, unknown names are refused, and a policy whose environment is gone says it
+  protects nothing. The form has labelled fields.
+- The audit log no longer gets an entry every few seconds from an open editor; its action filter takes the words shown.
+- An environment that another takes its versions from cannot be removed.
+- Saving one card or spending row keeps what is typed in the others. The spending alert share can be cleared.
+- AWS KMS keys are reached in their own region; a key that cannot be used says why.
+- Inviting an existing member asks before changing their role.
+- Settings has a search box. On windows up to 900 px the section list is behind a button, and wide tables scroll inside
+  their card.
+- Viewers see read-only Copilot settings and policies, with who can change them. A limited API token is told its own limit,
+  not its role.
+- AI incidents: empty lists say so; a report date cannot be in the future.
+- Model server addresses and e-mail domains are checked.
+- A new webhook secret, a duplicate webhook address and unsaved prompt text are asked about first.
+- Switching a connector on saves its typed settings; choosing mail encryption sets the port; old errors disappear on Cancel
+  or a later success.
+
 #### Access
 - People who only use apps can read the user guide. Keyboard focus can be seen on tick boxes, radio buttons and blocks.
 

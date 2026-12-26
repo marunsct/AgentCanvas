@@ -422,7 +422,7 @@ class ReleaseService:
             seen, at = {env}, source
             while at is not None:  # prod from staging, staging from prod: neither could ever be released
                 if at in seen:
-                    raise InvalidInput(f"'{env}' and '{at}' would each wait for the other: no version could arrive")
+                    raise InvalidInput(f"'{env}' and '{source}' would each wait for the other: no version could arrive")
                 seen.add(at)
                 upstream = await self.s.get(EnvironmentRule, (org_id, at))
                 at = upstream.must_come_from if upstream is not None else None
@@ -440,6 +440,17 @@ class ReleaseService:
         await self.s.commit()
         await self.s.refresh(row)
         return _rule(row, env)
+
+    async def check_removal(self, org_id: str, environments: list[str]) -> None:
+        """Refuse a new list of environments ([]: no list, any name) that leaves one taking its versions from an
+        environment no longer on it: nothing could be released there any more."""
+        for rule in await self.rules(org_id) if environments else []:
+            source = rule.must_come_from
+            if rule.environment in environments and source is not None and source not in environments:
+                raise Conflict(
+                    f"'{source}' cannot be removed: {rule.environment} takes its versions from it. Change or remove "
+                    f"the release rule of {rule.environment} first"
+                )
 
     async def delete_rule(self, org_id: str, environment: str) -> None:
         row = await self.s.get(EnvironmentRule, (org_id, environment))

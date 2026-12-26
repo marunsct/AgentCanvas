@@ -50,6 +50,7 @@ async def test_the_organisation_cap_is_one_of_its_limits_within_the_server_cap(a
     assert r.status_code == 200, r.text
     eff = r.json()["limits"]["effective"]
     assert eff["max_cost_usd_month"] == 50 and eff["max_cost_usd_day"] == 0 and eff["cost_warn_percent"] == 90
+    assert (await api_client.get("/v1/org/spending/caps")).json()["own_warn_percent"] == 90
     app.state.settings.max_cost_usd_month = 20.5  # the operator's cap for every organisation
     try:
         r = await api_client.put("/v1/org/settings", json={"limits": {"max_cost_usd_month": 30}})

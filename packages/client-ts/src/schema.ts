@@ -4761,6 +4761,8 @@ export interface PolicyOut {
   id: string;
   /** CEL: which elements the policy is about */
   match: string;
+  /** those of `environments` the organisation does not have (any more): nothing is checked there */
+  missing_environments: string[];
   name: string;
   /** CEL: what must hold for each of them */
   require: string;
@@ -6956,6 +6958,8 @@ export interface SpendingCapsOut {
   /** the latest alerts, newest first */
   alerts: SpendCapAlertOut[];
   organisation: ScopeCaps;
+  /** the organisation's own share; null: the server's applies */
+  own_warn_percent?: number | null;
   projects: ScopeCaps[];
   /** the server's caps for every organisation (0: none) */
   server: { [key: string]: number };

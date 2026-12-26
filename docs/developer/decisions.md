@@ -106,6 +106,18 @@ Reverse: `MAX_STEPS` and `WRAP_UP` in `copilot/service.py`.
 - **The Gmail recipe** fills `thread_id` with an empty default in its template; the adapter still seeds defaults only for in
   and inout fields. Reverse: `recipes/support_inbox.json`.
 
+### E2E-11: Settings
+- **A policy's environments** must be offered by the organisation, be `draft`, or have a deployment; names already stored are
+  kept. A policy with a mistyped name looked on and protected nothing. Reverse: `check_policy_environments` in
+  `services/environments.py`.
+- **"This tab is here" calls are not audited**: they drowned the real changes. Reverse: `SKIPPED` in `api/audit.py`.
+- **Removing an environment that a release rule needs** is refused (409). Reverse: `ReleaseService.check_removal`.
+- **E-mail domains need a dot**, except `localhost`, because typing errors silently blocked mail; this also refuses intranet
+  domains of one word. Reverse: `DOMAIN` in `services/org_settings.py`.
+- **A report date** is refused only once it is past today in every time zone (14 hours): the web app sends noon UTC. Reverse:
+  `_not_yet` in `api/v1/incidents.py`.
+- **The Settings menu folds at 900 px**, not 760: its tables need the room. Reverse: the media query in `styles.css`.
+
 ## 2026-12-24 (enterprise readiness)
 
 The work packages that answer the [enterprise review of 2026-12-23](enterprise-review-2026-12-23.md), built in their own

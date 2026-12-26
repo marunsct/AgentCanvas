@@ -33,6 +33,15 @@ async def person(app, user_id: str, name: str | None) -> None:
         await s.commit()
 
 
+async def test_an_open_editor_does_not_fill_the_audit_log(api_client):
+    """Every open tab says it is here every few seconds: that changes nothing, and hid the entries that do."""
+    wf = await make_greeter(api_client)
+    for _ in range(2):
+        assert (await api_client.post(url(wf), json={"session": S1})).status_code == 200
+    actions = [e["action"] for e in (await api_client.get("/v1/org/audit")).json()]
+    assert "create_workflow" in actions and "heartbeat" not in actions
+
+
 async def test_tabs_see_each_other_and_what_they_select(app, api_client):
     wf = await make_greeter(api_client)
     await person(app, "usr_ada", "Ada Lovelace")

@@ -10,6 +10,7 @@ import type { Role } from "../api/session";
 import { confirmDialog, toast } from "../ui/dialog";
 import { ShownOnce } from "../ui/ShownOnce";
 import { QueryStatus } from "../ui/QueryStatus";
+import { latestError } from "./latest";
 import { ago } from "../ui/time";
 import { tokenState } from "./ApiTokens";
 import { describeLimits, NO_LIMITS, TokenLimits, type Limits } from "./tokenLimits";
@@ -67,7 +68,7 @@ function Account({ a }: { a: ServiceAccountOut }) {
     mutationFn: () => apiFetch(path, { method: "DELETE" }), onSuccess: () => { toast("Deleted the service account"); refresh(); },
   });
   const problem = rule ? ruleProblem(rule) : null;
-  const error = (change.error ?? create.error ?? revoke.error ?? remove.error) as Error | null;
+  const error = latestError(change, create, revoke, remove);
   return (
     <details className="settings-card" aria-label={`service account ${a.name}`}>
       <summary>
@@ -153,7 +154,7 @@ function Account({ a }: { a: ServiceAccountOut }) {
           {problem && <p className="muted small">{problem}</p>}
           <div className="row gap">
             <button type="submit" className="primary" disabled={!!problem || change.isPending}>Trust it</button>
-            <button type="button" className="link" onClick={() => setRule(null)}>Cancel</button>
+            <button type="button" className="link" onClick={() => { setRule(null); change.reset(); }}>Cancel</button>
           </div>
         </form>
       ) : (
