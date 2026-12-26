@@ -1447,6 +1447,7 @@
  "schedule.minutes": "{n, plural, one {jede Minute} other {alle # Minuten}}",
  "schedule.minutesLabel": "alle wie viele Minuten",
  "schedule.mustBeObject": "es muss ein Objekt sein, {example}",
+ "schedule.never": "Dieser Zeitplan läuft nie: Kein Datum passt dazu",
  "schedule.next": "Nächste Läufe: {times}.",
  "schedule.notRun": "Noch nicht gelaufen.",
  "schedule.onDay": "am {day}",

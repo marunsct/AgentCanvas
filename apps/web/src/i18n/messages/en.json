@@ -1447,6 +1447,7 @@
  "schedule.minutes": "{n, plural, one {every minute} other {every # minutes}}",
  "schedule.minutesLabel": "every how many minutes",
  "schedule.mustBeObject": "it must be an object, {example}",
+ "schedule.never": "This schedule never runs: no date fits it",
  "schedule.next": "Next: {times}.",
  "schedule.notRun": "Has not run yet.",
  "schedule.onDay": "on {day}",
