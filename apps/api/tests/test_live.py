@@ -2,20 +2,49 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
+import pytest
 from test_publish import bearer, make_greeter, set_greeting
 from test_roles import act_as
 from test_share import publish, share_on
 
 from agentcanvas.api.deps import current_user
+from agentcanvas.api.v1.triggers import next_runs
 from agentcanvas.services.live import next_fire
+from agentcanvas.services.triggers import Cron
 
 P = "/v1/projects/prj_default"
 
 
 def at(s: str) -> datetime:
     return datetime.fromisoformat(s).replace(tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    ("timezone", "start"),
+    [
+        ("Europe/Berlin", "2026-10-24T12:00"), ("Europe/Berlin", "2027-03-27T12:00"),
+        ("Australia/Lord_Howe", "2027-04-03T00:00"),  # by half an hour
+        ("Australia/Lord_Howe", "2026-10-03T00:00"),
+        ("America/Santiago", "2026-04-04T12:00"),  # at midnight: 23:00-24:00 twice, 00:00-01:00 never
+        ("America/Santiago", "2026-09-05T12:00"),
+        ("Pacific/Apia", "2011-12-29T20:00"),  # no 30 December that year
+    ],
+)  # fmt: skip
+@pytest.mark.parametrize(
+    "schedule", ["30 2 * * *", "*/30 * * * *", "0 0 * * *", "15 1-3 * * *", "0 */2 * * *", "45 23 * * 5,6"]
+)
+def test_the_shown_next_run_is_the_schedulers_through_every_clock_change(timezone, start, schedule):
+    """Two pages say when a schedule runs next; the scheduler decides minute by minute. All three agree."""
+    cron, tz, begin = Cron(schedule), ZoneInfo(timezone), at(start)
+    minutes = [begin + timedelta(minutes=n) for n in range(1, 60 * 24 * 8)]
+    fires = [t for t in minutes if cron.fires_at(t, tz)]
+    for after in minutes[: 60 * 36 : 25]:
+        then = next(t for t in fires if t > after)
+        assert next_fire(schedule, timezone, after) == then
+        assert next_runs(schedule, timezone, after, n=1) == [then]
 
 
 def test_next_fire_reads_the_schedule_in_its_time_zone():
@@ -28,6 +57,8 @@ def test_next_fire_reads_the_schedule_in_its_time_zone():
 def test_next_fire_skips_a_time_the_clock_jumps_over_and_gives_up_on_impossible_dates():
     # 29 March 2026, Berlin: 02:00 becomes 03:00, so 02:30 does not happen that day
     assert next_fire("30 2 * * *", "Europe/Berlin", at("2026-03-28T12:00")) == at("2026-03-30T00:30")
+    # 2026-10-25: 02:00-03:00 happens twice in Berlin, and an every-half-hour schedule runs in both
+    assert next_fire("*/30 * * * *", "Europe/Berlin", at("2026-10-25T00:30")) == at("2026-10-25T01:00")
     assert next_fire("0 0 30 2 *", None, at("2026-01-01T00:00")) is None  # 30 February
     assert next_fire("not a schedule", None, at("2026-01-01T00:00")) is None
 
