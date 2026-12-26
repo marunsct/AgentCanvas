@@ -252,7 +252,7 @@ async function save(workflowId: string): Promise<void> {
         : e.status ? `the server answered ${e.status}` : "the server did not answer in time";
       set({
         pending: [...batch, ...get().pending],
-        retrying: `Your edits are kept in this tab: ${reason} (${(e as Error).message}). Trying again in ${Math.round(wait / 1000)} s.`,
+        retrying: `Your edits are kept in this tab: ${reason}${e instanceof TypeError ? "" : ` (${(e as Error).message})`}. Trying again in ${Math.round(wait / 1000)} s.`,
       });
       if (flushTimer) clearTimeout(flushTimer);
       flushTimer = null;

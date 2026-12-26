@@ -1,5 +1,5 @@
 /** Thin fetch wrapper for the AgentCanvas API: JSON in/out, If-Match versions, problem+json errors. */
-import { currentLocale } from "../i18n";
+import { currentLocale, t } from "../i18n";
 import { accessToken, CSRF_HEADER, csrfToken, renew, signInAgain, stepUp, tokenExpired } from "./auth";
 import { invalidFields } from "./invalid";
 
@@ -58,9 +58,19 @@ export async function failed(res: Response): Promise<ApiError> {
  * sending, rather than spending a request on a certain 401. */
 export async function authFetch(url: string, init: RequestInit = {}): Promise<Response> {
   if (tokenExpired()) await renew();
-  const res = await fetch(url, { ...init, headers: withAuth(init.headers) });
+  const res = await reach(url, init);
   if (res.status !== 401 || wantsStepUp(res) || !(await renew())) return res;
-  return fetch(url, { ...init, headers: withAuth(init.headers) });
+  return reach(url, init);
+}
+
+/** `fetch`, with a lost connection in the page's words: many places show an error's message as it is, and the
+ * browser's own ("Failed to fetch", "Load failed") tells nobody anything. Still a TypeError, as `fetch` throws. */
+async function reach(url: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, { ...init, headers: withAuth(init.headers) });
+  } catch (e) {
+    throw e instanceof TypeError ? new TypeError(t("status.unreachable"), { cause: e }) : e;
+  }
 }
 
 /** How long a plain (non-streaming) call may take before the page stops waiting: a server that never answers must

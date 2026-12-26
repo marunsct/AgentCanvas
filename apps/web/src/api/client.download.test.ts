@@ -69,8 +69,19 @@ describe("a refused request", () => {
     expect(headers.map((h) => [h.get("if-match"), h.get("content-type")])).toEqual([['"0"', "application/json"], [null, null]]);
   });
 
-  it("lost on the way stays the browser's own error, so that the page can say the server is not reached", async () => {
+  it("lost on the way says so in the page's words, wherever its message is shown", async () => {
     fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
-    await expect(apiFetch("/x")).rejects.toBeInstanceOf(TypeError);
+    const e: Error = await apiFetch("/x").then(() => null, (x) => x);
+    expect(e).toBeInstanceOf(TypeError);
+    expect(e.message).toBe("the API cannot be reached — is the server running?");
+    expect(e.cause).toMatchObject({ message: "Failed to fetch" });
+  });
+
+  it("given up by the page stays an abort", async () => {
+    fetchMock.mockImplementation((_url, init) => new Promise((_r, no) => init.signal.addEventListener("abort", () => no(init.signal.reason))));
+    const ctrl = new AbortController();
+    const asked = apiFetch("/x", { signal: ctrl.signal });
+    ctrl.abort();
+    await expect(asked).rejects.toMatchObject({ name: "AbortError" });
   });
 });
