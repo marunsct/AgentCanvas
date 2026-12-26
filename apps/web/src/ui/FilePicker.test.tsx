@@ -36,6 +36,12 @@ describe("FilePicker", () => {
     render(<Harness upload={upload} accept="image/*" />);
     fireEvent.change(screen.getByLabelText("photo file"), { target: { files: [png()] } });
     expect(await screen.findByAltText("Preview of me.png")).toHaveProperty("src", "blob:preview");
+    // the thumbnail's 48 px square is its own: `file-preview` is a file's code in a Copilot proposal and a release
+    const { className } = screen.getByAltText("Preview of me.png");
+    const fs = await import("node:fs" as string); // vitest empties an imported stylesheet
+    const css: string = fs.readFileSync("src/styles.css", "utf8");
+    expect(css).toMatch(new RegExp(`\\.${className} \\{ width: 48px`));
+    expect(css).not.toMatch(/\.file-preview \{[^}]*\bwidth/);
     expect(upload).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByLabelText("remove me.png"));
     expect(screen.queryByAltText("Preview of me.png")).toBeNull();

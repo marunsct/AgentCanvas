@@ -82,7 +82,7 @@ export function FilePicker({ label, accept, multiple, value, upload, onChange, d
           {value.map((f) => (
             <li key={f.id}>
               {previews.current.get(f.id) && isImage(f.media_type)
-                ? <img src={previews.current.get(f.id)} alt={`Preview of ${f.name}`} className="file-preview" />
+                ? <img src={previews.current.get(f.id)} alt={`Preview of ${f.name}`} className="file-thumb" />
                 : <span className="file-icon" aria-hidden="true">{f.media_type === "application/pdf" ? "PDF" : "FILE"}</span>}
               <span className="file-name">{f.name} <span className="muted small">({formatSize(f.size)})</span></span>
               <button type="button" className="icon-btn" aria-label={`remove ${f.name}`} disabled={disabled} onClick={() => remove(f.id)}>✕</button>
