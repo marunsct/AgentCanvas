@@ -370,11 +370,13 @@ export function Canvas() {
       )}
       {ghost && !drill.length && (
         <div className="ghost-banner" role="status" data-testid="ghost-banner">
-          Previewing the Copilot's proposal: green is new, amber is changed.{" "}
-          <button type="button" className="primary small" disabled={copilotBusy}
-            onClick={() => void useCopilot.getState().accept()}>Accept</button>{" "}
-          <button type="button" className="small" disabled={copilotBusy}
-            onClick={() => void useCopilot.getState().reject()}>Reject</button>
+          <span>Previewing the Copilot's proposal<span className="wide">: green is new, amber is changed</span>.</span>
+          <span className="ghost-actions">
+            <button type="button" className="primary small" disabled={copilotBusy}
+              onClick={() => void useCopilot.getState().accept()}>Accept</button>
+            <button type="button" className="small" disabled={copilotBusy}
+              onClick={() => void useCopilot.getState().reject()}>Reject</button>
+          </span>
         </div>
       )}
       {wf && wf.nodes.length === 0 && !ghost && ( // not over a Copilot preview of the first steps

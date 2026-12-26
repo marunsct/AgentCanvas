@@ -426,13 +426,14 @@ html { overflow-x: clip; }
 /* a link inside running text must not rely on its colour alone (WCAG 1.4.1) */
 p a, small a, .small a, li > a:not([class]), td a:not([class]), td a[title] { text-decoration: underline; text-underline-offset: 2px; }
 .react-flow__edge-path { stroke-linecap: round; }
-.connect-hint {
-  position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--tooltip-bg); color: var(--tooltip-fg);
-  padding: 7px 14px; border-radius: 99px; font-size: 13px; z-index: 5; box-shadow: var(--shadow-lg);
+.connect-hint { /* as wide as its text: centred with left: 50% it had half the canvas, a tall oval on a narrow one */
+  position: absolute; bottom: 18px; left: 10px; right: 10px; width: fit-content; margin: 0 auto; background: var(--tooltip-bg); color: var(--tooltip-fg);
+  padding: 7px 14px; border-radius: 16px; font-size: 13px; z-index: 5; box-shadow: var(--shadow-lg);
 }
 .blast-status { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 5; max-width: 80%; }
 .blast-status > * { margin: 0; background: var(--panel); }
-.empty-hint { position: absolute; top: 40%; width: 100%; text-align: center; color: var(--muted); pointer-events: none; font-size: 15px; }
+/* above Start and Finish, which stand in the middle, however many lines a narrow canvas makes of it */
+.empty-hint { position: absolute; bottom: calc(50% + 36px); width: 100%; padding: 0 12px; text-align: center; color: var(--muted); pointer-events: none; font-size: 15px; }
 
 .widget {
   position: relative; width: 230px; background: var(--panel); border: 1px solid var(--border-strong); border-top: 3px solid;
@@ -951,9 +952,14 @@ ul.cards, .wizard-questions { list-style: none; padding: 0; margin: 0; }
   border: 1px solid var(--border); border-radius: 99px; background: var(--raised); box-shadow: var(--shadow-sm);
 }
 .ghost-banner {
-  position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 5; padding: 8px 14px;
-  border: 1px solid color-mix(in srgb, var(--ok) 55%, var(--border)); border-radius: 99px; background: var(--raised); box-shadow: var(--shadow-lg);
+  position: absolute; top: 10px; left: 10px; right: 10px; width: fit-content; margin: 0 auto; z-index: 5; padding: 6px 12px;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px;
+  border: 1px solid color-mix(in srgb, var(--ok) 55%, var(--border)); border-radius: 16px; background: var(--raised); box-shadow: var(--shadow-lg);
+  font-size: 13px;
 }
+@media (max-width: 1000px) { .ghost-banner .wide { display: none; } }
+.ghost-actions { display: inline-flex; gap: 6px; }
+.ghost-actions button { padding: 3px 10px; font-size: 12.5px; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
