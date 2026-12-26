@@ -4,7 +4,7 @@
  * changes only when it is published again. Here: the list, a prompt's versions, its labels, a diff of two versions
  * and where it is used. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { apiFetch } from "../api/client";
 import type {
@@ -14,6 +14,7 @@ import { PROJECT_ID } from "../api/queries";
 import { useCan } from "../api/session";
 import { confirmDialog, toast } from "../ui/dialog";
 import { QueryStatus } from "../ui/QueryStatus";
+import { useUnsaved } from "./useUnsaved";
 
 export const promptsBase = () => `/projects/${PROJECT_ID}/prompts`;
 const NAME = /^[a-z0-9][a-z0-9_-]{0,62}$/;
@@ -32,6 +33,14 @@ export function PromptsSettings() {
   const list = useQuery({ queryKey: ["prompts"], queryFn: () => apiFetch<PromptPage>(`${promptsBase()}?limit=500`) });
   const [open, setOpen] = useState<string | null>(null);
   const items: PromptOut[] = list.data?.items ?? [];
+  const [edited, setEdited] = useState(false); // the open prompt's text
+  const [started, setStarted] = useState(false); // a new prompt's
+  useUnsaved(edited || started, "Discard your prompt text?");
+  const show = async (name: string | null) => {
+    if (!edited || await confirmDialog({
+      title: `Discard your changes to ${open}?`, body: "They are not saved as a version yet.", confirm: "Discard changes", cancel: "Keep editing", danger: true,
+    })) setOpen(name);
+  };
   return (
     <section className="settings-card prompts" aria-label="prompts">
       <h2>Prompts</h2>
@@ -55,24 +64,25 @@ export function PromptsSettings() {
                 <td>{Object.entries(p.labels).map(([l, v]) => <span key={l} className="chip">{l} → v{v}</span>)}</td>
                 <td className="actions">
                   <button type="button" className="link small" aria-label={`open ${p.name}`}
-                    onClick={() => setOpen(open === p.name ? null : p.name)}>{open === p.name ? "Close" : "Open"}</button>
+                    onClick={() => void show(open === p.name ? null : p.name)}>{open === p.name ? "Close" : "Open"}</button>
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
       )}
-      {open && <PromptPanel key={open} name={open} canBuild={canBuild} onGone={() => setOpen(null)} />}
-      {canBuild ? <NewPrompt onMade={setOpen} /> : <p className="muted small">Your role can see the prompts; a builder or admin can change them.</p>}
+      {open && <PromptPanel key={open} name={open} canBuild={canBuild} onGone={() => setOpen(null)} onEdited={setEdited} />}
+      {canBuild ? <NewPrompt onMade={(name) => { if (!edited) setOpen(name); }} onStarted={setStarted} /> : <p className="muted small">Your role can see the prompts; a builder or admin can change them.</p>}
     </section>
   );
 }
 
-function NewPrompt({ onMade }: { onMade: (name: string) => void }) {
+function NewPrompt({ onMade, onStarted }: { onMade: (name: string) => void; onStarted: (yes: boolean) => void }) {
   const qc = useQueryClient();
   const [name, setName] = useState("");
   const [text, setText] = useState("");
   const [description, setDescription] = useState("");
+  useEffect(() => { onStarted(Boolean(text.trim())); }, [text, onStarted]);
   const make = useMutation({
     mutationFn: () => apiFetch<PromptDetail>(promptsBase(), { method: "POST", json: { name, text, description } }),
     onSuccess: (p) => {
@@ -101,7 +111,9 @@ function NewPrompt({ onMade }: { onMade: (name: string) => void }) {
   );
 }
 
-function PromptPanel({ name, canBuild, onGone }: { name: string; canBuild: boolean; onGone: () => void }) {
+function PromptPanel({ name, canBuild, onGone, onEdited }: {
+  name: string; canBuild: boolean; onGone: () => void; onEdited: (yes: boolean) => void;
+}) {
   const qc = useQueryClient();
   const base = `${promptsBase()}/${encodeURIComponent(name)}`;
   const detail = useQuery({ queryKey: ["prompts", name], queryFn: () => apiFetch<PromptDetail>(base) });
@@ -118,6 +130,8 @@ function PromptPanel({ name, canBuild, onGone }: { name: string; canBuild: boole
   const [diff, setDiff] = useState<{ a: number; b: number } | null>(null);
   const refresh = () => void qc.invalidateQueries({ queryKey: ["prompts"] });
   const text = draft ?? detail.data?.text ?? "";
+  const edited = draft !== null && draft !== detail.data?.text;
+  useEffect(() => { onEdited(edited); return () => onEdited(false); }, [edited, onEdited]);
   const all: PromptVersionOut[] = versions.data?.items ?? [];
   const save = useMutation({
     mutationFn: () => apiFetch<PromptVersionOut>(`${base}/versions`, { method: "POST", json: { text, message } }),
@@ -134,7 +148,12 @@ function PromptPanel({ name, canBuild, onGone }: { name: string; canBuild: boole
   });
   const remove = useMutation({
     mutationFn: () => apiFetch(base, { method: "DELETE" }),
-    onSuccess: () => { toast(`Deleted ${name}`); onGone(); refresh(); },
+    onSuccess: () => {
+      toast(`Deleted ${name}`);
+      onGone();
+      void qc.invalidateQueries({ queryKey: ["prompts"], exact: true });
+      void qc.invalidateQueries({ queryKey: ["prompts", name], refetchType: "none" }); // gone: asking again answers 404
+    },
   });
   const lines = useQuery({
     queryKey: ["prompts", name, "diff", diff?.a, diff?.b],
@@ -159,7 +178,7 @@ function PromptPanel({ name, canBuild, onGone }: { name: string; canBuild: boole
             <div className="row gap wrap">
               <input aria-label="what changed" placeholder="What changed (optional)" value={message}
                 onChange={(e) => setMessage(e.target.value)} />
-              <button type="button" className="primary" disabled={draft === null || draft === p.text || !text.trim() || save.isPending}
+              <button type="button" className="primary" disabled={!edited || !text.trim() || save.isPending}
                 onClick={() => save.mutate()}>Save version {p.latest + 1}</button>
             </div>
           )}

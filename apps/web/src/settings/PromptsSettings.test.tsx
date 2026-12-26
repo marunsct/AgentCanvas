@@ -1,14 +1,15 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { createMemoryRouter, Link, RouterProvider } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const builder = vi.hoisted(() => ({ is: true }));
 const apiFetch = vi.hoisted(() => vi.fn());
 vi.mock("../api/client", () => ({ apiFetch }));
 vi.mock("../api/session", () => ({ useCan: () => builder.is }));
-vi.mock("../ui/dialog", () => ({ toast: vi.fn(), confirmDialog: vi.fn(async () => true) }));
+const confirmDialog = vi.hoisted(() => vi.fn(async (_: { title: string }) => true));
+vi.mock("../ui/dialog", () => ({ toast: vi.fn(), confirmDialog }));
 
 const BASE = "/projects/prj_default/prompts";
 const GREET = { name: "greet", description: "says hello", latest: 2, labels: { production: 1 }, updated_at: "" };
@@ -31,11 +32,11 @@ apiFetch.mockImplementation(async (path: string, init?: { method?: string }) => 
 
 const { PromptsSettings, lineKind } = await import("./PromptsSettings");
 
-afterEach(() => { cleanup(); apiFetch.mockClear(); builder.is = true; });
+afterEach(() => { cleanup(); apiFetch.mockClear(); confirmDialog.mockClear(); builder.is = true; });
 
 const renderIt = () => render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-    <MemoryRouter><PromptsSettings /></MemoryRouter>
+    <RouterProvider router={createMemoryRouter([{ path: "/", element: <><Link to="/away">away</Link><PromptsSettings /></> }, { path: "/away", element: <p>elsewhere</p> }])} />
   </QueryClientProvider>,
 );
 
@@ -63,6 +64,35 @@ describe("Settings › Prompts", () => {
     fireEvent.change(screen.getByLabelText("label version"), { target: { value: "2" } });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Point the label" })); });
     expect(apiFetch).toHaveBeenCalledWith(`${BASE}/greet/labels/staging`, { method: "PUT", json: { version: 2 } });
+  });
+
+  it("asks before text that is not saved is dropped: by Close, and by leaving the page", async () => {
+    renderIt();
+    const press = (name: string) => act(async () => { fireEvent.click(screen.getByRole("button", { name })); });
+    fireEvent.click(await screen.findByRole("button", { name: "open greet" }));
+    fireEvent.change(await screen.findByLabelText("greet text"), { target: { value: "Hey" } });
+    confirmDialog.mockResolvedValueOnce(false);
+    await press("open greet"); // Close
+    expect(confirmDialog.mock.calls[0][0].title).toBe("Discard your changes to greet?");
+    expect((screen.getByLabelText("greet text") as HTMLTextAreaElement).value).toBe("Hey");
+    confirmDialog.mockResolvedValueOnce(false);
+    await act(async () => { fireEvent.click(screen.getByRole("link", { name: "away" })); });
+    expect(screen.queryByText("elsewhere")).toBeNull();
+    await press("open greet");
+    expect(screen.queryByLabelText("greet text")).toBeNull();
+    confirmDialog.mockClear();
+    await act(async () => { fireEvent.click(screen.getByRole("link", { name: "away" })); }); // nothing typed: no question
+    expect(await screen.findByText("elsewhere")).toBeTruthy();
+    expect(confirmDialog).not.toHaveBeenCalled();
+  });
+
+  it("asks for nothing of a prompt just deleted", async () => {
+    renderIt();
+    fireEvent.click(await screen.findByRole("button", { name: "open greet" }));
+    await screen.findByText(/published with version 1/);
+    apiFetch.mockClear();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "delete greet" })); });
+    expect(apiFetch.mock.calls.map(([path, init]) => [path, init?.method])).toEqual([[`${BASE}/greet`, "DELETE"], [`${BASE}?limit=500`, undefined]]);
   });
 
   it("a viewer reads the prompts and changes nothing", async () => {
