@@ -503,6 +503,24 @@ async def test_a_revoked_token_is_not_tried_again_and_the_builder_is_told(app, a
     assert out["status"] == "error" and "revoked" in out["last_error"]
 
 
+async def test_the_next_message_that_goes_out_ends_the_error_on_the_panel(app, api_client, slack):
+    dep, binding = await connect(api_client, slack)
+    url = f"/v1/deployments/{dep}/channels/slack"
+    slack.fail["chat.postMessage"] = "not_in_channel"
+    await send(api_client, binding, mention("hi", "1700000000.000100"))
+    slack.fail.clear()
+    assert (await api_client.get(url)).json()["status"] == "error"
+    await settle(app)  # the answer, from the outbox
+    out = (await api_client.get(url)).json()
+    assert (out["status"], out["last_error"]) == ("ready", None)
+    slack.fail["chat.postMessage"] = "not_in_channel"
+    await send(api_client, binding, mention("hi", "1700000400.000100"))
+    slack.fail = {"chat.update": "ratelimited"}  # no answer from the outbox: "Working on it…" alone says it works
+    await send(api_client, binding, mention("hi", "1700000500.000100"))
+    out = (await api_client.get(url)).json()
+    assert (out["status"], out["last_error"]) == ("ready", None)
+
+
 async def test_a_switched_off_app_or_an_unpublished_deployment_answers_nothing_or_says_so(app, api_client, slack):
     dep, binding = await connect(api_client, slack)
     await api_client.put(f"/v1/deployments/{dep}/channels/slack", json={"enabled": False})

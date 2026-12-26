@@ -293,7 +293,9 @@ async def _say_later(request: Request, binding_id: str, reply: ch.Reply) -> None
 
 async def _say(s: AsyncSession, b: ch.Bound, api: ch.SlackApi, reply: ch.Reply) -> str | None:
     try:
-        return await ch.post(api, reply)
+        ts = await ch.post(api, reply)
+        await ch.works_again(s, b.row)
+        return ts
     except ch.SlackError as exc:
         log.warning("slack.post_failed", binding=b.row.id, error=exc.code)
         if exc.code in ch.FINAL:  # the builder sees why nothing is answered
@@ -756,7 +758,9 @@ async def get_teams_package(dep_id: str, request: Request, session: AsyncSession
 
 async def _teams_say(s: AsyncSession, b: ch.Bound, api: teams.TeamsApi, reply: teams.Reply) -> str | None:
     try:
-        return await teams.post(api, reply)
+        posted = await teams.post(api, reply)
+        await ch.works_again(s, b.row)
+        return posted
     except teams.TeamsError as exc:
         log.warning("teams.post_failed", binding=b.row.id, error=exc.code)
         if exc.code in teams.FINAL and exc.code != "not_found":  # the builder sees why nothing is answered

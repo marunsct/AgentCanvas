@@ -328,6 +328,13 @@ def end_user(dep_id: str, team: str, user: str) -> str:
     return f"slack:{dep_id}:{team}:{user}"
 
 
+async def works_again(s: AsyncSession, binding: ChannelBinding) -> None:
+    """A message went out: whatever stopped the connection before is over, and the panel no longer says so."""
+    if binding.status == "error":
+        binding.status, binding.last_error = "ready", None
+        await s.commit()
+
+
 @dataclass
 class Reply:
     """One message to post: where (channel and thread; `ts` replaces that message) and what. Kept encrypted in the
@@ -577,14 +584,19 @@ class SlackReplies(OutboxJob):
             cipher = await self.keyring.cipher(s, row.org_id)
             raw = cipher.decrypt(row.message)
             secret = await secret_of(s, self.keyring, row.org_id, binding)
-            if binding.kind == "teams":
-                return await self._send_teams(binding, secret, raw)
-            reply = Reply.load(raw)
-            token = str(secret.get("bot_token") or "")
+        out = await (self._send_teams if binding.kind == "teams" else self._send_slack)(binding, secret, raw)
+        if out.error is None and binding.status == "error":
+            async with self.db.sessionmaker() as s:
+                if (now := await s.get(ChannelBinding, binding.id)) is not None:
+                    await works_again(s, now)
+        return out
+
+    async def _send_slack(self, binding: ChannelBinding, secret: dict[str, Any], raw: bytes) -> Outcome:
+        token = str(secret.get("bot_token") or "")
         if not token:
             return Outcome(error="the Slack connection has no bot token", final=True)
         try:
-            await post(SlackApi(token), reply)
+            await post(SlackApi(token), Reply.load(raw))
         except SlackError as exc:
             return Outcome(error=exc.plain, final=exc.code in FINAL)
         return Outcome()

@@ -533,6 +533,11 @@ async def test_a_revoked_secret_is_not_tried_again_and_the_builder_is_told(app, 
     assert row.status == "failed" and "client secret" in (row.last_error or "")
     out = (await api_client.get(f"/v1/deployments/{dep}/channels/teams")).json()
     assert out["status"] == "error" and "client secret" in out["last_error"]
+    ms.fail.pop("token")  # Microsoft takes it again (the client secret was made valid there)
+    await send(api_client, binding, activity("hi", aid="1700000000200"), ms=ms)
+    await settle(app)
+    out = (await api_client.get(f"/v1/deployments/{dep}/channels/teams")).json()
+    assert (out["status"], out["last_error"]) == ("ready", None)
 
 
 async def test_a_switched_off_bot_answers_nothing(app, api_client, ms):
