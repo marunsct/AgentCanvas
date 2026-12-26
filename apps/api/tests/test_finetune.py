@@ -199,6 +199,12 @@ async def test_a_dataset_is_exported_as_user_and_assistant_turns(api_client):
     assert (await api_client.post(URL.format(wf), json={"source": "dataset"})).status_code == 422
     other = await api_client.post(URL.format(wf), json={"source": "dataset", "dataset_id": "ds_nope"})
     assert other.status_code == 404
+    # nothing to train on: said, instead of an empty file
+    nothing = {"source": "dataset", "dataset_id": ds["id"], "split": "nope"}
+    empty = await api_client.post(URL.format(wf), json=nothing)
+    assert empty.status_code == 422 and "no training examples" in empty.json()["detail"]
+    counted = await api_client.post(URL.format(wf) + "?preview=true", json=nothing)
+    assert counted.status_code == 200 and counted.json()["examples"] == 0
 
 
 async def test_the_export_stays_in_the_organisation(app, api_client, org_b):  # noqa: F811

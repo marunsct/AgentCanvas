@@ -113,9 +113,11 @@ async def _ctx(
 
     settings = request.app.state.settings
 
-    async def snapshot(evaluators: list[Evaluator], min_scores: dict[str, float]) -> list[dict[str, Any]]:
+    async def snapshot(
+        evaluators: list[Evaluator], min_scores: dict[str, float], examples: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
         ws = request.app.state.projects.workspace(project_id)
-        return await _off_loop(ws, lambda: gates.snapshot(evaluators, min_scores, ws.root))
+        return await _off_loop(ws, lambda: gates.snapshot(evaluators, min_scores, ws.root, examples))
 
     async def forget(wf_id: str) -> None:
         await request.app.state.runner.forget_conversations(session, Thread.workflow_id == wf_id)

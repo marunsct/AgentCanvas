@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ExperimentOut, ExperimentResultOut } from "../api/generated";
-import { compare, frameworksToCompare, grid, passed } from "./compare";
+import { compare, firstDataset, frameworksToCompare, grid, passed } from "./compare";
 
 const result = (example_id: string, target: number, ok: boolean, position = 0): ExperimentResultOut => ({
   id: `exr_${example_id}_${target}`, target, example_id, position, status: "done", run_id: null, thread_id: null,
@@ -55,9 +55,19 @@ describe("frameworksToCompare", () => {
   const fws = [{ id: "langchain" }, { id: "openai_agents" }, { id: "echo" }];
   const t = (framework = "") => ({ framework, version: "", changes: [], label: "" });
   const blank = () => ({ version: "", changes: [], label: "" });
-  it("adds one target per framework not yet covered, the workflow's own counting as covered", () => {
-    expect(frameworksToCompare(fws, "langchain", [t()], blank).map((x) => x.framework)).toEqual(["openai_agents", "echo"]);
-    expect(frameworksToCompare(fws, "langchain", [t(), t("echo")], blank).map((x) => x.framework)).toEqual(["openai_agents"]);
-    expect(frameworksToCompare(fws, "openai_agents", [t(), t("langchain"), t("echo")], blank)).toEqual([]);
+  it("adds one target per framework not yet covered, the workflow's own counting as covered, without the demo engine", () => {
+    expect(frameworksToCompare(fws, "langchain", [t()], blank).map((x) => x.framework)).toEqual(["openai_agents"]);
+    expect(frameworksToCompare(fws, "echo", [t()], blank).map((x) => x.framework)).toEqual(["langchain", "openai_agents"]);
+    expect(frameworksToCompare(fws, "openai_agents", [t(), t("langchain")], blank)).toEqual([]);
+  });
+});
+
+describe("firstDataset", () => {
+  it("is not a red-team run's attacks while there is another", () => {
+    const attacks = { id: "rt", splits: { jailbreak: 2, off_topic: 2 } }, mine = { id: "mine", splits: { "": 3 } }, empty = { id: "new", splits: {} };
+    expect(firstDataset([attacks, mine])?.id).toBe("mine");
+    expect(firstDataset([empty, attacks, mine])?.id).toBe("new");
+    expect(firstDataset([attacks])?.id).toBe("rt");
+    expect(firstDataset(undefined)).toBeUndefined();
   });
 });

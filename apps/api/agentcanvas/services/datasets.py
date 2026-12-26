@@ -252,8 +252,25 @@ class DatasetService:
         )
         return [(d, v) for d, v in (await self.s.execute(q)).all()]
 
+    async def _named(self, wf_id: str, name: str) -> list[str]:
+        """The ids of the workflow's datasets of that name."""
+        q = select(Dataset.id).where(Dataset.workflow_id == wf_id, Dataset.name == name)
+        return list((await self.s.scalars(q)).all())
+
+    async def free_name(self, wf_id: str, name: str) -> str:
+        """`name`, or the first of "name (2)", "name (3)"… no dataset of the workflow has: for one the server names."""
+        n, free = 1, name
+        while await self._named(wf_id, free):
+            n += 1
+            free = f"{name} ({n})"
+        return free
+
     async def create(self, wf_id: str, name: str, description: str, user_id: str | None) -> DatasetVersion:
+        """Refuses a name another dataset of the workflow has: the pickers and the project's files tell them apart by
+        name only."""
         await self._workflow(wf_id)
+        if await self._named(wf_id, name):
+            raise Conflict(f"a dataset named '{name}' already exists")
         ds = Dataset(id=new_id("ds"), workflow_id=wf_id, name=name, description=description, created_by=user_id)
         self.s.add(ds)
         await self.s.flush()
@@ -268,6 +285,8 @@ class DatasetService:
     async def rename(self, ds_id: str, name: str | None, description: str | None) -> Dataset:
         ds = await self.get(ds_id)
         if name is not None:
+            if set(await self._named(ds.workflow_id, name)) - {ds.id}:
+                raise Conflict(f"a dataset named '{name}' already exists")
             ds.name = name
         if description is not None:
             ds.description = description

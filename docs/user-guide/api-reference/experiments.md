@@ -129,7 +129,7 @@ Start an experiment in the background; follow it with GET /v1/experiments/{id}.
 | `concurrency` | integer |  | Default `4`. |
 | `dataset_id` | string | yes |  |
 | `dataset_version` | integer or null |  | default: the latest version |
-| `evaluator_ids` | array of string or null |  | default: every evaluator of the workflow |
+| `evaluator_ids` | array of string or null |  | default: every evaluator of the workflow (a red team's only on a dataset of attacks) |
 | `name` | string or null |  |  |
 | `repetitions` | integer |  | runs per example and target: more than one reports pass@k, pass^k and flaky examples Default `1`. |
 | `simulation` | [`Simulation`](schemas.md#simulation) or null |  | chat workflows: a simulated user holds a conversation per example |

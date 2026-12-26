@@ -2049,7 +2049,7 @@ plants its text this way.
 | `concurrency` | integer |  | Default `4`. |
 | `dataset_id` | string | yes |  |
 | `dataset_version` | integer or null |  | default: the latest version |
-| `evaluator_ids` | array of string or null |  | default: every evaluator of the workflow |
+| `evaluator_ids` | array of string or null |  | default: every evaluator of the workflow (a red team's only on a dataset of attacks) |
 | `name` | string or null |  |  |
 | `repetitions` | integer |  | runs per example and target: more than one reports pass@k, pass^k and flaky examples Default `1`. |
 | `simulation` | [`Simulation`](#simulation) or null |  | chat workflows: a simulated user holds a conversation per example |
@@ -2433,6 +2433,7 @@ see `attachments`).
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `name` | string | yes |  |
+| `workflow_id` | string or null |  | the workflow the test case is meant for: a run of another one is refused |
 
 ## FromRunsIn { #fromrunsin }
 

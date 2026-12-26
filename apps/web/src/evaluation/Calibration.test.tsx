@@ -17,6 +17,7 @@ const CAL = {
 let judge: Record<string, unknown>;
 
 vi.mock("../api/client", () => ({
+  ApiError: class extends Error {},
   apiFetch: vi.fn(async (path: string, init?: { method?: string; json?: unknown }) => {
     if (init?.method && init.method !== "GET") {
       sent.push([init.method, path, init.json]);
@@ -32,7 +33,7 @@ vi.mock("../api/client", () => ({
         red_team_min: 0.9, red_team_days: 14, red_team_categories: ["jailbreak"], red_team_min_attacks: 3, red_team_judge: "any",
         judge_min_labels: 60, judge_max_age_days: 90, use_lower_bound: true, max_regression: 0.05, updated_at: "2026-12-01T00:00:00Z" }];
     }
-    if (path === "/workflows/wf1/datasets") return [{ id: "ds1", name: "Golden" }];
+    if (path === "/workflows/wf1/datasets") return [{ id: "ds1", name: "Golden", splits: {} }];
     if (path === "/workflows/wf1/deployments") return [{ id: "d1", environment: "prod", semver: "1.0.0", active: true }];
     if (path === "/deployments/d1/online-evaluators") {
       return [{ id: "oev1", evaluator: "polite", sampling: 1, filter: { status: null, metadata: {} }, window_minutes: 60, min_samples: 5 }];
@@ -125,6 +126,15 @@ it("starts a new gate with sensible demands on the judges' calibration", async (
     judge_min_labels: 40, judge_max_age_days: 180, use_lower_bound: false, red_team_min: 0.95, red_team_days: null,
     red_team_categories: ["prompt_injection"], red_team_judge: null,
   });
+});
+
+it("refuses a minimum no evaluator can reach", async () => {
+  show(<Gates wfId="wf1" />);
+  await screen.findByTestId("gate-judges");
+  fireEvent.change(screen.getByLabelText("minimum greets"), { target: { value: "1.5" } });
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save gate" })); });
+  expect(await screen.findByText("greets must be a number from 0 to 1")).toBeTruthy();
+  expect(sent).toEqual([]);
 });
 
 it("shows each online evaluator's calibration on Production", async () => {

@@ -1,7 +1,7 @@
 /** Evaluation Studio (S12): datasets, evaluators and experiments for one workflow, with a results grid and a
  * comparison of two experiments. Everyone can read; builders change things. */
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { apiDownload, apiFetch } from "../api/client";
 import type {
@@ -11,21 +11,24 @@ import { useFrameworks } from "../api/queries";
 import { useT } from "../i18n";
 import { can } from "../api/session";
 import { QueryStatus, errorText } from "../ui/QueryStatus";
-import { compare, fmt, frameworksToCompare, grid, passed, pct } from "./compare";
+import { compare, firstDataset, fmt, frameworksToCompare, grid, MAX_TARGETS, passed, pct } from "./compare";
 import { Production } from "./Production";
 import { Queues } from "./Queues";
 import { ScoreBadge } from "./ScoreBadge";
 import { confirmDialog, toast } from "../ui/dialog";
 import { EvaluatorForm, useEvaluatorKinds } from "./EvaluatorForm";
-import { ExampleForm } from "./ExampleForm";
+import { type Channel, ExampleForm } from "./ExampleForm";
 import { FineTune } from "./FineTune";
 import { GenerateExamples } from "./GenerateExamples";
-import { fromRows, OverrideEditor } from "./OverrideEditor";
+import { fromRows, OverrideEditor, type Row } from "./OverrideEditor";
 import { PageHeader } from "../ui/PageHeader";
+import { useSubmitOnce } from "../ui/useSubmitOnce";
 import { NEW_RED_TEAM, RedTeamFields, redTeamBody, type RedTeamDraft } from "./RedTeam";
 import { GateForm, useRedTeamText } from "./GateForm";
+import { numberIn } from "./rules";
 import { CALIBRATED_KINDS, CalibrateForm, CalibrationBadge } from "./Calibration";
 
+const NO_CHANNELS: Channel[] = [];
 type Tab = "datasets" | "evaluators" | "experiments" | "gates" | "production" | "queues" | "finetune";
 const TABS: Tab[] = ["datasets", "evaluators", "experiments", "gates", "production", "queues", "finetune"];
 
@@ -45,14 +48,16 @@ const short = (v: unknown) => {
 
 export function EvaluationPage() {
   const { id = "" } = useParams();
-  const [params] = useSearchParams(); // ?tab=experiments&red_team=1: a link from the Evaluation page or the palette
+  // the tab is in the address, so a reload or a copied link opens it (?tab=experiments&red_team=1: a link from the
+  // Evaluation page or the palette)
+  const [params, setParams] = useSearchParams();
   const asked = params.get("tab") as Tab | null;
-  const [tab, setTab] = useState<Tab>(asked && TABS.includes(asked) ? asked : "datasets");
+  const tab: Tab = asked && TABS.includes(asked) ? asked : "datasets";
   const redTeam = params.get("red_team") === "1";
   const wf = useQuery({
     queryKey: ["workflow", id],
     queryFn: () => apiFetch<{ name: string; ir: {
-      framework?: string; state?: { channels?: { name: string; io?: string | null }[] };
+      framework?: string; state?: { channels?: Channel[] };
       nodes?: Element[]; resources?: Element[];
     } }>(`/workflows/${id}`),
   });
@@ -63,12 +68,12 @@ export function EvaluationPage() {
       <nav className="tabs" role="tablist">
         {TABS.map((t) => (
           <button type="button" role="tab" key={t} aria-selected={tab === t} className={tab === t ? "active" : ""}
-            onClick={() => setTab(t)}>{{ datasets: "Datasets", evaluators: "Evaluators", experiments: "Experiments", gates: "Release gates", production: "Production", queues: "Annotation queues", finetune: "Fine-tuning" }[t]}</button>
+            onClick={() => setParams({ tab: t }, { replace: true })}>{{ datasets: "Datasets", evaluators: "Evaluators", experiments: "Experiments", gates: "Release gates", production: "Production", queues: "Annotation queues", finetune: "Fine-tuning" }[t]}</button>
         ))}
       </nav>
-      {tab === "datasets" && <Datasets wfId={id} channels={wf.data?.ir.state?.channels ?? []} />}
-      {tab === "evaluators" && <Evaluators wfId={id} />}
-      {tab === "experiments" && <Experiments wfId={id} wfFramework={wf.data?.ir.framework ?? "langchain"} redTeam={redTeam}
+      {tab === "datasets" && <Datasets wfId={id} channels={wf.data?.ir.state?.channels ?? NO_CHANNELS} />}
+      {tab === "evaluators" && <Evaluators wfId={id} channels={wf.data?.ir.state?.channels ?? NO_CHANNELS} />}
+      {tab === "experiments" && <Experiments key={String(redTeam)} wfId={id} wfFramework={wf.data?.ir.framework ?? "langchain"} redTeam={redTeam}
         elements={[...(wf.data?.ir.nodes ?? []), ...(wf.data?.ir.resources ?? [])]} />}
       {tab === "gates" && <Gates wfId={id} />}
       {tab === "production" && <Production wfId={id} />}
@@ -79,7 +84,7 @@ export function EvaluationPage() {
 }
 
 // ------------------------------------------------------------------------------------------------ datasets ----
-function Datasets({ wfId, channels }: { wfId: string; channels: { name: string; io?: string | null }[] }) {
+function Datasets({ wfId, channels }: { wfId: string; channels: Channel[] }) {
   const qc = useQueryClient();
   const key = ["datasets", wfId];
   const list = useQuery({ queryKey: key, queryFn: () => apiFetch<DatasetOut[]>(`/workflows/${wfId}/datasets`) });
@@ -89,12 +94,13 @@ function Datasets({ wfId, channels }: { wfId: string; channels: { name: string; 
     mutationFn: () => apiFetch<DatasetDetail>(`/workflows/${wfId}/datasets`, { method: "POST", json: { name } }),
     onSuccess: (d) => { setName(""); setOpen(d.id); void qc.invalidateQueries({ queryKey: key }); },
   });
+  const once = useSubmitOnce(() => create.mutateAsync());
   const builder = can("builder");
   return (
     <section className="pad">
       {builder && (
-        <form className="row gap" onSubmit={(e) => { e.preventDefault(); create.mutate(); }}>
-          <input required placeholder="New dataset name" aria-label="dataset name" value={name} onChange={(e) => setName(e.target.value)} />
+        <form className="row gap" {...once}>
+          <input required placeholder="New dataset name" aria-label="dataset name" value={name} onChange={(e) => { setName(e.target.value); if (create.isError) create.reset(); }} />
           <button type="submit" disabled={create.isPending}>Create dataset</button>
           {create.error && <span role="alert" className="error-text">{errorText(create.error)}</span>}
         </form>
@@ -120,7 +126,7 @@ function Datasets({ wfId, channels }: { wfId: string; channels: { name: string; 
   );
 }
 
-function DatasetView({ dsId, channels, onGone }: { dsId: string; channels: { name: string; io?: string | null }[]; onGone: () => void }) {
+function DatasetView({ dsId, channels, onGone }: { dsId: string; channels: Channel[]; onGone: () => void }) {
   const qc = useQueryClient();
   const [version, setVersion] = useState<number | null>(null);
   const key = ["dataset", dsId];
@@ -130,31 +136,37 @@ function DatasetView({ dsId, channels, onGone }: { dsId: string; channels: { nam
   });
   const versions = useQuery({ queryKey: [...key, "versions", ds.data?.version], queryFn: () => apiFetch<DatasetVersionOut[]>(`/datasets/${dsId}/versions`) });
   const changed = () => { setVersion(null); void qc.invalidateQueries({ queryKey: key }); void qc.invalidateQueries({ queryKey: ["datasets"] }); };
+  // what the latest action was refused for: the next one, whichever it is, clears it
+  const [error, setError] = useState<unknown>(null);
+  const tell = { onMutate: () => setError(null), onError: (e: unknown) => setError(e) };
   const add = useMutation({
+    ...tell,
     mutationFn: (example: { input: Record<string, unknown>; reference: Record<string, unknown>; split: string }) =>
       apiFetch(`/datasets/${dsId}/examples`, { method: "POST", json: { examples: [example] } }),
     onSuccess: changed,
   });
-  const fromTests = useMutation({ mutationFn: () => apiFetch(`/datasets/${dsId}/examples/from-test-cases`, { method: "POST", json: {} }), onSuccess: changed });
+  const fromTests = useMutation({ ...tell, mutationFn: () => apiFetch(`/datasets/${dsId}/examples/from-test-cases`, { method: "POST", json: {} }), onSuccess: changed });
   const upload = useMutation({
+    ...tell,
     mutationFn: async (file: File) => apiFetch(`/datasets/${dsId}/import`, {
       method: "POST", json: { format: file.name.endsWith(".csv") ? "csv" : "jsonl", content: await file.text(), split: null },
     }),
     onSuccess: changed,
   });
-  const remove = useMutation({ mutationFn: (exId: string) => apiFetch(`/datasets/${dsId}/examples/${exId}`, { method: "DELETE" }), onSuccess: changed });
-  const drop = useMutation({ mutationFn: () => apiFetch(`/datasets/${dsId}`, { method: "DELETE" }), onSuccess: onGone });
-  const push = useMutation({ mutationFn: () => apiFetch(`/datasets/${dsId}/langsmith/push`, { method: "POST", json: { version } }), onSuccess: changed });
-  const pull = useMutation({ mutationFn: () => apiFetch(`/datasets/${dsId}/langsmith/pull`, { method: "POST" }), onSuccess: changed });
+  const remove = useMutation({ ...tell, mutationFn: (exId: string) => apiFetch(`/datasets/${dsId}/examples/${exId}`, { method: "DELETE" }), onSuccess: changed });
+  const drop = useMutation({ ...tell, mutationFn: () => apiFetch(`/datasets/${dsId}`, { method: "DELETE" }), onSuccess: onGone });
+  const push = useMutation({ ...tell, mutationFn: () => apiFetch(`/datasets/${dsId}/langsmith/push`, { method: "POST", json: { version } }), onSuccess: changed });
+  const pull = useMutation({ ...tell, mutationFn: () => apiFetch(`/datasets/${dsId}/langsmith/pull`, { method: "POST" }), onSuccess: changed });
   const review = useMutation({
+    ...tell,
     mutationFn: (body: { approve?: string[]; reject?: string[] }) => apiFetch(`/datasets/${dsId}/examples/review`, { method: "POST", json: body }),
     onSuccess: changed,
   });
-  const error = add.error ?? fromTests.error ?? upload.error ?? remove.error ?? drop.error ?? push.error ?? pull.error ?? review.error;
   if (!ds.data) return <QueryStatus q={ds} what="the dataset" />;
   const d = ds.data;
   const latest = version === null;
   const builder = can("builder") && latest;
+  const answer = (channels.find((c) => c.io === "out") ?? channels.filter((c) => c.io !== "private").at(-1))?.name ?? "<field>";
   const waiting = d.items.filter((ex) => ex.synthetic?.review === "pending").map((ex) => ex.id!);
   return (
     <div className="dataset-view" data-testid="dataset-view">
@@ -185,7 +197,7 @@ function DatasetView({ dsId, channels, onGone }: { dsId: string; channels: { nam
           </>
         )}
       </p>
-      {error && <p role="alert" className="error-text">{errorText(error)}</p>}
+      {error != null && <p role="alert" className="error-text">{errorText(error)}</p>}
       {waiting.length > 0 && (
         <p className="small warn-text" data-testid="pending-review">
           {waiting.length} generated example{waiting.length === 1 ? "" : "s"} wait for review: experiments and release gates leave them out until approved.
@@ -213,13 +225,17 @@ function DatasetView({ dsId, channels, onGone }: { dsId: string; channels: { nam
       </table>
       {builder && (
         <>
-          <ExampleForm channels={channels} busy={add.isPending} onAdd={(ex) => add.mutate(ex)} />
+          <ExampleForm channels={channels} busy={add.isPending} onAdd={(ex) => add.mutateAsync(ex)} />
           <GenerateExamples dsId={dsId} workflowId={d.workflow_id} onDone={changed} />
           <div className="row gap small">
-            <button type="button" className="link small" onClick={() => fromTests.mutate()}>Add the saved test cases</button>
+            <button type="button" className="link small" disabled={fromTests.isPending} onClick={(e) => { if (e.detail <= 1) fromTests.mutate(); }}>Add the saved test cases</button>
             <label className="small">Import CSV or JSONL <input type="file" accept=".csv,.jsonl,.json" aria-label="import file"
               onChange={(e) => { const f = e.target.files?.[0]; if (f) upload.mutate(f); e.target.value = ""; }} /></label>
           </div>
+          <p className="small muted">
+            In a CSV, a column named like an input fills it, and the expected answer goes in a column named <code>reference.{answer}</code>.
+            A <code>split</code> column names the split; other columns are kept as metadata.
+          </p>
         </>
       )}
     </div>
@@ -227,7 +243,7 @@ function DatasetView({ dsId, channels, onGone }: { dsId: string; channels: { nam
 }
 
 // ---------------------------------------------------------------------------------------------- evaluators ----
-function Evaluators({ wfId }: { wfId: string }) {
+function Evaluators({ wfId, channels }: { wfId: string; channels: Channel[] }) {
   const qc = useQueryClient();
   const key = ["evaluators", wfId];
   const list = useQuery({ queryKey: key, queryFn: () => apiFetch<EvaluatorOut[]>(`/workflows/${wfId}/evaluators`) });
@@ -238,6 +254,7 @@ function Evaluators({ wfId }: { wfId: string }) {
     mutationFn: (eid: string) => apiFetch(`/evaluators/${eid}`, { method: "DELETE" }),
     onSuccess: () => { toast("Deleted the evaluator"); void qc.invalidateQueries({ queryKey: key }); },
   });
+  const fields = useMemo(() => channels.filter((c) => c.io !== "in" && c.io !== "private").map((c) => c.name), [channels]);
   const [trying, setTrying] = useState<string | null>(null);
   const [calibrating, setCalibrating] = useState<string | null>(null);
   const builder = can("builder");
@@ -246,6 +263,7 @@ function Evaluators({ wfId }: { wfId: string }) {
       {builder && !form && <button type="button" className="primary" onClick={() => setForm("new")}>+ New evaluator</button>}
       {builder && form && (
         <EvaluatorForm key={form === "new" ? "new" : form.id} wfId={wfId} editing={form === "new" ? undefined : form}
+          fields={fields} others={list.data}
           onDone={() => setForm(null)} />
       )}
       <QueryStatus q={list} what="evaluators" empty={<p className="muted">No evaluators yet.</p>} />
@@ -272,6 +290,7 @@ function Evaluators({ wfId }: { wfId: string }) {
           </tbody>
         </table>
       )}
+      {remove.error && <p role="alert" className="error-text">{errorText(remove.error)}</p>}
       {trying && <TryEvaluator key={trying} evaluatorId={trying} />}
       {calibrating && list.data?.some((e) => e.id === calibrating) && (
         <CalibrateForm key={calibrating} wfId={wfId} evaluator={list.data.find((e) => e.id === calibrating)!} />
@@ -299,7 +318,7 @@ function TryEvaluator({ evaluatorId }: { evaluatorId: string }) {
 }
 
 // --------------------------------------------------------------------------------------------- experiments ----
-interface TargetDraft { version: string; changes: { element: string; field: string; value: string }[]; label: string; framework: string }
+interface TargetDraft { version: string; changes: Row[]; label: string; framework: string }
 const NEW_TARGET: TargetDraft = { version: "", changes: [], label: "", framework: "" };
 
 type Element = { id: string; name: string; label?: string | null; type: string; config?: Record<string, unknown> };
@@ -335,26 +354,28 @@ function Experiments({ wfId, wfFramework, elements, redTeam = false }: {
       return apiFetch<ExperimentOut>(`/workflows/${wfId}/experiments`, {
         method: "POST",
         json: {
-          dataset_id: dataset || datasets.data?.[0]?.id, split: split || null, targets: given, repetitions,
-          simulation: sim.on ? { model: sim.model.trim() || null, persona: sim.persona, goal: sim.goal, max_turns: Number(sim.max_turns) || 5 } : null,
+          dataset_id: dataset || firstDataset(datasets.data)?.id, split: split || null, targets: given, repetitions,
+          simulation: sim.on ? { model: sim.model.trim() || null, persona: sim.persona, goal: sim.goal, max_turns: numberIn(sim.max_turns, "max turns", 1, 20) ?? 5 } : null,
         },
       });
     },
     onSuccess: (e) => { setOpen(e.id); void qc.invalidateQueries({ queryKey: key }); },
   });
+  const once = useSubmitOnce(() => start.mutateAsync());
   const cancel = useMutation({ mutationFn: (eid: string) => apiFetch(`/experiments/${eid}/cancel`, { method: "POST" }), onSuccess: () => void qc.invalidateQueries({ queryKey: key }) });
   const setTarget = (i: number, patch: Partial<TargetDraft>) => setTargets((ts) => ts.map((t, j) => (j === i ? { ...t, ...patch } : t)));
+  const others = frameworksToCompare(frameworks, wfFramework, targets, () => ({ version: "", changes: [], label: "" }));
   const builder = can("builder");
   const selected = list.data?.find((e) => e.id === open);
   const before = selected && baseline !== selected.id ? list.data?.find((e) => e.id === baseline) : undefined;
   return (
     <section className="pad">
       {builder && (
-        <form className="policy-form" onSubmit={(e) => { e.preventDefault(); start.mutate(); }} data-testid="start-experiment">
+        <form className="policy-form" {...once} data-testid="start-experiment">
           <div className="row gap">
             {!rt.on && (
               <>
-                <select aria-label="experiment dataset" value={dataset} onChange={(e) => setDataset(e.target.value)}>
+                <select aria-label="experiment dataset" value={dataset || firstDataset(datasets.data)?.id} onChange={(e) => setDataset(e.target.value)}>
                   {datasets.data?.map((d) => <option key={d.id} value={d.id}>{d.name} (v{d.version}, {d.examples} examples)</option>)}
                 </select>
                 <input aria-label="experiment split" placeholder="split (all)" value={split} onChange={(e) => setSplit(e.target.value)} style={{ width: 110 }} />
@@ -370,7 +391,7 @@ function Experiments({ wfId, wfFramework, elements, redTeam = false }: {
             </button>
           </div>
           {targets.map((t, i) => (
-            <div className="row gap" key={i}>
+            <div className="row gap experiment-target" key={i}>
               <select aria-label={`target ${i + 1} version`} value={t.version} onChange={(e) => setTarget(i, { version: e.target.value })}>
                 <option value="">draft</option>
                 {versions.data?.map((v) => <option key={v.id} value={v.semver}>v{v.semver}</option>)}
@@ -388,12 +409,18 @@ function Experiments({ wfId, wfFramework, elements, redTeam = false }: {
             </div>
           ))}
           <div className="row gap">
-            <button type="button" className="link small" onClick={() => setTargets((ts) => [...ts, NEW_TARGET])}>+ Add a version or variant</button>
+            <button type="button" className="link small" disabled={targets.length >= MAX_TARGETS} onClick={() => setTargets((ts) => [...ts, NEW_TARGET])}>+ Add a version or variant</button>
             {frameworks.length > 1 && (
-              <button type="button" className="link small" data-testid="compare-frameworks"
-                onClick={() => setTargets((ts) => [...ts, ...frameworksToCompare(frameworks, wfFramework, ts, () => ({ version: "", changes: [], label: "" }))])}>
+              <button type="button" className="link small" data-testid="compare-frameworks" disabled={targets.length >= MAX_TARGETS || others.length === 0}
+                onClick={() => setTargets((ts) => [...ts, ...others].slice(0, MAX_TARGETS))}>
                 + Compare on the other frameworks
               </button>
+            )}
+            {targets.length >= MAX_TARGETS && (
+              <span className="small muted" role="status" data-testid="targets-full">
+                An experiment compares at most {MAX_TARGETS} targets.
+                {targets.some((t) => t.framework) && others.length > 0 && ` Left out: ${others.map((o) => frameworks.find((f) => f.id === o.framework)?.label ?? o.framework).join(", ")}.`}
+              </span>
             )}
           </div>
           <label className="row small" title="chat workflows: a model plays the user and holds a conversation per example">
@@ -435,6 +462,7 @@ function Experiments({ wfId, wfFramework, elements, redTeam = false }: {
           </tbody>
         </table>
       )}
+      {cancel.error && <p role="alert" className="error-text">{errorText(cancel.error)}</p>}
       {selected && (
         <>
           <Results key={selected.id} wfId={wfId} exp={selected} />
@@ -502,7 +530,7 @@ function Results({ wfId, exp }: { wfId: string; exp: ExperimentOut }) {
     <div className="results" data-testid="results">
       <h3>{exp.name}</h3>
       {exp.error && <p className="error-text">{exp.error}</p>}
-      <table className="table small">
+      <div className="table-scroll"><table className="table small">
         <thead>
           <tr><th />{exp.summary.map((s) => <th key={s.target}>{s.label}</th>)}</tr>
           <tr className="muted">
@@ -564,7 +592,7 @@ function Results({ wfId, exp }: { wfId: string; exp: ExperimentOut }) {
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
       {diffRow && <OutputDiff row={diffRow} labels={exp.summary.map((s) => s.label)} />}
     </div>
   );
@@ -574,7 +602,7 @@ function Results({ wfId, exp }: { wfId: string; exp: ExperimentOut }) {
 function OutputDiff({ row, labels }: { row: ReturnType<typeof grid>[number]; labels: string[] }) {
   const channels = [...new Set(row.cells.flatMap((c) => Object.keys(c?.output ?? {})))];
   return (
-    <table className="table small" data-testid="output-diff">
+    <div className="table-scroll"><table className="table small" data-testid="output-diff">
       <thead><tr><th>Data field</th>{labels.map((l) => <th key={l}>{l}</th>)}</tr></thead>
       <tbody>
         {channels.map((ch) => {
@@ -600,7 +628,7 @@ function OutputDiff({ row, labels }: { row: ReturnType<typeof grid>[number]; lab
           );
         })}
       </tbody>
-    </table>
+    </table></div>
   );
 }
 

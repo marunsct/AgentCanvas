@@ -2795,7 +2795,7 @@ export type DatasetId3 = string;
  */
 export type DatasetVersion2 = number | null;
 /**
- * default: every evaluator of the workflow
+ * default: every evaluator of the workflow (a red team's only on a dataset of attacks)
  */
 export type EvaluatorIds = string[] | null;
 export type Name50 = string | null;
@@ -3260,6 +3260,10 @@ export type Skipped2 = string[];
 export type Warnings = string[];
 export type Name54 = string;
 /**
+ * the workflow the test case is meant for: a run of another one is refused
+ */
+export type WorkflowId9 = string | null;
+/**
  * @minItems 1
  * @maxItems 500
  */
@@ -3477,7 +3481,7 @@ export type UpdatedAt8 = string;
  * the lower end of the 95% interval must reach each minimum (mean scores, the red team's share, kappa), so too few examples do not pass by luck; false: the estimate itself
  */
 export type UseLowerBound1 = boolean;
-export type WorkflowId9 = string;
+export type WorkflowId10 = string;
 /**
  * examples to write (at most 50)
  */
@@ -3806,7 +3810,7 @@ export type Name57 = string;
 export type UpdatedAt9 = string;
 export type Version13 = number;
 export type VersionId4 = string;
-export type WorkflowId10 = string;
+export type WorkflowId11 = string;
 export type Id64 = "github" | "gitlab" | "bitbucket" | "azure";
 export type Label21 = string;
 export type RepoHint = string;
@@ -3954,7 +3958,7 @@ export type Ready1 = boolean;
  * checks that apply
  */
 export type Total1 = number;
-export type WorkflowId11 = string;
+export type WorkflowId12 = string;
 /**
  * the token's claim; a.b reaches a nested one
  */
@@ -4037,7 +4041,7 @@ export type RunId11 = string | null;
  */
 export type Source14 = "org" | "block";
 export type Stage1 = string;
-export type WorkflowId12 = string | null;
+export type WorkflowId13 = string | null;
 /**
  * decisions since `since`, by guard, stage and outcome
  */
@@ -4252,7 +4256,7 @@ export type Status21 = "draft" | "open" | "closed" | "dismissed";
 export type Title20 = string;
 export type UpdatedAt12 = string;
 export type UpdatedBy = string | null;
-export type WorkflowId13 = string | null;
+export type WorkflowId14 = string | null;
 export type Items6 = IncidentOut[];
 export type NextCursor2 = string | null;
 /**
@@ -4323,7 +4327,7 @@ export type ThreadId10 = string;
  * why you may not decide it
  */
 export type WhyNot1 = string | null;
-export type WorkflowId14 = string | null;
+export type WorkflowId15 = string | null;
 export type WorkflowName4 = string | null;
 export type OrgId = string;
 export type OrgName = string;
@@ -5040,7 +5044,7 @@ export type Follows = boolean;
  */
 export type Model15 = string | null;
 export type Semver6 = string;
-export type WorkflowId15 = string;
+export type WorkflowId16 = string;
 export type WorkflowName6 = string;
 /**
  * the server asked (local and OpenAI-compatible models)
@@ -5175,7 +5179,7 @@ export type Name79 = string;
 /**
  * create it in this workflow's own folder
  */
-export type WorkflowId16 = string | null;
+export type WorkflowId17 = string | null;
 export type Writes = string[];
 export type BuiltinTools = string[];
 export type Category9 = string;
@@ -7329,7 +7333,7 @@ export type Environment19 = string | null;
 export type Message21 = string;
 export type ProjectId12 = string;
 export type ProjectName4 = string;
-export type WorkflowId17 = string;
+export type WorkflowId18 = string;
 export type WorkflowName7 = string;
 /**
  * the first of them, live deployments before drafts
@@ -7757,7 +7761,7 @@ export type Semver7 = string;
  * the prompt's versions the published workflow version holds
  */
 export type Versions = number[];
-export type WorkflowId18 = string;
+export type WorkflowId19 = string;
 export type WorkflowName8 = string;
 /**
  * deployments running a version published with its text
@@ -7771,7 +7775,7 @@ export type Field8 = string;
 export type Label34 = string;
 export type NodeId3 = string;
 export type Blocks5 = PromptUsedBlock[];
-export type WorkflowId19 = string;
+export type WorkflowId20 = string;
 export type WorkflowName9 = string;
 /**
  * workflows whose draft names it: their test runs use it
@@ -8489,7 +8493,7 @@ export type Rubric1 =
       Criterion2,
       Criterion2
     ];
-export type WorkflowId20 = string;
+export type WorkflowId21 = string;
 export type Instructions3 = string | null;
 export type Name105 = string | null;
 export type ReviewersPerItem2 = number | null;
@@ -8530,7 +8534,7 @@ export type Title23 = string;
  * the apps it uses that an admin has yet to set up: the job waits for them
  */
 export type Waiting1 = WaitingApp[];
-export type WorkflowId21 = string;
+export type WorkflowId22 = string;
 /**
  * the apps it always works through
  */
@@ -8895,7 +8899,7 @@ export type Following = number;
 export type Model22 = string;
 export type Replacement5 = string;
 export type Reason15 = string;
-export type WorkflowId22 = string;
+export type WorkflowId23 = string;
 export type Skipped8 = ReplaceSkippedOut[];
 /**
  * drafts changed, each saved as an edit (a new draft version)
@@ -8951,7 +8955,7 @@ export type Environments8 = string[];
 export type FollowsProjectModel3 = boolean;
 export type ProjectId14 = string;
 export type ProjectName5 = string;
-export type WorkflowId23 = string;
+export type WorkflowId24 = string;
 export type WorkflowName10 = string;
 export type Workflows3 = RetiringUseOut[];
 export type Models5 = RetiringModelOut[];
@@ -9218,7 +9222,7 @@ export type Question = string;
 /**
  * keep the searches to this workflow (the page's filter)
  */
-export type WorkflowId24 = string | null;
+export type WorkflowId25 = string | null;
 /**
  * the Copilot's answer in a few sentences; empty when `error` says why
  */
@@ -9273,7 +9277,7 @@ export type Score4 = number;
 export type Snippet1 = string;
 export type StartedAt4 = string | null;
 export type ThreadId14 = string;
-export type WorkflowId25 = string;
+export type WorkflowId26 = string;
 export type WorkflowName12 = string | null;
 /**
  * hold only this deployment's runs
@@ -9290,7 +9294,7 @@ export type Until1 = string | null;
 /**
  * hold only this workflow's runs (drafts and deployments)
  */
-export type WorkflowId26 = string | null;
+export type WorkflowId27 = string | null;
 export type CreatedAt56 = string;
 export type CreatedBy10 = string | null;
 export type Id111 = string;
@@ -9613,7 +9617,7 @@ export type MinHeld1 = number;
 export type Running3 = string | null;
 export type Schedule2 = string;
 export type Timezone2 = string;
-export type WorkflowId27 = string;
+export type WorkflowId28 = string;
 export type Enabled21 = boolean | null;
 export type MinHeld2 = number | null;
 export type Schedule3 = string | null;
@@ -10361,7 +10365,7 @@ export type TokensOut2 = number;
 /**
  * the deployed workflow; null: runs not made through a deployment
  */
-export type WorkflowId28 = string | null;
+export type WorkflowId29 = string | null;
 export type Alerts = CostAlertOut[];
 export type CacheHits1 = number;
 export type Fallbacks1 = number;
@@ -10497,7 +10501,7 @@ export type Reason19 = string;
 /**
  * only the runs of this workflow (drafts and deployments)
  */
-export type WorkflowId29 = string | null;
+export type WorkflowId30 = string | null;
 /**
  * runs that ran nowhere: waiting for another server to continue them, or paused at a Wait step
  */
@@ -10636,7 +10640,7 @@ export type Message32 = string;
 export type Semver8 = string;
 export type WorkspaceCommit = string | null;
 export type Workflow2 = string;
-export type WorkflowId30 = string;
+export type WorkflowId31 = string;
 /**
  * the columns, in order
  *
@@ -10775,7 +10779,7 @@ export type Status45 = string;
 export type Title32 = string | null;
 export type Tokens5 = number;
 export type UpdatedAt29 = string;
-export type WorkflowId31 = string;
+export type WorkflowId32 = string;
 export type WorkflowName13 = string | null;
 export type Items15 = ThreadOut[];
 export type NextCursor9 = string | null;
@@ -10810,7 +10814,7 @@ export type Tokens6 = number;
  */
 export type Runs19 = TrajectoryNode[];
 export type ThreadId20 = string;
-export type WorkflowId32 = string;
+export type WorkflowId33 = string;
 export type CreatedAt74 = string;
 export type Email10 = string;
 export type Environments15 = string[] | null;
@@ -16003,6 +16007,7 @@ export interface ConnectorDetail1 {
  */
 export interface FromRunIn {
   name: Name54;
+  workflow_id?: WorkflowId9;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -16135,7 +16140,7 @@ export interface GateOut {
   red_team_min_attacks?: RedTeamMinAttacks1;
   updated_at: UpdatedAt8;
   use_lower_bound?: UseLowerBound1;
-  workflow_id: WorkflowId9;
+  workflow_id: WorkflowId10;
 }
 /**
  * evaluator name -> minimum mean score (none: each evaluator's threshold)
@@ -16186,7 +16191,7 @@ export interface GeneratedOut {
   updated_at: UpdatedAt9;
   version: Version13;
   version_id: VersionId4;
-  workflow_id: WorkflowId10;
+  workflow_id: WorkflowId11;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -16331,7 +16336,7 @@ export interface GoLiveOut {
   done: Done;
   ready: Ready1;
   total: Total1;
-  workflow_id: WorkflowId11;
+  workflow_id: WorkflowId12;
 }
 /**
  * An organisation's groups claim and its table of group -> role.
@@ -16431,7 +16436,7 @@ export interface GuardEventOut {
   run_id: RunId11;
   source: Source14;
   stage: Stage1;
-  workflow_id: WorkflowId12;
+  workflow_id: WorkflowId13;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -16724,7 +16729,7 @@ export interface IncidentOut {
   title: Title20;
   updated_at: UpdatedAt12;
   updated_by: UpdatedBy;
-  workflow_id: WorkflowId13;
+  workflow_id: WorkflowId14;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -16784,7 +16789,7 @@ export interface InterruptOut {
   status: Status23;
   thread_id: ThreadId10;
   why_not?: WhyNot1;
-  workflow_id?: WorkflowId14;
+  workflow_id?: WorkflowId15;
   workflow_name?: WorkflowName4;
 }
 export interface Payload {
@@ -17583,7 +17588,7 @@ export interface ModelFollower {
   follows: Follows;
   model: Model15;
   semver: Semver6;
-  workflow_id: WorkflowId15;
+  workflow_id: WorkflowId16;
   workflow_name: WorkflowName6;
 }
 /**
@@ -17704,7 +17709,7 @@ export interface NamespaceOut {
 export interface NewScript {
   language?: Language1;
   name: Name79;
-  workflow_id?: WorkflowId16;
+  workflow_id?: WorkflowId17;
   writes?: Writes;
 }
 /**
@@ -18658,7 +18663,7 @@ export interface PolicyRefusalOut {
   message: Message21;
   project_id: ProjectId12;
   project_name: ProjectName4;
-  workflow_id: WorkflowId17;
+  workflow_id: WorkflowId18;
   workflow_name: WorkflowName7;
 }
 /**
@@ -19035,7 +19040,7 @@ export interface PromptUsedDeployment {
   environment: Environment20;
   semver: Semver7;
   versions: Versions;
-  workflow_id: WorkflowId18;
+  workflow_id: WorkflowId19;
   workflow_name: WorkflowName8;
 }
 /**
@@ -19044,7 +19049,7 @@ export interface PromptUsedDeployment {
  */
 export interface PromptUsedDraft {
   blocks: Blocks5;
-  workflow_id: WorkflowId19;
+  workflow_id: WorkflowId20;
   workflow_name: WorkflowName9;
 }
 /**
@@ -19261,7 +19266,7 @@ export interface QueueOut {
   reviewers_per_item?: ReviewersPerItem1;
   rubric: Rubric1;
   rules?: Rules2;
-  workflow_id: WorkflowId20;
+  workflow_id: WorkflowId21;
 }
 /**
  * per criterion, 0-1, over items two or more people reviewed
@@ -19325,7 +19330,7 @@ export interface RecipeApplied {
   test_id?: TestId;
   trigger?: AppliedTrigger | null;
   waiting?: Waiting1;
-  workflow_id: WorkflowId21;
+  workflow_id: WorkflowId22;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -19609,7 +19614,7 @@ export interface ReplaceModelOut {
  */
 export interface ReplaceSkippedOut {
   reason: Reason15;
-  workflow_id: WorkflowId22;
+  workflow_id: WorkflowId23;
 }
 /**
  * An answer to one interrupt, sent on the run that continues from it.
@@ -19671,7 +19676,7 @@ export interface RetiringUseOut {
   follows_project_model: FollowsProjectModel3;
   project_id: ProjectId14;
   project_name: ProjectName5;
-  workflow_id: WorkflowId23;
+  workflow_id: WorkflowId24;
   workflow_name: WorkflowName10;
 }
 /**
@@ -20001,7 +20006,7 @@ export interface Tool {
  */
 export interface RunAskIn {
   question: Question;
-  workflow_id?: WorkflowId24;
+  workflow_id?: WorkflowId25;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -20053,7 +20058,7 @@ export interface RunHit {
   snippet: Snippet1;
   started_at?: StartedAt4;
   thread_id: ThreadId14;
-  workflow_id: WorkflowId25;
+  workflow_id: WorkflowId26;
   workflow_name?: WorkflowName12;
 }
 /**
@@ -20064,7 +20069,7 @@ export interface RunHoldIn {
   deployment_id?: DeploymentId17;
   reason: Reason17;
   until?: Until1;
-  workflow_id?: WorkflowId26;
+  workflow_id?: WorkflowId27;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -20352,7 +20357,7 @@ export interface ScheduleOut {
   running: Running3;
   schedule: Schedule2;
   timezone: Timezone2;
-  workflow_id: WorkflowId27;
+  workflow_id: WorkflowId28;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -20912,7 +20917,7 @@ export interface SpendDeployment {
   runs: Runs12;
   tokens_in: TokensIn2;
   tokens_out: TokensOut2;
-  workflow_id: WorkflowId28;
+  workflow_id: WorkflowId29;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -21089,7 +21094,7 @@ export interface StopRunsIn {
   hold?: Hold;
   hold_until?: HoldUntil;
   reason: Reason19;
-  workflow_id?: WorkflowId29;
+  workflow_id?: WorkflowId30;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -21216,7 +21221,7 @@ export interface SystemRecordOut {
   ungated: Ungated1;
   version: VersionInfo;
   workflow: Workflow2;
-  workflow_id: WorkflowId30;
+  workflow_id: WorkflowId31;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -21450,7 +21455,7 @@ export interface ThreadOut {
   title: Title32;
   tokens?: Tokens5;
   updated_at: UpdatedAt29;
-  workflow_id: WorkflowId31;
+  workflow_id: WorkflowId32;
   workflow_name?: WorkflowName13;
 }
 /**
@@ -21468,7 +21473,7 @@ export interface ThreadPage {
 export interface ThreadTrajectory {
   runs: Runs19;
   thread_id: ThreadId20;
-  workflow_id: WorkflowId32;
+  workflow_id: WorkflowId33;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema

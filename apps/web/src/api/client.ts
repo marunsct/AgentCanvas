@@ -1,6 +1,7 @@
 /** Thin fetch wrapper for the AgentCanvas API: JSON in/out, If-Match versions, problem+json errors. */
 import { currentLocale } from "../i18n";
 import { accessToken, CSRF_HEADER, csrfToken, renew, signInAgain, stepUp, tokenExpired } from "./auth";
+import { invalidFields } from "./invalid";
 
 export interface Problem {
   type?: string;
@@ -13,7 +14,7 @@ export interface Problem {
 
 export class ApiError extends Error {
   constructor(public status: number, public problem: Problem) {
-    super(problem.detail ?? problem.title ?? `HTTP ${status}`);
+    super(invalidFields(problem.errors) ?? problem.detail ?? problem.title ?? `HTTP ${status}`);
   }
 }
 

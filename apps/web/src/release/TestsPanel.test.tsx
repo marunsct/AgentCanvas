@@ -31,3 +31,17 @@ describe("a new test case (HELP-10)", () => {
     }));
   });
 });
+
+describe("Record as test", () => {
+  it("records a run of this workflow once for a double click", async () => {
+    apiFetch.mockClear();
+    useEditor.setState({ wf: normalize({ id: "wf_1", name: "triage" }) });
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><TestsPanel /></QueryClientProvider>);
+    fireEvent.change(screen.getByLabelText("record run id"), { target: { value: " run_abcdef123 " } });
+    const button = screen.getByRole("button", { name: "Record as test" });
+    fireEvent.click(button, { detail: 1 });
+    fireEvent.click(button, { detail: 2 });
+    const posts = () => apiFetch.mock.calls.filter(([, init]) => init?.method === "POST");
+    await waitFor(() => expect(posts()).toEqual([["/runs/run_abcdef123/test-case", { method: "POST", json: { name: "recorded def123", workflow_id: "wf_1" } }]]));
+  });
+});

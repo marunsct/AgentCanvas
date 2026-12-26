@@ -6,7 +6,7 @@ import { fineTuneBody, NEW_FINE_TUNE } from "./FineTune";
 
 const { apiFetch, apiDownload } = vi.hoisted(() => ({
   apiFetch: vi.fn(async (path: string, _init?: { json?: Record<string, unknown> }): Promise<unknown> =>
-    path.startsWith("/workflows/wf1/datasets") ? [{ id: "ds1", name: "Gold", version: 2, examples: 5 }]
+    path.startsWith("/workflows/wf1/datasets") ? [{ id: "ds1", name: "Gold", version: 2, examples: 5, splits: { "": 5 } }]
       : { examples: 2, skipped: [{ ref: "run_9", reason: "it got a thumbs-down" }] }),
   apiDownload: vi.fn(async (..._args: unknown[]): Promise<void> => undefined),
 }));

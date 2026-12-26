@@ -19,6 +19,7 @@ describe("ConfigForm (W-11)", () => {
     render(<ConfigForm element={el} manifest={manifests.get(type)!} isResource={false} />);
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     expect(dispatch).not.toHaveBeenCalled(); // the form filling in its defaults used to be a save and an undo step
+    expect(screen.queryByRole("button", { name: "Submit" })).toBeNull(); // every change is saved: it did nothing
   });
 
   it("still saves what the person changes", async () => {

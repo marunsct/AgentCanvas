@@ -57,6 +57,23 @@ async def test_examples_are_checked_and_every_change_is_a_version(api_client):
     assert [(d["id"], d["version"], d["examples"]) for d in listed] == [(ds["id"], 4, 1)]
 
 
+async def test_two_datasets_of_a_workflow_have_two_names(api_client):
+    """A double click on Create dataset made two alike, which no picker could tell apart."""
+    from agentcanvas.services.datasets import DatasetService
+
+    wf = await make_greeter(api_client)
+    ds = await new_dataset(api_client, wf)
+    again = await api_client.post(f"/v1/workflows/{wf}/datasets", json={"name": "Smoke"})
+    assert again.status_code == 409 and "'Smoke' already exists" in again.json()["detail"]
+    other = await new_dataset(api_client, wf, "Other")
+    assert (await api_client.patch(f"/v1/datasets/{other['id']}", json={"name": "Smoke"})).status_code == 409
+    assert (await api_client.patch(f"/v1/datasets/{ds['id']}", json={"name": "Smoke"})).status_code == 200  # its own
+    await new_dataset(api_client, await make_greeter(api_client))  # another workflow's names are its own
+    # what the server names itself gets a free name: two red-team runs may start in one minute
+    async with api_client._transport.app.state.db.sessionmaker() as s:
+        assert await DatasetService(s).free_name(wf, "Smoke") == "Smoke (2)"
+
+
 async def test_the_dataset_list_and_version_history_read_no_examples(app, api_client):
     """Each edit writes a version holding the whole set (up to 10,000 examples): counting them must not load them."""
     wf = await make_greeter(api_client)

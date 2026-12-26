@@ -2,6 +2,7 @@ import { feed, parseMessage } from "../run/sseFrames";
 import type { FileRef } from "../ir/files";
 import type { FormShape, ResultItem } from "../api/generated";
 import { t } from "../i18n";
+import { invalidFields } from "../api/invalid";
 
 /** Share links (S23): the public chat page's talk with the API. No sign-in: the link's token is the capability, so
  * this module never sends the signed-in user's token (it does not use the authenticated client). */
@@ -100,8 +101,8 @@ export function friendly(status: number, detail?: string): string {
 }
 
 async function problem(res: Response): Promise<ShareError> {
-  const body = (await res.json().catch(() => ({}))) as { detail?: unknown };
-  return new ShareError(res.status, friendly(res.status, typeof body.detail === "string" ? body.detail : undefined));
+  const body = (await res.json().catch(() => ({}))) as { detail?: unknown; errors?: unknown };
+  return new ShareError(res.status, friendly(res.status, invalidFields(body.errors) ?? (typeof body.detail === "string" ? body.detail : undefined)));
 }
 
 export async function loadShare(token: string): Promise<ShareInfo> {

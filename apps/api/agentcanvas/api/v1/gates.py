@@ -82,21 +82,22 @@ async def set_gate(
     names = {e.name for e in evaluators}
     if unknown := sorted(set(body.min_scores) - names):
         raise InvalidInput(f"'{unknown[0]}' is not an evaluator of this workflow")
-    if not body.min_scores and not names:
-        raise InvalidInput("add an evaluator to the workflow before gating a release on it")
     version = await DatasetService(session).version(ds.id, body.dataset_version)
+    number, examples = version.number, version.examples
+    if not body.min_scores and not gates.fitting(evaluators, examples):
+        raise InvalidInput("add an evaluator to the workflow before gating a release on it")
     gates.check_rules(body)
     ws = request.app.state.projects.workspace((await WorkflowRepo(session).require(wf_id)).project_id)
     # the code pins read the workspace in turn with saves, off the event loop; nothing is changed before, so the
     # wait for the workspace holds no connection (db/held.py)
-    pinned = await _off_loop(ws, lambda: gates.snapshot(evaluators, body.min_scores, ws.root))
+    pinned = await _off_loop(ws, lambda: gates.snapshot(evaluators, body.min_scores, ws.root, examples))
     gates.check_bounds(body, pinned)
     gate = await gate_for(session, wf_id, environment)
     if gate is None:
         gate = ReleaseGate(id=new_id("gate"), workflow_id=wf_id, environment=environment)
         session.add(gate)
     gates.set_rules(gate, body)
-    gate.dataset_id, gate.dataset_version, gate.evaluators = body.dataset_id, version.number, pinned
+    gate.dataset_id, gate.dataset_version, gate.evaluators = body.dataset_id, number, pinned
     gate.updated_by, gate.updated_at = user.id, datetime.now(UTC)
     await session.commit()
     await session.refresh(gate)

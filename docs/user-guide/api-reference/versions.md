@@ -41,6 +41,7 @@ Record/replay: a run (e.g. from production) becomes a regression test replaying 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `name` | string | yes |  |
+| `workflow_id` | string or null |  | the workflow the test case is meant for: a run of another one is refused |
 
 | Answer | Meaning | Body |
 |---|---|---|

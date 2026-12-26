@@ -44,4 +44,22 @@ describe("apiFetch", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("<html>Bad gateway</html>", { status: 502 })));
     await expect(apiFetch("/x")).rejects.toMatchObject({ status: 502, message: "HTTP 502" });
   });
+
+  it("names the invalid fields and what each must be, not how many there are", async () => {
+    const refuse = (errors: unknown[]) => vi.stubGlobal("fetch", vi.fn(async () =>
+      new Response(JSON.stringify({ status: 422, detail: `${errors.length} invalid field(s)`, errors }), { status: 422, headers: { "content-type": "application/problem+json" } })));
+    refuse([{ loc: "body.simulation.persona", msg: "String should have at least 1 character" }]);
+    await expect(apiFetch("/x")).rejects.toMatchObject({ message: "simulation › persona: must not be empty" });
+    refuse([
+      { loc: "body.name", msg: "String should have at most 200 characters" },
+      { loc: "body.rubric.0.pass_at", msg: "Input should be less than or equal to 1" },
+      { loc: "body.when.str", msg: "Input should be a valid string" }, { loc: "body.when.int", msg: "Input should be a valid integer" }, // a union: once
+      { loc: "body.a", msg: "Field required" }, { loc: "body.b", msg: "Field required" },
+    ]);
+    await expect(apiFetch("/x")).rejects.toMatchObject({
+      message: "name: can have at most 200 characters; rubric 1 › pass at: must be at most 1; when: must be text and 2 more",
+    });
+    refuse([{ code: "E101", message: "a step is not connected" }]); // the workflow's own errors: as the server says it
+    await expect(apiFetch("/x")).rejects.toMatchObject({ message: "1 invalid field(s)" });
+  });
 });

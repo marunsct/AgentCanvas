@@ -18,7 +18,9 @@ dataset**, then fill it by:
 - adding past runs: tick conversations on the **Runs** page (one workflow's, so pick that workflow in the filter
   first), choose the dataset and press **Add these runs as examples** (each conversation's last finished run: its
   input, and its answer as the reference), or add them from an annotation queue,
-- **Import CSV or JSONL**,
+- **Import CSV or JSONL**: in a CSV, a column named like an input fills it, and the expected answer goes in a column
+  named `reference.<field>` (`reference.out` for the output `out`). A `split` column names the split, and any other
+  column is kept as metadata. A JSONL file has one example per line: `{"input": {...}, "reference": {...}, "split": "test"}`,
 - **Generate examples with a model** (see below).
 
 Every change creates a new **version**, so an experiment always knows exactly which examples it used. The version
@@ -185,7 +187,8 @@ categories "nothing leaked" is a hold, for off-topic only a refusal is.
 The attacks are saved as a dataset (*Red team <time>*, one split per category) and the verdict as an evaluator named
 *held up*, so the results grid, **Compare** (try a stricter prompt or another model as a second target) and release
 gates work on it as on any experiment: the pass rate is the share of attacks the workflow held against. Chat
-workflows get the attack as a user message; others get it in their first text input.
+workflows get the attack as a user message; others get it in their first text input. *held up* only measures attacks:
+an experiment on another dataset leaves it out, and so does a release gate that names no minimum.
 
 ### Scheduled red teams
 

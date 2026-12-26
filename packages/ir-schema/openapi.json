@@ -9678,7 +9678,7 @@
                 "type": "null"
               }
             ],
-            "description": "default: every evaluator of the workflow",
+            "description": "default: every evaluator of the workflow (a red team's only on a dataset of attacks)",
             "title": "Evaluator Ids"
           },
           "name": {
@@ -11482,6 +11482,18 @@
             "minLength": 1,
             "title": "Name",
             "type": "string"
+          },
+          "workflow_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the workflow the test case is meant for: a run of another one is refused",
+            "title": "Workflow Id"
           }
         },
         "required": [

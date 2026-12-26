@@ -2018,7 +2018,7 @@ export interface ExperimentIn {
   dataset_id: string;
   /** default: the latest version */
   dataset_version?: number | null;
-  /** default: every evaluator of the workflow */
+  /** default: every evaluator of the workflow (a red team's only on a dataset of attacks) */
   evaluator_ids?: string[] | null;
   name?: string | null;
   /** runs per example and target: more than one reports pass@k, pass^k and flaky examples */
@@ -2400,6 +2400,8 @@ export interface FromOpenAPIOut {
 
 export interface FromRunIn {
   name: string;
+  /** the workflow the test case is meant for: a run of another one is refused */
+  workflow_id?: string | null;
 }
 
 export interface FromRunsIn {
