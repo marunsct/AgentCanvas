@@ -544,7 +544,12 @@ p a, small a, .small a, li > a:not([class]), td a:not([class]), td a[title] { te
 .value-editor { margin: 8px 0; }
 .value-editor textarea, .value-editor input:not([type="checkbox"]) { width: 100%; }
 @media (max-width: 600px) { .value-fields > div { grid-template-columns: 1fr; } }
-.stream { margin: 4px 0; }
+.json.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+.stream { margin: 4px 0 12px; overflow-wrap: anywhere; }
+.run-output-field { margin: 8px 0 12px; }
+.run-output-field .row, .run-output details .row { align-items: center; }
+.run-panel .row > button.link { width: auto; }
+.run-panel details > summary { cursor: pointer; }
 .problems { padding: 6px 14px; }
 .problems-head { font-weight: 600; position: sticky; top: 0; background: var(--panel); padding: 6px 0; }
 .problems ul { list-style: none; padding: 0; margin: 0; }

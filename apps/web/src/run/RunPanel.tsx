@@ -15,12 +15,14 @@ import { useUi } from "../editor/ui";
 import { testCaseFromRun } from "../release/testcases";
 import { cancelRun, continueRun, debugAids, resumeRun, startRun, stopWaiting } from "./session";
 import { promptDialog } from "../ui/dialog";
+import { Markdown } from "../ui/Markdown";
 import { nearBottom } from "../ui/useFollowBottom";
 import { FilePicker } from "../ui/FilePicker";
 import type { FileRef } from "../ir/files";
 import { fileFields, uploadProjectFile, withFiles } from "./files";
 import { LiveRunNote } from "./LiveRun";
 import { RunError } from "./RunError";
+import { RunOutput } from "./RunOutput";
 import { RunModels } from "./RunModels";
 import { useInputForm } from "./InputForm";
 import { keepRunTab, type RunMode, useRunTab } from "./runTab";
@@ -157,12 +159,7 @@ export function RunPanel() {
       <RunError />
       <Pauses workflowId={wf.id} onStop={builder ? () => void stopWaiting() : undefined} />
       {!chat && <StreamedOutput wf={wf} />}
-      {run.finalOutput && !chat && (
-        <>
-          <h4>Output</h4>
-          <pre className="json" data-testid="run-output">{JSON.stringify(run.finalOutput, null, 2)}</pre>
-        </>
-      )}
+      {run.finalOutput && !chat && <RunOutput output={run.finalOutput} />}
       {builder && <SaveAsTest />}
     </div>
   );
@@ -176,7 +173,7 @@ function StreamedOutput({ wf }: { wf: WF }) {
     <>
       <h4>Streamed output</h4>
       {Object.entries(output).map(([id, text]) => (
-        <p key={id} className="stream"><code>{wf.nodes.find((n) => n.id === id)?.name ?? id}</code> {text}</p>
+        <div key={id} className="stream"><code>{wf.nodes.find((n) => n.id === id)?.name ?? id}</code><Markdown text={text} /></div>
       ))}
     </>
   );

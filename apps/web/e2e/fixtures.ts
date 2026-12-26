@@ -65,14 +65,14 @@ export async function runOutput(page: import("@playwright/test").Page, timeout =
   const out = page.getByTestId("run-output");
   await expect(out).toBeVisible({ timeout });
   await expect(page.getByRole("alert").filter({ hasText: /\S/ }), "the run ended with an error").toHaveCount(0);
-  return JSON.parse((await out.textContent()) ?? "{}");
+  return JSON.parse((await page.getByTestId("run-output-json").textContent()) ?? "{}"); // under "As JSON"
 }
 
 /** The run went on after a tool call was approved and finished with the agent's own answer as the last message,
  * whatever its words: the demo model's and a real one's both pass. */
 export async function agentAnswered(page: import("@playwright/test").Page, timeout = 30_000): Promise<void> {
   await expect(async () => {
-    const out = JSON.parse((await page.getByTestId("run-output").textContent({ timeout: 1_000 })) ?? "{}");
+    const out = JSON.parse((await page.getByTestId("run-output-json").textContent({ timeout: 1_000 })) ?? "{}");
     const last = (Array.isArray(out.messages) ? out.messages : []).at(-1);
     expect(last?.type ?? last?.role, `the run ended without the agent's answer: ${JSON.stringify(out)}`).toMatch(/^(ai|assistant)$/);
     expect(String(last?.content ?? "").trim(), "the agent's answer is empty").not.toBe("");
