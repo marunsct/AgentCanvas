@@ -740,6 +740,21 @@ async def list_apps(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True, "apps": await ctx.apps.apps(), "note": "call list_apps with `app` for what its actions take"}
 
 
+def _form(config: dict[str, Any]) -> dict[str, Any]:
+    """A form's config with its fields as the page keeps them: models write each field as an object with its label."""
+    fields = config.get("fields")
+    if not isinstance(fields, list) or not any(isinstance(f, dict) and f.get("name") for f in fields):
+        return config
+    whole = [f if isinstance(f, dict) else {"name": f} for f in fields]
+    said = [f for f in whole if isinstance(f.get("name"), str)]
+    return {
+        **config,
+        "fields": [f.get("name") for f in whole],
+        "labels": {f["name"]: str(f["label"]) for f in said if f.get("label")} | (config.get("labels") or {}),
+        "required": config.get("required") or [f["name"] for f in said if f.get("required") is True],
+    }
+
+
 async def propose_triggers(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     """What starts the workflow, part of the proposal: made, switched off, only when the person accepts it."""
     if ctx.apps is None:
@@ -751,10 +766,14 @@ async def propose_triggers(ctx: ToolContext, args: dict[str, Any]) -> dict[str, 
     made: list[dict[str, Any]] = []
     for i, t in enumerate(raw):
         kind, given = str(t.get("kind") or ""), t.get("config")
+        given = given if isinstance(given, dict) else {}
         try:
-            config, title = await ctx.apps.checked(kind, given if isinstance(given, dict) else {})
+            config, title = await ctx.apps.checked(kind, _form(given) if kind == "form" else given)
         except TRIGGER_ERRORS as exc:
-            why = exc.errors()[0]["msg"] if isinstance(exc, ValidationError) else str(exc)
+            why = str(exc)
+            if isinstance(exc, ValidationError):  # with the setting: "should be a valid string" told a model nothing
+                first = exc.errors()[0]
+                why = f"config.{'.'.join(map(str, first['loc']))}: {first['msg']}"
             return {"ok": False, "error": f"trigger #{i}: {why}"}
         fills = config.get("input") if kind == "cron" else config.get("fields") if kind == "form" else \
             config.get("input_mapping")  # fmt: skip
@@ -1183,7 +1202,8 @@ TOOLS: dict[str, Tool] = {
             "propose_triggers",
             "Propose what starts the workflow: each {kind, config}. `app`: {connector, trigger, params, input_mapping: "
             "{input field: template over `body`, the item}} with names from list_apps; `cron`: {schedule: five cron "
-            "fields, timezone, input}; `form`: {title, description, fields, labels}. Made switched off when accepted.",
+            "fields, timezone, input}; `form`: {title, description, fields: [input field names], labels: {field: label}"
+            ", required: [field]}. Made switched off when accepted.",
             {
                 "type": "object",
                 "properties": {
