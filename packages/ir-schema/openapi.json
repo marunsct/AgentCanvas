@@ -23422,7 +23422,7 @@
             "type": "string"
           },
           "missing_environments": {
-            "description": "those of `environments` the organisation does not have (any more): the policy checks nothing there",
+            "description": "those of `environments` the organisation does not have (any more): nothing is checked there",
             "items": {
               "type": "string"
             },

@@ -7375,7 +7375,7 @@ export type Id95 = string;
  */
 export type Match1 = string;
 /**
- * those of `environments` the organisation does not have (any more): the policy checks nothing there
+ * those of `environments` the organisation does not have (any more): nothing is checked there
  */
 export type MissingEnvironments = string[];
 export type Name96 = string;

@@ -792,7 +792,7 @@ class PolicyOut(PolicyIn):
     runtime_since: datetime = Field(description="when `runtime` was last changed, by an admin or an upgrade")
     missing_environments: list[str] = Field(
         default_factory=list,
-        description="those of `environments` the organisation does not have (any more): the policy checks nothing there",
+        description="those of `environments` the organisation does not have (any more): nothing is checked there",
     )
 
 

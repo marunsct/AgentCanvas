@@ -4770,7 +4770,7 @@ class PolicyOut(TypedDict):
     id: str
     #: CEL: which elements the policy is about
     match: str
-    #: those of `environments` the organisation does not have (any more): the policy checks nothing there
+    #: those of `environments` the organisation does not have (any more): nothing is checked there
     missing_environments: list[str]
     name: str
     #: CEL: what must hold for each of them
