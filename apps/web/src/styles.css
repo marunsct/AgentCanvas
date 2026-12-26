@@ -1096,6 +1096,9 @@ ul.cards, .wizard-questions { list-style: none; padding: 0; margin: 0; }
 .kb-results li { border-left: 3px solid var(--accent); padding: 4px 10px; }
 .kb-results p { margin: 4px 0 0; white-space: pre-wrap; font-size: 13px; }
 .kb-add { margin: 12px 0; }
+.kb-add .row select, .kb-recrawl select { width: auto; max-width: 100%; margin: 0; } /* part of a sentence, not a form field */
+.kb-add > .row { margin: 6px 0; }
+.kb-add-grid .row > button { flex: none; }
 .kb-add summary { cursor: pointer; font-weight: 600; }
 .kb-add-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin: 10px 0; }
 .kb-drop { display: flex; flex-direction: column; gap: 6px; }
@@ -1490,10 +1493,10 @@ ul.plain.files { max-height: none; }
 .app-outcome { border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; background: var(--panel); }
 .app-question { display: flex; flex-direction: column; gap: 8px; }
 .app-result { display: flex; flex-direction: column; gap: 14px; }
+.app-result, .app-chat-log { overflow-wrap: anywhere; } /* a long link or key wraps: it widened the whole page */
 .app-result-field h4 { margin: 0; font-size: 13px; color: var(--muted); }
 .app-result-text { white-space: pre-wrap; margin: 4px 0 0; }
 .app-result-json { white-space: pre-wrap; overflow-x: auto; max-height: 360px; }
-.app-result, .app-chat-log { overflow-wrap: anywhere; } /* a long link or key wraps: it widened the whole page */
 .app-result table { border-collapse: collapse; width: 100%; }
 .app-result th, .app-result td { border-bottom: 1px solid var(--border); padding: 4px 8px; text-align: left; vertical-align: top; }
 .app-chat-log { display: flex; flex-direction: column; gap: 10px; margin: 0 0 10px; }
