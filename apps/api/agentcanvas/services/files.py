@@ -36,6 +36,7 @@ from agentcanvas.ids import new_id
 from agentcanvas.ir.files import PDF_TYPE, accepts, file_refs, is_file_ref, is_file_schema, type_matches
 from agentcanvas.storage import blob
 from agentcanvas.storage.rows import file_key
+from agentcanvas.zips import UNREADABLE
 
 DEFAULT_MAX_BYTES = 10 * 1024 * 1024
 MAX_NAME = 200
@@ -83,7 +84,7 @@ def sniff(name: str, data: bytes) -> str:
             with zipfile.ZipFile(io.BytesIO(data)) as z:
                 if "word/document.xml" in z.namelist():
                     return DOCX_TYPE
-        except zipfile.BadZipFile:
+        except UNREADABLE:
             pass
         raise InvalidInput(i18n.said("file.archive", name=name, kinds=KINDS))
     if b"\x00" not in data:
