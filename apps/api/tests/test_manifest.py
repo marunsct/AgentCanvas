@@ -204,6 +204,17 @@ async def test_apply_deletes_only_with_prune(api_client):
     assert len(await ok(await api_client.get("/v1/org/policies"))) == 1
 
 
+async def test_a_dataset_with_unicode_line_separators_goes_out_and_in(api_client):
+    wf, _ = await rich_project(api_client)
+    [ds] = await ok(await api_client.get(f"/v1/workflows/{wf}/datasets"))
+    said = "a\u2028b\u2029c\x85d"
+    line = json.dumps({"input": {"who": said}, "reference": {}}, ensure_ascii=False)
+    await ok(await api_client.post(f"/v1/datasets/{ds['id']}/import", json={"format": "jsonl", "content": line}))
+    files = await export(api_client)
+    assert "\u2028" in files["workflows/greeter/datasets/smoke-tests.jsonl"]
+    assert changed(await plan(api_client, files)) == []
+
+
 async def test_apply_changes_what_the_files_say(api_client):
     wf, _ = await rich_project(api_client)
     files = await export(api_client)

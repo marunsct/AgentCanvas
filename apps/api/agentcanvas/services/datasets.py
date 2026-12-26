@@ -174,7 +174,7 @@ def parse_jsonl(content: str) -> list[Example]:
     """One object per line: {input, reference, context, trajectory, split, metadata}. LangSmith-style
     {inputs, outputs} lines are accepted too."""
     out = []
-    for n, line in enumerate(content.splitlines(), start=1):
+    for n, line in enumerate(content.split("\n"), start=1):  # JSON text may hold U+2028, a line end to splitlines()
         if not line.strip():
             continue
         try:

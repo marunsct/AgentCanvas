@@ -2621,7 +2621,7 @@ def node_script(import_path: str, workspace: Path | None = None) -> Callable:
         )  # fmt: skip
         payload = json.dumps({"state": dict(state), "config": None}, default=str).encode()
         out, err = await proc.communicate(payload)
-        lines = [ln for ln in out.decode(errors="replace").splitlines() if ln.strip()]
+        lines = [ln for ln in out.decode(errors="replace").split("\n") if ln.strip()]  # not splitlines()
         try:
             result = json.loads(lines[-1])
         except (IndexError, ValueError):

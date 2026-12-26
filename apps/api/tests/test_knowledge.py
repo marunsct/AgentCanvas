@@ -275,6 +275,13 @@ def test_jsonl_round_trip_recomputes_builtin_vectors():
         ks.load_jsonl('{"id": 1}\n')
 
 
+def test_a_document_with_unicode_line_separators_survives_the_export():
+    """PDF text often holds U+2028; JSON keeps it as it is, and str.splitlines() would cut the line there."""
+    kept = ks.dump_jsonl("hr", {"model": "builtin"}, [{**_index().chunks[0], "text": "a\u2028b\u2029c\x85d"}])
+    assert "\u2028" in kept
+    assert [c["text"] for c in ks.load_jsonl(kept)[1]] == ["a\u2028b\u2029c\x85d"]
+
+
 # --------------------------------------------------------------------- extraction ----
 def _pdf(pages: list[str]) -> bytes:
     """A minimal PDF with one line of text per page."""
