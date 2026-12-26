@@ -185,6 +185,18 @@ async def test_fork_copy_leaves_original_thread_untouched(triage_api):
     assert (await api.get(f"/v1/threads/{new_thread}")).json()["next"] == ["n_ok"]
 
 
+async def test_a_fork_that_is_refused_leaves_no_conversation_behind(triage_api):
+    api, wf = triage_api, triage_api.wf_id
+    await api.post(f"/v1/workflows/{wf}/runs/stream", json={"input": {"ticket": "Q"}, "thread_id": "th_kept"})
+    at = (await api.get("/v1/threads/th_kept/history")).json()[1]["checkpoint_id"]
+    body = {"checkpoint_id": at, "mode": "copy", "values": {"urgency": "high"}, "as_node": "nobody"}
+    refused = await api.post("/v1/threads/th_kept/fork", json=body)
+    assert refused.status_code == 422 and "cannot be changed" in refused.text
+    listed = (await api.get("/v1/threads", params={"workflow_id": wf})).json()["items"]
+    assert [t["id"] for t in listed] == ["th_kept"]
+    assert (await api.get("/v1/threads/th_kept")).json()["next"] == ["n_ag"]
+
+
 async def test_one_checkpoint_state_is_read_on_its_own(triage_api):
     """The Timeline lists checkpoints without their state and reads the one picked (a long chat's full history was
     every checkpoint's whole state at once)."""
