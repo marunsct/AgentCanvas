@@ -28,6 +28,16 @@ export function listPage<T extends Row>(all: T[], { q, changed, sort, page, now 
     from: sorted.length ? start + 1 : 0, to: Math.min(start + size, sorted.length) };
 }
 
+/** What is searched, sorted and shown, as the address keeps it: only what differs from the list as it opens. */
+export function listParams(q: string, sort: Sort, changed: Changed, page: number): string {
+  const out = new URLSearchParams();
+  if (q.trim()) out.set("q", q.trim());
+  if (sort !== "updated") out.set("sort", sort);
+  if (changed !== "any") out.set("changed", changed);
+  if (page > 1) out.set("page", String(page));
+  return out.toString();
+}
+
 /** Page numbers to show: all of them when few, else the first, the last and the ones around the current page. */
 export function pageNumbers(page: number, pages: number): (number | "…")[] {
   if (pages <= 7) return Array.from({ length: pages }, (_, i) => i + 1);

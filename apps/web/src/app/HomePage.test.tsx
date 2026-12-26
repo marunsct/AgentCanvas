@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const posts: { path: string; body: unknown }[] = [];
@@ -49,9 +49,10 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); posts.length = 0; askFor.mockReset(); });
 
-function renderHome() {
+const Address = () => <p data-testid="address">{useLocation().search}</p>;
+function renderHome(at = "/") {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(<QueryClientProvider client={qc}><MemoryRouter><HomePage /></MemoryRouter></QueryClientProvider>);
+  render(<QueryClientProvider client={qc}><MemoryRouter initialEntries={[at]}><HomePage /><Address /></MemoryRouter></QueryClientProvider>);
 }
 // every query answers at once (the mock): a few turns of the event loop and the page has them all
 const settle = () => act(async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 2)); });
@@ -99,6 +100,29 @@ describe("HomePage (W-4)", () => {
     await act(async () => { fireEvent.click(button); await new Promise((r) => setTimeout(r, 0)); });
     await act(async () => { fireEvent.click(button); }); // the second click of a double-click, a moment later
     expect(posts).toHaveLength(1);
+  });
+});
+
+describe("the list of workflows", () => {
+  it("keeps its page, search and order in the address, so Back comes back to them", async () => {
+    workflows = Array.from({ length: 30 }, (_, i) => ({ id: `wf_${i}`, name: `Flow ${String(i).padStart(2, "0")}`, version: 1, updated_at: "2026-12-01T00:00:00Z" }));
+    renderHome();
+    await settle();
+    expect(screen.getByTestId("address").textContent).toBe(""); // as it opens: nothing to keep
+    fireEvent.change(screen.getByLabelText("sort workflows"), { target: { value: "name" } });
+    fireEvent.click(screen.getByLabelText("next page"));
+    await settle();
+    expect(screen.getByTestId("address").textContent).toBe("?sort=name&page=2");
+    expect(screen.getByTestId("workflow-list").textContent).toContain("Flow 25");
+    cleanup();
+    renderHome("/?sort=name&page=2"); // Back from a workflow opened there
+    await settle();
+    expect(screen.getByTestId("workflow-list").textContent).toContain("Flow 29");
+    expect(screen.getByTestId("workflow-list").textContent).not.toContain("Flow 00");
+    expect(screen.getByTestId("address").textContent).toBe("?sort=name&page=2");
+    fireEvent.change(screen.getByLabelText("search workflows"), { target: { value: "Flow 07" } });
+    expect(screen.getByTestId("workflow-count").textContent).toBe("1 of 30 workflows");
+    await waitFor(() => expect(screen.getByTestId("address").textContent).toBe("?q=Flow+07&sort=name"));
   });
 });
 

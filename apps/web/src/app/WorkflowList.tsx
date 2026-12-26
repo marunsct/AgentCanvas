@@ -2,8 +2,8 @@
  * changed, sorted; per workflow whether it is live, its last run and its triggers; open, rename, duplicate or delete. */
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, LayoutGrid, MoreHorizontal } from "lucide-react";
-import { useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { apiFetch } from "../api/client";
 import { useWorkflows } from "../api/queries";
 import { useCan } from "../api/session";
@@ -12,9 +12,10 @@ import { Menu } from "../ui/Menu";
 import { QueryStatus } from "../ui/QueryStatus";
 import { Table } from "../ui/Table";
 import { ago, exact } from "../ui/time";
+import { useDebounced } from "../ui/useDebounced";
 import { EmptyState } from "../ui/EmptyState";
 import { Badge } from "../ui/Badge";
-import { CHANGED, type Changed, listPage, pageNumbers, type Sort } from "./workflowList";
+import { CHANGED, type Changed, listPage, listParams, pageNumbers, type Sort } from "./workflowList";
 import { publishState, runState, triggerBadges, useLive } from "./live";
 
 export function WorkflowList() {
@@ -24,10 +25,21 @@ export function WorkflowList() {
   const canBuild = useCan("builder");
   const qc = useQueryClient();
   const navigate = useNavigate();
-  const [q, setQ] = useState("");
-  const [sort, setSort] = useState<Sort>("updated");
-  const [changed, setChanged] = useState<Changed>("any");
-  const [page, setPage] = useState(1);
+  // kept in the address, so Back from a workflow comes back to the same page of the same list
+  const [params, setParams] = useSearchParams();
+  const [q, setQ] = useState(params.get("q") ?? "");
+  const [sort, setSort] = useState<Sort>(params.get("sort") === "name" ? "name" : "updated");
+  const [changed, setChanged] = useState<Changed>(CHANGED.find((c) => c.id === params.get("changed"))?.id ?? "any");
+  const [page, setPage] = useState(Math.max(1, Number(params.get("page")) || 1));
+  const kept = listParams(useDebounced(q, 300), sort, changed, page);
+  const now = useRef(params);
+  now.current = params;
+  useEffect(() => { // the address's other parameters stay
+    const next = new URLSearchParams(now.current);
+    for (const k of ["q", "sort", "changed", "page"]) next.delete(k);
+    new URLSearchParams(kept).forEach((v, k) => next.set(k, v));
+    if (next.toString() !== now.current.toString()) setParams(next, { replace: true });
+  }, [kept, setParams]);
   const refresh = () => { void qc.invalidateQueries({ queryKey: ["workflows"] }); void qc.invalidateQueries({ queryKey: ["live"] }); };
   const act = useMutation({
     mutationFn: async ({ kind, id, name }: { kind: "rename" | "duplicate" | "delete"; id: string; name?: string }) => {
@@ -59,7 +71,7 @@ export function WorkflowList() {
         </select>
         <span className="spacer" />
         {workflows.data && <span className="muted small" data-testid="workflow-count">
-          {filtered ? `${view.total} of ${workflows.data.items.length}` : view.total} workflow{view.total === 1 ? "" : "s"}</span>}
+          {filtered ? `${view.total} of ${workflows.data.items.length}` : view.total} workflow{(filtered ? workflows.data.items.length : view.total) === 1 ? "" : "s"}</span>}
       </div>
       <QueryStatus q={workflows} what="workflows" />
       {workflows.data?.items.length === 0 && (
