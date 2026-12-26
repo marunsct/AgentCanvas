@@ -119,5 +119,6 @@ describe("voice helpers", () => {
     expect(recognitionCtor({} as Window)).toBeNull();
     expect(listenError("no-speech")).toContain("Nothing was heard");
     expect(speakable("# Title\n```py\nx=1\n```\n[docs](https://d.example) `ok`")).toBe("Title (code) docs ok");
+    expect(speakable("See https://a.example/my_page#top~1 and snake_case")).toBe("See a link and snake case"); // "a link page top 1"
   });
 });
