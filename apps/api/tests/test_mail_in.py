@@ -140,6 +140,15 @@ def test_automatic_mail_is_recognised(headers, sender, why):
     assert (mail.automatic is None) if why is None else (why in (mail.automatic or ""))
 
 
+def test_html_mail_without_a_closing_head_keeps_its_text():
+    """</head> is optional in HTML, and programs that send mail leave it out: the run got an empty message."""
+    head = "<html><head><title>Order</title><meta charset=utf-8><style>p{}</style>"
+    for html in (head + "<body><p>Where is it?</p></body></html>", head + "<p>Where is it?", "<p>Where is it?</head>",
+                 head + "</head><body>Where is it?"):  # fmt: skip
+        assert mail_in.html_to_text(html) == "Where is it?", html
+    assert mail_in.html_to_text("<head><title>only a head</title>") == ""
+
+
 @pytest.mark.parametrize("name", ['x" <boss@example.com>, "y', "back\\", 'Ada "The Countess" L.', "a, b <c@d.org>", ""])
 def test_a_name_never_reads_as_an_address(name):
     """Postmark gives a sender's name apart from the address. Anyone chooses their own name: one with a quote in it
