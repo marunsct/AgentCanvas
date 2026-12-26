@@ -100,6 +100,8 @@ export function friendly(status: number, detail?: string, wait = 0): string {
   if (status === 429 && wait > 300) return t("share.tooManyToday", { time: formatTime(Date.now() + wait * 1000, { hour: "2-digit", minute: "2-digit" }) });
   if (status === 429) return t("share.tooMany");
   if (status === 422 && detail) return detail;
+  if (status === 409) return t("share.busy");
+  if (status === 413) return t("share.tooLarge");
   return t("common.somethingWrong");
 }
 

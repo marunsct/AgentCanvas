@@ -44,6 +44,8 @@ describe("share links (S23)", () => {
   });
 
   it("explains failures in plain words and makes the embed snippet", () => {
+    expect(friendly(409)).toMatch(/still being answered/); // both read "Something went wrong"
+    expect(friendly(413)).toMatch(/too large/);
     expect(friendly(404)).toMatch(/does not work any more/);
     expect(friendly(429)).toMatch(/wait a minute/);
     expect(friendly(429, undefined, 42)).toMatch(/wait a minute/);
