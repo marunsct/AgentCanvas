@@ -62,7 +62,7 @@ asyncio_mode = "auto"
 '''
 
 
-def _readme(wf: Workflow, pkg: str, models: dict[str, dict[str, Any]]) -> str:
+def _readme(wf: Workflow, pkg: str, models: dict[str, dict[str, Any]], first_run: str) -> str:
     env = "\n".join(
         f"| `{name}` | `{m['model']}` | `{m['base_url']}` | `{m['key_env']}` | `{name.upper()}_MODEL`, "
         f"`{name.upper()}_BASE_URL` |"
@@ -76,17 +76,14 @@ A [Google ADK](https://google.github.io/adk-docs/) workflow exported from AgentC
 blocks. `src/agentcanvas/adapters/google_adk/runtime.py` adds what the canvas needs: field reducers, pauses for
 people (ADK's `RequestInput`), tool calls that wait for approval and progress events.
 
-```bash
-uv sync
-cp .env.example .env    # then fill in your keys, and `set -a; . ./.env; set +a`
-uv run python -m {pkg} '{{"input": {{}}}}'
-```
+{first_run}
 
-A run that pauses (an approval or a question) prints what it waits for and saves itself in `.runs/<thread>.json`;
+A run that pauses (an approval or a question) prints what it waits for and saves itself in `data/runs/<thread>.json`
+(`RUNS_DIR` in `.env`);
 continue it with the answer:
 
 ```bash
-uv run python -m {pkg} '{{"thread_id": "t1", "resume": {{"approved": true}}}}'
+PYTHONPATH=src uv run python -m {pkg} '{{"thread_id": "t1", "resume": {{"approved": true}}}}'
 ```
 
 ## Models
@@ -245,6 +242,7 @@ from pathlib import Path
 from typing import Any
 
 from agentcanvas.adapters.google_adk import runtime as rt
+from {pkg} import checks
 from {pkg}.host import Host
 from {pkg}.workflow import CANVAS
 
@@ -285,11 +283,12 @@ async def run_once(
 
 
 def main(arg: str) -> None:
+    checks.load_env()  # .env, as the service reads it
     req = json.loads(arg or "{{}}")
     asyncio.run(
         run_once(
             req.get("input"), thread_id=req.get("thread_id", "t1"), resume=req.get("resume", _NONE),
-            mocks=req.get("mocks"),
+            mocks=req.get("mocks") or (checks.KIT["demo_mocks"] if checks.demo() else None),
         )
     )
 
@@ -365,7 +364,7 @@ def package(
             wf, pkg, version, [*(found.requirements if found else []), *actionkit.requirements(wf)]
         ),
         "GAPS.md": gaps_md(wf, "a Google ADK workflow", "google_adk"),
-        "README.md": _readme(wf, pkg, models) + kit_readme,
+        "README.md": _readme(wf, pkg, models, deploykit.first_run(wf, pkg, cases)) + kit_readme,
         ".gitignore": ".venv/\n__pycache__/\n.env\n.runs/\ndata/\n",
         f"src/{pkg}/__init__.py": json.dumps(f"{wf.name} (a Google ADK workflow exported from AgentCanvas).") + "\n",
         f"src/{pkg}/workflow.py": source,

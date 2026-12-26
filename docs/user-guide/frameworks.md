@@ -190,7 +190,7 @@ whether every block can run there; the ones that cannot are listed with P001.
 - **What it does not have.** No saved conversation history, state editing, replay or breakpoints. Planning agents,
   maps, subflows, memory blocks, HTTP and MCP tools, guard blocks and other add-ons stay on LangGraph for now.
 - **Export.** **Publish › Export** exports an OpenAI Agents SDK project: the flow, the small runtime it needs, a
-  command-line runner (`python -m <name> '{"input": {...}}'`; a paused run is saved in `.runs/` and continued with
+  command-line runner (its README gives the command; a paused run is saved in `data/runs/` and continued with
   `{"thread_id": ..., "resume": <answer>}`), each model block reached over its provider's OpenAI-compatible API, and
   tests that replay the saved test cases with the SDK's scripted model. No LangChain inside.
 
@@ -231,7 +231,7 @@ and export CrewAI workflows; a run says how to install it.
   on LangGraph for now. The Crew and Agent task blocks run only on
   CrewAI.
 - **Export.** **Publish › Export** exports a CrewAI project: the flow, the small runtime it needs, a command-line runner
-  that saves a paused run in `.runs/` and continues it, each model block reached over its provider's
+  that saves a paused run in `data/runs/` and continues it, each model block reached over its provider's
   OpenAI-compatible API, and tests that replay the saved test cases with a scripted model.
 
 An experiment can compare a workflow on LangGraph and on CrewAI side by side (a target **on CrewAI**), and
@@ -264,7 +264,7 @@ says how to install it.
 - **What it does not have yet.** Saved conversation history, state editing, replay and breakpoints. Planning agents,
   maps, subflows, memory blocks, HTTP and MCP tools, guard blocks and other add-ons stay on LangGraph for now.
 - **Export.** **Publish › Export** exports an ADK project: the workflow, the small runtime it needs, a command-line
-  runner that saves a paused run in `.runs/` and continues it, each model block reached through LiteLLM over its
+  runner that saves a paused run in `data/runs/` and continues it, each model block reached through LiteLLM over its
   provider's OpenAI-compatible API, and tests that replay the saved test cases with a scripted model.
 
 `GET /v1/workflows/{id}/code?framework=google_adk` previews the converted code.
@@ -300,7 +300,7 @@ the canvas draws it, and the AI blocks are the framework's own agents:
 - **What they do not have yet.** Saved conversation history, state editing, replay and breakpoints. Planning agents,
   maps, subflows, memory blocks, HTTP and MCP tools, guard blocks and other add-ons stay on LangGraph for now.
 - **Export.** **Publish › Export** exports a project for the framework: the flow, the small runtime it needs, a
-  command-line runner that saves a paused run in `.runs/` and continues it, each model block reached over its
+  command-line runner that saves a paused run in `data/runs/` and continues it, each model block reached over its
   provider's OpenAI-compatible API, and tests that replay the saved test cases with a scripted model.
 
 `GET /v1/workflows/{id}/code?framework=pydantic_ai` (or `agno`) previews the converted code.
@@ -381,7 +381,7 @@ reducers). What is Mastra's own:
 
 **Export** gives a TypeScript project with a `package-lock.json`: `npm ci` installs exactly the package versions
 AgentCanvas tested, then `node src/main.ts '{"input": {...}}'` runs it (a pause is
-saved in `.runs/` and continued with `{"thread_id": ..., "resume": ...}`) and `npm test` replays the saved test cases
+saved in `data/runs/` and continued with `{"thread_id": ..., "resume": ...}`) and `npm test` replays the saved test cases
 with a scripted model. Node.js runs the TypeScript as it is, with no build step. When the workflow has tools, Python
 steps, knowledge bases or steps that send something, a small Python helper in `python/` runs them with `python3` (3.12
 or later).

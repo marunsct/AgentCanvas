@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -418,6 +419,19 @@ def _example(wf: Workflow, cases: list[dict[str, Any]]) -> dict[str, Any]:
         else:
             out[ch.name] = f"An example {ch.description or ch.name}".strip()
     return out
+
+
+def first_run(wf: Workflow, pkg: str, cases: list[dict[str, Any]]) -> str:
+    """The commands that run an exported Python project once, as its README gives them (`src/` holds the packages, and
+    is not installed: PYTHONPATH names it)."""
+    request = json.dumps({"input": _example(wf, cases)}, ensure_ascii=False)
+    if len(request) > 400:  # a long saved case is in tests/test_cases.json
+        request = json.dumps({"input": _example(wf, [])}, ensure_ascii=False)
+    return f"""```bash
+uv sync
+cp .env.example .env    # then fill in your keys (or DEMO_MODE=true: made-up replies, no keys)
+PYTHONPATH=src uv run python -m {pkg} {shlex.quote(request)}
+```"""
 
 
 def facts(

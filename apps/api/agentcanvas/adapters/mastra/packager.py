@@ -459,7 +459,7 @@ node src/main.ts '{{"input": {{}}}}'
 ```
 
 A run that pauses (an approval, a question or a tool call to approve) prints what it waits for and saves itself in
-`.runs/<thread>.json`; continue it with the answer:
+`data/runs/<thread>.json` (`RUNS_DIR` in `.env`); continue it with the answer:
 
 ```bash
 node src/main.ts '{{"thread_id": "t1", "resume": {{"approved": true}}}}'
