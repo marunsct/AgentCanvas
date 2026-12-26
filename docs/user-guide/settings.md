@@ -72,6 +72,8 @@ the Project sections that is your role in the project, which can differ from you
 | You › **Keyboard shortcuts** | Every shortcut of the editor and the canvas (Ctrl/⌘+K opens the command palette) | read only |
 | You › **My notices** | Whether you get an e-mail when an approval or a question you may decide waits, whatever the organisation chose; and a line that says how the organisation tells people ([Approval notifications](#approval-notifications)) | you |
 | You › **My app sign-ins** | The accounts you connected to business apps, and disconnecting them; an admin also enters the credentials some providers need ([App connectors](agents-and-connectors.md)) | you; credentials: admins |
+| You › **Sessions** | Where you are signed in: each browser, when it was last used, and signing one or all others out ([Sessions](accounts.md#sessions)) | you |
+| You › **API tokens** | Your personal tokens for scripts and the command line: each with a role, limits and an expiry, shown once when made ([API tokens](accounts.md#api-tokens)) | you |
 | You › **Your data** | **Download my data**: what the organisation holds about you, as one JSON file ([Your data](security.md#your-data)) | you |
 | You › **About** | The release the server runs and the commit its image was built from, and the same for the web app; quote them when you report a problem. If the two releases differ, reload the page; if they still differ, an upgrade is not finished. The same is `GET /v1/version` | everyone |
 
