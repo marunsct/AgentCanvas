@@ -20,6 +20,7 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 
 from agentcanvas import designs
+from agentcanvas.copilot.asked import results_not_questions
 from agentcanvas.copilot.pack import Pack
 from agentcanvas.copilot.settings import ResolvedModel, local_address
 from agentcanvas.copilot.tools import (
@@ -635,6 +636,7 @@ class CopilotTurn:
     async def _proposal(self) -> dict[str, Any] | None:
         if not self.ctx.proposal or (self.carried and self._size() == self._carried_size):
             return None  # nothing proposed, or only the open proposal carried over unchanged (it stays open)
+        results_not_questions(self.ctx, self.before)
         diags = await self.ctx.validate(self.ctx.workflow)
         stored = {
             "id": new_id("prop"),

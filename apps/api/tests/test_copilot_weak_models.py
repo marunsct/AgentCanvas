@@ -404,18 +404,63 @@ async def test_disconnecting_what_removing_a_block_took_away_is_no_error():
     assert not out["ok"] and "unknown edge" in out["error"], out  # one that never was still is
 
 
-async def test_a_field_a_step_fills_is_not_left_as_a_question_to_the_person():
+def _proposed(nodes: list[dict[str, Any]], edges: list[tuple[str, str]], **more: Any) -> dict[str, str]:
+    """name -> io of each field, as a proposal of these steps leaves them (all `inout` but the message)."""
+    from agentcanvas.copilot.asked import results_not_questions
+    from agentcanvas.ir.commands import apply_batch, parse_commands
+
     async def check(_wf):
         return []
 
-    def fields(io: str) -> list[dict[str, Any]]:
-        return [{"op": "SetChannels", "channels": [{"name": "message", "io": "in"}, {"name": "category", "io": io}]}]
+    channels = [{"name": "message", "io": "in"}, *({"name": n} for n in ("category", "reply"))]
+    commands = [
+        {"op": "SetChannels", "channels": more.get("channels", channels)},
+        *({"op": "AddNode", "node": n} for n in nodes),
+        *(
+            {
+                "op": "Connect",
+                "edge": {"id": f"e_{a}_{b}", "kind": "flow", "source": {"node": a}, "target": {"node": b}},
+            }
+            for a, b in edges
+        ),
+    ]
+    before = Workflow(id="wf_q", name="q")
+    working, _ = apply_batch(before, parse_commands(commands))
+    ctx = ToolContext(working, default_registry(), {}, check)
+    ctx.proposal.commands, ctx.proposal.tests = commands, more.get("tests", [])
+    results_not_questions(ctx, before)
+    accepted, _ = apply_batch(before, parse_commands(ctx.proposal.commands))
+    assert accepted.state == ctx.workflow.state  # what is shown is what accepting it saves
+    return {c.name: c.io for c in accepted.state.channels}
 
-    node = {"id": "n_a", "type": "core.set", "name": "a", "config": {"values": {"category": "{{ state.message }}"}}}
-    ctx = ToolContext(Workflow(id="wf_q", name="q"), default_registry(), {}, check)
-    out = await run_tool(
-        ctx, "propose_changes", {"commands": [*fields("inout"), {"op": "AddNode", "node": node}]}, ["propose_changes"]
-    )
-    assert out["ok"] and out["input_note"].startswith("category: a step fills this"), out
-    out = await run_tool(ctx, "propose_changes", {"commands": fields("out")}, ["propose_changes"])
-    assert out["ok"] and "input_note" not in out, out
+
+def _set(key: str, field: str, value: str, **more: Any) -> dict[str, Any]:
+    return {"id": f"n_{key}", "type": "core.set", "name": key, "config": {"values": {field: value}}, **more}
+
+
+SORT = _set("sort", "category", "{{ state.message }}")
+ANSWER = _set("answer", "reply", "{{ state.category }}")
+LINE = [("START", "n_sort"), ("n_sort", "n_answer"), ("n_answer", "END")]
+
+
+def test_a_field_that_a_step_fills_is_not_asked_of_the_person():
+    """The run form asked for the category the AI was about to work out: `inout` is the default."""
+    assert _proposed([SORT, ANSWER], LINE) == {"message": "in", "category": "out", "reply": "out"}
+
+
+def test_a_field_whose_given_value_can_matter_is_still_asked_for():
+    # read before it is filled (a loop's first round), or on a way around the step that fills it
+    first = _proposed([ANSWER, SORT], [("START", "n_answer"), ("n_answer", "n_sort"), ("n_sort", "END")])
+    assert first["category"] == "inout"
+    beside = _proposed([SORT, ANSWER], [("START", "n_sort"), ("START", "n_answer"), ("n_answer", "END")])
+    assert beside["category"] == "inout"
+    # the step that fills it is off, or may fail on to the one that reads it
+    assert _proposed([{**SORT, "disabled": True}, ANSWER], LINE)["category"] == "inout"
+    failing = {**SORT, "policies": {"error_route": "n_answer"}}
+    assert _proposed([failing, ANSWER], LINE)["category"] == "inout"
+    # it starts from a value, or a saved test gives it one
+    channels = [{"name": "message", "io": "in"}, {"name": "category", "default": "other"}, {"name": "reply"}]
+    assert _proposed([SORT, ANSWER], LINE, channels=channels)["category"] == "inout"
+    assert _proposed([SORT, ANSWER], LINE, tests=[{"input": {"category": "x"}}])["category"] == "inout"
+    checked = [{"input": {"message": "x"}, "expect": {"category": "y"}}]  # looked at, not given
+    assert _proposed([SORT, ANSWER], LINE, tests=checked)["category"] == "out"

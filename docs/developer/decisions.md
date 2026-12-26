@@ -119,9 +119,10 @@ Reverse: `MAX_STEPS` and `WRAP_UP` in `copilot/service.py`.
 - **The Settings menu folds at 900 px**, not 760: its tables need the room. Reverse: the media query in `styles.css`.
 
 ### E2E-12: found while checking the merged fixes
-- **A field that a step fills** is not asked of the person: the Copilot's guide says to make it `out`, and a proposal that
-  leaves it `inout` gets a note back. It is not changed for the Copilot, because a field may be both given and filled.
-  Reverse: `_asked_for` in `copilot/tools.py`.
+- **A field that a step fills** is not asked of the person: when the Copilot finishes a proposal, a new `inout` field that is
+  filled on every way before any step can read it becomes `out`, since what the person typed would be overwritten unread. The
+  guide says so too, but the local model did not follow it. Fields that may be read first, have a default, or get a value
+  from a saved test or trigger stay as they are. Reverse: `results_not_questions` in `copilot/asked.py`.
 - **A workflow made by a wizard** carries the wizard's own description, not its template's. Reverse: `build` in
   `services/recipes.py`.
 - **"Use it anyway"** on a template preview uses the template at once. Reverse: `onAnyway` in `TemplatePreview.tsx`.

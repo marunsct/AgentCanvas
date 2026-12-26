@@ -33,7 +33,6 @@ from agentcanvas.services.testcases import Expect
 from agentcanvas.services.workflows import PROJECT_MODEL, with_default_model, with_project_model, without_gallery
 from agentcanvas.validation import Diagnostic
 from agentcanvas.validation.blast import RISKY, stubbed_in_dry_run
-from agentcanvas.validation.engine import ValidationContext
 from agentcanvas.validation.help import diagnostic_help
 from agentcanvas.validation.policies import CODES as POLICY_CODES
 from agentcanvas.workspace.store import UNCHECKED, Workspace, WorkspaceError
@@ -287,7 +286,7 @@ async def propose_changes(ctx: ToolContext, args: dict[str, Any]) -> dict[str, A
         new, _ = apply_batch(ctx.workflow, commands)
     except CommandError as exc:
         return {"ok": False, "error": str(exc)}
-    before, ctx.workflow = ctx.workflow, new
+    ctx.workflow = new
     ctx.proposal.commands.extend(c.model_dump(mode="json", exclude_none=True) for c in commands)  # a patch keeps null
     if summary := str(args.get("summary") or "").strip():
         ctx.proposal.summary.append(summary)
@@ -300,11 +299,6 @@ async def propose_changes(ctx: ToolContext, args: dict[str, Any]) -> dict[str, A
         "warnings": _diagnostics([d for d in diags if d.severity != "error"])[:15],
         "note": "fix the errors with more commands" if errors else "the workflow has no errors",
     }
-    if asked := _asked_for(ctx, before):
-        out["input_note"] = (
-            f"{', '.join(asked)}: a step fills this, and its io is inout, so the run form also asks the person for it. "
-            "Unless they are to give it, make it `out`"
-        )
     if unfollowed:
         out["model_note"] = (
             f"{', '.join(unfollowed)} followed the project's model (Settings > Models) and now uses the model you "
@@ -312,17 +306,6 @@ async def propose_changes(ctx: ToolContext, args: dict[str, Any]) -> dict[str, A
             "leave a block's model unchanged"
         )
     return out
-
-
-def _asked_for(ctx: ToolContext, before: Workflow) -> list[str]:
-    """The fields added since `before` that a step fills and the run form asks for all the same: `inout` is the
-    default, and a person was asked for the category the AI was about to work out."""
-    known = {c.name for c in before.state.channels}
-    filled = set().union(*ValidationContext(ctx.workflow, ctx.registry).writes.values())
-    return [
-        c.name for c in ctx.workflow.state.channels
-        if c.name in filled - known and c.io == "inout" and c.reducer != "add_messages"
-    ]  # fmt: skip
 
 
 def _without_gone(wf: Workflow, commands: list[Command]) -> list[Command]:
