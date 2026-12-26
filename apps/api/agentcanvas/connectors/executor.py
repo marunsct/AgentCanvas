@@ -47,6 +47,9 @@ MAX_WAIT_S = 30.0  # a Retry-After longer than this is not waited for: the call 
 RETRIES = 2  # waits after 429 (or 503 for a read) before giving up
 _REF = re.compile(r"^\{\{\s*([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*)\s*\}\}$")
 _MISSING = object()
+# failures that come once the request is on its way: the app may have carried it out
+AFTER_SENDING = (httpx.ReadTimeout, httpx.WriteTimeout, httpx.ReadError, httpx.WriteError, httpx.CloseError,
+                 httpx.RemoteProtocolError)  # fmt: skip
 
 
 class ConnectorError(UpstreamError):
@@ -441,7 +444,7 @@ class Calls:
                 finally:
                     await r.aclose()
             except (httpx.HTTPError, OSError) as exc:
-                raise ConnectorError(f"cannot reach {host}: {type(exc).__name__}: {str(exc)[:200]}") from None
+                raise self._no_answer(host or "", exc, write=not retry_503) from None
             if r.status_code == 401 and signed and cred.renew is not None and not renewed and not spec.may_refuse:
                 secret, renewed = await cred.renew(secret), True
                 cred.secret = secret
@@ -465,6 +468,14 @@ class Calls:
             except ValueError:
                 body = None
             return Answer(r.status_code, r.headers, bytes(content), body)
+
+    def _no_answer(self, host: str, exc: Exception, *, write: bool) -> ConnectorError:
+        """The failure of a call nothing came back for: never reached the app, or sent and not answered."""
+        if not isinstance(exc, AFTER_SENDING):
+            return ConnectorError(f"cannot reach {host}: {type(exc).__name__}: {str(exc)[:200]}")
+        said = "gave no answer in time" if isinstance(exc, httpx.TimeoutException) else "broke off before it answered"
+        doubt = f": it may have been done, so look in {self.manifest.title} before you try again" if write else ""
+        return ConnectorError(f"{host} {said} ({type(exc).__name__}){doubt}")
 
     def parse(self, ans: Answer) -> Any:
         title = self.manifest.title

@@ -454,3 +454,31 @@ async def test_an_error_page_gives_its_title_not_its_html():
     async with calls(lambda r: httpx.Response(502, text=page)) as c:
         with pytest.raises(ConnectorError, match=r"Acme answered 502: 502 Bad Gateway$"):
             await c.action(manifest().action("get"), {"id": "1"})
+
+
+@pytest.mark.parametrize(("exc", "said"), [
+    (httpx.ReadTimeout(""), "demo.acme.test gave no answer in time (ReadTimeout)"),
+    (httpx.RemoteProtocolError("x"), "demo.acme.test broke off before it answered (RemoteProtocolError)"),
+])  # fmt: skip
+async def test_a_write_nobody_answered_says_it_may_have_been_done(exc, said):
+    """It said "cannot reach", as if nothing had been sent: people sent it again."""
+
+    def handler(r):
+        raise exc
+
+    async with calls(handler) as c:
+        with pytest.raises(ConnectorError) as err:
+            await c.action(manifest().action("make"), {"name": "a"})
+        assert str(err.value) == f"{said}: it may have been done, so look in Acme before you try again"
+        with pytest.raises(ConnectorError) as err:
+            await c.action(manifest().action("get"), {"id": "1"})
+        assert str(err.value) == said
+
+
+async def test_an_app_that_was_never_reached_says_so():
+    def handler(r):
+        raise httpx.ConnectTimeout("too slow")
+
+    async with calls(handler) as c:
+        with pytest.raises(ConnectorError, match=r"^cannot reach demo\.acme\.test: ConnectTimeout: too slow$"):
+            await c.action(manifest().action("make"), {"name": "a"})
