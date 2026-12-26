@@ -496,14 +496,15 @@ def test_reading_a_field_of_an_ask_ai_answer_is_warned_about(triage):
         assert warned() == [step.id], part
 
 
+MAIL = {"to": "a@example.com", "subject": "s", "body": "b", "output": "email_result"}
+
+
 def test_a_send_step_whose_failure_nobody_sees_is_warned_about(triage):
     """A reply with no address was "sent": the step went on, and the run succeeded."""
     from agentcanvas.ir.models import Channel, Node
 
     triage.state.channels.append(Channel(name="email_result"))
-    mail = Node(
-        id="n_mail", type="action.email", name="send", config={"to": "a@example.com", "subject": "s", "body": "b"}
-    )
+    mail = Node(id="n_mail", type="action.email", name="send", config=dict(MAIL))
     triage.nodes.append(mail)
 
     def warned() -> list[str]:
