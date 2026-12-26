@@ -32,6 +32,21 @@ independent stand-ins of the hosted products) and an end user with a real local 
   written as text, form fields as objects with labels, a time limit as a plain number. In four everyday requests to a local
   model, refused calls fell from 21 to 6.
 
+#### App connectors
+- A field named `items`, `keys` or `values` is read as the field; a list from an app came out as program text.
+- Google Sheets, Add a row: the sheet chosen from the list gets the row, also one named like a cell (Q4). **Steps set up
+  before still hold the bare name: a new warning, W038, says where to choose the sheet again.**
+- Notion's page and database lists work again.
+- Slack, New message: the app's own posts start nothing; a workflow that replied in its channel answered itself for ever.
+- Google Calendar: a new trigger starts nothing for older events.
+- Twilio: Test works with a Standard API key and no longer marks the connection expired.
+- Retries work on app steps. A write that may have been done is never repeated, and says that it may have been done.
+- A write that Slack or Linear refused stays an error when the run continues, and is tried again.
+- A revoked Slack or Linear token is noticed: it is renewed, or the connection asks to be made again.
+- HubSpot's new token address is used (the old one ends on 2027-02-16); existing connections move when they renew.
+- Connector set-up lists the scopes to add; app errors name the wrong field and why; trying a Jira, Confluence or
+  Salesforce action through the API works.
+
 #### Web app
 - The Copilot, annotation queues, datasets and links to other projects no longer carry over what was open before.
 - Copilot conversations, webhooks, notifications, labels, indexing and exports say why when they fail.

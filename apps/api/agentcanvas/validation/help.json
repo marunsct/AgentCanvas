@@ -393,6 +393,10 @@
       "what": "There are more steps in a row than one run may take (the recursion limit), so a run stops before it reaches Finish.",
       "fix": "Click empty canvas and raise Recursion limit in the workflow settings to at least the number of steps, or do more in each step."
     },
+    "W038": {
+      "what": "Google Sheets reads a name such as Q4 as the cell in column Q, row 4, of the first sheet. A row for a sheet called Q4 is then added to the first sheet instead, and the run still succeeds.",
+      "fix": "Choose the sheet again from the list, which writes its name in quotes, or type the quotes yourself: 'Q4'. If you did mean that cell, write the sheet's name before it, as in Sheet1!Q4."
+    },
     "W037": {
       "what": "This step sends or changes something outside, and it is set to go on when that fails. No later step looks at whether it worked, so a run whose e-mail was never sent still ends as succeeded, and nobody is told.",
       "fix": "Set “If it fails” to stop: the run then fails and shows why, and failure alerts reach you. Or add a “Choose a path” step after it on the saved result, for example state.email_result.ok == true, and tell someone on the other path."

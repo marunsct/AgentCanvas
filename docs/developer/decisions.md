@@ -34,7 +34,15 @@ The run error is seen by more people than the run's data. Reverse: `ExpressionEr
 - SendGrid deliveries older than a day after signing are refused: long enough for its retries.
 - Whole numbers in forms stay under 2^63.
 
-### PT-6: smaller choices in the web app
+### PT-6: app connectors
+- One workflow's Slack post no longer starts another one through the same app: that was the price of ending the loop. Where
+  an app cannot tell our items from a person's, the trigger's help warns about loops instead. Reverse: `own` in the
+  connector's manifest.
+- "Retries" never repeats a step that acts when its outcome is unknown, also for our own Send steps.
+- Google Sheets steps that hold a bare `Q4` are warned about (W038), not changed: the person may have meant the cell.
+- HubSpot: `/oauth/2026-09/token`, from its newest documentation; its migration guide names an older one.
+
+### PT-7: smaller choices in the web app
 - Pages with several actions show the error of the last action only.
 - "Copy" of everything leaves out the arrows from Start and to Finish, as those two are not copied.
 - Event streams end lines only at CR and LF.

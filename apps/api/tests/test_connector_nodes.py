@@ -92,6 +92,18 @@ def test_unknown_apps_actions_and_fields_are_errors():
     assert extra == ["'post': Post a message takes no field 'colour'"]
 
 
+def test_a_sheet_named_like_a_cell_is_warned_about():
+    """The row went to the first sheet, and the run succeeded; the list writes the quotes only since then."""
+
+    def warned(sheet: str) -> list[str]:
+        row = {"spreadsheet_id": "s" * 30, "range": sheet, "values": "{{ state.summary }}"}
+        return found(step_wf({"connector": "google_sheets", "action": "append_row", "arguments": row})).get("W038", [])
+
+    assert "reads Q4 as a cell of the first sheet" in warned("Q4")[0]
+    for fine in ("'Q4'", "Leads", "Leads!A1", "2027", "{{ state.summary }}"):
+        assert not warned(fine), fine
+
+
 def test_an_app_block_plugged_into_nothing_is_a_warning():
     assert "not plugged into an agent" in found(agent_wf(wired=False))["W061"][0]
 
