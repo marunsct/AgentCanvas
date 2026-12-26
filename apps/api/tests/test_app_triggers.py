@@ -310,7 +310,8 @@ async def test_a_reconnect_switches_the_trigger_off_and_says_so(app, cclient, gh
     fake.refresh_error = "invalid_grant"
     assert await app.state.app_triggers.tick(T0 + timedelta(minutes=2)) == []
     t = await row(app, trig["id"])
-    assert t.enabled is False and t.last_error.startswith("switched off:") and "again" in t.last_error
+    assert t.enabled is False and t.last_error.startswith("switched off:")
+    assert t.last_error.endswith(": connect it again. Then switch this trigger on again."), t.last_error
     assert alerts and alerts[0][0] == trig["id"]
     assert events == [("trigger.disabled", {"trigger_id": trig["id"], "workflow_id": wf, "kind": "app",
                                             "connector": "github"})]  # fmt: skip
