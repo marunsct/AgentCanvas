@@ -28,7 +28,7 @@ _NS = uuid.UUID("6b1f3c0e-6a0e-4f5e-9a51-6167656e7473")
 _STATE_VAR = re.compile(r"\{\{\s*state\.([a-z][a-z0-9_]*)\s*\}\}")
 _STATE_REF = re.compile(r"\bstate\.([a-z][a-z0-9_]*)")  # any use: filters, fields of fields, loops
 _SPEC_VAR = re.compile(r"\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}")
-_EQUALS = re.compile(r'^\s*state\.([a-z][a-z0-9_]*)\s*==\s*("(?:[^"\\]|\\.)*")\s*$')
+_EQUALS = re.compile(r'^\s*state\.([a-z][a-z0-9_]*)\s*==\s*("(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\')\s*$')
 _LOCAL = {
     "ollama": "http://localhost:11434",
     "lmstudio": "http://localhost:1234/v1",
@@ -394,12 +394,16 @@ def _empty(schema: dict[str, Any]) -> Any:
 
 
 def _equals(when: str) -> tuple[str, str] | None:
-    """(field, value) of a rule `state.field == "value"`, its quotes and backslashes unescaped (None: another rule)."""
+    """(field, value) of a rule `state.field == "value"` (or `'value'`), its quotes and backslashes unescaped (None:
+    another rule)."""
     m = _EQUALS.match(when)
     if not m:
         return None
+    text = m.group(2)
+    if text[0] == "'":  # the same value in double quotes
+        text = '"' + re.sub(r"\\(.)|(\")", lambda c: "'" if c[1] == "'" else '\\"' if c[2] else c[0], text[1:-1]) + '"'
     try:
-        return m.group(1), json.loads(m.group(2))
+        return m.group(1), json.loads(text)
     except json.JSONDecodeError:  # an escape CEL has and JSON lacks (\x41, \'): leave the rule as it is
         return None
 

@@ -254,3 +254,13 @@ def test_fields_left_at_their_default_are_inputs_when_read_first_and_outputs_whe
     assert ends({"question": "in", "answer": "out"}) == (["question"], ["answer"])
     assert ends({"answer": "out"}) == (["question"], ["answer"])
     assert ends({"question": "in", "kind": "private"}) == (["question"], ["answer"])
+
+
+@pytest.mark.parametrize("when", ["state.kind == 'order'", 'state.kind == "order"', r"state.kind == 'it\'s \"it\"'"])
+def test_a_path_rule_may_use_either_kind_of_quotes(when):
+    wf = _plain({})
+    next(n for n in wf.nodes if n.type == "core.router").config["cases"][0]["when"] = when
+    assert not [g for g in bridges.gaps(wf, "langgraph") if g.blocks]
+    refs = agentspec.export_flow(wf)[0]["$referenced_components"].values()
+    [route] = [c for c in refs if c["component_type"] == "BranchingNode"]
+    assert route["mapping"] == {'it\'s "it"' if "it" in when else "order": "order"}
