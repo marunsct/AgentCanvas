@@ -42,3 +42,12 @@ describe("keyboard focus", () => {
     expect([hidden("#a"), hidden("#b"), hidden("#c")]).toEqual([false, false, true]);
   });
 });
+
+describe("the block palette on a phone", () => {
+  it("is as high as its blocks allow: a rule further down made it a strip of 25 px", () => {
+    // jsdom applies no media query: the phone's rule has to come after the one it corrects
+    const wide = css.indexOf(".editor-left > .palette { flex: 1 1 0;");
+    expect(wide).toBeGreaterThan(0);
+    expect(css.indexOf("@media (max-width: 700px) { .editor-left > .palette { flex: 0 1 auto; } }")).toBeGreaterThan(wide);
+  });
+});

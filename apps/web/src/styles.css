@@ -347,6 +347,8 @@ html { overflow-x: clip; }
 }
 .editor-left { grid-area: palette; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--border); background: var(--panel); }
 .editor-left > .palette { flex: 1 1 0; min-height: 0; border-right: 0; }
+/* stacked (phones) the row is as high as the palette: from 0 it stayed a strip of 25 px with no block in it */
+@media (max-width: 700px) { .editor-left > .palette { flex: 0 1 auto; } }
 .palette { overflow: auto; border-right: 1px solid var(--border); background: var(--panel); padding: 12px 10px; }
 .stage { grid-area: stage; position: relative; min-width: 0; }
 .side { grid-area: side; border-left: 1px solid var(--border); background: var(--panel); overflow: auto; display: flex; flex-direction: column; }
