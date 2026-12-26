@@ -2,6 +2,7 @@ import { feed, parseMessage } from "../run/sseFrames";
 import type { FileRef } from "../ir/files";
 import type { FormShape, ResultItem } from "../api/generated";
 import { t } from "../i18n";
+import { formatTime } from "../i18n/format";
 
 /** Share links (S23): the public chat page's talk with the API. No sign-in: the link's token is the capability, so
  * this module never sends the signed-in user's token (it does not use the authenticated client). */
@@ -92,8 +93,10 @@ export function visitorId(): string {
   }
 }
 
-export function friendly(status: number, detail?: string): string {
+/** `wait`: the seconds the server said to wait (a day's limit: until midnight UTC). */
+export function friendly(status: number, detail?: string, wait = 0): string {
   if (status === 404) return t("share.gone");
+  if (status === 429 && wait > 300) return t("share.tooManyToday", { time: formatTime(Date.now() + wait * 1000, { hour: "2-digit", minute: "2-digit" }) });
   if (status === 429) return t("share.tooMany");
   if (status === 422 && detail) return detail;
   return t("common.somethingWrong");
@@ -101,7 +104,8 @@ export function friendly(status: number, detail?: string): string {
 
 async function problem(res: Response): Promise<ShareError> {
   const body = (await res.json().catch(() => ({}))) as { detail?: unknown };
-  return new ShareError(res.status, friendly(res.status, typeof body.detail === "string" ? body.detail : undefined));
+  const wait = Number(res.headers.get("retry-after")) || 0;
+  return new ShareError(res.status, friendly(res.status, typeof body.detail === "string" ? body.detail : undefined, wait));
 }
 
 export async function loadShare(token: string): Promise<ShareInfo> {

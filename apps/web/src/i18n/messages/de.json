@@ -1584,6 +1584,7 @@
  "share.suggestions": "Vorschläge",
  "share.thanks": "Danke für Ihre Rückmeldung.",
  "share.tooMany": "Gerade kommen zu viele Nachrichten. Bitte warten Sie eine Minute und versuchen Sie es erneut.",
+ "share.tooManyToday": "Dieser Chat hat sein Limit für heute erreicht. Sie können nach {time} wieder schreiben.",
  "share.typeAnswer": "Antwort eingeben…",
  "share.typeMessage": "Nachricht eingeben…",
  "share.unavailable": "Chat nicht verfügbar",
