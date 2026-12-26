@@ -6,6 +6,7 @@ import { useEditor } from "../editor/store";
 import { useUi } from "../editor/ui";
 import type { InterruptInfo, RunEvent, Usage } from "./events";
 import { plus, stopped, useRun } from "./runStore";
+import { keepRunTab, useRunTab } from "./runTab";
 import { getStream, postStream } from "./sse";
 
 /** Most events held back for one frame; a longer queue is applied at once. */
@@ -349,6 +350,22 @@ async function follow(runId: string, threadId: string): Promise<void> {
       if (!ended && useRun.getState().running) useRun.setState({ running: false }); // the Timeline shows where it got to
     }
   }
+}
+
+// a run that goes on or waits is remembered in this browser tab: after a reload the panel said nothing about it, and
+// starting it again was the only thing left to do
+useRun.subscribe((s, prev) => {
+  if (s.running === prev.running && s.threadId === prev.threadId && s.interrupts === prev.interrupts && s.breakpoint === prev.breakpoint) return;
+  const { workflowId } = useEditor.getState();
+  if (!workflowId) return; // the editor is opening a workflow: what is remembered is about to be read
+  const live = s.threadId && (s.running || s.interrupts.length > 0 || s.breakpoint) ? s.threadId : null;
+  if ((useRunTab.getState().byWf[workflowId]?.live ?? null) !== live) keepRunTab(workflowId, { live });
+});
+
+/** Open the run that went on, or waited, in this browser tab when the page was left. */
+export function reattach(workflowId: string): void {
+  const live = useRunTab.getState().byWf[workflowId]?.live;
+  if (live) useRun.getState().setThread(live);
 }
 
 // a conversation opened from Runs, History or a link (`setThread`): say how its last run ended

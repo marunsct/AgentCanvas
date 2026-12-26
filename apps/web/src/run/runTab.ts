@@ -1,5 +1,5 @@
 /** What the Run tab holds between two looks at it, per workflow while the browser tab is open: its mode, an edited JSON
- * input, the attached files, "continue thread" and the chat message being typed. Kept in the tab itself, all of it was
+ * input, the attached files, "continue thread", the chat message being typed and the run going on. Kept in the tab itself, all of it was
  * gone after a look at another side tab (the form's fields are kept in InputForm.tsx). */
 import { create } from "zustand";
 import type { FileRef } from "../ir/files";
@@ -12,6 +12,7 @@ export interface RunTabState {
   files?: Record<string, FileRef[]>;
   cont?: boolean;
   chat?: string;
+  live?: string | null; // the conversation whose run goes on or waits here: followed again after a reload
 }
 
 const KEY = "agentcanvas.runTab";

@@ -15,7 +15,7 @@ vi.mock("../api/client", async (original) => ({ ...(await original<typeof import
 vi.stubGlobal("requestAnimationFrame", (fn: () => void) => setTimeout(fn, 0) as unknown as number);
 vi.stubGlobal("cancelAnimationFrame", (id: number) => clearTimeout(id));
 
-const { cancelRun, continueRun, editState, forkRun, resumeRun, showOutcome, startRun, stopWaiting } = await import("./session");
+const { cancelRun, continueRun, editState, forkRun, reattach, resumeRun, showOutcome, startRun, stopWaiting } = await import("./session");
 const { ApiError } = await import("../api/client");
 const { useRun } = await import("./runStore");
 const { useEditor } = await import("../editor/store");
@@ -218,6 +218,27 @@ describe("Stop", () => {
     expect(await cancelRun()).toBe(false);
     expect(useRun.getState()).toMatchObject({ stopping: false });
     expect(useRun.getState().warnings.at(-1)).toMatch(/Could not stop the run: the API cannot be reached/);
+  });
+});
+
+describe("a reload while a run goes on, or waits", () => {
+  it("opens that run again, until it has ended", async () => {
+    apiFetch.mockReset();
+    apiFetch.mockImplementation(async (path: string) => path === "/threads/t7/runs" ? [{ id: "run_l", status: "running" }] : {});
+    vi.mocked(getStream).mockImplementationOnce(async (_p, onEvent) => { onEvent({ type: "RUN_FINISHED", threadId: "t7", outcome: "success", output: { out: "x" } } as never); });
+    useEditor.setState({ workflowId: "wf_r" });
+    useRun.setState({ threadId: "t7", running: true, starting: false, interrupts: [], breakpoint: false });
+    // the page is left: the editor opens the workflow anew, with no run
+    useEditor.setState({ workflowId: null });
+    useRun.getState().setThread(null);
+    useRun.setState({ runId: null, running: false });
+    reattach("wf_r");
+    useEditor.setState({ workflowId: "wf_r" });
+    await vi.waitFor(() => expect(useRun.getState()).toMatchObject({ threadId: "t7", runId: "run_l", running: false, finalOutput: { out: "x" } }));
+    useRun.getState().setThread(null);
+    reattach("wf_r");
+    expect(useRun.getState().threadId).toBeNull(); // it ended: nothing to come back to
+    useEditor.setState({ workflowId: null });
   });
 });
 
