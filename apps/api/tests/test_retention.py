@@ -10,7 +10,7 @@ from sqlalchemy import func, select, update
 from test_publish import make_greeter
 from test_runs_v1 import events, triage_api  # noqa: F401 - a fixture
 
-from agentcanvas.db.models import Organization, Run, Thread
+from agentcanvas.db.models import InterruptTask, Organization, Run, Thread
 
 
 async def converse(api, wf: str, thread_id: str) -> None:
@@ -225,3 +225,32 @@ async def test_an_approval_nobody_answers_expires_and_its_conversation_then_foll
     assert (await api.get("/v1/threads/th_low_fresh")).json()["status"] == "interrupted"
 
     assert "th_low_abandoned" in await job.tick(datetime.now(UTC) + timedelta(days=91))
+
+
+async def test_a_conversation_that_still_waits_keeps_its_run_when_one_question_expires(app, api_client):
+    """Two questions on parallel branches, only one of them old; and one whose run a restart paused, which goes on by
+    itself: the old item expires, no run is cancelled. A person's answer in time is never overwritten."""
+    wf, now = await make_greeter(api_client), datetime.now(UTC)
+    old, asked = now - timedelta(days=100), {"kind": "approval", "canvas_node_id": "n_a", "payload": {}}
+    async with app.state.db.sessionmaker() as s:
+        for name in ("two", "restart", "one", "answered"):
+            s.add(Thread(id=f"th_{name}", workflow_id=wf, status="interrupted", updated_at=now))
+            await s.flush()
+            s.add(Run(id=f"run_{name}", thread_id=f"th_{name}", ir_hash="h", status="interrupted", started_at=old))
+            await s.flush()
+            s.add(InterruptTask(id=f"int_{name}", thread_id=f"th_{name}", run_id=f"run_{name}", created_at=old,
+                                status="decided" if name == "answered" else "pending", **asked))  # fmt: skip
+        s.add(InterruptTask(id="int_new", thread_id="th_two", run_id="run_two", created_at=now, status="pending",
+                            **asked))  # fmt: skip
+        s.add(Run(id="run_paused", thread_id="th_restart", ir_hash="h", status="interrupted", handover=True,
+                  started_at=now))  # fmt: skip
+        await s.commit()
+    assert await app.state.retention.expire_approvals(now) == 3
+    async with app.state.db.sessionmaker() as s:
+        items = {i.id: i.status for i in (await s.scalars(select(InterruptTask))).all()}
+        runs = {r.id: r.status for r in (await s.scalars(select(Run))).all()}
+        threads = {t.id: t.status for t in (await s.scalars(select(Thread))).all()}
+    assert items == {"int_two": "expired", "int_restart": "expired", "int_one": "expired", "int_new": "pending",
+                     "int_answered": "decided"}  # fmt: skip
+    assert runs.pop("run_one") == "cancelled" and threads.pop("th_one") == "idle"
+    assert set(runs.values()) == {"interrupted"} == set(threads.values())

@@ -12,7 +12,8 @@ from test_publish import make_greeter
 from test_retention import age, converse
 
 from agentcanvas.api.deps import CurrentUser, current_user
-from agentcanvas.db.models import AppUser, AuditLog, Membership, Organization, StoredFile, Thread
+from agentcanvas.db.models import AppUser, AuditLog, LegalHold, Membership, Organization, StoredFile, Thread
+from agentcanvas.services.legal_holds import Held
 
 HOLDS = "/v1/org/legal-holds"
 
@@ -291,3 +292,26 @@ async def test_the_memory_inspector_does_not_delete_what_a_hold_keeps(app, api_c
     for x in (h, e, o):
         await release(api_client, x["id"])
     assert (await erase(("memories",))).json() == {"deleted": 3}
+
+
+def test_a_held_persons_memories_are_kept_and_nobody_elses():
+    """The namespaces retention and the memory inspector ask about: the organisation first, then the labels."""
+    held = Held.of(ORG, [
+        LegalHold(id="hold_u", org_id=ORG, scope="user", target_id="usr_1", reason="r"),
+        LegalHold(id="hold_e", org_id=ORG, scope="end_user", target_id="ana:1", reason="r"),
+    ])  # fmt: skip
+    for labels, by in [
+        (("usr_1",), "hold_u"),
+        (("notes", "usr_1"), "hold_u"),
+        (("api:dep_1:ana:1", "notes"), "hold_e"),  # of any deployment; the id itself may hold a colon
+        (("usr_10",), None),
+        (("api:dep_1:ana",), None),
+        (("api:dep_1:ana:10",), None),
+        (("web:dep_1:ana:1",), None),
+        (("ana:1",), None),  # not a label an API caller's memories get
+        ((), None),
+    ]:
+        found = held.covering_namespace((ORG, *labels))
+        assert (found.id if found else None) == by, labels
+        assert held.holds_namespace((ORG, *labels)) == (by is not None), labels
+    assert not held.holds_namespace(("usr_1", "notes"))  # the first is the organisation's own

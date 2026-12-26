@@ -4,7 +4,7 @@ project, spends a day and a month; runs of every kind are refused at a cap and r
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -16,8 +16,9 @@ from test_runs_v1 import triage_api  # noqa: F401 - fixture
 
 from agentcanvas.adapters.langchain import nodes
 from agentcanvas.api.deps import CurrentUser, current_user
-from agentcanvas.db.models import AuditLog, Run, SpendArchive, SpendCapAlert, Thread
+from agentcanvas.db.models import AuditLog, ModelSpend, Project, Run, SpendArchive, SpendCapAlert, Thread
 from agentcanvas.registry import default_registry
+from agentcanvas.services import spend_caps as caps_
 
 CALL = (10 * 1000.0 + 5 * 1000.0) / 1_000_000  # USD per model call of the chain below
 
@@ -304,3 +305,65 @@ async def test_ai_judges_count_against_the_caps(app, api_client, monkeypatch):
     assert (row.kind, row.calls, float(row.cost_usd)) == ("judge", 2, pytest.approx(2 * CALL))
     assert (await api_client.put("/v1/org/settings", json={"limits": {"max_cost_usd_day": CALL}})).status_code == 200
     assert (await _stream(api_client, wf_id)).status_code == 429
+
+
+def test_periods_are_utc_days_and_calendar_months():
+    now = datetime(2026, 12, 31, 23, 59, 59, tzinfo=UTC)
+    assert caps_.periods(now)["day"] == ("2026-12-31", datetime(2026, 12, 31, tzinfo=UTC))
+    assert caps_.period_end("day", now) == caps_.period_end("month", now) == datetime(2027, 1, 1, tzinfo=UTC)
+    for day, end in [((2027, 1, 31), (2027, 2, 1)), ((2027, 2, 1), (2027, 3, 1)), ((2028, 2, 29), (2028, 3, 1))]:
+        assert caps_.period_end("month", datetime(*day, 12, tzinfo=UTC)) == datetime(*end, tzinfo=UTC)
+        assert caps_.period_end("day", datetime(*day, 12, tzinfo=UTC)) == datetime(*day, tzinfo=UTC) + timedelta(days=1)
+
+
+async def test_a_period_starts_with_its_first_moment_wherever_it_was_spent(app, api_client, monkeypatch):
+    """Runs, deleted conversations and the Copilot's calls, each at the first moment of the month and of the day and
+    just before: both ways of adding them up give the same, for the organisation and for its project."""
+    wf = await _workflow(api_client, _plain_chain())
+    month, day = datetime(2026, 3, 1, tzinfo=UTC), datetime(2026, 3, 17, tzinfo=UTC)
+    fixed = caps_.periods(day + timedelta(hours=9))
+    monkeypatch.setattr(caps_, "periods", lambda now=None: fixed)
+    hour = timedelta(hours=1)
+    spent = {month - hour: 1000, month: 100, day - hour: 10, day: 1}
+    async with app.state.db.sessionmaker() as s:
+        for n, (at, usd) in enumerate(spent.items()):
+            s.add(Thread(id=f"thr_{n}", workflow_id=wf, updated_at=at))
+            await s.flush()  # before the run that names it
+            s.add_all([
+                Run(id=f"run_{n}", thread_id=f"thr_{n}", ir_hash="h", status="success", started_at=at,
+                    cost_usd=Decimal(usd)),
+                SpendArchive(workflow_id=wf, hour=at, runs=1, cost_usd=Decimal(usd)),
+                ModelSpend(project_id="prj_default", hour=at, kind="copilot", calls=1, tokens_in=0, tokens_out=0,
+                           cost_usd=Decimal(usd)),
+            ])  # fmt: skip
+        await s.commit()
+        org = await s.scalar(select(Project.org_id).where(Project.id == "prj_default"))
+        assert org
+        for scope in (None, "prj_default"):
+            found = await caps_.usage_of(s, org, scope)
+            assert (found.day, found.month) == (3 * 1, 3 * 111)
+        assert await caps_.spent_by_project(s, org) == {"prj_default": (3 * 1, 3 * 111)}
+        assert (await caps_.usage_of(s, "org_other")).month == 0
+
+
+async def test_an_alert_that_could_not_be_saved_is_raised_the_next_time(app, monkeypatch):
+    """A failed save is no reason to stay silent for the rest of the month, and one that was saved is said once."""
+    caps = app.state.runner.caps
+    raised: list[tuple[float, str]] = []
+    monkeypatch.setattr(caps, "alert_hooks", [lambda a: raised.append((a.share, a.message))])
+    conf = caps_.Config("org_default", [caps_.Cap("", "the organisation", "month", 10.0)], 0.8)
+
+    async def broken(*a: Any, **kw: Any) -> None:
+        raise OSError("no database")
+
+    with monkeypatch.context() as m:
+        m.setattr(caps_.AuditRepo, "add", broken)
+        assert await caps._alerts(conf, conf.caps[0], 8.0, None) == []
+    assert await caps._alerts(conf, conf.caps[0], 7.99, None) == []  # below the share: nothing to say
+    for _ in range(2):
+        await caps._alerts(conf, conf.caps[0], 8.0, None)  # exactly the share
+        await caps._alerts(conf, conf.caps[0], 10.0, None)
+    assert raised == [
+        (0.8, "The organisation used 80% of its month spending cap: 8 of 10 USD"),
+        (1.0, "The organisation reached its month spending cap: 10 of 10 USD"),
+    ]
