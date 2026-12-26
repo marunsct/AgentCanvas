@@ -576,7 +576,7 @@ function Results({ wfId, exp }: { wfId: string; exp: ExperimentOut }) {
                 #{row.position + 1}{(exp.repetitions ?? 1) > 1 && <span className="muted"> · run {row.repetition + 1}</span>}
               </button></td>
               {row.cells.map((r, t) => (
-                <td key={t} className={passed(r) === false ? "failed" : ""}>
+                <td key={t} className={passed(r, exp.pairwise) === false ? "failed" : ""}>
                   {!r || r.status !== "done" ? <span className="muted">{r?.status ?? "—"}</span> : (
                     <>
                       <code>{short(r.output ?? r.error ?? "")}</code>

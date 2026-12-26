@@ -32,6 +32,15 @@ describe("evaluation helpers", () => {
     expect(c.regressed).toEqual(["a"]);
   });
 
+  it("does not take a lost pairwise verdict for a failed example", () => {
+    const lost = { ...result("a", 0, true) };
+    lost.scores = [...lost.scores, { evaluator: "better", score: 0, passed: false, comment: "the first answer is better" }];
+    expect(passed(lost, ["better"])).toBe(true);
+    expect(passed(lost)).toBe(false);
+    const c = compare(experiment(1, 1), [result("a", 0, true)], { ...experiment(1, 1), pairwise: ["better"] }, [lost]);
+    expect(c).toMatchObject({ regressed: [], passRate: { delta: 0 } }); // "Regressed: a" next to an unchanged pass rate
+  });
+
   it("keeps each run of a repeated example on its own row", () => {
     const runs = [result("a", 0, true, 0), result("a", 0, false, 0), result("a", 1, true, 0)];
     runs[1] = { ...runs[1], repetition: 1 };
