@@ -72,6 +72,17 @@ Reverse: `MAX_STEPS` and `WRAP_UP` in `copilot/service.py`.
   Reverse: `_rename` in `api/v1/evaluators.py`.
 - **An empty training export** is an error: an empty file looks like success. Reverse: `api/v1/finetune.py`.
 
+### E2E-8: Workspace, Knowledge and Memory
+- **New file on an existing path** opens the file rather than asking to replace it: replacing is never what New file means.
+  The server answers 409, not HTTP's 412, like this endpoint's If-Match conflict. A PUT with neither header still saves
+  unconditionally: scripts and API clients rely on it. Reverse: `create` in `WorkspacePage.tsx`, `save_file`.
+- **Pictures are accepted** in Knowledge even where the server has no OCR; its refusal says why. Reverse: `ACCEPT` in
+  `knowledge.ts`.
+- **Memory names only workflows of the open project**, from the list the person may read, so no name leaks. Reverse:
+  resolve names on the server.
+- **A missing `ruff`** is a note on the file, and is hidden from the Copilot, which would try to fix it. Reverse:
+  `UNCHECKED` in `workspace/store.py`.
+
 ## 2026-12-24 (enterprise readiness)
 
 The work packages that answer the [enterprise review of 2026-12-23](enterprise-review-2026-12-23.md), built in their own

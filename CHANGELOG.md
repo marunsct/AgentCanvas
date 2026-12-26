@@ -75,6 +75,19 @@ Every page, menu and option was used in the browser, with a scripted and with a 
 - API: duplicate dataset names are refused (409); an empty fine-tuning export and an empty JSON Schema evaluator are
   refused (422); `POST /runs/{id}/test-case` takes an optional `workflow_id`.
 
+#### Workspace, Knowledge, Memory and Tables
+- Workspace: New file with the path of an existing file opens it; it used to replace the code with starter code. API:
+  `If-None-Match: *` on the file `PUT` only makes new files.
+- Workspace: people who cannot change code see it read-only, without buttons that would be refused; a save no longer
+  reports a server error after the file was written when `ruff` is missing.
+- Copilot: a double click on Accept counts once; Try again appears only for a message that got no answer; proposed code is
+  shown in full; the model menu stays inside the window.
+- Knowledge: pictures can be uploaded (read with OCR); a failed upload of several files says that none went in; wrong
+  addresses are said in words.
+- Browse tools names the missing secret or variable.
+- Memory shows workflow names and says when others' memories are hidden. Tables: removing a row asks first.
+- Long values no longer widen Memory, Tables, Workspace or app results.
+
 #### Access
 - People who only use apps can read the user guide. Keyboard focus can be seen on tick boxes, radio buttons and blocks.
 
