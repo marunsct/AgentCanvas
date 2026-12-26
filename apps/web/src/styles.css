@@ -525,6 +525,7 @@ p a, small a, .small a, li > a:not([class]), td a:not([class]), td a[title] { te
 .rjsf .rjsf-array-item { flex-wrap: wrap; gap: 4px 8px; border-top: 1px dashed var(--border); padding: 6px 0; }
 .rjsf .rjsf-array-item > div:first-child { flex: 1 1 180px; min-width: 0; }
 .rjsf .rjsf-array-item > .array-item-toolbox { margin-left: auto; }
+.rjsf .array-item-toolbox .rjsf-btn { margin: 0; }
 .rjsf .btn { font-size: 12px; padding: 2px 8px; }
 
 /* ---------- run, problems, code ---------- */
