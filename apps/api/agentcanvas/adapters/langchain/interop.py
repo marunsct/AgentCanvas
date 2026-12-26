@@ -14,7 +14,7 @@ import json
 import uuid
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -370,15 +370,52 @@ def _answers_given() -> int:
     return len(getattr(pad, "resume", None) or []) + (pending is not None)
 
 
+A2A_V1 = "1.0"
+_NO_SUCH_METHOD, _OTHER_VERSION = -32601, -32009  # nothing ran: the agent speaks another version of A2A
+
+
+class _Refused(AgentError):
+    def __init__(self, said: str, code: Any):
+        super().__init__(said)
+        self.code = code
+
+
 async def _rpc(client: Any, target: _Target, method: str, params: dict[str, Any]) -> dict[str, Any]:
     body = {"jsonrpc": "2.0", "id": uuid.uuid4().hex, "method": method, "params": params}
     r = await client.post(target.url, json=body, headers=target.headers, extensions=target.extensions)
-    if r.status_code >= 400:
+    try:
+        reply = r.json()
+    except ValueError:
+        reply = None
+    error = reply.get("error") if isinstance(reply, dict) else None
+    if isinstance(error, dict):
+        raise _Refused(f"the remote agent refused: {error.get('message', error)}", error.get("code"))
+    if r.status_code >= 400 or not isinstance(reply, dict) or error:
         raise AgentError(f"the remote agent answered HTTP {r.status_code}: {r.text[:300]}")
-    reply = r.json()
-    if reply.get("error"):
-        raise AgentError(f"the remote agent refused: {reply['error'].get('message', reply['error'])}")
     return reply.get("result") or {}
+
+
+async def _a2a_send(client: Any, target: _Target, text: str, task: str | None, context: str | None) -> dict[str, Any]:
+    """Send one message, in the version of A2A the agent speaks (its card says so; for a bare address 0.3 is tried
+    first). The answer, a task or a message, comes back in 0.3's shape."""
+    message: dict[str, Any] = {"messageId": uuid.uuid4().hex, **({"taskId": task} if task else {}),
+                               **({"contextId": context} if context else {})}  # fmt: skip
+    if target.version != A2A_V1:
+        old = {**message, "kind": "message", "role": "user", "parts": [{"kind": "text", "text": text}]}
+        try:
+            return await _rpc(client, target, "message/send", {"message": old})
+        except _Refused as exc:
+            if target.version or exc.code not in (_NO_SUCH_METHOD, _OTHER_VERSION):
+                raise
+    v1 = replace(target, headers={**target.headers, "A2A-Version": A2A_V1})
+    params = {"message": {**message, "role": "ROLE_USER", "parts": [{"text": text}]}, **target.params}
+    result = await _rpc(client, v1, "SendMessage", params)
+    if isinstance(said := result.get("message"), dict):
+        return {**said, "kind": "message"}
+    done = result.get("task") or {}
+    status = done.get("status") or {}
+    state = str(status.get("state") or "").removeprefix("TASK_STATE_").lower().replace("_", "-")
+    return {**done, "kind": "task", "status": {**status, "state": state or "completed"}}
 
 
 def a2a_agent_node(
@@ -396,7 +433,7 @@ def a2a_agent_node(
     transport: Any = None,
     check: Check | None = None,
 ) -> Callable:
-    """A remote agent over A2A (`message/send`). Its questions (`input-required`) pause the run as an Input step
+    """A remote agent over A2A (1.0 or 0.3). Its questions (`input-required`) pause the run as an Input step
     would; the answer goes back on the same task."""
     import httpx
 
@@ -422,16 +459,10 @@ def a2a_agent_node(
                     "conversation cannot be continued without sending its first message again. Run it again."
                 )
             for turn in range(20):  # an agent asking more than 20 questions in one step is stuck
-                message: dict[str, Any] = {"kind": "message", "role": "user", "messageId": uuid.uuid4().hex,
-                                           "parts": [{"kind": "text", "text": message_text}]}  # fmt: skip
-                if task_id:
-                    message["taskId"] = task_id
-                if context_id:
-                    message["contextId"] = context_id
                 if turn < len(done):
                     result = done[turn]
                 else:
-                    result = await _rpc(client, endpoint, "message/send", {"message": message})
+                    result = await _a2a_send(client, endpoint, message_text, task_id, context_id)
                     if key:
                         await REPLIES.add(*key, result)
                 reply, task_id, context_id, status = _a2a_text(result)
@@ -458,6 +489,8 @@ class _Target:
     url: str  # with the checked IP in place of the host name
     headers: dict[str, str]
     extensions: dict[str, Any] | None  # TLS still checks the certificate of the name
+    version: str = ""  # the version of A2A spoken there; "": not known
+    params: dict[str, Any] = field(default_factory=dict)  # what the card's interface wants in each request
 
 
 async def _pinned(url: str, headers: dict[str, str], private_ok: bool, checked: bool = True) -> _Target:
@@ -486,17 +519,28 @@ async def _pinned(url: str, headers: dict[str, str], private_ok: bool, checked: 
 async def _a2a_endpoint(
     client: Any, url: str, headers: dict[str, str], private_ok: bool, checked: bool = True
 ) -> _Target:
-    """The JSON-RPC address: `url` itself, or the `url` its Agent Card names when `url` is a card."""
+    """The JSON-RPC address: `url` itself, or the one its Agent Card names when `url` is a card: the first of
+    `supportedInterfaces` (A2A 1.0: "the first entry is preferred") we speak, else the `url` of a 0.3 card."""
     card = await _pinned(url, headers, private_ok, checked)
     if not url.split("?", 1)[0].endswith(".json"):
         return card
     r = await client.get(card.url, headers=card.headers, extensions=card.extensions)
     if r.status_code >= 400:
         raise AgentError(f"could not read the agent card at {url}: HTTP {r.status_code}")
-    endpoint = str((r.json() or {}).get("url") or "")
-    if not endpoint:
-        raise AgentError(f"the agent card at {url} names no address")
-    return await _pinned(endpoint, headers, private_ok, checked)
+    said = r.json() or {}
+    offered = [i for i in said.get("supportedInterfaces") or [] if isinstance(i, dict) and i.get("url")]
+    for i in offered:
+        version = str(i.get("protocolVersion") or A2A_V1)
+        if str(i.get("protocolBinding", "")).upper() == "JSONRPC" and version.startswith(("1.", "0.3")):
+            found = await _pinned(str(i["url"]), headers, private_ok, checked)
+            tenant = {"tenant": i["tenant"]} if i.get("tenant") else {}
+            return replace(found, version=A2A_V1 if version.startswith("1.") else "0.3", params=tenant)
+    if endpoint := str(said.get("url") or ""):
+        return replace(await _pinned(endpoint, headers, private_ok, checked), version="0.3")
+    if offered:
+        ways = ", ".join(sorted({f"{i.get('protocolBinding')} {i.get('protocolVersion')}" for i in offered}))
+        raise AgentError(f"the agent at {url} offers {ways}; this step speaks A2A 1.0 and 0.3 over JSONRPC")
+    raise AgentError(f"the agent card at {url} names no address")
 
 
 def dry_run_node(*, name: str, framework: str, output: str, sent: Callable[[Any], Any]) -> Callable:

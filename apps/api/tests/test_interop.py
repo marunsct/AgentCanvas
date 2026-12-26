@@ -468,3 +468,71 @@ async def test_an_address_an_mcp_server_wants_visited_is_approved_first(said, ac
     assert asked.value["value"] == {"question": "Pay first", "address": "https://pay.example.com/1", "asked_by": "book"}
     await graph.ainvoke(Command(resume=said), cfg())
     assert done == [(action, None)]
+
+
+def a2a_v1_server(log: list, card: dict | None = None) -> httpx.MockTransport:
+    """An agent that speaks A2A 1.0 only, as the specification writes it (sections 3.6, 4.4, 5.4, 8 and 9)."""
+    card = card or {"name": "Billing", "supportedInterfaces": [
+        {"url": "https://agents.example.com/grpc", "protocolBinding": "GRPC", "protocolVersion": "1.0"},
+        {"url": "https://agents.example.com/a2a", "protocolBinding": "JSONRPC", "protocolVersion": "1.0",
+         "tenant": "acme"},
+    ]}  # fmt: skip
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, json=card)
+        body = json.loads(request.content)
+        log.append((body["method"], request.headers.get("a2a-version"), body["params"].get("tenant")))
+        if body["method"] != "SendMessage":
+            error = {"code": -32601, "message": "Method not found"}
+            return httpx.Response(200, json={"jsonrpc": "2.0", "id": body["id"], "error": error})
+        if request.headers.get("a2a-version") != "1.0":
+            error = {"code": -32009, "message": "Version not supported"}
+            return httpx.Response(400, json={"jsonrpc": "2.0", "id": body["id"], "error": error})
+        msg = body["params"]["message"]
+        assert msg["role"] == "ROLE_USER" and set(msg["parts"][0]) == {"text"} and "kind" not in msg
+        said, task = msg["parts"][0]["text"], {"id": "task1", "contextId": "ctx1"}
+        if "taskId" not in msg:
+            question = {"messageId": "m1", "role": "ROLE_AGENT", "parts": [{"text": "Which account?"}]}
+            task["status"] = {"state": "TASK_STATE_INPUT_REQUIRED", "message": question}
+        else:
+            assert (msg["taskId"], msg["contextId"]) == ("task1", "ctx1")
+            state = "TASK_STATE_REJECTED" if said == "nobody" else "TASK_STATE_COMPLETED"
+            task["status"] = {"state": state}
+            task["artifacts"] = [{"artifactId": "a", "parts": [{"text": f"Refunded on account {said}"}]}]
+        return httpx.Response(200, json={"jsonrpc": "2.0", "id": body["id"], "result": {"task": task}})
+
+    return httpx.MockTransport(handle)
+
+
+async def _a2a_step(transport: httpx.MockTransport, url: str, answer: str) -> str:
+    wf = workflow(
+        channels=[MESSAGES],
+        nodes=[("billing", "agent.a2a", {"url": url, "output": "messages"})],
+        flow=[("START", "billing"), ("billing", "END")],
+    )
+    graph = build_graph(wf, Resources(http_transport=transport), checkpointer=InMemorySaver())
+    first = await graph.ainvoke({"messages": [("user", "refund me")]}, cfg())
+    assert first["__interrupt__"][0].value["prompt"] == "Which account?"
+    return (await graph.ainvoke(Command(resume=answer), cfg()))["messages"][-1].content
+
+
+CARD = "https://agents.example.com/.well-known/agent-card.json"
+
+
+async def test_an_agent_that_speaks_only_a2a_1_0_is_asked_in_1_0():
+    log: list = []
+    assert await _a2a_step(a2a_v1_server(log), CARD, "ACME-9") == "Refunded on account ACME-9"
+    assert log == [("SendMessage", "1.0", "acme")] * 2
+    log.clear()  # its bare address: which version it speaks is found by asking, and nothing is sent twice
+    assert await _a2a_step(a2a_v1_server(log), "https://agents.example.com/a2a", "ACME-9")
+    assert [m for m, *_ in log] == ["message/send", "SendMessage"] * 2
+    with pytest.raises(Exception, match="rejected the task"):
+        await _a2a_step(a2a_v1_server([]), CARD, "nobody")
+
+
+async def test_an_agent_card_without_a_way_we_speak_says_what_it_offers():
+    card = {"supportedInterfaces": [{"url": "https://x.example.com", "protocolBinding": "GRPC",
+                                     "protocolVersion": "1.0"}]}  # fmt: skip
+    with pytest.raises(Exception, match=r"offers GRPC 1\.0; this step speaks A2A 1\.0 and 0\.3 over JSONRPC"):
+        await _a2a_step(a2a_v1_server([], card), CARD, "")

@@ -56,7 +56,8 @@ which shows what will be sent on an approval card; a rejection skips the agent.
   an **AI agent** block **Designed for** its framework, or call your code from a **Script** step. Only an operator
   who trusts every builder with the server's own keys turns it on (`AGENTCANVAS_ALLOW_UNISOLATED_SCRIPTS=true` with
   `inprocess`, see [deploy.md](deploy.md)).
-- **Remote agents (A2A)**: when the remote agent asks for more information (`input-required`), the run pauses and
+- **Remote agents (A2A)**: A2A 1.0 and 0.3 over JSON-RPC, as the Agent Card says (for a bare endpoint, 0.3 is tried
+  first). When the remote agent asks for more information (`input-required`), the run pauses and
   the question appears in the Inbox; the answer goes back to the same task. Addresses on private networks are
   refused unless you turn on **Allow private network**; a link-local or cloud metadata address (`169.254.169.254`)
   is refused even then, for remote agents, web API tools and app connectors alike. Put keys in **Headers** as secrets. What the remote agent
