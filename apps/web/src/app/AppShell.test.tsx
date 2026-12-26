@@ -110,6 +110,20 @@ describe("the top bar (N8)", () => {
     expect(new Set(listed.map((l) => l.getAttribute("data-testid"))).size).toBe(listed.length);
   });
 
+  it("names under More the page shown, whichever pages the window has no room for", async () => {
+    useMe.setState({ me: me("builder", ["apps.use", "workspace.read", "workflow.edit"]), loaded: true });
+    shell(); // on Apps, which a narrow window lists under More
+    const more = screen.getByTestId("nav-more");
+    expect(more.textContent).toContain("More: Apps");
+    expect(more.parentElement!.className).toContain("here-mid"); // shown only while Apps is not in the bar (styles.css)
+    const fs = await import("node:fs" as string); // vitest empties an imported stylesheet
+    const css: string = fs.readFileSync("src/styles.css", "utf8");
+    for (const place of ["mid", "wide"]) {
+      const narrow = css.slice(css.indexOf(`.app-bar .nav-link.nav-${place} { display: none; }`)).split("@media")[0];
+      expect(narrow).toContain(`.nav-more.here-${place} .nav-here { display: inline; }`);
+    }
+  });
+
   it("offers a viewer neither the wizards nor the playground, which they could not use", () => {
     useMe.setState({ me: me("viewer", ["workspace.read"]), loaded: true });
     shell();

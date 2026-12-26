@@ -74,14 +74,15 @@ function BarLink({ page, waiting = 0 }: { page: Page; waiting?: number }) {
 }
 
 /** The pages not in the bar. One that is in the bar when there is room is in the list too, shown only when it is not
- * (styles.css), under a test id of its own. */
+ * (styles.css), under a test id of its own; so is the name of the page shown, on the button. */
 function MorePages({ pages }: { pages: Page[] }) {
   const t = useT();
   const { pathname } = useLocation();
-  const here = pages.find((p) => p.place === "more" && pathname.startsWith(p.to));
+  const here = pages.find((p) => (p.end ? pathname === p.to : pathname.startsWith(p.to)));
   return (
-    <Menu align="left" className={here ? "nav-more active" : "nav-more"} testId="nav-more" title={t("nav.moreTitle")}
-      label={<><Ellipsis {...ICON} /><span>{here ? t("nav.moreHere", { page: t(here.label) }) : t("nav.more")}</span><ChevronDown {...ICON} size={13} /></>}>
+    <Menu align="left" className={here ? `nav-more here-${here.place}` : "nav-more"} testId="nav-more" title={t("nav.moreTitle")}
+      label={<><Ellipsis {...ICON} />{here && <span className="nav-here">{t("nav.moreHere", { page: t(here.label) })}</span>}
+        <span className="nav-plain">{t("nav.more")}</span><ChevronDown {...ICON} size={13} /></>}>
       {(close) => pages.map((p) => (
         <NavLink key={p.to} to={p.to} end={p.end} role="menuitem" onClick={close} className={`in-more-${p.place}`}
           data-testid={p.place === "more" ? p.testId : `more-${p.testId}`}><p.icon {...ICON} /> {t(p.label)}</NavLink>
