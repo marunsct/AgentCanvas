@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import cache
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 from urllib.parse import parse_qsl, urlsplit, urlunsplit
 
 from pydantic import BaseModel, Field, field_validator
@@ -43,6 +43,22 @@ class Part:
     data: bytes
 
 
+class TextField(NamedTuple):
+    """A text field of a multipart form, and the character set its part names (None: it names none)."""
+
+    name: str
+    data: bytes
+    charset: str | None
+
+
+def decoded(data: bytes, charset: str | None) -> str:
+    """Bytes as text: in `charset`, else (none, or one Python does not know) in UTF-8. Never fails."""
+    try:
+        return data.decode(charset or "utf-8", errors="replace")
+    except LookupError:
+        return data.decode("utf-8", errors="replace")
+
+
 class Refused(Exception):
     """The delivery is not signed by the trigger's sender (the reason is for logs and tests, never the sender)."""
 
@@ -57,6 +73,7 @@ class Delivery:
     url: str = ""
     _form: list[tuple[str, str]] | None = field(default=None, repr=False)
     _files: list[Part] | None = field(default=None, repr=False)
+    _raw: dict[str, bytes] = field(default_factory=dict, repr=False)
 
     def __post_init__(self) -> None:
         self.headers = {k.lower(): v for k, v in self.headers.items()}
@@ -85,11 +102,18 @@ class Delivery:
                 fields = parse_qsl(text, keep_blank_values=True, max_num_fields=MAX_FIELDS)
             elif self.content_type == "multipart/form-data":
                 try:
-                    fields, self._files = parse_multipart(self.body, self.headers.get("content-type") or "")
+                    sent, self._files = parse_multipart(self.body, self.headers.get("content-type") or "")
                 except ValueError as exc:
                     raise Refused(str(exc)) from None
+                fields = [(f.name, decoded(f.data, f.charset)) for f in sent]
+                self._raw = {f.name: f.data for f in sent}
             self._form = fields
         return self._form
+
+    def raw(self, name: str) -> bytes | None:
+        """A multipart form's text field as its bytes, for a sender that names their character set elsewhere."""
+        self.form()
+        return self._raw.get(name)
 
     def files(self) -> list[Part]:
         """The files of a multipart form (none for any other body)."""
@@ -412,7 +436,7 @@ def _grouped(pairs: list[tuple[str, str]]) -> dict[str, Any]:
     return out
 
 
-def parse_multipart(body: bytes, content_type: str) -> tuple[list[tuple[str, str]], list[Part]]:
+def parse_multipart(body: bytes, content_type: str) -> tuple[list[TextField], list[Part]]:
     """A multipart/form-data body's text fields (in order) and files. ValueError when it is not one (no boundary, no
     parts, more than `MAX_PARTS`). Read with the standard library's MIME parser: a form is a MIME multipart."""
     from email import policy
@@ -429,7 +453,7 @@ def parse_multipart(body: bytes, content_type: str) -> tuple[list[tuple[str, str
         raise ValueError("the multipart body has no form fields")
     if len(parts) > MAX_PARTS:
         raise ValueError(f"a multipart body has at most {MAX_PARTS} parts")
-    fields: list[tuple[str, str]] = []
+    fields: list[TextField] = []
     files: list[Part] = []
     for part in parts:
         name = part.get_param("name", header="content-disposition")
@@ -441,11 +465,7 @@ def parse_multipart(body: bytes, content_type: str) -> tuple[list[tuple[str, str
         if filename is not None:
             files.append(Part(name, filename, part.get_content_type(), data))
         else:
-            charset = part.get_content_charset() or "utf-8"
-            try:
-                fields.append((name, data.decode(charset, errors="replace")))
-            except LookupError:  # a charset Python does not know
-                fields.append((name, data.decode("utf-8", errors="replace")))
+            fields.append(TextField(name, data, part.get_content_charset()))
     return fields, files
 
 

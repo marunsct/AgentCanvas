@@ -69,7 +69,7 @@ from agentcanvas.services import files as files_
 from agentcanvas.services import skipped_mail
 from agentcanvas.services.approvers import STARTED_BY, member_with
 from agentcanvas.services.run_hold import RunsHeld
-from agentcanvas.services.webhook_auth import Delivery
+from agentcanvas.services.webhook_auth import Delivery, decoded
 
 log = structlog.get_logger()
 
@@ -500,7 +500,7 @@ def from_mailgun(d: Delivery) -> Mail:
     attachments as files. A route to a URL ending in `mime` posts the whole message (`body-mime`) instead."""
     form = dict(d.form())
     if form.get("body-mime"):
-        return parse_mime(form["body-mime"].encode())
+        return parse_mime(d.raw("body-mime") or form["body-mime"].encode())  # its bytes: a part names its own set
     try:
         listed = json.loads(form.get("message-headers") or "[]")
     except ValueError:
@@ -516,23 +516,33 @@ def from_mailgun(d: Delivery) -> Mail:
     )  # fmt: skip
 
 
+def _object(text: str | None) -> dict[str, Any]:
+    """A form field that holds a JSON object ({} when it does not)."""
+    try:
+        found = json.loads(text or "{}")
+    except (ValueError, RecursionError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
 def from_sendgrid(d: Delivery) -> Mail:
     """SendGrid Inbound Parse: the whole message (`email`, with "POST the raw, full MIME message") or its parts, the
-    headers as one block of text, and attachments as files."""
+    headers as one block of text, and attachments as files. Each part comes in the character set the sender wrote it
+    in, which only the `charsets` field names."""
     form = dict(d.form())
     if form.get("email"):
-        return parse_mime(form["email"].encode())
+        return parse_mime(d.raw("email") or form["email"].encode())
+    for name, charset in _object(form.get("charsets")).items():
+        if name in form and isinstance(charset, str) and (data := d.raw(name)) is not None:
+            form[name] = decoded(data, charset)
     parsed = HeaderParser(policy=policy.compat32).parsestr(form.get("headers") or "")
     pairs = [(k, str(v)) for k, v in parsed.items()]
     known = [(k, form[k]) for k in ("from", "to", "cc", "subject") if form.get(k)]
     header = _getter([*known, *pairs])
-    try:
-        info = json.loads(form.get("attachment-info") or "{}")
-    except ValueError:
-        info = {}
+    info = _object(form.get("attachment-info"))
     attachments = []
     for f in d.files():
-        found = info.get(f.field) if isinstance(info, dict) else None
+        found = info.get(f.field)
         meta: dict[str, Any] = found if isinstance(found, dict) else {}
         name = files_.safe_name(str(meta.get("filename") or f.filename or f.field))
         attachments.append(Attachment(name, str(meta.get("type") or f.content_type), f.data))

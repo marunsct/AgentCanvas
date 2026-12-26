@@ -13,7 +13,7 @@ import hmac
 import imaplib
 import json
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
 
@@ -276,11 +276,36 @@ def test_mail_services_posts_become_the_same_fields():
     assert raw.message_id == "<raw1@example.com>" and raw.sender == "ada@example.com"
 
 
-def multipart(fields: dict[str, str], files: list[tuple[str, str, str, bytes]]) -> tuple[bytes, dict[str, str]]:
+def test_mail_in_an_older_character_set_keeps_its_letters():
+    """SendGrid passes each part on in the sender's own character set, named in `charsets`."""
+    charsets = {"from": "UTF-8", "subject": "ISO-8859-1", "text": "windows-1252"}
+    sent = {
+        "from": "Jörg <j@example.com>".encode(),
+        "to": b"in@x.org",
+        "subject": "Größe".encode("latin-1"),
+        "text": "Preis: 5 € für Müller".encode("cp1252"),
+        "charsets": json.dumps(charsets).encode(),
+    }
+    mail = mail_in.from_sendgrid(Delivery(*multipart(sent, [])))
+    assert (mail.sender_name, mail.subject, mail.text) == ("Jörg", "Größe", "Preis: 5 € für Müller")
+    odd = mail_in.from_sendgrid(Delivery(*multipart({**sent, "charsets": b'{"text": "x-nobody-knows"}'}, [])))
+    assert odd.text.startswith("Preis: 5 ")
+    assert mail_in.from_sendgrid(Delivery(*multipart({**sent, "charsets": b"[1"}, []))).sender_name == "Jörg"
+
+    raw = b"From: ada@example.com\r\nSubject: x\r\nContent-Type: text/plain; charset=iso-8859-1\r\n"
+    raw += "Content-Transfer-Encoding: 8bit\r\n\r\nGrüße".encode("latin-1")
+    assert mail_in.from_sendgrid(Delivery(*multipart({"email": raw}, []))).text == "Grüße"
+    assert mail_in.from_mailgun(Delivery(*multipart({"body-mime": raw}, []))).text == "Grüße"
+
+
+def multipart(
+    fields: Mapping[str, str | bytes], files: list[tuple[str, str, str, bytes]]
+) -> tuple[bytes, dict[str, str]]:
     b = "b0undary"
     out = b""
     for k, v in fields.items():
-        out += f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n'.encode() + v.encode() + b"\r\n"
+        out += f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n'.encode()
+        out += (v if isinstance(v, bytes) else v.encode()) + b"\r\n"
     for field, name, kind, data in files:
         out += (
             (
