@@ -61,6 +61,8 @@ export function ReleaseRequestCard({ req, showWorkflow = false, highlighted = fa
   const done = () => {
     void qc.invalidateQueries({ queryKey: ["release-requests"] });
     void qc.invalidateQueries({ queryKey: ["deployments", req.workflow_id] });
+    void qc.invalidateQueries({ queryKey: ["go-live", req.workflow_id] });
+    void qc.invalidateQueries({ queryKey: ["live"] });
   };
   const act = async (what: "approve" | "reject" | "withdraw") => {
     let comment: string | null = "";

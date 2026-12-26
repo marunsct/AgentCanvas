@@ -12,6 +12,7 @@ import { ago, exact } from "../ui/time";
 import { CheckList, onlyGateFailed } from "./ApprovalSection";
 import { BreakingList, breakingChanges } from "./Breaking";
 import { codeSummary } from "./CodeChanges";
+import { goLiveKey } from "./GoLive";
 import { unpinned } from "./unpinned";
 
 export function ruleText(rule: ReleaseRule | undefined): string[] {
@@ -74,6 +75,8 @@ export function EnvironmentLadder({ wfId, environments, deployments, onNewKey }:
     void qc.invalidateQueries({ queryKey: ["release-requests"] });
     if (dep) void qc.invalidateQueries({ queryKey: ["releases", dep] });
     void qc.invalidateQueries({ queryKey: ["live"] });
+    void qc.invalidateQueries({ queryKey: goLiveKey(wfId) }); // what is published, and what starts it
+    void qc.invalidateQueries({ queryKey: ["triggers", wfId] }); // the version each one runs
   };
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);

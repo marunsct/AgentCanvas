@@ -38,9 +38,9 @@ afterEach(() => { cleanup(); keys.length = 0; breaking = []; posts.length = 0; t
 
 const STAGING = { id: "dep_s", environment: "staging", version_id: "ver_2", semver: "1.1.0", active: true } as DeploymentOut;
 
-function show(deployments = [STAGING]) {
+function show(deployments = [STAGING], qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={qc}>
       <EnvironmentLadder wfId="wf_1" environments={["dev", "staging", "prod"]} deployments={deployments} onNewKey={(...a) => keys.push(a)} />
     </QueryClientProvider>,
   );
@@ -96,10 +96,14 @@ it("a promotion that breaks the target's callers says what breaks, on a button t
   expect(posts).toEqual([]);
 });
 
-it("hands over the key an environment's first release makes: it is shown only then", async () => {
-  show();
+it("hands over the key an environment's first release makes, and reads what is live again", async () => {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const invalidated = vi.spyOn(qc, "invalidateQueries");
+  show([STAGING], qc);
   answer = { deployment: { id: "dep_p", semver: "1.1.0" }, api_key: "ac_live_first" };
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Promote to prod" })); });
+  // the Go live list above and the Triggers tab said what was served before
+  expect(invalidated.mock.calls.map(([f]) => (f as { queryKey: unknown[] }).queryKey)).toEqual(expect.arrayContaining([["go-live", "wf_1"], ["triggers", "wf_1"]]));
   expect(keys).toEqual([["dep_p", "ac_live_first"]]);
 });
 
