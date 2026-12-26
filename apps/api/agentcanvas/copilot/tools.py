@@ -92,6 +92,7 @@ class ToolContext:
     go_live: GoLiveReader | None = None  # what is left before the workflow goes live (HELP-8)
     apps: AppsAccess | None = None  # the project's connections and the organisation's business apps (FIX-10)
     exported: Exporter | None = None  # export_plan reads the workflow as the Export box would export it
+    keyless_told: bool = False  # a model with no key here was refused once this turn (`_keyless`)
     test_runs: int = 0  # run_test and reproduce_run calls this turn (each runs the workflow): see MAX_TEST_RUNS
     result_limit: int = MAX_RESULT  # characters of one tool result: less for a model with a small context window
 
@@ -286,11 +287,13 @@ async def propose_changes(ctx: ToolContext, args: dict[str, Any]) -> dict[str, A
         new, _ = apply_batch(ctx.workflow, commands)
     except CommandError as exc:
         return {"ok": False, "error": str(exc)}
+    diags = await ctx.validate(new)
+    if keyless := await _keyless(ctx, diags):
+        return {"ok": False, "error": keyless}
     ctx.workflow = new
     ctx.proposal.commands.extend(c.model_dump(mode="json", exclude_none=True) for c in commands)  # a patch keeps null
     if summary := str(args.get("summary") or "").strip():
         ctx.proposal.summary.append(summary)
-    diags = await ctx.validate(new)
     errors = [d for d in diags if d.severity == "error"]
     out: dict[str, Any] = {
         "ok": True,
@@ -306,6 +309,25 @@ async def propose_changes(ctx: ToolContext, args: dict[str, Any]) -> dict[str, A
             "leave a block's model unchanged"
         )
     return out
+
+
+async def _keyless(ctx: ToolContext, diags: list[Diagnostic]) -> str | None:
+    """Refuse, once a turn, a new model with no key here while the project has a model that works: a local model wrote
+    Claude into a step of its own, and the person accepted a workflow whose first run failed. Sent again, it is taken:
+    the person may have named that model and add the key later."""
+    own = str((ctx.project_model or {}).get("model") or "")
+    if not own or ctx.keyless_told or not any(d.code == "W033" for d in diags):
+        return None
+    before = {d.message for d in await ctx.validate(ctx.workflow) if d.code == "W033"}
+    new = [d.message for d in diags if d.code == "W033" and d.message not in before]
+    if not new:
+        return None
+    ctx.keyless_told = True
+    return (
+        f"{'; '.join(new)}. The project's own model `{own}` works without it: use that for every AI step, also where a "
+        "second model is wanted (another prompt does the checking). Only if the person named this model themselves, "
+        "send the same commands again and tell them which key to add"
+    )
 
 
 def _without_gone(wf: Workflow, commands: list[Command]) -> list[Command]:

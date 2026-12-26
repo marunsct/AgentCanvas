@@ -464,3 +464,26 @@ def test_a_field_whose_given_value_can_matter_is_still_asked_for():
     assert _proposed([SORT, ANSWER], LINE, tests=[{"input": {"category": "x"}}])["category"] == "inout"
     checked = [{"input": {"message": "x"}, "expect": {"category": "y"}}]  # looked at, not given
     assert _proposed([SORT, ANSWER], LINE, tests=checked)["category"] == "out"
+
+
+async def test_a_new_model_without_a_key_is_refused_once_when_the_project_has_its_own():
+    """The local model wrote a Claude model into one step: the accepted workflow failed its first run on a key."""
+    from agentcanvas.validation.engine import warning
+
+    async def check(wf):
+        return [
+            warning("W033", f"'{r.name}' needs ANTHROPIC_API_KEY", node_id=r.id)
+            for r in wf.resources if str(r.config.get("model")).startswith("anthropic:")
+        ]  # fmt: skip
+
+    def add(key: str) -> dict[str, Any]:
+        block = {"id": f"r_{key}", "type": "model.chat", "name": key, "config": {"model": "anthropic:claude-haiku-4-5"}}
+        return {"commands": [{"op": "AddResource", "resource": block}]}
+
+    ctx = ToolContext(Workflow(id="wf_q", name="q"), default_registry(), {}, check, project_model={"model": "ollama:q"})
+    out = await run_tool(ctx, "propose_changes", add("a"), ["propose_changes"])
+    assert not out["ok"] and "`ollama:q`" in out["error"] and not ctx.workflow.resources, out
+    out = await run_tool(ctx, "propose_changes", add("a"), ["propose_changes"])
+    assert out["ok"] and len(ctx.workflow.resources) == 1, out  # sent again: the person named it
+    ctx = ToolContext(Workflow(id="wf_q", name="q"), default_registry(), {}, check)  # no model of its own to use
+    assert (await run_tool(ctx, "propose_changes", add("a"), ["propose_changes"]))["ok"]

@@ -187,3 +187,24 @@ def secret_names(ctx: ValidationContext) -> Iterator[Diagnostic]:
                     path=path,
                     hint="use letters, digits and _ (e.g. OPENAI_API_KEY): exports read secrets from the environment",
                 )
+
+
+@rule
+def prompts_get_the_data(ctx: ValidationContext) -> Iterator[Diagnostic]:
+    """W035: Ask AI sends its prompt and nothing else, so one that names no data field gives the same answer whatever
+    the run was started with ("Write a polite reply" to a message it never sees)."""
+    channels = ctx.wf.state.channels
+    if not any(c.io in ("in", "inout") for c in channels) or any("file" in str(c.type) for c in channels):
+        return  # nothing to pass on; or the files are shown to the AI without being named
+    for n in ctx.wf.nodes:
+        prompt = n.config.get("prompt")
+        if n.type != "core.llm" or n.disabled or not isinstance(prompt, str) or not prompt.strip():
+            continue
+        if "{{" not in prompt and "{%" not in prompt:
+            yield warning(
+                "W035",
+                f"'{n.name}' passes no data to the AI: its prompt names no data field, so the input is not seen",
+                node_id=n.id,
+                path="config.prompt",
+                hint="insert the field it is about, e.g. {{ state.message }}",
+            )

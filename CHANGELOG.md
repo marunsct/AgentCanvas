@@ -13,6 +13,10 @@ Every page, menu and option was used in the browser, with a scripted and with a 
 
 #### Copilot, start and sign-in
 - The Copilot makes a field that a step fills (a category, a draft) a result, so the run form no longer asks a person for it.
+- A model without an API key here is refused once when the project has a model that works, so an accepted proposal does not
+  fail on its first run. The Copilot can still use it when the person named it.
+- A new warning (W035) for an Ask AI step whose prompt holds no data field: the AI never sees the input, and every run gets
+  the same answer. The Copilot is shown it too.
 - The conversation stays at its end when the window or panel gets smaller.
 - The Copilot's proposal, its permission question and its errors are part of the conversation and scroll with it; on a
   laptop they left it a few lines.

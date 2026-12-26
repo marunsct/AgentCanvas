@@ -393,6 +393,10 @@
       "what": "There are more steps in a row than one run may take (the recursion limit), so a run stops before it reaches Finish.",
       "fix": "Click empty canvas and raise Recursion limit in the workflow settings to at least the number of steps, or do more in each step."
     },
+    "W035": {
+      "what": "Ask AI sends only its prompt. This one holds no data field, so the AI never sees what the run was started with or what earlier steps found, and answers every run alike.",
+      "fix": "Click the step and insert the data field the prompt is about, for example: Write a polite reply to this message: {{ state.message }}. If the answer is not meant to depend on any data, you can leave it."
+    },
     "W034": {
       "what": "This step only holds the place of one that could not be imported. A run does not do that step\u2019s work: it passes a TODO text on to the next steps.",
       "fix": "Add a block that does the work, connect it in this step\u2019s place, and delete this one."

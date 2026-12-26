@@ -459,3 +459,21 @@ def test_hosted_edition_keeps_tools_off_private_networks(triage):
     )
     assert "E043" in codes(triage, edition="hosted")
     assert "E043" not in codes(triage)
+
+
+def test_a_prompt_that_passes_no_data_is_warned_about(triage):
+    """ "Write a polite complaint reply" sent every customer the same letter: the AI never saw the message."""
+
+    def warned() -> list[str]:
+        return [d.node_id or "" for d in validate(triage) if d.code == "W035"]
+
+    assert not warned()
+    step = next(n for n in triage.nodes if n.type == "core.llm")
+    step.config["prompt"] = "Write a polite complaint reply"
+    assert warned() == [step.id]
+    step.config["prompt"] = "Reply politely to {{ state.message }}"
+    assert not warned()
+    step.config["prompt"] = "Tell me a joke"
+    for c in triage.state.channels:
+        c.io = "out"
+    assert not warned()  # the run is started with nothing: there is no data to pass on
