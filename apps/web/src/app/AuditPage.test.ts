@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { actionLabel, chainSummary, toCsv } from "./AuditPage";
+import { actionKey, actionLabel, chainSummary, toCsv } from "./AuditPage";
 
 describe("audit log", () => {
   it("names actions in words and exports CSV with quoting", () => {
     expect(actionLabel("put_secret")).toBe("Put secret");
+    for (const typed of ["Put secret", "put_secret", " put  secret "]) expect(actionKey(typed)).toBe("put_secret");
     const csv = toCsv([{ id: 1, created_at: "2026-10-28T10:00:00Z", actor_id: "usr_1", actor_email: "a@b.c", action: "publish",
       target: 'wf_id=wf_1, "x"', detail: { reason: "demo" }, ip: "127.0.0.1" }]);
     expect(csv.split("\n")[0]).toBe("time,who,action,target,ip,detail");
