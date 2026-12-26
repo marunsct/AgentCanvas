@@ -7,6 +7,7 @@ import { apiFetch } from "../api/client";
 import type { WebhookDeliveryOut as DeliveryOut, WebhookEventTypeOut as EventTypeOut, WebhookOut, WebhookSaved } from "../api/generated";
 import { confirmDialog, toast } from "../ui/dialog";
 import { QueryStatus } from "../ui/QueryStatus";
+import { latestError } from "./latest";
 
 const KEY = ["org-webhooks"];
 
@@ -27,12 +28,27 @@ export function OrgWebhooks() {
       apiFetch<WebhookSaved>(`/org/webhooks/${id}`, { method: "PATCH", json }),
     onSuccess: (out) => { if (out.secret) setSecret(out.secret); void qc.invalidateQueries({ queryKey: KEY }); },
   });
+  const add = async () => {
+    const same = hooks.data?.find((h) => h.url.replace(/\/+$/, "") === url.trim().replace(/\/+$/, ""));
+    if (same && !await confirmDialog({
+      title: "Add this address again?", confirm: "Add it again",
+      body: `${same.url} is on the list already (${same.types.join(", ")}). Added twice, it gets an event picked for both two times.`,
+    })) return;
+    create.mutate();
+  };
+  const renew = async (h: WebhookOut) => {
+    if (await confirmDialog({
+      title: "Make a new signing secret?", confirm: "New secret", danger: true,
+      body: `The secret ${h.url} checks signatures with now stops at once: your system refuses the events until it has the new one.`,
+    })) change.mutate({ id: h.id, json: { new_secret: true } });
+  };
   const remove = async (h: WebhookOut) => {
     if (!await confirmDialog({ title: "Delete this event webhook?", body: `${h.url} will get no more events; its delivery log goes too.`, confirm: "Delete", danger: true })) return;
     await apiFetch(`/org/webhooks/${h.id}`, { method: "DELETE" });
     void qc.invalidateQueries({ queryKey: KEY });
   };
   if (!hooks.data) return <section className="settings-card"><h2>Event webhooks</h2><QueryStatus q={hooks} what="the event webhooks" /></section>;
+  const failed = latestError(create, change);
   const flip = (t: string) => setPicked(picked.includes(t) ? picked.filter((x) => x !== t) : [...picked, t]);
   return (
     <section className="settings-card" aria-label="Event webhooks">
@@ -65,7 +81,7 @@ export function OrgWebhooks() {
                 {open === h.id ? "Hide deliveries" : "Deliveries"}</button>
               <button type="button" className="small" onClick={() => change.mutate({ id: h.id, json: { active: !h.active } })}>
                 {h.active ? "Switch off" : "Switch on"}</button>
-              <button type="button" className="link small" onClick={() => change.mutate({ id: h.id, json: { new_secret: true } })}>New secret</button>
+              <button type="button" className="link small" onClick={() => void renew(h)}>New secret</button>
               <button type="button" className="link small" aria-label={`delete webhook ${h.url}`} onClick={() => void remove(h)}>✕</button>
             </div>
             {open === h.id && <Deliveries hookId={h.id} />}
@@ -84,8 +100,8 @@ export function OrgWebhooks() {
           </label>
         ))}
       </fieldset>
-      <button type="button" className="primary" disabled={!url.trim() || !picked.length || create.isPending} onClick={() => create.mutate()}>Add</button>
-      {(create.error || change.error) && <p className="error-text small" role="alert">{((create.error || change.error) as Error).message}</p>}
+      <button type="button" className="primary" disabled={!url.trim() || !picked.length || create.isPending} onClick={() => void add()}>Add</button>
+      {failed && <p className="error-text small" role="alert">{failed.message}</p>}
     </section>
   );
 }
