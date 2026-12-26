@@ -12,6 +12,7 @@ import contextvars
 import functools
 import json
 import math
+import operator
 import re
 import string
 import sys
@@ -23,7 +24,8 @@ from typing import Any
 import celpy
 import lark
 from celpy.adapter import json_to_cel
-from celpy.evaluation import Evaluator
+from celpy.celtypes import BoolType, DoubleType, IntType, ListType, MapType, UintType
+from celpy.evaluation import Evaluator, base_functions
 from jinja2 import Environment, StrictUndefined, UndefinedError, nodes
 from jinja2.nodes import EvalContext
 from jinja2.runtime import Context, Macro
@@ -472,6 +474,81 @@ class ConditionTooSlow(Exception):  # not a ValueError: celpy would turn that in
     pass
 
 
+# celpy compares and computes only within one kind of number, so `state.score >= 0.8` failed for a score of 1 (and
+# `3 / 2.0` was 1). CEL compares whole and decimal numbers by their value; here a sum of both is a decimal one too.
+_Number = IntType | UintType | DoubleType
+
+
+def _mixed(a: Any, b: Any) -> bool:
+    return isinstance(a, _Number) and isinstance(b, _Number) and type(a) is not type(b)
+
+
+def _plain(n: Any) -> int | float:
+    return float(n) if isinstance(n, float) else int(n)
+
+
+def _alike(a: Any, b: Any) -> Any:
+    """`b` for a test of `a == b`: where one has a whole number and the other a decimal one, `a`'s own when they are
+    the same number (exactly: Python rounds neither), and another of `a`'s kind when they are not."""
+    if _mixed(a, b):
+        return a if _plain(a) == _plain(b) else type(a)(0 if a else 1)
+    if isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
+        return ListType([_alike(x, y) for x, y in zip(a, b, strict=True)])
+    if isinstance(a, dict) and isinstance(b, dict):
+        return MapType({k: _alike(a[k], v) if k in a else v for k, v in b.items()})
+    return b
+
+
+def _compared(name: str, by: Callable[[Any, Any], Any]) -> Callable[[Any, Any], Any]:
+    base = base_functions[name]
+
+    def compare(a: Any, b: Any) -> Any:
+        return BoolType(by(_plain(a), _plain(b))) if _mixed(a, b) else base(a, b)
+
+    return compare
+
+
+def _tested(name: str) -> Callable[[Any, Any], Any]:
+    base = base_functions[name]
+    return lambda a, b: base(a, _alike(a, b))
+
+
+def _computed(name: str) -> Callable[[Any, Any], Any]:
+    base = base_functions[name]
+
+    def compute(a: Any, b: Any) -> Any:
+        if _mixed(a, b) and (isinstance(a, DoubleType) or isinstance(b, DoubleType)):
+            a, b = DoubleType(a), DoubleType(b)
+        return base(a, b)
+
+    return compute
+
+
+def _rest(a: Any, b: Any) -> Any:
+    """`%`: celpy has none for decimal numbers."""
+    if isinstance(a, _Number) and isinstance(b, _Number) and (isinstance(a, float) or isinstance(b, float)):
+        if not b:
+            raise ZeroDivisionError
+        return DoubleType(math.fmod(a, b))
+    return base_functions["_%_"](a, b)
+
+
+def _found_in(item: Any, container: Any) -> Any:
+    if isinstance(container, dict) and isinstance(item, _Number):
+        container = ListType(list(container))
+    if isinstance(container, list):
+        container = ListType([_alike(item, c) for c in container])
+    return base_functions["_in_"](item, container)
+
+
+_FUNCTIONS: dict[str, Any] = {
+    "_<_": _compared("_<_", operator.lt), "_<=_": _compared("_<=_", operator.le),
+    "_>_": _compared("_>_", operator.gt), "_>=_": _compared("_>=_", operator.ge),
+    "_==_": _tested("_==_"), "_!=_": _tested("_!=_"), "_in_": _found_in,
+    **{name: _computed(name) for name in ("_+_", "_-_", "_*_", "_/_")}, "_%_": _rest,
+}  # fmt: skip
+
+
 class _BoundedEvaluator(Evaluator):
     """celpy's evaluator, checking the deadline at each step, in macros' sub-evaluations too."""
 
@@ -535,7 +612,7 @@ def _compile_cel(source: str):
             f"the condition nests macros (all, exists, map, filter…) more than {MAX_MACRO_DEPTH} deep: each level "
             "multiplies the work; split it into steps"
         )
-    return _BoundedRunner(_cel_env, ast)
+    return _BoundedRunner(_cel_env, ast, _FUNCTIONS)
 
 
 def check_condition(source: str) -> None:
