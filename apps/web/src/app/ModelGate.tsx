@@ -22,7 +22,7 @@ export function useModelReady(): { ready: boolean | undefined; model: string | n
   return { ready: model !== null && !dead(health.data), model, health: health.data };
 }
 
-export function ModelGate({ what, onAnyway, anyway = "Continue anyway", testId = "model-gate", health, onCancel, children }: {
+export function ModelGate({ what, onAnyway, anyway = "Continue anyway", testId = "model-gate", health, onCancel, children, stay = false }: {
   what: string;
   children?: React.ReactNode; // more to say, below the buttons
   onAnyway?: () => void; // omitted: going ahead cannot work, so it is not offered
@@ -30,13 +30,14 @@ export function ModelGate({ what, onAnyway, anyway = "Continue anyway", testId =
   testId?: string;
   health?: ModelHealth; // the project's model, when it has one that does not answer
   onCancel?: () => void;
+  stay?: boolean; // it is part of what was just opened, not the answer to a click: do not scroll to it
 }) {
   const broken = health && dead(health) ? health : undefined;
   // it answers a click made elsewhere on the page, and may open below what is on screen: bring it into view, or the
   // button looks dead
   const box = useRef<HTMLDivElement>(null);
   // (in braces: newer browsers answer it with a promise, which React then called as the effect's clean-up and crashed)
-  useEffect(() => { box.current?.scrollIntoView?.({ block: "nearest" }); }, []);
+  useEffect(() => { if (!stay) box.current?.scrollIntoView?.({ block: "nearest" }); }, [stay]);
   const fix = broken?.status === "no_key" ? { to: "/settings/secrets", text: "Add the key" } : { to: "/settings/models", text: broken ? "Fix the model" : "Set up a model" };
   return (
     <div ref={box} className="model-gate" role="alert" data-testid={testId} data-reason={broken ? broken.status : "no_model"}>

@@ -308,15 +308,18 @@ describe("HomePage first steps", () => {
   });
 
   it("asks for a model in the preview when the project has none", async () => {
+    const into = vi.fn();
+    Element.prototype.scrollIntoView = into;
     setup = { done: true, default_model: null };
     renderHome();
     await settle();
     await act(async () => { fireEvent.click(screen.getByTestId("template-approval_workflow")); });
     expect(screen.getByTestId("template-needs").textContent).toContain("a key for anthropic");
     expect(screen.queryByTestId("use-template")).toBeNull();
+    expect(into).not.toHaveBeenCalled(); // the preview opened at the warning, its title out of sight
     await act(async () => { fireEvent.click(screen.getByTestId("model-gate-anyway")); });
-    await act(async () => { fireEvent.click(screen.getByTestId("use-template")); });
-    expect(posts).toHaveLength(1);
+    expect(posts).toHaveLength(1); // it only brought back "Use this template", to press once more
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
   });
 });
 

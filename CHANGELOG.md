@@ -42,6 +42,8 @@ Every page, menu and option was used in the browser, with a scripted and with a 
 - Wizards: adding a connection no longer reloads the page and loses the answers; a pasted spreadsheet link is accepted;
   Support inbox works with Gmail.
 - Texts say what only previews: dry runs, saved tests and experiments. A run from the Run panel is real.
+- A template preview opens at its title even when it warns that no model is set up, and "Use it anyway" uses the template at
+  once. A wizard's workflow is described as the wizard described it.
 - Home: Back returns to the same page, search and order; template previews open at the top and warn when the knowledge base
   they search is missing; errors show where they were caused. New project stays open and says why it failed.
 - Playground: instructions, model, tools and name are kept with the chat in the browser tab; a failed message goes back into

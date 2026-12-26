@@ -120,7 +120,8 @@ export function TemplatePreview({ template: t, defaultModel, ready, health, busy
           </p>
         )}
         {gated
-          ? <ModelGate what="This template" health={health} onAnyway={() => setAnyway(true)} anyway="Use it anyway" onCancel={onClose} />
+          ? <ModelGate what="This template" health={health} anyway="Use it anyway" onCancel={onClose} stay
+              onAnyway={() => { setAnyway(true); onUse(); }} />
           : (
             <div className="dialog-actions">
               {error && <p className="error-text small" role="alert">{error.message}</p>}
