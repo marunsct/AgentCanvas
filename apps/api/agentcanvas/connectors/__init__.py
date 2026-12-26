@@ -177,27 +177,39 @@ async def whose(identity: str, manifest: Manifest, connection: str | None = None
     return org_id, user_id
 
 
+async def _signer(manifest: Manifest, identity: str, connection: str | None) -> tuple[str, str, str | None]:
+    """(organisation, owner, id of the service connection) of the connection that signs a call."""
+    org_id, owner = await whose(identity, manifest, connection)
+    ident = CURRENT.get()
+    which: str | None = None
+    if owner == oauth.SERVICE and ident is not None:
+        async with _runtime().db.sessionmaker() as s:
+            which = ident.connection_id or (await named.resolve(
+                s, org_id, manifest.id, manifest.title, connection, project_id=ident.project_id,
+                environment=ident.environment,
+            )).id  # fmt: skip
+    return org_id, owner, which
+
+
+async def _kept(manifest: Manifest, org_id: str, owner: str, which: str | None) -> dict[str, Any]:
+    """What `after_connect` kept with a connection (Jira's site): the templates' `connection`, no secret."""
+    async with _runtime().db.sessionmaker() as s:
+        q = select(OAuthConnection.meta).where(
+            OAuthConnection.org_id == org_id, OAuthConnection.owner == owner,
+            OAuthConnection.resource == auth.resource_for(manifest.id),
+        )  # fmt: skip
+        meta = await s.scalar(q.where(OAuthConnection.id == which) if which else q)
+    return dict((meta or {}).get("values") or {})
+
+
 async def credential(manifest: Manifest, identity: str, connection: str | None = None) -> Credential:
     """The secret that signs the connector's calls for whoever the current run acts for. `connection`: the name of the
     organisation's service connection to use (none: the default one); a person has one connection, without a name."""
     rt = _runtime()
     resource = auth.resource_for(manifest.id)
-    org_id, owner = await whose(identity, manifest, connection)
-    ident = CURRENT.get()
-    which: str | None = None
-    async with rt.db.sessionmaker() as s:
-        if owner == oauth.SERVICE and ident is not None:
-            which = ident.connection_id or (await named.resolve(
-                s, org_id, manifest.id, manifest.title, connection, project_id=ident.project_id,
-                environment=ident.environment,
-            )).id  # fmt: skip
+    org_id, owner, which = await _signer(manifest, identity, connection)
     token = await rt.tokens.access_token(org_id, owner, resource, connection_id=which)
-    async with rt.db.sessionmaker() as s:
-        q = select(OAuthConnection.meta).where(
-            OAuthConnection.org_id == org_id, OAuthConnection.owner == owner, OAuthConnection.resource == resource
-        )
-        meta = await s.scalar(q.where(OAuthConnection.id == which) if which else q)
-    values = dict((meta or {}).get("values") or {})
+    values = await _kept(manifest, org_id, owner, which)
 
     async def renew(rejected: str) -> str:
         try:
@@ -230,8 +242,11 @@ async def execute(
         return await calls.action(act, args, max_items)
 
 
-async def preview(connector_id: str, action: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
-    """The request an action would send (its credential left out), without sending it."""
+async def preview(
+    connector_id: str, action: str, args: dict[str, Any] | None = None, identity: str = "starter"
+) -> dict[str, Any]:  # fmt: skip
+    """The request an action would send with this connection (its credential left out), without sending it. Where the
+    address does not depend on the connection, none has to be there."""
     org_id, _ = oauth.whom()
     manifest, params = await setup(org_id, connector_id)
     act = manifest.action(action)
@@ -239,7 +254,14 @@ async def preview(connector_id: str, action: str, args: dict[str, Any] | None = 
         raise NotFound(f"{manifest.title} has no action '{action}'")
     args = check_args(act, args or {})
     calls = Calls(manifest, params, None)
-    return calls.preview(calls.build(act.request, calls.names(args=args), action=act.name))
+    names = calls.names(args=args)
+    if "after_connect" in manifest.hooks:  # Jira, Salesforce: the address holds what the connection was made to
+        names["connection"] = await _kept(manifest, *await _signer(manifest, identity, None))
+        if not names["connection"]:
+            raise InvalidInput(
+                f"connect {manifest.title} first: the address its requests go to comes from the connection"
+            )
+    return calls.preview(calls.build(act.request, names, action=act.name))
 
 
 async def test_connection(connector_id: str, identity: str = "starter") -> dict[str, Any]:

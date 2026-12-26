@@ -11,6 +11,7 @@ import pytest
 from connector_kit import ALICE, BOB, ORG, as_service, cclient, connect, enable, provider_for, settings  # noqa: F401
 from fake_provider import CLIENT_ID, CLIENT_SECRET
 from sqlalchemy import select
+from test_connector_conformance import fixture
 
 from agentcanvas import connectors
 from agentcanvas.connectors import hooks
@@ -332,3 +333,23 @@ async def test_twilio_s_recommended_key_passes_the_test_and_stays_connected(app,
     assert (await cclient.post(test, json={}, headers=ALICE)).json()[
         "ok"
     ] is True  # the key still works, and is still used
+
+
+@pytest.mark.parametrize(("cid", "url"), [
+    ("jira", "https://api.atlassian.com/ex/jira/11223344-a1b2-c3d4-e5f6-77889900aabb/rest/api/2/myself"),
+    ("confluence", "https://api.atlassian.com/ex/confluence/"), ("salesforce", "https://"),
+])  # fmt: skip
+async def test_try_shows_the_address_an_app_gave_with_the_connection(app, cclient, monkeypatch, cid, url):  # noqa: F811
+    """Their address comes from the connection: every try was refused with "no attribute 'cloud_id'"."""
+    f = fixture(cid)
+    fake = provider_for(monkeypatch, cid, f.get("params"))
+    await enable(cclient, cid, f.get("params"))
+    path = f"/v1/connectors/{cid}/actions/{builtin()[cid].test}/try"
+    r = await cclient.post(path, json={"args": {}}, headers=ALICE)
+    assert r.status_code == 422 and "connect" in r.json()["detail"] and "first" in r.json()["detail"], r.text
+    fake.script = list(f["connect"])
+    await connect(cclient, fake, cid)
+    r = await cclient.post(path, json={"args": {}}, headers=ALICE)
+    assert r.status_code == 200, r.text
+    assert r.json()["request"]["url"].startswith(url) and r.json()["result"] is None and fake.script == []
+    assert r.json()["request"]["headers"]["Authorization"] == "Bearer <your token>"
