@@ -43,11 +43,9 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any, Literal
 
-from jsonschema import Draft202012Validator
-from jsonschema.exceptions import SchemaError
 from pydantic import BaseModel, Field, ValidationError
 
-from agentcanvas import safe_regex
+from agentcanvas import safe_regex, schema_check
 from agentcanvas.errors import InvalidInput
 from agentcanvas.expr import decide_prompt, decision
 from agentcanvas.knowledge_search import retrieval_metrics
@@ -229,10 +227,8 @@ def check_config(kind: str, config: dict[str, Any]) -> dict[str, Any]:
     elif isinstance(parsed, JsonSchemaConfig):
         if not parsed.schema_:
             raise InvalidInput("json_schema evaluator: the schema is empty, so every value would pass: add a field")
-        try:
-            Draft202012Validator.check_schema(parsed.schema_)
-        except SchemaError as exc:
-            raise InvalidInput(f"json_schema evaluator: invalid schema: {exc.message}") from None
+        if why := schema_check.problem(parsed.schema_):
+            raise InvalidInput(f"json_schema evaluator: invalid schema: {why}")
     elif isinstance(parsed, ClassifierConfig) and (
         problem := _classifier_problem(parsed)
         or (
@@ -512,7 +508,7 @@ async def score(
         if isinstance(cfg, JsonSchemaConfig):
             if cfg.channel not in obs.output:
                 return done(0.0, f"the run did not produce '{cfg.channel}'")
-            errors = list(Draft202012Validator(cfg.schema_).iter_errors(obs.output[cfg.channel]))
+            errors = schema_check.errors(cfg.schema_, obs.output[cfg.channel])
             return done(float(not errors), errors[0].message if errors else "")
         if isinstance(cfg, TrajectoryConfig):
             if obs.expected_trajectory is None:

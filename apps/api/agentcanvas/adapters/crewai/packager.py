@@ -32,7 +32,7 @@ from agentcanvas.validation.analysis import refuse_plain_secrets
 from agentcanvas.workspace import bundle
 
 API_ROOT = Path(__file__).parents[2]  # the `agentcanvas` package directory
-RUNTIME_FILES = ["expr.py", "knowledge_search.py", "adapters/crewai/runtime.py"]
+RUNTIME_FILES = ["expr.py", "knowledge_search.py", "schema_check.py", "adapters/crewai/runtime.py"]
 PINNED = ["jsonschema", "cel-python", "jinja2"]  # CrewAI brings its own pydantic
 
 

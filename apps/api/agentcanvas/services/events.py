@@ -15,10 +15,10 @@ import json
 from dataclasses import dataclass, field
 from typing import Any
 
-from jsonschema import Draft202012Validator
 from sqlalchemy import delete, or_, select
 from sqlalchemy.exc import IntegrityError
 
+from agentcanvas import schema_check
 from agentcanvas.db.models import EventDedup, EventLog, WorkflowRow
 from agentcanvas.errors import InvalidInput
 from agentcanvas.expr import ExpressionError, eval_expression
@@ -83,7 +83,7 @@ class EventService:
         await remote.fresh(project_id)  # the handlers and schemas are the workspace's newest
         schema = self.schema(project_id, event_type)
         if schema is not None:
-            problems = sorted(Draft202012Validator(schema).iter_errors(data), key=str)
+            problems = sorted(schema_check.errors(schema, data), key=str)
             if problems:
                 raise InvalidInput(f"event '{event_type}' does not match its schema: {problems[0].message}")
         event_id = new_id("evt")

@@ -25,8 +25,8 @@ from dataclasses import asdict, dataclass, field
 from typing import Any, Protocol
 
 from agents import Agent, MaxTurnsExceeded, Model, Runner, RunState, set_tracing_disabled
-from jsonschema import Draft202012Validator
 
+from agentcanvas import schema_check
 from agentcanvas.expr import chosen, decide_prompt, decision, eval_condition, render_template
 
 set_tracing_disabled(True)  # runs are traced by AgentCanvas (or your own tracer), never sent to OpenAI's
@@ -487,7 +487,7 @@ class Run:
         if self._answer is _MISSING:
             raise Interrupted(request)
         if schema:
-            problems = sorted(Draft202012Validator(schema).iter_errors(self._answer), key=str)
+            problems = sorted(schema_check.errors(schema, self._answer), key=str)
             if problems:
                 raise Interrupted({**request, "error": problems[0].message})
         return {output: self._answer}

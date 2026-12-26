@@ -21,9 +21,9 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
 
-from jsonschema import Draft202012Validator
 from sqlalchemy import select
 
+from agentcanvas import schema_check
 from agentcanvas.connectors import auth, hooks, named
 from agentcanvas.connectors.executor import (
     Answer,
@@ -284,7 +284,7 @@ def check_config(manifest: Manifest, config: dict[str, Any]) -> dict[str, Any]:
     k = _knowledge(manifest)
     if not isinstance(config, dict):
         raise InvalidInput(f"{manifest.title}: a knowledge source's settings are an object")
-    error = next(iter(Draft202012Validator(k.config_schema).iter_errors(config)), None)
+    error = schema_check.first(k.config_schema, config)
     if error is not None:
         where = ".".join(str(p) for p in error.absolute_path)
         raise InvalidInput(f"{manifest.title}: {where + ': ' if where else ''}{error.message[:300]}")

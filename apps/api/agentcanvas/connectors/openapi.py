@@ -19,9 +19,8 @@ from typing import Any
 from urllib.parse import urljoin, urlsplit
 
 import yaml
-from jsonschema import Draft202012Validator
-from jsonschema.exceptions import SchemaError
 
+from agentcanvas import schema_check
 from agentcanvas.connectors.manifest import HOST, ID, parse
 from agentcanvas.errors import InvalidInput
 
@@ -164,9 +163,9 @@ class _Refs:
         for key in ("anyOf", "oneOf", "allOf"):
             if isinstance(value.get(key), list) and value[key]:
                 out[key] = [self.schema(v, depth + 1, seen) for v in value[key][:20]]
-        try:
-            Draft202012Validator.check_schema(out)
-        except SchemaError:
+        if "pattern" in out and schema_check.pattern_problem(out["pattern"]):
+            del out["pattern"]  # not one this server can check: the service that wrote it does
+        if schema_check.problem(out):
             return {"description": out["description"]} if "description" in out else {}
         return out
 

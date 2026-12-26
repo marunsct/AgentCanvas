@@ -52,7 +52,7 @@ from agentcanvas.validation.blast import dry_run_tools
 log = logging.getLogger(__name__)
 API_ROOT = Path(__file__).parents[2]  # the `agentcanvas` package directory
 ENV_DIR = API_ROOT.parent / ".frameworks" / "crewai"
-WORKER_FILES = ["expr.py", "adapters/crewai/runtime.py", "adapters/crewai/worker.py"]
+WORKER_FILES = ["expr.py", "schema_check.py", "adapters/crewai/runtime.py", "adapters/crewai/worker.py"]
 INSTALL_HINT = (
     "CrewAI is not installed on this server: run `make crewai` (a separate Python environment with "
     f"crewai=={codegen.CREWAI_VERSION}) or set AGENTCANVAS_CREWAI_PYTHON, then restart the server"
