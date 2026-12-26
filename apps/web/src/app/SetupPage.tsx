@@ -132,18 +132,6 @@ export function SetupPage() {
           </select>
           {provider && <p className="small muted" data-testid="setup-hint">{providerHint(provider)}</p>}
 
-          <label htmlFor="setup-model">Model</label>
-          <input id="setup-model" className="mono" list="setup-models" value={model} required aria-label="model"
-            placeholder={(provider?.example ?? "").split(":").slice(1).join(":") || "model name"} onChange={(e) => setModel(e.target.value)} />
-          <datalist id="setup-models">
-            {(found.data?.ok ? found.data.models : []).map((m) => <option key={`server-${m}`} value={m}>on the server</option>)}
-            {suggestions.map((m) => <option key={m.id} value={m.id.split(":").slice(1).join(":")}>{m.label}</option>)}
-          </datalist>
-          {found.data?.ok && <p className="small muted" data-testid="setup-found">
-            {found.data.models.length ? `Found ${found.data.models.length} on the server: pick one in the Model box.` : "The server lists no models: load or pull one first."}
-          </p>}
-          {found.data && !found.data.ok && <p className="small error-text" data-testid="setup-found">Could not list the server's models: {found.data.error}</p>}
-
           {showUrl && <>
             <label htmlFor="setup-url">{provider?.id === "azure_openai" ? "Endpoint (optional)" : "Server address"}</label>
             <input id="setup-url" className="mono" value={baseUrl} aria-label="base URL" required={provider?.base_url_required}
@@ -157,6 +145,18 @@ export function SetupPage() {
               onChange={(e) => setApiKey(e.target.value)} />
             <p className="small muted">Stored encrypted as the project secret <code>{keyName}</code>. It is never shown again.</p>
           </>}
+
+          <label htmlFor="setup-model">Model</label>
+          <input id="setup-model" className="mono" list="setup-models" value={model} required aria-label="model"
+            placeholder={(provider?.example ?? "").split(":").slice(1).join(":").replace(/^<.*>$/, "") || "the model's name on the server"} onChange={(e) => setModel(e.target.value)} />
+          <datalist id="setup-models">
+            {(found.data?.ok ? found.data.models : []).map((m) => <option key={`server-${m}`} value={m}>on the server</option>)}
+            {suggestions.map((m) => <option key={m.id} value={m.id.split(":").slice(1).join(":")}>{m.label}</option>)}
+          </datalist>
+          {found.data?.ok && <p className="small muted" data-testid="setup-found">
+            {found.data.models.length ? `Found ${found.data.models.length} on the server: pick one in the Model box.` : "The server lists no models: load or pull one first."}
+          </p>}
+          {found.data && !found.data.ok && <p className="small error-text" data-testid="setup-found">Could not list the server's models: {found.data.error}</p>}
 
           <div className="row gap">
             {canList && <button type="button" disabled={found.isPending} onClick={() => found.mutate()} data-testid="setup-find-models">
