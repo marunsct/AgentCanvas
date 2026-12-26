@@ -22,6 +22,7 @@ from urllib.parse import urlparse
 from agentcanvas.agentspec import ident
 from agentcanvas.importers.steps import clean_url, without_secrets
 from agentcanvas.sampling import refuses
+from agentcanvas.validation.analysis import PLACEHOLDER
 
 CHAT_INPUT = "{{ state.messages[-1].content }}"  # the person's latest chat message
 AGENT_REPLY = "{{ state.messages[-1].content }}"  # an agent's answer: the last message of the chat
@@ -153,7 +154,7 @@ class Builder:
         """A stand-in step for something AgentCanvas cannot run (a Set values step that writes a TODO); `instead`
         names what to replace it with, when that is known, and `why` why it did not map though its kind does."""
         out = self.channel(f"{name}_result")
-        st = self.step(key, "core.set", name, {"values": {out: f"TODO: replace this step ({what})"}}, label=label,
+        st = self.step(key, "core.set", name, {"values": {out: f"{PLACEHOLDER} ({what})"}}, label=label,
                        position=position)  # fmt: skip
         with_ = f" with {instead}" if instead else ""
         because = f"could not be mapped ({why})" if why else "has no counterpart in AgentCanvas"
