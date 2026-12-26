@@ -162,6 +162,9 @@ async def decide(
         return Decision("error", text, not fail_open, error=str(exc)[:300], latency_ms=ms())
     except TimeoutError:
         return Decision("error", text, not fail_open, error=f"no answer within {limit:g} s", latency_ms=ms())
+    except (TypeError, ValueError, AttributeError, KeyError) as exc:  # an answer of another shape than its API's
+        said = f"its answer cannot be read ({type(exc).__name__})"
+        return Decision("error", text, not fail_open, error=said, latency_ms=ms())
     if not verdict.flagged:
         return Decision("pass", text, False, verdict, latency_ms=ms())
     if action == "flag":
@@ -242,9 +245,6 @@ def check_connection(kind: str, config: dict[str, Any], *, public_only: bool = F
             if not re.match(r"^(?:DRAFT|\d{1,8})$", str(out.get("guardrail_version", "DRAFT"))):
                 raise ConnectionInvalid("the guardrail version is DRAFT or a number")
         elif kind == "azure":
-            azure.AzureProvider(probe, public_only=public_only)
-            if not str(out["endpoint"]).startswith("https://"):
-                raise ConnectionInvalid("the Azure endpoint is an https address")
             if out.get("check", "harm") not in ("harm", "prompt_shield"):
                 raise ConnectionInvalid("the check is harm or prompt_shield")
             cats = out.get("categories", [])
@@ -253,6 +253,9 @@ def check_connection(kind: str, config: dict[str, Any], *, public_only: bool = F
             sev = out.get("severity", 2)
             if not isinstance(sev, int) or isinstance(sev, bool) or not 0 <= sev <= 7:
                 raise ConnectionInvalid("the severity is a number from 0 to 7")
+            azure.AzureProvider(probe, public_only=public_only)
+            if not str(out["endpoint"]).startswith("https://"):
+                raise ConnectionInvalid("the Azure endpoint is an https address")
         else:
             from agentcanvas.guards.http import endpoint
 
