@@ -537,6 +537,23 @@ async def test_web_pages_are_fetched_safely(app, api_client):
     assert (await api_client.post(f"{k}/documents/url", json={"url": "https://shop.example/gone"})).status_code == 422
 
 
+@pytest.mark.parametrize(("error", "says"), [
+    (httpx.ReadTimeout("slow"), "slow.example did not answer within"),
+    (httpx.ConnectTimeout("slow"), "slow.example did not answer within"),
+    (httpx.ConnectError("refused"), "slow.example could not be read"),
+    (httpx.RemoteProtocolError("cut off"), "slow.example could not be read"),
+])  # fmt: skip
+async def test_a_page_that_does_not_answer_is_said_not_a_server_error(app, api_client, error, says):
+    kb = await new_kb(api_client, "slow")
+
+    def serve(request: httpx.Request) -> httpx.Response:
+        raise error
+
+    app.state.knowledge_transport = httpx.MockTransport(serve)
+    r = await api_client.post(f"/v1/knowledge/{kb['id']}/documents/url", json={"url": "https://slow.example/a"})
+    assert r.status_code == 422 and says in r.json()["detail"], r.text
+
+
 async def test_viewers_search_but_do_not_change(app, api_client):
     from agentcanvas.api.deps import CurrentUser, current_user
 

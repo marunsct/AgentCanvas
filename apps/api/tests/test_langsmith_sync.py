@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from langsmith import utils as ls_utils
 from test_datasets import new_dataset
 from test_publish import make_greeter
 
@@ -126,3 +127,27 @@ async def test_the_hosted_edition_does_not_lend_the_servers_key(app, api_client,
     r = await api_client.post(f"/v1/datasets/{ds['id']}/langsmith/push", json={})
     assert r.status_code == 422 and "project secret" in r.json()["detail"], r.text
     assert "server" not in r.json()["detail"]
+
+
+@pytest.mark.parametrize(("error", "status", "says"), [
+    (ls_utils.LangSmithAuthError("Authentication failed for /datasets. HTTPError('401 key lsv2_x')"), 422, "the key"),
+    (ls_utils.LangSmithError("Failed to POST /datasets in LangSmith API. HTTPError('403 Client Error: Forbidden')"),
+     422, "the key"),
+    (ls_utils.LangSmithNotFoundError("Resource not found for /datasets"), 422, "push a version again"),
+    (ls_utils.LangSmithConflictError("Conflict for /datasets"), 422, "of this name"),
+    (ls_utils.LangSmithRateLimitError("Rate limit exceeded"), 502, "limiting"),
+    (ls_utils.LangSmithConnectionError("Connection error"), 502, "try again later"),
+])  # fmt: skip
+async def test_what_langsmith_refuses_is_said_not_a_server_error(api_client, smith, monkeypatch, error, status, says):
+    ds = await new_dataset(api_client, await make_greeter(api_client))
+    url = f"/v1/datasets/{ds['id']}/langsmith"
+    assert (await api_client.post(f"{url}/push", json={})).status_code == 200
+
+    def fail(**_kw: Any) -> Any:
+        raise error
+
+    monkeypatch.setattr(smith, "list_examples", fail)
+    for call in (api_client.post(f"{url}/push", json={}), api_client.post(f"{url}/pull")):
+        r = await call
+        assert r.status_code == status and says in r.json()["detail"], r.text
+        assert "lsv2_x" not in r.text  # nothing of the answer itself

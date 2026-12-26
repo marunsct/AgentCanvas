@@ -305,22 +305,27 @@ async def _get(url: str, transport: Any = None) -> tuple[str, str, str | None, b
             headers["Host"] = parts.netloc.rsplit("@", 1)[-1]
             extensions["sni_hostname"] = parts.hostname
             target = parts._replace(netloc=f"[{ip}]:{port}" if ":" in ip else f"{ip}:{port}").geturl()
-        async with (
-            httpx.AsyncClient(timeout=URL_TIMEOUT_S, transport=transport) as client,
-            client.stream("GET", target, headers=headers, extensions=extensions or None) as r,
-        ):
-            if r.status_code in (301, 302, 303, 307, 308) and r.headers.get("location"):
-                current = urljoin(current, r.headers["location"])
-                continue
-            if r.status_code >= 400:
-                raise InvalidInput(f"{parts.hostname} answered HTTP {r.status_code}")
-            body = bytearray()
-            async for piece in r.aiter_bytes():
-                body.extend(piece)
-                if len(body) > MAX_PAGE_BYTES:
-                    raise InvalidInput(f"'{current}' is larger than {MAX_PAGE_BYTES // (1024 * 1024)} MB")
-            kind = r.headers.get("content-type", "").split(";")[0].strip().lower()
-            return current, kind, r.encoding, bytes(body)
+        try:
+            async with (
+                httpx.AsyncClient(timeout=URL_TIMEOUT_S, transport=transport) as client,
+                client.stream("GET", target, headers=headers, extensions=extensions or None) as r,
+            ):
+                if r.status_code in (301, 302, 303, 307, 308) and r.headers.get("location"):
+                    current = urljoin(current, r.headers["location"])
+                    continue
+                if r.status_code >= 400:
+                    raise InvalidInput(f"{parts.hostname} answered HTTP {r.status_code}")
+                body = bytearray()
+                async for piece in r.aiter_bytes():
+                    body.extend(piece)
+                    if len(body) > MAX_PAGE_BYTES:
+                        raise InvalidInput(f"'{current}' is larger than {MAX_PAGE_BYTES // (1024 * 1024)} MB")
+                kind = r.headers.get("content-type", "").split(";")[0].strip().lower()
+                return current, kind, r.encoding, bytes(body)
+        except httpx.TimeoutException:
+            raise InvalidInput(f"{parts.hostname} did not answer within {URL_TIMEOUT_S:g} seconds") from None
+        except (httpx.HTTPError, httpx.InvalidURL) as exc:
+            raise InvalidInput(f"{parts.hostname} could not be read ({type(exc).__name__}): is it online?") from None
     raise InvalidInput(f"'{url}' redirects too many times")
 
 

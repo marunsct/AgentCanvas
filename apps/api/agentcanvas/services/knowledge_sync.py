@@ -512,6 +512,8 @@ class KnowledgeSync:
         kb = await self.kn.get(kb_id)
         org_id = await ScopeRepo(self.s).org_of("knowledge_base", kb_id) or ""
         connector, config = src.connector, dict(src.config or {})
+        from agentcanvas.adapters.langchain.pinned import RefusedAddress
+
         result = Result()
         lister: Lister | None = None
         try:
@@ -526,7 +528,10 @@ class KnowledgeSync:
                     lister = ConnectorLister(connector, config, manifest.knowledge)
                 access = src.service_access if src.mirror_permissions else None
                 await self._sync(kb_id, src.id, lister, result, access)
-        except DomainError as exc:  # ConnectorError, a connection to make again, the listing too large
+        except (
+            DomainError,
+            RefusedAddress,
+        ) as exc:  # ConnectorError, a connection to make again, the listing too large
             await self.s.rollback()
             result.error = str(exc)[:500]
             log.warning("knowledge.sync_failed", kb=kb_id, source=source_id, error=result.error)
