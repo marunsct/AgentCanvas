@@ -46,7 +46,7 @@ not receive file fields yet.
 | Block | What it does |
 |---|---|
 | **Ask for approval** (`core.approval`) | Pauses until a person approves or rejects, optionally editing the value shown. The decision (true/false) goes to a data field. **Who may decide** names roles, groups or people ([Run and debug](run-and-debug.md#who-may-decide)). |
-| **Ask a person** (`core.human_input`) | Pauses and asks a person a question (a form when a response schema is set); the answer goes to a data field. **Who may answer** works like an approval's. |
+| **Ask a person** (`core.human_input`) | Pauses and asks a person a question (a form when a response schema is set, else a line of text, sent as typed; a JSON object or list is sent as one); the answer goes to a data field. **Who may answer** works like an approval's. |
 
 ## Actions
 

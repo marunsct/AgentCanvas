@@ -10,7 +10,7 @@ import { waitingFor } from "../inspector/wait";
 import { Markdown } from "../ui/Markdown";
 import { ValueEditor } from "./ValueEditor";
 import { ValueView } from "./ValueView";
-import { parseJson, ready, same } from "./value";
+import { ready, same, typedAnswer } from "./value";
 
 export interface PendingInterrupt {
   id: string;
@@ -151,11 +151,10 @@ function InputRequest({ payload, onDecide, busy }: { payload: Record<string, unk
       {schema ? (
         <Form schema={withItemDefaults(schema)} validator={validator} templates={{ ButtonTemplates: BUTTON_TEMPLATES }} onSubmit={(e) => onDecide(e.formData)} disabled={busy} />
       ) : (
-        <>
+        <form onSubmit={(e) => { e.preventDefault(); if (!busy && draft.trim()) onDecide(typedAnswer(draft)); }}>
           <input placeholder={t("inbox.card.answer")} value={draft} onChange={(e) => setDraft(e.target.value)} aria-label={t("inbox.card.answerLabel")} />
-          <button type="button" className="primary" disabled={busy}
-            onClick={() => { const p = parseJson(draft); onDecide(p.ok ? p.value : draft); }}>{t("inbox.card.sendAnswer")}</button>
-        </>
+          <button type="submit" className="primary" disabled={busy || !draft.trim()}>{t("inbox.card.sendAnswer")}</button>
+        </form>
       )}
     </>
   );
