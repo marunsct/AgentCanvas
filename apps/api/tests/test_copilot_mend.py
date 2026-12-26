@@ -156,9 +156,10 @@ async def test_a_turn_uses_what_the_model_wrote_almost_right(app, api_client, co
 async def test_a_new_blocks_fields_written_beside_it_go_into_it(app, api_client, copilot_model):
     wf = (await new_workflow(api_client))["id"]
     node = {"id": "n_note", "type": "core.set", "name": "note", "config": {"values": {"greeting": "hi"}}}
-    policies = {"retry": {"max_attempts": 2}}
+    policies = {"retry": {"max_attempts": 2}, "timeout": 60}
     script(app, call("propose_changes", commands=[{"op": "AddNode", "node": node, "policies": policies}]), "Done.")
     events = await ask(api_client, wf, "add a note")
     assert [e["ok"] for e in of(events, "tool")] == [True], of(events, "tool")
     [proposal] = [e["proposal"] for e in of(events, "proposal")]
     assert proposal["commands"][0]["node"]["policies"]["retry"]["max_attempts"] == 2
+    assert proposal["commands"][0]["node"]["policies"]["timeout"]["run_timeout"] == 60

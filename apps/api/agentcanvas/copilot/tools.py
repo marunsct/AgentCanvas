@@ -290,6 +290,12 @@ def _inside(raw: list[Any]) -> list[Any]:
                 out.append({k: v for k, v in cmd.items() if k not in beside} | {key: {**block, **beside}})
                 continue
         out.append(cmd)
+    for cmd in out:  # a time limit as a plain number: seconds
+        policies = (
+            cmd.get("node", {}).get("policies") if isinstance(cmd, dict) and isinstance(cmd.get("node"), dict) else None
+        )
+        if isinstance(policies, dict) and type(policies.get("timeout")) in (int, float):
+            policies["timeout"] = {"run_timeout": policies["timeout"]}
     return out
 
 
