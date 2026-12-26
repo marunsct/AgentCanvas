@@ -59,6 +59,20 @@ describe("the run input form", () => {
     expect(session.startRun).toHaveBeenCalledWith({ question: "Which energy grows fastest?", topics: ["tea", "coffee"] }, { continueThread: false });
   });
 
+  it("brings the result, or the question of a paused run, into view when the run stops", () => {
+    const seen: string[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) { seen.push(this.getAttribute("data-testid") ?? ""); }; // jsdom has none
+    useRun.setState({ running: true, interrupts: [] });
+    mount();
+    expect(seen).toEqual([]);
+    act(() => useRun.setState({ running: false, finalOutput: { out: "x" } }));
+    act(() => useRun.setState({ running: true, finalOutput: null }));
+    act(() => useRun.setState({ running: false, interrupts: [{ id: "i1", kind: "approval", canvas_node_id: null, payload: {} }] }));
+    expect(seen).toEqual(["run-output", "run-pause"]);
+    useRun.setState({ interrupts: [] });
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
+  });
+
   it("offers Chat only where a message reaches the workflow", () => {
     keepRunTab("wf_1", { mode: "chat" }); // left from before its messages field was removed
     mount();

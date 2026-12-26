@@ -78,6 +78,13 @@ export function RunPanel() {
     next: s.next, usage: s.usage, durationMs: s.durationMs, traced: s.traced, runId: s.runId, warnings: s.warnings,
     rubric: s.rubric, finalOutput: s.finalOutput,
   })));
+  // a run that ends or pauses brings its answer, or its question, into view: under a long form it was below the fold
+  const panel = useRef<HTMLDivElement>(null);
+  const was = useRef(run.running);
+  useEffect(() => {
+    if (was.current && !run.running) panel.current?.querySelector("[data-testid=run-pause], .run-error, [data-testid=run-output]")?.scrollIntoView?.({ block: "nearest" });
+    was.current = run.running;
+  }, [run.running]);
   const modeOverride = useRunTab((s) => (wf ? s.byWf[wf.id]?.mode : undefined));
   if (!wf) return null;
   const builder = can("builder"); // running needs builder (the API answers 403 otherwise)
@@ -91,7 +98,7 @@ export function RunPanel() {
   ];
 
   return (
-    <div className="panel-body run-panel">
+    <div className="panel-body run-panel" ref={panel}>
       <h3>
         Test run{" "}
         {builder && (breakpoints > 0 || pinned > 0 || mocked > 0 || dryRun) && (
