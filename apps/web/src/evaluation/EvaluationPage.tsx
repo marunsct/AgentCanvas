@@ -11,7 +11,7 @@ import { useFrameworks } from "../api/queries";
 import { useT } from "../i18n";
 import { can } from "../api/session";
 import { QueryStatus, errorText } from "../ui/QueryStatus";
-import { compare, firstDataset, fmt, frameworksToCompare, grid, passed, pct } from "./compare";
+import { compare, firstDataset, fmt, frameworksToCompare, grid, MAX_TARGETS, passed, pct } from "./compare";
 import { Production } from "./Production";
 import { Queues } from "./Queues";
 import { ScoreBadge } from "./ScoreBadge";
@@ -344,6 +344,7 @@ function Experiments({ wfId, wfFramework, elements, redTeam = false }: {
   });
   const cancel = useMutation({ mutationFn: (eid: string) => apiFetch(`/experiments/${eid}/cancel`, { method: "POST" }), onSuccess: () => void qc.invalidateQueries({ queryKey: key }) });
   const setTarget = (i: number, patch: Partial<TargetDraft>) => setTargets((ts) => ts.map((t, j) => (j === i ? { ...t, ...patch } : t)));
+  const others = frameworksToCompare(frameworks, wfFramework, targets, () => ({ version: "", changes: [], label: "" }));
   const builder = can("builder");
   const selected = list.data?.find((e) => e.id === open);
   const before = selected && baseline !== selected.id ? list.data?.find((e) => e.id === baseline) : undefined;
@@ -388,12 +389,18 @@ function Experiments({ wfId, wfFramework, elements, redTeam = false }: {
             </div>
           ))}
           <div className="row gap">
-            <button type="button" className="link small" onClick={() => setTargets((ts) => [...ts, NEW_TARGET])}>+ Add a version or variant</button>
+            <button type="button" className="link small" disabled={targets.length >= MAX_TARGETS} onClick={() => setTargets((ts) => [...ts, NEW_TARGET])}>+ Add a version or variant</button>
             {frameworks.length > 1 && (
-              <button type="button" className="link small" data-testid="compare-frameworks"
-                onClick={() => setTargets((ts) => [...ts, ...frameworksToCompare(frameworks, wfFramework, ts, () => ({ version: "", changes: [], label: "" }))])}>
+              <button type="button" className="link small" data-testid="compare-frameworks" disabled={targets.length >= MAX_TARGETS || others.length === 0}
+                onClick={() => setTargets((ts) => [...ts, ...others].slice(0, MAX_TARGETS))}>
                 + Compare on the other frameworks
               </button>
+            )}
+            {targets.length >= MAX_TARGETS && (
+              <span className="small muted" role="status" data-testid="targets-full">
+                An experiment compares at most {MAX_TARGETS} targets.
+                {targets.some((t) => t.framework) && others.length > 0 && ` Left out: ${others.map((o) => frameworks.find((f) => f.id === o.framework)?.label ?? o.framework).join(", ")}.`}
+              </span>
             )}
           </div>
           <label className="row small" title="chat workflows: a model plays the user and holds a conversation per example">

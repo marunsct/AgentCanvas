@@ -92,10 +92,14 @@ export function firstDataset<T extends { splits: Record<string, number> }>(datas
   return datasets.find((d) => !attacks(d)) ?? datasets[0];
 }
 
-/** Convert and compare (S25): one target per installed framework the experiment does not run on yet. */
+/** The most targets the API takes in one experiment. */
+export const MAX_TARGETS = 10;
+
+/** Convert and compare (S25): one target per installed framework the experiment does not run on yet. Not the demo
+ * engine (echo): it calls no model, and it would take a real framework's place. */
 export function frameworksToCompare<T extends { framework: string }>(
   frameworks: { id: string }[], own: string, targets: T[], blank: () => Omit<T, "framework">,
 ): T[] {
-  const covered = new Set(targets.map((t) => t.framework || own));
+  const covered = new Set(["echo", ...targets.map((t) => t.framework || own)]);
   return frameworks.filter((f) => !covered.has(f.id)).map((f) => ({ ...blank(), framework: f.id }) as T);
 }

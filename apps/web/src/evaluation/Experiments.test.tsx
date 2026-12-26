@@ -1,0 +1,54 @@
+// @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+const posts: [string, unknown][] = [];
+let frameworks: { id: string; label: string }[] = [];
+
+vi.mock("../api/client", () => ({
+  ApiError: class extends Error {},
+  apiDownload: vi.fn(),
+  apiFetch: vi.fn(async (path: string, init?: { method?: string; json?: unknown }) => {
+    if (init?.method === "POST") {
+      posts.push([path, init.json]);
+      return { id: `new_${posts.length}` };
+    }
+    if (path === "/workflows/wf1") return { name: "Greeter", ir: { framework: "langchain" } };
+    if (path === "/workflows/wf1/datasets") return [{ id: "ds1", name: "Smoke", version: 2, examples: 2, splits: { "": 2 } }];
+    if (path === "/frameworks") return frameworks;
+    return [];
+  }),
+}));
+vi.mock("../api/session", () => ({ can: () => true }));
+
+const { EvaluationPage } = await import("./EvaluationPage");
+
+const Where = () => <output data-testid="where">{useLocation().search}</output>;
+
+function show(search: string) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter initialEntries={[`/workflows/wf1/evaluation${search}`]}>
+        <Routes><Route path="/workflows/:id/evaluation" element={<EvaluationPage />} /></Routes><Where />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  posts.length = 0;
+  frameworks = [];
+});
+afterEach(cleanup);
+
+it("compares on as many frameworks as an experiment takes, and names those left out", async () => {
+  frameworks = ["langchain", "echo", ...Array.from({ length: 11 }, (_, i) => `fw${i}`)].map((id) => ({ id, label: id.toUpperCase() }));
+  show("?tab=experiments");
+  await act(async () => { fireEvent.click(await screen.findByTestId("compare-frameworks")); });
+  expect(screen.getAllByLabelText(/^target \d+ version$/)).toHaveLength(10);
+  expect(screen.getByTestId("targets-full").textContent).toBe("An experiment compares at most 10 targets. Left out: FW9, FW10.");
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "+ Add a version or variant" }).disabled).toBe(true);
+});
