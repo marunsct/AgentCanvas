@@ -618,8 +618,8 @@ def required_role(method: str, path: str) -> str:
         return "admin"
     if path.startswith("/org/connectors/") and "/connections" in path:  # the organisation's app accounts, who uses them
         return "admin"
-    # your own account, the apps shared with you, what waits for you by name
-    if path in ("/me", "/apps", "/waiting") or path.startswith(("/me/", "/apps/", "/waiting/")):
+    # your own account, the apps shared with you, what waits for you by name, the user guide
+    if path in ("/me", "/apps", "/waiting", "/guide") or path.startswith(("/me/", "/apps/", "/waiting/", "/guide/")):
         return "user"
     if path.startswith("/operator/"):  # the service's operators, whatever their role (api/v1/operator.py checks)
         return "user"

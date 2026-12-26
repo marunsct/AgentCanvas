@@ -46,6 +46,14 @@ async def test_builder_builds_but_cannot_manage_members(api_client, app, as_role
     assert r.status_code == 403
 
 
+async def test_someone_who_only_uses_apps_reads_the_guide_too(api_client, as_role):
+    """Their menu has the guide's link, which answered "your role 'user' cannot do this"."""
+    as_role("user")
+    assert (await api_client.get("/v1/guide")).status_code == 200
+    assert (await api_client.get("/v1/guide/apps")).status_code == 200
+    assert (await api_client.get("/v1/workflows/wf_x")).status_code == 403
+
+
 def test_policy_table():
     assert required_role("GET", "/v1/workflows/{wf_id}") == "viewer"
     assert required_role("POST", "/v1/inbox/{interrupt_id}/decision") == "reviewer"

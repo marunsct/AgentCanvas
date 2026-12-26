@@ -182,7 +182,7 @@ button.link {
 button.link:hover { color: var(--accent); background: none; }
 button.icon-btn { padding: 3px 7px; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-input:focus-visible, select:focus-visible, textarea:focus-visible { outline: none; }
+input:not([type="checkbox"], [type="radio"]):focus-visible, select:focus-visible, textarea:focus-visible { outline: none; }
 label { display: block; margin: 10px 0; color: var(--muted); font-size: 12px; font-weight: 500; }
 label > input, label > select, label > textarea { margin-top: 4px; color: var(--text); font-size: 14px; }
 label.row { display: flex; align-items: center; gap: 6px; }
@@ -800,6 +800,7 @@ label.button:has(+ input:focus-visible) { outline: 2px solid var(--accent); outl
 .port-tip.flow-in { top: 30px; left: -10px; }
 .port-tip.resource-out { top: 30px; right: -10px; }
 .port-row:hover .port-tip, .port-row:focus-within .port-tip, .react-flow__handle:hover + .port-tip, .react-flow__handle:focus-visible + .port-tip { display: flex; }
+.react-flow .react-flow__node:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; border-radius: var(--radius-sm); }
 .react-flow__handle:focus-visible { outline: 2px solid var(--accent, #2563eb); outline-offset: 2px; }
 .react-flow__node:has(.port-row:hover), .react-flow__node:has(.react-flow__handle:hover) { z-index: 1000 !important; }
 .react-flow__handle { cursor: pointer; }

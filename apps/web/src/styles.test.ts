@@ -32,3 +32,13 @@ describe("link buttons in a row", () => {
     expect(styleOf(".trajectory-label").width).toBe("auto");
   });
 });
+
+describe("keyboard focus", () => {
+  it("can be seen on tick boxes and radio buttons, which have no border to colour", () => {
+    // jsdom knows no :focus-visible: read which elements the rule that hides the outline is for
+    const hides = [...css.matchAll(/^([^\n{]*:focus-visible[^\n{]*)\{ outline: none; \}/gm)].flatMap((m) => m[1].split(/,(?![^(]*\))/)).map((x) => x.replace(":focus-visible", "").trim());
+    document.body.innerHTML = `<input id="a" type="checkbox"><input id="b" type="radio"><input id="c">`;
+    const hidden = (sel: string) => hides.some((h) => document.querySelector(sel)!.matches(h));
+    expect([hidden("#a"), hidden("#b"), hidden("#c")]).toEqual([false, false, true]);
+  });
+});
