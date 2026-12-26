@@ -82,7 +82,7 @@ function ConnectorDetailPanel({ id, admin }: { id: string; admin: boolean }) {
       {c && !c.org.enabled && !admin && <p className="small">An admin has not switched {c.title} on for this organisation yet.</p>}
       {c && c.org.enabled && (
         <>
-          <Connection id={id} title={c.title} auth={c.auth} state={c.connection} service={false} />
+          <Connection id={id} title={c.title} auth={c.auth} state={c.connection} service={false} help={c.auth_help} />
           {admin && (
             <ServiceConnections id={id} title={c.title} auth={c.auth}
               first={<Connection id={id} title={c.title} auth={c.auth} state={c.connection} service />} />
@@ -146,6 +146,14 @@ function OrgSetup({ id, c }: { id: string; c: NonNullable<ReturnType<typeof useB
             Sign-in: {c.org.has_client ? <span className="badge ok">client entered</span> : <span className="badge warn">no client yet</span>}{" "}
             {c.auth_help} Register <code>{c.redirect_uri}</code> as its redirect address.
           </p>
+          {c.scopes.length > 0 && (
+            <div className="small">
+              <p>Scopes to add there:</p>
+              <ul aria-label={`Scopes ${c.title} needs`} className="connector-scopes">
+                {c.scopes.map((s) => <li key={s}><code>{s}</code></li>)}
+              </ul>
+            </div>
+          )}
           <div className="row gap wrap">
             <input aria-label="client id" placeholder={c.org.has_client ? "client id (to replace it)" : "client id"} value={clientId}
               autoComplete="off" onChange={(e) => setClientId(e.target.value)} />
@@ -161,8 +169,8 @@ function OrgSetup({ id, c }: { id: string; c: NonNullable<ReturnType<typeof useB
 }
 
 /** One connection (yours, or the organisation's service account): its state, Connect or a key, and Test. */
-function Connection({ id, title, auth, state, service }: {
-  id: string; title: string; auth: string; state: ConnectorConnectionState; service: boolean;
+function Connection({ id, title, auth, state, service, help }: {
+  id: string; title: string; auth: string; state: ConnectorConnectionState; service: boolean; help?: string;
 }) {
   const qc = useQueryClient();
   const status = (service ? state.service : state.you) as Status;
@@ -198,6 +206,7 @@ function Connection({ id, title, auth, state, service }: {
           {busy ? "Opening the sign-in…" : status ? `Reconnect ${label}` : `Connect ${label}`}
         </button>
       )}
+      {auth !== "oauth2" && help && <p className="small muted">{help}</p>}
       {auth !== "oauth2" && (
         <form className="row gap wrap" onSubmit={(e) => { e.preventDefault(); credentials.mutate(); }}>
           {auth === "basic" && <input aria-label={`${label} user name`} placeholder="user name" value={user} autoComplete="off" onChange={(e) => setUser(e.target.value)} required />}

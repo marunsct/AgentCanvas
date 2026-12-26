@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import copy
 import json
+from pathlib import Path
 
 import pytest
 
@@ -152,3 +153,10 @@ def test_an_upgrade_gives_no_agent_a_new_action_that_changes_something():
     assert "merge_pull_request" not in [a.name for a in github] and "get_pull_request" in [a.name for a in github]
     listed = {"connector": "github", "actions": ["merge_pull_request"]}
     assert [a.name for a in blocks.chosen(listed)] == ["merge_pull_request"]
+
+
+def test_airtable_s_help_names_the_scope_its_pickers_need():
+    """Without schema.bases:read Airtable answers 403 when someone chooses a base or a table from a list."""
+    page = (Path(__file__).parents[3] / "docs/user-guide/connectors/airtable.md").read_text()
+    for said in (builtin()["airtable"].auth.help, page):
+        assert all(s in said for s in ("data.records:read", "data.records:write", "schema.bases:read"))
