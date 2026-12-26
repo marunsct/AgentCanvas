@@ -109,13 +109,14 @@ class DebugOptions(BaseModel):
     pins: dict[str, dict[str, Any]] | None = None  # canvas node id -> output to replay instead of running it
     mocks: dict[str, list[Any]] | None = None  # model resource name -> replies (text or {"tool_calls": [...]})
     dry_run: bool = False  # risky tools only record what they would do (FR-X-02)
+    # where to pause; also on continue, resume and fork, so the run stops at the next one too
+    breakpoints: Breakpoints | None = None
 
 
 class RunRequest(DebugOptions):
     input: dict[str, Any] = Field(default_factory=dict)
     thread_id: str | None = None
     mode: Literal["normal", "debug"] = "normal"
-    breakpoints: Breakpoints | None = None
     context: dict[str, Any] = Field(default_factory=dict)
     durability: Literal["exit", "async", "sync"] | None = None
     stream: bool = True  # false: return 202 {run_id} and let the client attach later
@@ -166,7 +167,7 @@ class StateEdit(BaseModel):
     checkpoint_id: str | None = None
 
 
-class ForkRequest(BaseModel):
+class ForkRequest(DebugOptions):
     checkpoint_id: str
     values: dict[str, Any] | None = None  # optional edit applied before continuing ("edit & branch")
     as_node: str | None = None
@@ -238,6 +239,9 @@ class ThreadOut(BaseModel):
     last_ended_at: datetime | None = None
     last_error: str | None = None
     last_run_id: str | None = None
+    last_status: str | None = Field(
+        None, description="how its last run ended: a conversation whose run was stopped is idle, and this is cancelled"
+    )
     source: str = Field(
         "editor",
         description="where the conversation came from, by its first run: editor, api, trigger, event, test, share, "
@@ -376,9 +380,16 @@ async def _runnable_workflow(svc: WorkflowService, wf_id: str) -> Workflow:
     return view.workflow
 
 
+def _debugging(opts: DebugOptions) -> bool:
+    bp = opts.breakpoints
+    return bool(opts.pins or opts.mocks or opts.dry_run or (bp and (bp.before or bp.after)))
+
+
 def _debug(wf: Workflow, opts: DebugOptions, mode: str) -> dict[str, Any]:
-    """Validated pins/mocks as Runner.start keyword arguments."""
-    if not (opts.pins or opts.mocks or opts.dry_run):
+    """Validated pins, mocks and breakpoints as Runner.start keyword arguments."""
+    if opts.breakpoints and mode != "debug":
+        raise InvalidInput("breakpoints require mode 'debug'")
+    if not _debugging(opts):
         return {}
     if mode != "debug":
         raise InvalidInput("pinned outputs, mock models and dry runs require mode 'debug'")
@@ -393,7 +404,9 @@ def _debug(wf: Workflow, opts: DebugOptions, mode: str) -> dict[str, Any]:
             continue  # recorded tool outputs (FR-X-13 replay)
         if name not in models:
             raise InvalidInput(f"'{name}' is not a chat model resource of this workflow")
-    return {"pins": opts.pins or {}, "mocks": opts.mocks or {}, "dry_run": opts.dry_run}
+    bp = opts.breakpoints or Breakpoints()
+    return {"pins": opts.pins or {}, "mocks": opts.mocks or {}, "dry_run": opts.dry_run,
+            "breakpoints_before": bp.before, "breakpoints_after": bp.after}  # fmt: skip
 
 
 def _context(wf: Workflow, given: dict[str, Any], user: CurrentUser) -> dict[str, Any]:
@@ -432,8 +445,7 @@ async def start_run(
     user: CurrentUser = Depends(current_user),
 ) -> Response:
     wf = await _runnable_workflow(_svc(session, settings), wf_id)
-    if body.breakpoints and body.mode != "debug":
-        raise InvalidInput("breakpoints require mode 'debug'")
+    debug = _debug(wf, body, body.mode)
     if body.thread_id:
         # thread ids are one namespace across organisations: an id in use anywhere else gets the same answer, so it
         # tells nothing about which workflow or organisation holds it
@@ -443,14 +455,11 @@ async def start_run(
                 f"thread id '{body.thread_id}' cannot be used here: continue a conversation of this workflow, or "
                 "leave thread_id out (or choose another id) to start a new one"
             )
-    bp = body.breakpoints or Breakpoints()
     h = await r.start(
         wf,
         thread_id=body.thread_id,
         input=body.input,
         mode=body.mode,
-        breakpoints_before=bp.before,
-        breakpoints_after=bp.after,
         context=_context(wf, body.context, user),
         durability=body.durability,
         user_id=user.id,
@@ -458,7 +467,7 @@ async def start_run(
         service_connection=user.org_role == "admin",
         priority=body.priority,
         environment=await _run_as(session, user, body.environment),
-        **_debug(wf, body, body.mode),
+        **debug,
     )
     return _respond(r, h, body.stream)
 
@@ -611,7 +620,11 @@ async def list_threads(
     request: Request,
     workflow_id: str | None = None,
     project_id: str | None = Query(None, description="only this project's conversations"),
-    status: str | None = None,
+    status: str | None = Query(
+        None,
+        description="idle, running, interrupted or error; of the idle ones, `done` or `stopped` (their last run was "
+        "cancelled)",
+    ),
     since: datetime | None = Query(None, description="only conversations that began at or after this time (UTC)"),
     until: datetime | None = Query(None, description="only conversations that began before this time (UTC)"),
     limit: int = Query(50, ge=1, le=200),
@@ -633,7 +646,11 @@ async def list_threads(
         q = q.where(Thread.workflow_id == workflow_id)
     if project_id:
         q = q.where(WorkflowRow.project_id == project_id)
-    if status:
+    if status in ("done", "stopped"):
+        newest_run = select(Run.status).where(Run.thread_id == Thread.id).order_by(Run.started_at.desc(), Run.id.desc())
+        ended = func.coalesce(newest_run.limit(1).correlate(Thread).scalar_subquery(), "")
+        q = q.where(Thread.status == "idle", ended == "cancelled" if status == "stopped" else ended != "cancelled")
+    elif status:
         q = q.where(Thread.status == status)
     if since:
         q = q.where(Thread.created_at >= _utc(since))
@@ -669,7 +686,7 @@ async def list_threads(
         totals = {tid: (int(n), int(tokens or 0), float(cost or 0)) for tid, n, tokens, cost in found.tuples()}
         newest = func.row_number().over(partition_by=Run.thread_id, order_by=(Run.started_at.desc(), Run.id.desc()))
         ranked = (
-            select(Run.thread_id, Run.id, Run.started_at, Run.ended_at, Run.error, newest.label("n"))
+            select(Run.thread_id, Run.id, Run.status, Run.started_at, Run.ended_at, Run.error, newest.label("n"))
             .where(Run.thread_id.in_(ids))
             .subquery()
         )
@@ -704,6 +721,7 @@ async def list_threads(
                 last_ended_at=lr.ended_at if lr else None,
                 last_error=lr.error if lr else None,
                 last_run_id=lr.id if lr else None,
+                last_status=lr.status if lr else None,
                 source=run_source(fr.origin if fr else None, fr.labels if fr else None, t.deployment_id),
             )
         )
@@ -870,9 +888,10 @@ async def resume_thread(
     r: Runner = Depends(runner),
     user: CurrentUser = Depends(current_user),
 ) -> Response:
-    if (body.pins or body.mocks or body.dry_run) and not user.can("workflow.edit"):
+    debugging = _debugging(body)
+    if debugging and not user.can("workflow.edit"):
         # reviewers answer what the run asks; pins and scripted replies would let them drive its tools
-        raise Forbidden(f"your role '{user.role}' can resume but not with debug pins, mocks or dry runs")
+        raise Forbidden(f"your role '{user.role}' can resume but not with debug pins, mocks, breakpoints or dry runs")
     t = await _thread(session, thread_id)
     task = await approvers.answered(session, t.id, body.interrupt_id)  # the named pause, else the only one
     tasks = [task] if task else []
@@ -886,7 +905,7 @@ async def resume_thread(
         resume=ResumeSpec(body.value, task.id if task else None),
         user_id=user.id,
         service_connection=user.org_role == "admin",
-        mode="debug" if body.pins or body.mocks or body.dry_run else "normal",
+        mode="debug" if debugging else "normal",
         **_debug(wf, body, "debug"),
         **target_kw,
     )
@@ -903,7 +922,7 @@ async def continue_thread(
     r: Runner = Depends(runner),
     user: CurrentUser = Depends(current_user),
 ) -> Response:
-    """Continue after a breakpoint (input None)."""
+    """Continue after a breakpoint (input None), as far as the next one of `breakpoints`."""
     t = await _thread(session, thread_id)
     wf, target_kw = await _thread_target(session, settings, t)
     debug = _debug(wf, body or DebugOptions(), "debug")
@@ -948,6 +967,7 @@ async def fork_thread(
     """Time travel: continue from a past checkpoint, optionally after editing it (M4-T7)."""
     t = await _thread(session, thread_id)
     wf, target_kw = await _thread_target(session, settings, t)
+    debug = _debug(wf, body, "debug")
     target, checkpoint = thread_id, body.checkpoint_id
     if body.mode == "branch":
         _idle(r, thread_id)
@@ -983,6 +1003,8 @@ async def fork_thread(
         checkpoint_id=checkpoint,
         user_id=user.id,
         context_from=thread_id,
+        mode="debug" if debug else "normal",
+        **debug,
         **target_kw,
     )
     return _respond(r, h, body.stream)

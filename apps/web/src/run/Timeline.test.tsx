@@ -3,6 +3,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+class ApiError extends Error {
+  constructor(public status: number, public problem: Record<string, unknown>) { super(String(problem.detail)); }
+}
 const history = () => [
   { checkpoint_id: "cp2", parent_checkpoint_id: "cp1", step: 1, source: "loop", next: [], writes: null, created_at: null },
   { checkpoint_id: "cp1", parent_checkpoint_id: null, step: 0, source: "input", next: ["n1"], writes: null, created_at: null },
@@ -13,12 +16,33 @@ const apiFetch = vi.fn(async (path: string) => {
   const cp = /\/checkpoints\/(\w+)$/.exec(path)?.[1];
   return cp ? { checkpoint_id: cp, step: 0, next: [], values: states[cp] } : [];
 });
-vi.mock("../api/client", () => ({ ApiError: class extends Error {}, apiFetch: (p: string) => apiFetch(p) }));
+vi.mock("../api/client", () => ({ ApiError, apiFetch: (p: string) => apiFetch(p) }));
 
 const { Timeline } = await import("./Timeline");
+const { ExplainView } = await import("./ExplainView");
 const { useRun } = await import("./runStore");
 
 afterEach(cleanup);
+
+describe("on a framework that saves no states", () => {
+  it("the Timeline and Explain show the trajectory, not an error with a Retry that cannot help", async () => {
+    const usual = apiFetch.getMockImplementation() as (p: string) => Promise<never>;
+    apiFetch.mockImplementation(async (path: string) => {
+      if (/history|explain/.test(path)) throw new ApiError(409, { ability: "time_travel", detail: "Pydantic AI does not support time travel" });
+      return { runs: [] } as never;
+    });
+    useRun.setState({ threadId: "t9", runSeq: 0, running: false, starting: false });
+    for (const View of [Timeline, ExplainView]) {
+      render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><View /></QueryClientProvider>);
+      expect(await screen.findByText(/does not support time travel/)).toBeTruthy();
+      await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/threads/t9/trajectory"));
+      expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+      cleanup();
+      apiFetch.mockClear();
+    }
+    apiFetch.mockImplementation(usual);
+  });
+});
 
 describe("Timeline", () => {
   it("keeps the state being edited when the history is fetched again", async () => {

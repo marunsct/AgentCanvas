@@ -1416,6 +1416,8 @@
  "rollout.withdraw": "Withdraw",
  "rollout.withdrawBody": "Its release request is withdrawn with it.",
  "rollout.withdrawTitle": "Withdraw this rollout?",
+ "run.live": "This run is real: {steps} can send or change things outside. Tick Dry run to only see what {count, plural, one {it} other {they}} would do.",
+ "run.live.more": "{steps} and {count, plural, one {# more step} other {# more steps}}",
  "schedule.add": "+ Schedule",
  "schedule.added": "Schedule added: {schedule}, {zone} time",
  "schedule.asJson": "As JSON",

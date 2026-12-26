@@ -10,7 +10,7 @@ import { waitingFor } from "../inspector/wait";
 import { Markdown } from "../ui/Markdown";
 import { ValueEditor } from "./ValueEditor";
 import { ValueView } from "./ValueView";
-import { parseJson, ready, same } from "./value";
+import { ready, same, typedAnswer } from "./value";
 
 export interface PendingInterrupt {
   id: string;
@@ -35,15 +35,17 @@ const HINT: Record<string, string> = {
   input: msg("inbox.card.inputHint"),
 };
 
-export function DecisionCard({ intr, onDecide, busy, onStop }: {
-  intr: PendingInterrupt; onDecide: (value: unknown) => void; busy?: boolean; onStop?: () => void;
+/** `step`: the step that asks, where the page around the card does not name it (two approvals side by side). */
+export function DecisionCard({ intr, step, onDecide, busy, onStop }: {
+  intr: PendingInterrupt; step?: string; onDecide: (value: unknown) => void; busy?: boolean; onStop?: () => void;
 }) {
   const t = useT();
   const payload = (intr.payload ?? {}) as Record<string, unknown>;
   if (intr.kind === "timer") return <WaitCard payload={payload} onStop={onStop} busy={busy} />;
   const needed = intr.kind === "input" ? t("inbox.card.inputNeeded") : t("inbox.card.approvalNeeded");
   return (
-    <div className="interrupt-card" role="group" aria-label={needed}>
+    <div className="interrupt-card" role="group" aria-label={step ? `${needed}: ${step}` : needed}>
+      {step && <p className="card-step">{step}</p>}
       <b>{TITLE[intr.kind] ? t(TITLE[intr.kind]) : needed}</b>{" "}
       <small className="muted">{HINT[intr.kind] ? t(HINT[intr.kind]) : ""}</small>
       {intr.kind === "tool_approval"
@@ -151,11 +153,10 @@ function InputRequest({ payload, onDecide, busy }: { payload: Record<string, unk
       {schema ? (
         <Form schema={withItemDefaults(schema)} validator={validator} templates={{ ButtonTemplates: BUTTON_TEMPLATES }} onSubmit={(e) => onDecide(e.formData)} disabled={busy} />
       ) : (
-        <>
+        <form onSubmit={(e) => { e.preventDefault(); if (!busy && draft.trim()) onDecide(typedAnswer(draft)); }}>
           <input placeholder={t("inbox.card.answer")} value={draft} onChange={(e) => setDraft(e.target.value)} aria-label={t("inbox.card.answerLabel")} />
-          <button type="button" className="primary" disabled={busy}
-            onClick={() => { const p = parseJson(draft); onDecide(p.ok ? p.value : draft); }}>{t("inbox.card.sendAnswer")}</button>
-        </>
+          <button type="submit" className="primary" disabled={busy || !draft.trim()}>{t("inbox.card.sendAnswer")}</button>
+        </form>
       )}
     </>
   );

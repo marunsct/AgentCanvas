@@ -1,4 +1,4 @@
-/** Runs page helpers: turning chosen conversations into dataset examples. */
+/** Runs page helpers: how a conversation ended, where it came from, turning chosen ones into dataset examples. */
 import type { RunOut } from "../api/generated";
 
 /** Only new runs that finished or paused keep a recording the dataset can take (the server's `REPLAYABLE`). */
@@ -42,4 +42,11 @@ const SOURCES: Record<string, string> = {
 export function sourceLabel(t: { source?: string | null; deployment_id?: string | null }): string {
   if (t.source) return SOURCES[t.source] ?? t.source;
   return t.deployment_id ? "API" : "Editor";
+}
+
+/** A conversation's status as people see it: an idle one is "done", or "stopped" when its last run was cancelled (it
+ * read "done" beside "cancelled by user"). The two are also what `GET /threads?status=` takes. */
+export function outcome(t: { status: string; last_status?: string | null }): string {
+  if (t.status !== "idle") return t.status;
+  return t.last_status === "cancelled" ? "stopped" : "done";
 }

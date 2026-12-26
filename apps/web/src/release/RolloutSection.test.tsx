@@ -49,7 +49,7 @@ function api(rollout: RolloutOut | null, history: RolloutOut[] = [], post?: (pat
       if (!rollout) throw new ApiError(404, { detail: "this deployment has had no rollout" });
       return rollout;
     }
-    if (path.startsWith("/deployments/dep_1/rollouts")) return { items: history, next_cursor: null };
+    if (path.startsWith("/deployments/dep_1/rollouts")) return { items: rollout ? [rollout, ...history] : history, next_cursor: null };
     if (path === "/workflows/wf_1/versions") return VERSIONS;
     throw new Error(`unexpected ${path}`);
   });
@@ -188,5 +188,7 @@ describe("Publish › Staged rollout", () => {
     });
     show();
     expect((await screen.findByTestId("rollout-no-version")).textContent).toMatch(/Save another version/);
+    // the latest rollout is not asked for when there was none: its 404 showed as an error in the browser's console
+    expect(apiFetch.mock.calls.map(([path]) => path)).not.toContain("/deployments/dep_1/rollout");
   });
 });

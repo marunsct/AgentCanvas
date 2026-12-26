@@ -64,6 +64,18 @@ describe("Inbox", () => {
     }
   });
 
+  it("keeps the workflow filter in the address, and leads to the run with its decision", async () => {
+    listed = [{ ...item("p"), workflow_id: "wf_a", workflow_name: "A" }, { ...item("q"), workflow_id: "wf_b", workflow_name: "B" }];
+    try {
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false, refetchInterval: false } } });
+      render(<QueryClientProvider client={qc}><MemoryRouter initialEntries={["/inbox?workflow=wf_b"]}><InboxPage /></MemoryRouter></QueryClientProvider>);
+      const only = await screen.findByTestId("inbox-item");
+      expect(within(only).getByRole("link", { name: "see the run" }).getAttribute("href")).toMatch(/^\/workflows\/wf_b\?side=run&thread=/);
+    } finally {
+      listed = null;
+    }
+  });
+
   it("says when a test waits: deciding it sends nothing", async () => {
     listed = [{ ...item("p"), preview: true }, item("q")];
     try {

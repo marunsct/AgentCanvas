@@ -19,6 +19,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from agentcanvas.log import get_logger
+
+log = get_logger(__name__)
 MAX_FILE_BYTES = 1_000_000
 CODE_DIRS = ("scripts", "tools", "nodes", "events")
 WORKFLOWS_DIR = "flows"
@@ -278,14 +281,18 @@ class Workspace:
         if p.suffix != ".py":
             return []
         target = ["--stdin-filename", str(p), "-"] if text is not None else [str(p)]
-        proc = subprocess.run(
-            ["ruff", "check", "--output-format=json", "--no-cache", "--isolated", "--select", "E,F,W,B", *target],
-            input=text,
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=30,
-        )
+        try:
+            proc = subprocess.run(
+                ["ruff", "check", "--output-format=json", "--no-cache", "--isolated", "--select", "E,F,W,B", *target],
+                input=text,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=30,
+            )
+        except FileNotFoundError:  # no ruff on the server's PATH: the file is saved, only its problems are not shown
+            log.warning("ruff is not on the PATH: Python files in the workspace are saved without being checked")
+            return []
         try:
             found = json.loads(proc.stdout or "[]")
         except json.JSONDecodeError:

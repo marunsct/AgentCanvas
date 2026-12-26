@@ -1474,6 +1474,7 @@ Debug-run aids; never part of the workflow or its exported code.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `breakpoints` | [`Breakpoints`](#breakpoints) or null |  |  |
 | `dry_run` | boolean |  | Default `false`. |
 | `mocks` | object of array of any or null |  |  |
 | `pins` | object of object or null |  |  |
@@ -2302,8 +2303,12 @@ the part as it drops any part it cannot use.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `as_node` | string or null |  |  |
+| `breakpoints` | [`Breakpoints`](#breakpoints) or null |  |  |
 | `checkpoint_id` | string | yes |  |
+| `dry_run` | boolean |  | Default `false`. |
+| `mocks` | object of array of any or null |  |  |
 | `mode` | one of `"branch"`, `"copy"` |  | Default `"branch"`. |
+| `pins` | object of object or null |  |  |
 | `stream` | boolean |  | Default `true`. |
 | `values` | object or null |  |  |
 
@@ -5552,6 +5557,7 @@ An answer to one interrupt, sent on the run that continues from it.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `breakpoints` | [`Breakpoints`](#breakpoints) or null |  |  |
 | `dry_run` | boolean |  | Default `false`. |
 | `interrupt_id` | string or null |  | the pause this answers (an id from the run's interrupts); may be left out only while one waits |
 | `mocks` | object of array of any or null |  |  |
@@ -7255,6 +7261,7 @@ A text part.
 | `last_error` | string or null |  |  |
 | `last_run_id` | string or null |  |  |
 | `last_started_at` | string (date-time) or null |  |  |
+| `last_status` | string or null |  | how its last run ended: a conversation whose run was stopped is idle, and this is cancelled |
 | `runs` | integer |  | Default `0`. |
 | `source` | string |  | where the conversation came from, by its first run: editor, api, trigger, event, test, share, ag-ui, mcp, a2a, app, slack, teams or shadow (a staged rollout's dry run of its candidate) (the Runs page's From column) Default `"editor"`. |
 | `status` | string | yes |  |

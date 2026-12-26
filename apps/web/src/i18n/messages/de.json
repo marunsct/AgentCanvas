@@ -1416,6 +1416,8 @@
  "rollout.withdraw": "Zurückziehen",
  "rollout.withdrawBody": "Die zugehörige Genehmigungsanfrage wird mit zurückgezogen.",
  "rollout.withdrawTitle": "Diese Einführung zurückziehen?",
+ "run.live": "Dieser Lauf ist echt: {steps} {count, plural, one {kann} other {können}} etwas senden oder außerhalb ändern. Setzen Sie das Häkchen bei „Dry run“, um nur zu sehen, was geschehen würde.",
+ "run.live.more": "{steps} und {count, plural, one {# weiterer Schritt} other {# weitere Schritte}}",
  "schedule.add": "+ Zeitplan",
  "schedule.added": "Zeitplan hinzugefügt: {schedule}, Zeitzone {zone}",
  "schedule.asJson": "Als JSON",

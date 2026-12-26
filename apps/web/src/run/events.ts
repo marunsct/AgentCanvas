@@ -29,7 +29,7 @@ export type RunEvent = { seq?: number } & (
       type: "STEP_FINISHED"; stepName: string; canvas_node_id: string; status: "ok" | "error" | "interrupted"; error?: string;
       duration_ms?: number;
     }
-  | { type: "TEXT_MESSAGE_CONTENT"; canvas_node_id: string | null; delta: string }
+  | { type: "TEXT_MESSAGE_CONTENT"; canvas_node_id: string | null; delta: string; message_id?: string }
   | { type: "STATE_DELTA"; canvas_node_id: string | null; delta: Record<string, unknown> }
   | { type: "CUSTOM"; name: string; value: Record<string, unknown>; canvas_node_id?: string | null }
 );

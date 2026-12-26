@@ -29,13 +29,14 @@ A step that acts only says what it **would** do in:
 
 - test cases and experiments ([Evaluation Studio](evaluation.md)),
 - runs the Copilot makes to try a workflow,
-- **dry runs** (the **Dry run** box in the run panel's debug mode),
+- **dry runs** (the **Dry run** box in the Run tab),
 - the key-less demo server.
 
 The step writes what it would have sent to its output field, with `"status": "preview"` and a sentence such as
 *Would send an e-mail to ada@example.com: "About your order"*, and the timeline shows it the same way. Nothing leaves
 the server, so you can try a flow that e-mails customers or posts to Slack safely. Runs from the editor's **Run**
-button, the API, schedules, webhooks and the chat page are live: they send.
+button, the API, schedules, webhooks and the chat page are live: they send. The Run tab says so and names the
+steps that act, next to its **Dry run** box.
 
 ## Sent once, even when a run is retried
 

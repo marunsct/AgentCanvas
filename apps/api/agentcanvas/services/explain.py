@@ -57,23 +57,30 @@ def explain(wf: Workflow, history_newest_first: list[CheckpointInfo]) -> list[di
                 "label": node.label or node.name,
                 "type": node.type,
                 "completed": wrote is not None,
+                "state": "done" if wrote is not None else (cp.unfinished or {}).get(node_id, "stopped"),
                 "wrote": {k: _summary(v) for k, v in wrote.items()} if isinstance(wrote, dict) else {},
             }
-            if manifest and manifest.dynamic_outputs == "routes" and cp.values is not None:
+            if manifest and manifest.dynamic_outputs == "routes" and cp.values is not None and item["state"] == "done":
                 item["decision"] = _router_decision(wf, node_id, cp.values)
             ran.append(item)
         if not ran:
             continue
         names = ", ".join(r["label"] for r in ran)
         text = f"Step {len(steps) + 1}: {names} {'ran in parallel' if len(ran) > 1 else 'ran'}."
+        if all(r["state"] == "stopped" for r in ran):  # stopped by someone, or paused at a breakpoint before it
+            text = f"Step {len(steps) + 1}: the run stopped at {names}."
         for r in ran:
             if r["wrote"]:
                 text += f" {r['label']} wrote {', '.join(r['wrote'])}."
             if "decision" in r and r["decision"].get("route"):
                 d = r["decision"]
                 text += f" {r['label']} chose route '{d['route']}' → {d['target_name']} because {d['reason']}."
-            if not r["completed"]:
+            if r["state"] == "waiting":
                 text += f" {r['label']} is waiting (paused)."
+            elif r["state"] == "failed":
+                text += f" {r['label']} failed."
+            elif r["state"] == "stopped" and any(x["state"] != "stopped" for x in ran):
+                text += f" {r['label']} did not finish."
         steps.append(
             {
                 "step": len(steps) + 1,

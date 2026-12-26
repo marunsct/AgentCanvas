@@ -16,7 +16,7 @@ import { VersionsPanel } from "../release/VersionsPanel";
 import { ExplainView } from "../run/ExplainView";
 import { RunPanel } from "../run/RunPanel";
 import { useRun } from "../run/runStore";
-import { stopStreaming } from "../run/session";
+import { reattach, stopStreaming } from "../run/session";
 import { Timeline } from "../run/Timeline";
 import { RunHistory } from "../run/RunHistory";
 import { ErrorBoundary, QueryStatus } from "../ui/QueryStatus";
@@ -161,7 +161,7 @@ export function EditorPage() {
     if (thread) {
       useRun.getState().setThread(thread);
       useUi.getState().setDock("timeline");
-    }
+    } else reattach(id); // a run left going on, or waiting, by a reload
     return () => { current = false; };
   }, [id]);
 /* oxlint-enable react-hooks/exhaustive-deps */

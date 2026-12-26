@@ -97,6 +97,8 @@ def translate(
             ev = {"type": "TEXT_MESSAGE_CONTENT", "canvas_node_id": names.get(parent), "delta": text}
             if agent:
                 ev["agent"] = agent
+            if message := getattr(chunk, "id", None):  # parallel branches write under one step: tell them apart
+                ev["message_id"] = str(message)
             yield ev
     elif kind == "custom":
         if isinstance(data, dict) and "ac_dry_run" in data:  # a stubbed tool recorded a call (FR-X-02)

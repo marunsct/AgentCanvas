@@ -1459,6 +1459,7 @@ export interface DatasetsPushIn {
 
 /** Debug-run aids; never part of the workflow or its exported code. */
 export interface DebugOptions {
+  breakpoints?: Breakpoints | null;
   dry_run?: boolean;
   mocks?: { [key: string]: unknown[] } | null;
   pins?: { [key: string]: { [key: string]: unknown } } | null;
@@ -2260,8 +2261,12 @@ export interface FolderOut {
 
 export interface ForkRequest {
   as_node?: string | null;
+  breakpoints?: Breakpoints | null;
   checkpoint_id: string;
+  dry_run?: boolean;
+  mocks?: { [key: string]: unknown[] } | null;
   mode?: "branch" | "copy";
+  pins?: { [key: string]: { [key: string]: unknown } } | null;
   stream?: boolean;
   values?: { [key: string]: unknown } | null;
 }
@@ -5675,6 +5680,7 @@ export interface ResumeEntry {
 }
 
 export interface ResumeRequest {
+  breakpoints?: Breakpoints | null;
   dry_run?: boolean;
   /** the pause this answers (an id from the run's interrupts); may be left out only while one waits */
   interrupt_id?: string | null;
@@ -7432,6 +7438,8 @@ export interface ThreadOut {
   last_error?: string | null;
   last_run_id?: string | null;
   last_started_at?: string | null;
+  /** how its last run ended: a conversation whose run was stopped is idle, and this is cancelled */
+  last_status?: string | null;
   runs?: number;
   /** where the conversation came from, by its first run: editor, api, trigger, event, test, share, ag-ui, mcp, a2a, app, slack, teams or shadow (a staged rollout's dry run of its candidate) (the Runs page's From column) */
   source?: string;
