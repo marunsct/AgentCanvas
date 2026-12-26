@@ -24,6 +24,11 @@ describe("configErrors", () => {
     expect(errors).toEqual({ name: { __errors: ["Fill this in."] }, cases: { 1: { when: { __errors: ["not this"] } } } });
   });
 
+  it("asks for a setting only the server knows is needed in those words too (an app connector's Server URL)", () => {
+    const d = { code: "E004", severity: "error" as const, path: "config.url", message: "'app' needs “Server URL”" };
+    expect(configErrors({ type: "object", properties: { url: { type: "string" } } }, {}, [d])).toEqual({ url: { __errors: ["Fill this in."] } });
+  });
+
   it("reads a config path", () => {
     expect(configPath("config.cases[1].when")).toEqual(["cases", 1, "when"]);
     expect(configPath("prompts.prompt")).toBeNull();

@@ -3,9 +3,11 @@ import { type ErrorSchema, ErrorSchemaBuilder, type RJSFSchema, type RJSFValidat
 import type { Diagnostic } from "../api/types";
 import { validator } from "../ui/validator";
 
+const FILL_IN = "Fill this in.";
+
 /** A required setting with no value says so in plain words instead of naming its key. */
 const plain = (errors: RJSFValidationError[]): RJSFValidationError[] =>
-  errors.map((e) => (e.name === "required" || (e.name === "minLength" && / \(0 < /.test(e.message ?? "")) ? { ...e, message: "Fill this in." } : e));
+  errors.map((e) => (e.name === "required" || (e.name === "minLength" && / \(0 < /.test(e.message ?? "")) ? { ...e, message: FILL_IN } : e));
 
 /** `config.cases[0].when` -> `["cases", 0, "when"]`. */
 export function configPath(path: string | null | undefined): (string | number)[] | null {
@@ -25,7 +27,8 @@ export function configErrors(schema: RJSFSchema, config: Record<string, unknown>
     const path = d.code === "E004" ? configPath(d.path) : null;
     if (!path?.length) continue;
     const at = path.reduce<ErrorSchema | undefined>((s, p) => (s as Record<string | number, ErrorSchema> | undefined)?.[p], own);
-    if (!at?.__errors?.length) builder.addErrors(d.message.replace(/^'[^']*': /, ""), path);
+    const said = / needs “[^”]*”$/.test(d.message) ? FILL_IN : d.message.replace(/^'[^']*': /, "");
+    if (!at?.__errors?.length) builder.addErrors(said, path);
   }
   return builder.ErrorSchema;
 }
