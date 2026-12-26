@@ -1400,6 +1400,7 @@ button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background:
   .runs-table thead { display: none; } /* each value carries its own label (data-label) */
   .runs-table tr { position: relative; margin: 0 0 10px; padding: 10px 12px 8px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); }
   .runs-table td { display: flex; gap: 10px; padding: 2px 0; border: 0; min-width: 0; }
+  .runs-what { flex: 1; min-width: 0; overflow-wrap: anywhere; } /* one under the other: side by side the name was four letters wide */
   .runs-table td[data-label]::before { content: attr(data-label); flex: none; width: 64px; color: var(--muted); font-size: 12px; }
   .runs-table td > :not(.badge) { min-width: 0; overflow-wrap: anywhere; }
   .runs-table td.actions { justify-content: flex-end; padding-top: 6px; }

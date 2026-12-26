@@ -131,12 +131,12 @@ export function RunsPage() {
                 {canBuild && <td className="pick"><input type="checkbox" aria-label={`select conversation ${t.id}`} checked={picked.includes(t.id)}
                   onChange={(e) => pick(t.id, e.target.checked)} /></td>}
                 <td data-label="Status"><Badge tone={s.tone}>{s.label}</Badge></td>
-                <td data-label="Workflow">
+                <td data-label="Workflow"><div className="runs-what">
                   <Link to={`/workflows/${t.workflow_id}?thread=${t.id}`} title="Open in the editor's timeline">{t.workflow_name ?? t.workflow_id}</Link>
                   {t.title && <div className="muted small">{t.title}</div>}
-                  {t.last_error && <div className="error-text small" title={t.last_error}>{t.last_error.slice(0, 120)}</div>}
+                  {t.last_error && <div className="error-text small" title={t.last_error}>{t.last_error.length > 120 ? `${t.last_error.slice(0, 119)}…` : t.last_error}</div>}
                   <ErrorFix message={t.last_error} />
-                </td>
+                </div></td>
                 <td className="small" data-label="From">{sourceLabel(t)}</td>
                 <td className="small" data-label="Started" title={t.last_started_at ? exact(t.last_started_at) : undefined}>{t.last_started_at ? ago(t.last_started_at) : "—"}</td>
                 <td className="small" data-label="Took">{duration(t) || "—"}</td>
