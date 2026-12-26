@@ -393,6 +393,10 @@
       "what": "There are more steps in a row than one run may take (the recursion limit), so a run stops before it reaches Finish.",
       "fix": "Click empty canvas and raise Recursion limit in the workflow settings to at least the number of steps, or do more in each step."
     },
+    "W037": {
+      "what": "This step sends or changes something outside, and it is set to go on when that fails. No later step looks at whether it worked, so a run whose e-mail was never sent still ends as succeeded, and nobody is told.",
+      "fix": "Set “If it fails” to stop: the run then fails and shows why, and failure alerts reach you. Or add a “Choose a path” step after it on the saved result, for example state.email_result.ok == true, and tell someone on the other path."
+    },
     "W036": {
       "what": "Ask AI saves its answer as text, even when the prompt asks for JSON. A later step reads a single field of that answer, such as state.score.tier. Text has no fields, so the run fails there.",
       "fix": "Use an AI Agent with an answer format instead: it fills structured_response, whose fields later steps can read. To pick one of a few options, use “Decide with AI”. Or read the whole answer, without the field."

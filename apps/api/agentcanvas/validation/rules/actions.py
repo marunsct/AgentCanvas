@@ -1,5 +1,6 @@
 """Rules for flow steps that act (HELP-1a, HELP-1b: Send email, HTTP request, Post message, Add row; `action.*`).
 
+* W037 warning — a step that acts goes on when it fails, and no step reads whether it did.
 * W130 warning — a step that acts sends what an AI step wrote, and the flow can get from that AI step to it without
   passing an "Ask for approval" (or "Ask a person") step: AI-written text would leave the organisation unchecked.
   An Add row step that keeps its row in a table of this project is left out: nothing leaves the project.
@@ -93,6 +94,25 @@ def ai_content_needs_approval(ctx: ValidationContext) -> Iterator[Diagnostic]:
             node_id=a.id,
             hint="add an “Ask for approval” step between the AI step and this one, showing what will be sent; "
             "dry runs and saved tests only preview it either way",
+        )
+
+
+@rule
+def failed_send_is_seen(ctx: ValidationContext) -> Iterator[Diagnostic]:
+    """W037: a step told to go on when it fails, whose result nothing reads: a reply that was never sent (no address,
+    no mail server) ended as a run that succeeded."""
+    for a in ctx.wf.nodes:
+        out = a.config.get("output")
+        if a.disabled or not out or not is_action(a.type) or _stays_here(a) or a.config.get("on_error") != "continue":
+            continue
+        if any(out in ctx.reads.get(n.id, set()) for n in ctx.wf.nodes if n.id != a.id and not n.disabled):
+            continue
+        yield warning(
+            "W037",
+            f"'{a.name}' goes on when it fails and no step looks at '{out}': the run succeeds though nothing was sent",
+            node_id=a.id,
+            path="config.on_error",
+            hint=f"set “If it fails” to stop, or add a “Choose a path” step on state.{out}.ok",
         )
 
 

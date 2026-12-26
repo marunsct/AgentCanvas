@@ -494,3 +494,24 @@ def test_reading_a_field_of_an_ask_ai_answer_is_warned_about(triage):
     for part in (f'state.{name}.tier == "hot"', f"state.{name}[0]"):
         later.config["cases"][0]["when"] = part
         assert warned() == [step.id], part
+
+
+def test_a_send_step_whose_failure_nobody_sees_is_warned_about(triage):
+    """A reply with no address was "sent": the step went on, and the run succeeded."""
+    from agentcanvas.ir.models import Channel, Node
+
+    triage.state.channels.append(Channel(name="email_result"))
+    mail = Node(
+        id="n_mail", type="action.email", name="send", config={"to": "a@example.com", "subject": "s", "body": "b"}
+    )
+    triage.nodes.append(mail)
+
+    def warned() -> list[str]:
+        return [d.node_id or "" for d in validate(triage) if d.code == "W037"]
+
+    assert not warned()  # it stops the run
+    mail.config["on_error"] = "continue"
+    assert warned() == ["n_mail"]
+    router = next(n for n in triage.nodes if n.type == "core.router")
+    router.config["cases"][0]["when"] = "state.email_result.ok == true"
+    assert not warned()
