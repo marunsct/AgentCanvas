@@ -1,5 +1,5 @@
 /** The Copilot panel (S14): chat about the open workflow; its changes appear on the canvas to accept or reject. */
-import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { can, useCan, useMe } from "../api/session";
 import { useEditor } from "../editor/store";
@@ -11,6 +11,7 @@ import { useT } from "../i18n";
 import { confirmDialog } from "../ui/dialog";
 import { Markdown, slug } from "../ui/Markdown";
 import { Menu } from "../ui/Menu";
+import { errorText } from "../ui/QueryStatus";
 import { useFollowBottom } from "../ui/useFollowBottom";
 import { billedTokens, type Brief, type ChatMessage, type Conversation, type Mode, type Proposal, type Selection, type Todo, toolLabel, useCopilot } from "./copilot";
 import { useFrameworks, useModels } from "../api/queries";
@@ -103,7 +104,10 @@ function Plan({ todos }: { todos: Todo[] }) {
 
 /** The open proposal: each change with a tick box (unticking a step unticks the wires to it), its tests and notes,
  * and Accept for what is ticked. The canvas shows the ticked changes as they would be. */
-function ProposalCard({ pending, busy, canBuild }: { pending: Proposal; busy: boolean; canBuild: boolean }) {
+function ProposalCard({ pending, busy: answering, canBuild }: { pending: Proposal; busy: boolean; canBuild: boolean }) {
+  const deciding = useCopilot((s) => s.deciding);
+  const busy = answering || deciding;
+  const asked = useRef(false); // "Accept with problems left?" is open: a double-click asked it twice
   const selection = useCopilot((s) => s.selection);
   const wf = useEditor((s) => s.wf);
   const cmds = pending.commands ?? [];
@@ -119,11 +123,17 @@ function ProposalCard({ pending, busy, canBuild }: { pending: Proposal; busy: bo
   const labels = Object.fromEntries(frameworks.map((f) => [f.id, f.label]));
   const problems = pending.problems ?? [];
   const accept = async () => {
-    if (pending.errors > 0 && !(await confirmDialog({
-      title: `Accept with ${pending.errors} problem${pending.errors > 1 ? "s" : ""} left?`,
-      body: "The workflow will not run until they are fixed. You can ask the Copilot to fix them after accepting.",
-      confirm: "Accept anyway",
-    }))) return;
+    if (pending.errors > 0) {
+      if (asked.current) return;
+      asked.current = true;
+      const yes = await confirmDialog({
+        title: `Accept with ${pending.errors} problem${pending.errors > 1 ? "s" : ""} left?`,
+        body: "The workflow will not run until they are fixed. You can ask the Copilot to fix them after accepting.",
+        confirm: "Accept anyway",
+      });
+      asked.current = false;
+      if (!yes) return;
+    }
     await useCopilot.getState().accept();
   };
   return (
@@ -240,14 +250,14 @@ function FilePreview({ before, content }: { before: string | null; content: stri
 
 export function CopilotPanel() {
   const workflowId = useEditor((s) => s.workflowId);
-  const { conversation, busy, live, error, last, cost, asking } = useCopilot();
+  const { conversation, busy, live, error, resend, last, cost, asking } = useCopilot();
   const [text, setText] = useState("");
   const canBuild = useCan("builder");
   const email = useMe((s) => s.me.email);
   const [mode, setMode] = useState<Mode>(can("builder") ? "build" : "ask");
 
   useEffect(() => {
-    if (workflowId) void useCopilot.getState().load(workflowId).catch((e: Error) => useCopilot.setState({ error: e.message }));
+    if (workflowId) void useCopilot.getState().load(workflowId).catch((e: unknown) => useCopilot.setState({ error: errorText(e), resend: false }));
   }, [workflowId]);
   const request = useCopilot((s) => s.request);
   useEffect(() => { // "Ask the Copilot" buttons elsewhere in the editor
@@ -352,7 +362,7 @@ export function CopilotPanel() {
         {error && (
           <div className="copilot-error" role="alert" data-testid="copilot-error">
             <span>{error}</span>
-            {last && !busy && <button type="button" className="small" onClick={() => void useCopilot.getState().retry()}>Try again</button>}
+            {resend && last && !busy && <button type="button" className="small" onClick={() => void useCopilot.getState().retry()}>Try again</button>}
           </div>
         )}
         <div ref={end} />
@@ -433,7 +443,7 @@ function ModelSwitcher({ workflowId, model, chosen, busy }: {
       await apiFetch(`/workflows/${workflowId}/copilot/model`, { method: "PUT", json: { model: id } });
       await useCopilot.getState().load(workflowId);
     } catch (e) {
-      useCopilot.setState({ error: `Could not switch the model: ${(e as Error).message}` });
+      useCopilot.setState({ error: `Could not switch the model: ${errorText(e)}`, resend: false });
     }
   };
   return (
