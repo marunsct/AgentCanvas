@@ -12,6 +12,7 @@
  * oidc-client-ts is loaded only when sign-in is on, so the
  * dev build's entry bundle does not grow. */
 import type { User, UserManager } from "oidc-client-ts";
+import { confirmDialog } from "../ui/dialog";
 
 export interface AuthConfig {
   mode: "dev" | "oidc" | "matura" | "saml";
@@ -216,7 +217,7 @@ export function renew(): Promise<boolean> {
 export function signInAgain(): boolean {
   if (!manager && !cookieMode) return false;
   if (redirectedMomentsAgo()) return false;
-  void signIn();
+  signIn().catch(tellSignInFailed);
   return true;
 }
 
@@ -234,11 +235,11 @@ export function stepUp(acrValues?: string | null): boolean {
     return true;
   }
   if (!manager) return false;
-  void manager.signinRedirect({
+  manager.signinRedirect({
     state: location.pathname + location.search,
     prompt: "login",
     ...(acrValues ? { acr_values: acrValues } : {}),
-  });
+  }).catch(tellSignInFailed);
   return true;
 }
 
@@ -279,6 +280,25 @@ export async function fetchAuthConfig(): Promise<AuthConfig> {
   return (await res.json()) as AuthConfig;
 }
 
+/** What to say for `e`: the browser says only "Failed to fetch" (in its own words) when the identity provider is
+ * down or unreachable. */
+function signInError(e: unknown, issuer?: string | null): Error {
+  if (!issuer || !(e instanceof TypeError) || !/fetch|network|load failed/i.test(e.message)) return e instanceof Error ? e : new Error(String(e));
+  return new Error(
+    `The sign-in server (${new URL(issuer).host}) does not answer. Try again in a minute; if it stays like this, ` +
+    "tell the person who runs it. Your work in AgentCanvas is not affected.", { cause: e },
+  );
+}
+
+/** The session ended and the way to sign in again failed too: say so over the page the person is still on (what they
+ * typed is kept), and let them try again. */
+async function tellSignInFailed(e: unknown): Promise<void> {
+  const again = await confirmDialog({
+    title: "Your session has ended", body: signInError(e, config.issuer).message, confirm: "Sign in again", cancel: "Not now",
+  });
+  if (again) signIn().catch(tellSignInFailed);
+}
+
 /** Start sign-in for this page load. Resolves to where the app should be (the callback restores the page the
  * user was on); never resolves while the browser is being redirected to the identity provider. In Matura mode an
  * address naming another organisation than the session's signs in for that one. */
@@ -286,12 +306,7 @@ export async function initAuth(cfg: AuthConfig): Promise<string | null> {
   try {
     return await settle(cfg);
   } catch (e) {
-    // the browser says only "Failed to fetch" (in its own words) when the identity provider is down or unreachable
-    if (!cfg.issuer || !(e instanceof TypeError) || !/fetch|network|load failed/i.test(e.message)) throw e;
-    throw new Error(
-      `The sign-in server (${new URL(cfg.issuer).host}) does not answer. Try again in a minute; if it stays like this, ` +
-      "tell the person who runs it. Your work in AgentCanvas is not affected.", { cause: e },
-    );
+    throw signInError(e, cfg.issuer);
   }
 }
 

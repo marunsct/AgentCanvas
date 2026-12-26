@@ -38,7 +38,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
       <p className="error-text">{state.message}</p>
       <div className="row gap">
         <button type="button" onClick={() => location.assign("/")}>Try again</button>
-        {signInEnabled() && <button type="button" onClick={() => void switchAccount()}>Sign in with a different account</button>}
+        {signInEnabled() && <button type="button" onClick={() => { switchAccount().catch((e: Error) => setState(e)); }}>Sign in with a different account</button>}
       </div>
     </div>
   );
