@@ -36276,6 +36276,14 @@
             "title": "Knowledge",
             "type": "array"
           },
+          "knowledge_bases": {
+            "description": "the knowledge bases it searches, by name: a run fails until the project has them",
+            "items": {
+              "type": "string"
+            },
+            "title": "Knowledge Bases",
+            "type": "array"
+          },
           "models": {
             "description": "the chat models it comes with (provider:model)",
             "items": {

@@ -3337,6 +3337,10 @@ export type Connectors1 = string[];
  */
 export type Knowledge2 = string[];
 /**
+ * the knowledge bases it searches, by name: a run fails until the project has them
+ */
+export type KnowledgeBases = string[];
+/**
  * the chat models it comes with (provider:model)
  */
 export type Models1 = string[];
@@ -16054,6 +16058,7 @@ export interface TemplateNeeds {
   connections?: Connections1;
   connectors?: Connectors1;
   knowledge?: Knowledge2;
+  knowledge_bases?: KnowledgeBases;
   models?: Models1;
   secrets?: Secrets;
   setup?: Setup1;
@@ -21315,6 +21320,7 @@ export interface TemplateNeeds1 {
   connections?: Connections1;
   connectors?: Connectors1;
   knowledge?: Knowledge2;
+  knowledge_bases?: KnowledgeBases;
   models?: Models1;
   secrets?: Secrets;
   setup?: Setup1;

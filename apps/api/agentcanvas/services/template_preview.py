@@ -45,6 +45,9 @@ class TemplateNeeds(BaseModel):
     tools: list[str] = Field(default_factory=list, description="tools its agents may call")
     connectors: list[str] = Field(default_factory=list, description="app connectors (MCP servers) it connects to")
     knowledge: list[str] = Field(default_factory=list, description="'a knowledge base', 'memory'")
+    knowledge_bases: list[str] = Field(
+        default_factory=list, description="the knowledge bases it searches, by name: a run fails until the project has them"
+    )
     approvals: int = Field(default=0, description="steps that pause for a person: approvals, questions, tools")
     secrets: list[str] = Field(default_factory=list, description="project secrets it reads")
     actions: list[str] = Field(
@@ -176,6 +179,7 @@ def needs(doc: dict[str, Any]) -> TemplateNeeds:
     tools: dict[str, None] = {}
     connectors: dict[str, None] = {}
     knowledge: dict[str, None] = {}
+    bases: dict[str, None] = {}
     secrets: dict[str, None] = {}
     for d in _walk({k: v for k, v in doc.items() if k != "metadata"}):  # the kit's files are not the workflow
         if isinstance(d.get("$secret"), str):
@@ -192,12 +196,14 @@ def needs(doc: dict[str, Any]) -> TemplateNeeds:
             tools[str(d.get("name") or _label(t)).replace("_", " ")] = None
         if t in KNOWLEDGE:
             knowledge[KNOWLEDGE[t]] = None
+            if isinstance(kb := cfg.get("knowledge_base"), str) and kb and "{" not in kb:
+                bases[kb] = None
         elif t.startswith(MEMORY_PREFIX):
             knowledge["memory"] = None
         if _asks_a_person(d):
             out.approvals += 1
     out.models, out.tools, out.connectors = list(models), list(tools), list(connectors)
-    out.knowledge, out.secrets = list(knowledge), list(secrets)
+    out.knowledge, out.knowledge_bases, out.secrets = list(knowledge), list(bases), list(secrets)
     _acting(doc, out)
     said = ((doc.get("metadata") or {}).get("gallery") or {}).get("needs")
     out.setup = [str(x) for x in said if isinstance(x, str) and x.strip()] if isinstance(said, list) else []

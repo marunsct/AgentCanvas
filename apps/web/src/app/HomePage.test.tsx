@@ -18,6 +18,8 @@ const TEMPLATE = {
   steps: [{ name: "write draft", block: "Ask AI", pauses: false }, { name: "review", block: "Ask for approval", pauses: true }],
   needs: { models: ["anthropic:claude-sonnet-5-5"], tools: [], connectors: [], knowledge: [], approvals: 1, secrets: ["SLACK_TOKEN"] },
 };
+const DOCS = { ...TEMPLATE, id: "knowledge_qa", name: "Ask your documents", needs: { ...TEMPLATE.needs, knowledge: ["a knowledge base"], knowledge_bases: ["handbook"] } };
+let bases: { id: string; name: string }[] = [];
 vi.mock("../api/client", () => ({
   apiFetch: vi.fn(async (path: string, init?: { method?: string; json?: unknown }) => {
     if (init?.method === "POST") {
@@ -30,7 +32,8 @@ vi.mock("../api/client", () => ({
     if (path.includes("/model-health")) return health ?? { status: "ready", detail: "ok", model: "ollama:qwen3" };
     if (path.includes("/workflows")) return { items: workflows };
     if (path.includes("/setup")) return setup;
-    if (path === "/templates") return [TEMPLATE];
+    if (path === "/templates") return [TEMPLATE, DOCS];
+    if (path.endsWith("/knowledge")) return bases;
     return [];
   }),
 }));
@@ -91,6 +94,24 @@ describe("HomePage (W-4)", () => {
       expect(focus.mock.contexts).toEqual([screen.getByTestId("use-template")]);
       expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
     } finally { focus.mockRestore(); }
+  });
+
+  it("says that a template's knowledge base is missing before its first run fails for it", async () => {
+    renderHome();
+    await settle();
+    fireEvent.click(screen.getByTestId("template-knowledge_qa"));
+    await settle();
+    const note = screen.getByTestId("template-no-knowledge");
+    expect(note.textContent).toContain("no knowledge base named “handbook” yet");
+    expect(note.querySelector("a")?.getAttribute("href")).toBe("/knowledge");
+    cleanup();
+    bases = [{ id: "kb_1", name: "handbook" }];
+    renderHome();
+    await settle();
+    fireEvent.click(screen.getByTestId("template-knowledge_qa"));
+    await settle();
+    expect(screen.queryByTestId("template-no-knowledge")).toBeNull();
+    bases = [];
   });
 
   it("starts one guided build on a double-click", async () => {

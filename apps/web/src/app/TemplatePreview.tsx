@@ -1,8 +1,11 @@
 /** A template before it becomes a workflow: what it does, its steps in run order, and what it needs (a model, tools,
  * app connectors, knowledge, people who approve, secrets) — then "Use this template". */
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
-import type { ModelHealth } from "../api/generated";
+import { apiFetch } from "../api/client";
+import type { KnowledgeBaseOut, ModelHealth } from "../api/generated";
+import { PROJECT_ID } from "../api/queries";
 import type { TemplateInfo } from "../api/types";
 import { categoryOf } from "./gallery";
 import { ModelGate } from "./ModelGate";
@@ -72,6 +75,13 @@ export function TemplatePreview({ template: t, defaultModel, ready, health, busy
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   };
   const steps = t.steps ?? [];
+  // a knowledge base it searches that the project does not have: its first run fails, so it is said here, not there
+  const bases = t.needs?.knowledge_bases ?? [];
+  const kbs = useQuery({
+    queryKey: ["knowledge", PROJECT_ID], enabled: bases.length > 0,
+    queryFn: () => apiFetch<KnowledgeBaseOut[]>(`/projects/${PROJECT_ID}/knowledge`),
+  });
+  const lacking = kbs.data ? bases.filter((b) => !kbs.data.some((k) => k.name === b)) : [];
   const lines = needsLines(t, defaultModel);
   const gated = ready === false && !anyway && (t.needs?.models?.length ?? 0) > 0;
   return (
@@ -102,6 +112,12 @@ export function TemplatePreview({ template: t, defaultModel, ready, health, busy
               ))}
             </dl>
           </>
+        )}
+        {lacking.length > 0 && (
+          <p className="warn-text small" role="note" data-testid="template-no-knowledge">
+            This project has no knowledge base named “{lacking.join("”, “")}” yet, and a run stops without it. Make one, or load
+            the sample, on the <Link to="/knowledge">Knowledge page</Link>; or choose another in the search step.
+          </p>
         )}
         {gated
           ? <ModelGate what="This template" health={health} onAnyway={() => setAnyway(true)} anyway="Use it anyway" onCancel={onClose} />

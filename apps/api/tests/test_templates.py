@@ -118,6 +118,7 @@ async def test_gallery_previews_each_templates_steps_and_what_it_needs(api_clien
     assert [s["pauses"] for s in approval["steps"]][:2] == [False, True] and approval["needs"]["approvals"] == 1
     assert approval["needs"]["models"] and all(":" in m for m in approval["needs"]["models"])
     assert infos["knowledge_qa"]["needs"]["knowledge"] == ["a knowledge base"]
+    assert infos["knowledge_qa"]["needs"]["knowledge_bases"] == ["handbook"]
     assert infos["memory_concierge"]["needs"]["knowledge"] == ["memory"]
     network = infos["agent_network"]["needs"]
     assert network["connectors"] == ["log analyst", "issue tracker"] and network["approvals"] == 1  # approve_tools

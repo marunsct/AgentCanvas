@@ -7164,6 +7164,7 @@ Instructions from the system.
 | `connections` | array of string |  | connections to add in Settings &gt; Mailboxes and webhooks first, e.g. "'Team channel': a Slack, Teams or webhook connection" |
 | `connectors` | array of string |  | app connectors (MCP servers) it connects to |
 | `knowledge` | array of string |  | 'a knowledge base', 'memory' |
+| `knowledge_bases` | array of string |  | the knowledge bases it searches, by name: a run fails until the project has them |
 | `models` | array of string |  | the chat models it comes with (provider:model) |
 | `secrets` | array of string |  | project secrets it reads |
 | `setup` | array of string |  | anything else to set up, from the gallery metadata |
