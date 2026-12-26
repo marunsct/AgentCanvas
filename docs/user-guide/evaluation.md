@@ -287,7 +287,8 @@ model on your own best answers. Pick a source:
 - **Accepted runs.** A run is accepted when people scored it at least *scored at least* on average (reviewers in an
   annotation queue, thumbs up or down from API callers and share links; *online scores too* adds the production
   evaluators') and nobody gave it a thumbs-down. The example is the conversation as the model saw it: the system
-  prompt, the user's message, the tool calls the agent made with their results, and its answer. Only successful
+  prompt, the user's message, the tool calls the agent made with their results, and its answer. The model of an
+  **Ask AI** step reads only the step's prompt, so that prompt, with the fields filled in, is the user message. Only successful
   runs with a recorded input qualify, and a Planning Agent's helpers' own turns are left out. A run is also left
   out when one of its tool calls has no recorded result, or when what it kept was cut short (a very long run, or a
   message or tool result too long to keep whole): it would teach the model a broken or cut-off conversation.
@@ -301,7 +302,10 @@ model on your own best answers. Pick a source:
 | **OpenAI chat fine-tuning** | `{"messages": [...], "tools": [...]}`; assistant tool calls as `tool_calls` with JSON-string `arguments`, tool results as `tool` messages with the matching `tool_call_id`. The `tools` list is inferred from the calls seen (names and argument names), so check it before uploading |
 | **Plain messages** | `{"messages": [...], "metadata": {...}}`; tool calls as `{name, arguments}` objects; the run, scores and workflow in `metadata` |
 
-The system message defaults to the first prompt written on the workflow's agents; type another one, or `-` for none.
+The system message defaults to the system prompt of the agent that answered (for a dataset: the workflow's first agent);
+type another one, or `-` for none. An Ask AI step has none unless you type one. When its prompt uses a field that an
+earlier step filled and the run did not keep (only a run's input and answer are kept), or that a dataset's example does
+not have, the example is left out and **Preview** says so: a prompt with a gap would teach the wrong thing.
 
 OpenAI has announced that its self-serve fine-tuning stops taking new jobs on 6 January 2027. The file stays valid
 chat-format JSONL, which other fine-tuning services and open-source trainers read; the plain format suits trainers
