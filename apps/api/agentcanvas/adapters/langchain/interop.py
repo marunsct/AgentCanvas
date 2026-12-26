@@ -636,12 +636,7 @@ def _conversation(state: Any) -> str:
     return f"The conversation so far:\n{earlier}\n\nThe latest message:\n{turns[-1][1]}"
 
 
-# (thread, namespace, step, nth approval) -> the tool call a person was asked about, so that a designed agent's rerun
-# after the pause only uses the decision for that exact call (interrupts resume by position, not by content)
-# Kept in this process only: after a restart, or on another replica, the rerun refuses the call and the agent asks
-# again (fails closed). Bounded, so pauses nobody answers do not pile up.
-_ASKED: OrderedDict[tuple[str, str, str, int], str] = OrderedDict()
-_ASKED_MAX = 10_000
+WAITING = "This tool call is waiting for a person's approval. Do not call it again; say you are waiting."
 
 
 def part_contract(output: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -691,8 +686,9 @@ def designed_agent_node(
 
     `source` (or an imported `module`) is the agent written in that framework's own style by `agentcanvas.designs`:
     `build(tools, model=, base_url=, api_key=)` and `ask(agent, text)`. The canvas model reaches it through the model
-    bridge, the canvas tools as plain functions; tools in `approve_tools` ask a person first, as in a LangGraph agent
-    (the step then runs again from the start with the answer, so the model is asked again).
+    bridge, the canvas tools as plain functions; tools in `approve_tools` ask a person first, as in a LangGraph agent.
+    The step then runs again from its start, with the answers the model and the tools gave before the pause
+    (rerun.py), so the approved call is the one the person saw and nothing runs twice.
 
     `contract` (S28) is the agent's typed boundary (`designs.contract`): its answer must match the output schema, or
     the step fails saying how. `module` may be a part (`parts.PartModule`): the agent then runs in its framework's own
@@ -701,6 +697,7 @@ def designed_agent_node(
     from langgraph.errors import GraphBubbleUp, GraphInterrupt
 
     from agentcanvas.adapters.langchain.bridge import model_bridge
+    from agentcanvas.adapters.langchain.rerun import Journal, Key
 
     approve = set(approve_tools or [])
     loaded: dict[str, Any] = {"module": module}
@@ -728,40 +725,79 @@ def designed_agent_node(
             ) from None
         config = get_config()
         waiting: list[GraphInterrupt] = []
-        conf = config.get("configurable") or {}
-        where = (str(conf.get("thread_id")), str(conf.get("checkpoint_ns", "")), node_id)
-        asked_count = 0
+        journal = Journal(dict(config)) if approve else None
+        decided: dict[Key, bool] = {}  # what a person answered, per call they were asked about
+        if journal is not None:
+            await journal.load()
+            for question in list(journal.asked):
+                try:
+                    allowed = _approve(node_id, name, framework, question)
+                except GraphInterrupt:
+                    if decided or not journal.settled:  # not answered yet: the same question again
+                        raise
+                    journal.reset()  # the step is run again from its checkpoint (time travel): everything anew
+                    break
+                nth = sum(1 for call, _ in decided if call == question) + 1
+                decided[(question, nth)] = allowed
 
-        async def call(t: Any, args: dict[str, Any]) -> Any:
-            nonlocal asked_count
-            # `approve_tools` names tool blocks (or the tools they give): a block's tools carry its name
-            if t.name in approve or (getattr(t, "metadata", None) or {}).get("ac_resource") in approve:
-                from langchain_core.runnables.config import var_child_runnable_config
+        async def ask_first(j: Journal, key: Key) -> str | None:
+            """What the agent is told instead of the call running, or None: a person approved this very call."""
+            from langchain_core.runnables.config import var_child_runnable_config
 
-                asking = json.dumps({"tool": t.name, "args": args}, sort_keys=True, default=str)
-                slot = (*where, asked_count)
-                asked_count += 1
+            if key in j.started:
+                return ("This tool call was approved and started, but the run stopped before its answer was kept. It "
+                        "was not run again: say that somebody has to check whether it went through.")  # fmt: skip
+            if key not in decided:
+                if j.paused:  # one question at a time: this call is asked about when the step goes on
+                    return WAITING
+                j.ask(key[0])
+                await j.save()
                 token = var_child_runnable_config.set(config)  # frameworks may run tools outside the step's context
                 try:
-                    allowed = _approve(node_id, name, framework, asking)
+                    decided[key] = _approve(node_id, name, framework, key[0])
                 except GraphInterrupt as asked:
-                    _ASKED[slot] = asking
-                    while len(_ASKED) > _ASKED_MAX:
-                        _ASKED.popitem(last=False)
                     waiting.append(asked)
-                    return (
-                        "This tool call is waiting for a person's approval. Do not call it again; say you are waiting."
-                    )
+                    return WAITING
                 finally:
                     var_child_runnable_config.reset(token)
-                # the step reran from its start: a decision only counts for the very call the person saw
-                if _ASKED.pop(slot, None) != asking:
-                    return (
-                        "This tool call was not run: it differs from the call a person approved or rejected. "
-                        "Tell the person what you wanted to do so they can ask again."
-                    )
-                if not allowed:
-                    return "A person rejected this tool call. Do not try it again."
+                j.paused = False
+            if not decided[key]:
+                return "A person rejected this tool call. Do not try it again."
+            j.start(key)
+            await j.save()
+            return None
+
+        async def call(t: Any, args: dict[str, Any]) -> Any:
+            if journal is None:
+                return await answer_of(t, args)
+            key = journal.key(json.dumps({"tool": t.name, "args": args}, sort_keys=True, default=str))
+            if (known := journal.done.get(key)) is not None:  # it ran before the pause
+                if "error" in known:
+                    raise ToolException(known["error"])
+                return known["answer"]
+            # `approve_tools` names tool blocks (or the tools they give): a block's tools carry its name
+            gated = t.name in approve or (getattr(t, "metadata", None) or {}).get("ac_resource") in approve
+            if gated and (told := await ask_first(journal, key)) is not None:
+                if key in decided:
+                    journal.finish(key, answer=told)
+                return told
+            try:
+                answer = await answer_of(t, args)
+            except GraphBubbleUp:
+                raise
+            except Exception as exc:
+                journal.finish(
+                    key, error=str(exc) if isinstance(exc, ToolException) else f"{type(exc).__name__}: {exc}"
+                )
+                if gated:
+                    await journal.save()
+                raise
+            journal.finish(key, answer=answer)
+            if gated:
+                await journal.save()
+            return answer
+
+        async def answer_of(t: Any, args: dict[str, Any]) -> Any:
             if check is None:
                 return await t.ainvoke(args, config=config)
             try:
@@ -776,7 +812,7 @@ def designed_agent_node(
         functions = [plain_tool(t, call) for t in tools]
         text = _conversation(state)
         bridge = await model_bridge()
-        with bridge.serving(model, config) as key:
+        with bridge.serving(model, config, journal) as key:
             base_url = bridge.root + ("/v1" if api == "openai" else "")
             try:
                 mod = agent_module()
@@ -784,10 +820,16 @@ def designed_agent_node(
                 answer = await mod.ask(agent, text)
             except Exception as exc:
                 if waiting:
+                    await journal.save()  # type: ignore[union-attr] - only a journal's step asks
                     raise waiting[0] from None
                 raise AgentError(f"the {label} agent '{name}' failed: {type(exc).__name__}: {exc}") from exc
         if waiting:  # a tool asked for approval: pause here, as a LangGraph agent would
+            await journal.save()  # type: ignore[union-attr]
             raise waiting[0]
+        left = [k[0] for k, allowed in decided.items() if allowed and journal and not journal.made(k)]
+        if left:  # never passed over in silence
+            raise AgentError(f"the {label} agent '{name}' did not make the call a person approved, so it was not run: "
+                             f"{left[0]}")  # fmt: skip
         if output_schema is not None:
             from agentcanvas.adapters.langchain.parts import check_answer
 
