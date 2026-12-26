@@ -1054,7 +1054,12 @@ def withheld(guard: str) -> str:
 
 
 class Withheld(ToolException):
-    """A guard blocked a tool's answer: its text is what the agent reads instead."""
+    """A guard blocked or changed what a tool answered: its text is what the agent reads instead. `failed`: the answer
+    was the tool's error."""
+
+    def __init__(self, note: str, *, failed: bool = False):
+        super().__init__(note)
+        self.failed = failed
 
 
 def guarded_tool(t: Any, guards: Any) -> Any:
@@ -1089,7 +1094,7 @@ def guarded_tool(t: Any, guards: Any) -> Any:
                 raise
             note = withheld(blocked) if blocked else str(text)
             passed(note)
-            raise Withheld(note) from None
+            raise Withheld(note, failed=True) from None
         if isinstance(out, Command):
             update = out.update
             if not isinstance(update, dict):

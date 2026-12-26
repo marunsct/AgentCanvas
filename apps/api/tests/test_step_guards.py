@@ -80,6 +80,23 @@ async def test_an_mcp_step(guarded):
     assert out["answer"] == (HIDDEN if action == "redact" else withheld) and _once(rg, action)
 
 
+async def test_an_mcp_steps_error_is_checked_too(guarded):
+    from fastmcp.exceptions import ToolError
+
+    action, _ = guarded
+    server = FastMCP("srv")
+
+    @server.tool
+    def research(question: str) -> str:
+        raise ToolError(SAID)
+
+    step = ("ask", "agent.mcp", {"tool": "research", "output": "answer", "arguments": {"question": "why"}})
+    wired = ("srv", "mcp.server", {"url": "https://mcp.example.com/mcp"})
+    with pytest.raises(Exception, match="answered with an error") as failed:
+        await _step(step, [ch("answer", io="out")], {}, resources=[wired], overrides={"srv": server})
+    assert SAID not in str(failed.value)
+
+
 @pytest.mark.parametrize("answers", ["text", "fields"])
 async def test_an_agent_in_workspace_code(guarded, tmp_path, answers):
     action, rg = guarded

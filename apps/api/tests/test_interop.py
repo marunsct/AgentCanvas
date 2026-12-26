@@ -397,3 +397,16 @@ async def test_an_mcp_step_sends_each_argument_as_the_type_the_tool_asks_for():
     want = {"sku": "0042", "count": 3, "price": 1.5, "express": True, "tags": ["it's", "<b>"],
             "extra": {"k": [1, None]}, "note": "7", "limit": None, "floor": 7}  # fmt: skip
     assert {k: got[k] for k in want} == want and got["express"] is True
+
+
+async def test_an_mcp_tool_s_error_fails_the_step():
+    from fastmcp.exceptions import ToolError
+
+    server = FastMCP("srv")
+
+    @server.tool
+    def refund(order: str) -> str:
+        raise ToolError(f"order {order} is closed")
+
+    with pytest.raises(interop.AgentError, match=r"tool 'refund' that 'ask' calls .* an error: order 7 is closed"):
+        await _mcp_step(server, "refund", {"order": "7"}, {})
