@@ -149,6 +149,28 @@ describe("outcome wizards (HELP-8)", () => {
     expect(kinds).toEqual(["imap"]);
   });
 
+  it("saves that connection without sending the wizard, and keeps the answers given so far", async () => {
+    renderAt("/wizards/support_inbox");
+    await screen.findByLabelText("Which mailbox?");
+    fireEvent.change(screen.getByLabelText("Sign the replies as"), { target: { value: "Ana" } });
+    fireEvent.click(screen.getByRole("button", { name: "+ Add a new one" }));
+    const box = await screen.findByTestId("new-connection-mailbox");
+    // a browser answers a form inside a form by loading the page again (jsdom does not): there is none
+    expect(screen.getByTestId("wizard-form").querySelector("form")).toBeNull();
+    const name = box.querySelector("input[aria-label=Name]") as HTMLInputElement;
+    fireEvent.change(name, { target: { value: "New mailbox" } });
+    apiFetch.mockResolvedValueOnce({ id: "acn_imap", name: "New mailbox", kind: "imap", status: "unknown" });
+    let sent = true;
+    await act(async () => { sent = fireEvent.keyDown(name, { key: "Enter" }); });
+    expect(sent).toBe(false); // Enter saves the connection, not the wizard
+    const call = apiFetch.mock.calls.find(([p, i]) => String(p).endsWith("/action-connections") && i?.method === "POST")!;
+    expect(call[1].json).toMatchObject({ name: "New mailbox", kind: "imap" });
+    expect(apiFetch.mock.calls.some(([p]) => String(p).endsWith("/apply"))).toBe(false);
+    expect(screen.queryByTestId("new-connection-mailbox")).toBeNull();
+    expect((screen.getByLabelText("Which mailbox?") as HTMLSelectElement).value).toBe("acn_imap");
+    expect((screen.getByLabelText("Sign the replies as") as HTMLInputElement).value).toBe("Ana");
+  });
+
   it("says when there is no such wizard", async () => {
     renderAt("/wizards/nope");
     expect((await screen.findByText(/There is no wizard/)).textContent).toContain("nope");

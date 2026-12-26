@@ -3,7 +3,7 @@
  * or any webhook. Secrets (passwords, tokens, webhook addresses) are write-only: a connection shows which are set,
  * never their values. Test signs in (or checks the address) without sending anything. */
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { apiFetch } from "../api/client";
 import type { ActionConnectionOut, ActionConnectionTest } from "../api/generated";
 import { PROJECT_ID, useEnvironments } from "../api/queries";
@@ -214,8 +214,20 @@ export function ConnectionForm({ draft, setDraft, editing, pending, onSave, onCa
         onChange={(e) => set({ [k]: e.target.value })} />
     </label>
   );
+  const box = useRef<HTMLDivElement>(null);
+  const canSave = Boolean(draft.name.trim()) && !pending;
+  const submit = () => {
+    if (!canSave) return;
+    const wrong = box.current?.querySelector<HTMLInputElement>("input:invalid"); // an e-mail address that is none
+    if (wrong) wrong.reportValidity(); else onSave();
+  };
+  // not a <form>: a wizard shows this inside its own, and a browser answers a form in a form by reloading the page
   return (
-    <form className="stack gap" aria-label={t("connection.form")} onSubmit={(e) => { e.preventDefault(); onSave(); }}>
+    <div ref={box} className="stack gap" role="form" aria-label={t("connection.form")} onKeyDown={(e) => {
+      if (e.key !== "Enter" || e.nativeEvent.isComposing || !(e.target instanceof HTMLInputElement)) return;
+      e.preventDefault(); // Enter saves this, not the wizard around it
+      submit();
+    }}>
       <div className="row gap wrap">
         {text("name", t("common.name"), t("connection.nameExample"))}
         <label className="stack">
@@ -299,9 +311,9 @@ export function ConnectionForm({ draft, setDraft, editing, pending, onSave, onCa
         <p className="muted small">{t("connection.keyOnly")}</p>
       )}
       <div className="row gap">
-        <button type="submit" className="primary" disabled={!draft.name.trim() || pending}>{editing ? t("common.save") : t("connection.addThis")}</button>
+        <button type="button" className="primary" disabled={!canSave} onClick={submit}>{editing ? t("common.save") : t("connection.addThis")}</button>
         <button type="button" onClick={onCancel}>{t("common.cancel")}</button>
       </div>
-    </form>
+    </div>
   );
 }
