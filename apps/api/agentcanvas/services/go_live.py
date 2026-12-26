@@ -8,7 +8,8 @@ of three kinds:
   (pointed at the published version), send failure alerts to me, save the last good run as a test, tell the people who
   approve (services/approver_notices.py);
 - `edit`: a change of the workflow the editor makes as an ordinary edit (undo works), e.g. a daily spending limit;
-- `open`: where to do it: an app page (`/settings/models`), a tab of the Publish drawer (`publish:<tab>`), the Run tab
+- `open`: where to do it: an app page (`/settings/models`), a tab of the Publish drawer (`publish:<tab>`, with the
+  section to open in it: `publish:share:website`), the Run tab
   (`run`), the saved tests (`tests`) or a step (`node:<id>`).
 
 Nothing here starts a run or sends anything; the model check asks whether the model answers as the Run tab does
@@ -478,13 +479,13 @@ async def _reach(s: AsyncSession, deps: list[Deployment]) -> dict[str, bool]:
     return {"website": bool(shares), "app": bool(apps), "slack": "slack" in kinds, "teams": "teams" in kinds}
 
 
-def _share(say: Say, where: str, reach: dict[str, bool]) -> GoLiveCheck | None:
+def _share(say: Say, where: str, reach: dict[str, bool], published: bool) -> GoLiveCheck | None:
     if where not in SHARES:
         return None
     if reach.get(where):
         return say.check("share", "ok", "ok", where=where)
-    fix = GoLiveFix(kind="open", label=say("fix.share", where=where), to="publish:share")
-    return say.check("share", "todo", "none", fix, where=where)
+    fix = GoLiveFix(kind="open", label=say("fix.share", where=where), to=f"publish:share:{where}")
+    return say.check("share", "todo", "none" if published else "unpublished", fix, where=where)
 
 
 def _ai_notice(
@@ -573,7 +574,7 @@ async def checklist(
         await _alerts(s, say, row.id, settings, email),
         await _published(s, say, row, deps, default),
     ]
-    if where and (shared := _share(say, where, reach)) is not None:
+    if where and (shared := _share(say, where, reach, bool(deps))) is not None:
         checks.append(shared)
     rule = await draft_triggers.rule(s, row.project_id, row.id)
     checks.append(await _trigger(say, triggers, deps, where, trigger_warnings, rule))

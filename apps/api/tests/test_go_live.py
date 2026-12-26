@@ -181,7 +181,8 @@ async def test_a_docs_wizard_says_where_people_ask(app, api_client, health):
     assert (await api_client.post(f"{P}/knowledge", json={"sample": "handbook"})).status_code == 201
     wf = await _wizard(api_client, "docs_answers", knowledge_base="handbook", where="website")
     checks = _by_id(await _go_live(api_client, wf))
-    assert checks["share"]["status"] == "todo" and checks["share"]["fix"]["to"] == "publish:share"
+    assert checks["share"]["status"] == "todo" and checks["share"]["fix"]["to"] == "publish:share:website"
+    assert "publish it first" in checks["share"]["why"]  # said after publishing too, it read as if that had failed
     assert checks["trigger"]["status"] == "ok" and checks["ai_notice"]["status"] == "ok"
 
 

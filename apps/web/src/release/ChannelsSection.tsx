@@ -56,7 +56,7 @@ export function ChannelsSection({ deployment }: { deployment: DeploymentOut }) {
   const status = d.status ?? "new";
   const error = latestError(save, remove);
   return (
-    <details className="connect share-box small" data-testid={`slack-section-${deployment.environment}`} open={open}>
+    <details className="connect share-box small" data-section="slack" data-testid={`slack-section-${deployment.environment}`} open={open}>
       {/* i18n-ignore: a product name */}
       <summary>Slack</summary>
       <p>

@@ -54,7 +54,7 @@ export function TeamsSection({ deployment }: { deployment: DeploymentOut }) {
   const error = latestError(save, remove);
   const filled = appId.trim() || tenantId.trim() || secret.trim();
   return (
-    <details className="connect share-box small" data-testid={`teams-section-${deployment.environment}`} open={open}>
+    <details className="connect share-box small" data-section="teams" data-testid={`teams-section-${deployment.environment}`} open={open}>
       {/* i18n-ignore: a product name */}
       <summary>Microsoft Teams</summary>
       <p>
