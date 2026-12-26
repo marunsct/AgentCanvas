@@ -53,7 +53,7 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas import i18n, observability
-from agentcanvas.adapters.langchain.actions import stamp
+from agentcanvas.adapters.langchain.actions import ascii_address, stamp
 from agentcanvas.db.models import (
     ApprovalNotice,
     AppUser,
@@ -434,9 +434,16 @@ def send_email(settings: Settings, to: list[str], subject: str, text: str) -> No
                 server.starttls(context=context)
             if settings.smtp_username:
                 server.login(settings.smtp_username, settings.smtp_password or "")
-            server.send_message(msg, to_addrs=to)
+            server.send_message(msg, to_addrs=[_deliverable(a) for a in to])
     except (OSError, smtplib.SMTPException) as exc:
         raise DeliveryError(f"the mail server: {type(exc).__name__}: {str(exc)[:200]}") from None
+
+
+def _deliverable(address: str) -> str:
+    try:
+        return ascii_address(address)
+    except ValueError:  # the mail server says what is wrong with it
+        return address
 
 
 Mailer = Callable[[Settings, list[str], str, str], None]

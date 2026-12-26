@@ -217,9 +217,9 @@ def test_a_notice_carries_what_every_email_does(monkeypatch):
 
     monkeypatch.setattr(notifier.smtplib, "SMTP", Server)
     settings = Settings(smtp_host="mail.example.com", smtp_from="AgentCanvas <approvals@example.com>")
-    notifier.send_email(settings, ["ada@example.com"], "Approve", "Please decide.")
+    notifier.send_email(settings, ["ada@example.com", "bo@müller.example"], "Approve", "Please decide.")
     [(msg, to)] = sent
-    assert to == ["ada@example.com"] and msg["Date"].datetime.utcoffset() is not None
+    assert to == ["ada@example.com", "bo@xn--mller-kva.example"] and msg["Date"].datetime.utcoffset() is not None
     assert msg["Message-ID"].endswith("@example.com>") and msg["Auto-Submitted"] == "auto-generated"
     assert mail_in.parse_mime(msg.as_bytes()).automatic
 

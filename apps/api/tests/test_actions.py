@@ -293,6 +293,24 @@ async def test_an_email_without_a_connection_uses_the_server_s_mail_server_and_i
     assert [r.detail["status"] for r in await _audit(app)] == ["sent", "refused"]
 
 
+def test_a_domain_may_have_letters_of_any_alphabet():
+    """It goes out as mail servers take it, and an allow-list reads it the same way however either is written."""
+    typed = ["a@müller.example", "Bo <b@пример.рф>", "c@xn--mller-kva.example", "d@Straße.example"]
+    assert acts.checked_addresses(acts.addresses(typed), "mail") == [
+        "a@xn--mller-kva.example", "b@xn--e1afmkfd.xn--p1ai", "c@xn--mller-kva.example", "d@xn--strae-oqa.example",
+    ]  # fmt: skip
+    for domains in (["müller.example"], ["xn--mller-kva.example"]):
+        assert acts.domain_allowed("a@müller.example", domains) and acts.domain_allowed(
+            "a@post.müller.example", domains
+        )
+        assert not acts.domain_allowed("a@muller.example", domains)
+    assert not acts.domain_allowed("a@\u0435xample.com", ["example.com"])  # its first letter is Cyrillic
+    assert not acts.domain_allowed("a@example.com", ["-ü-"])  # an entry that is no domain allows nothing
+    for bad in ("a@ü", "a@mü ller.example", "a@-ü-.example", "a@müller.example\nBcc: x@example.org"):
+        with pytest.raises(ActionError, match="is not an e-mail address"):
+            acts.checked_addresses([bad], "mail")
+
+
 async def test_bad_addresses_are_refused_before_anything_is_sent(smtp):
     ctx = ActionContext(node_id="n", name="mail", gateway=LocalActions({}), mode="live")
     for to in ("not-an-address", "a@example.com\nBcc: x@evil.org"):
