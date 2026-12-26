@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ExperimentOut, ExperimentResultOut } from "../api/generated";
-import { compare, firstDataset, frameworksToCompare, grid, passed } from "./compare";
+import { compare, firstDataset, frameworksToCompare, grid, passed, pct } from "./compare";
 
 const result = (example_id: string, target: number, ok: boolean, position = 0): ExperimentResultOut => ({
   id: `exr_${example_id}_${target}`, target, example_id, position, status: "done", run_id: null, thread_id: null,
@@ -88,5 +88,11 @@ describe("firstDataset", () => {
     expect(firstDataset([empty, attacks, mine])?.id).toBe("new");
     expect(firstDataset([attacks])?.id).toBe("rt");
     expect(firstDataset(undefined)).toBeUndefined();
+  });
+});
+
+describe("a rate in percent", () => {
+  it("is 100% only when all passed, and 0% only when none did", () => {
+    expect([1, 0.996, 0.99996, 0.83, 0.004, 0.0001, 0, null].map(pct)).toEqual(["100%", "99.6%", "99.9%", "83%", "0.4%", "0.1%", "0%", "—"]);
   });
 });

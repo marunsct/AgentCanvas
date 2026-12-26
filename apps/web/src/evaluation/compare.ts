@@ -81,7 +81,13 @@ export function compare(
 
 /** "0.83" / "—" */
 export const fmt = (v: number | null | undefined, digits = 2) => (v == null ? "—" : v.toFixed(digits));
-export const pct = (v: number | null | undefined) => (v == null ? "—" : `${Math.round(v * 100)}%`);
+/** Whole percents, but never 100% while one failed, nor 0% while one passed. */
+export const pct = (v: number | null | undefined) => {
+  if (v == null) return "—";
+  const whole = Math.round(v * 100);
+  if ((whole === 100 && v < 1) || (whole === 0 && v > 0)) return `${Math.min(99.9, Math.max(0.1, Math.round(v * 1000) / 10))}%`;
+  return `${whole}%`;
+};
 
 /** The dataset offered first: the newest that is not a red-team run's attacks (every example's split is the category
  * it attacks with), so the attacks one run leaves behind do not become the default everywhere. */
