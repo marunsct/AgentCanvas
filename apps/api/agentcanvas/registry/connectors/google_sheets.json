@@ -99,7 +99,7 @@
         "type": "object",
         "properties": {
           "spreadsheet_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{20,100}$"},
-          "range": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^\\r\\n]+$", "description": "the sheet's name (or a range in it) whose table gets the row"},
+          "range": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^\\r\\n]+$", "description": "the sheet's name in quotes, e.g. 'Q4' (without them Google reads Q4 as a cell of the first sheet), or a range in it whose table gets the row"},
           "values": {"type": "array", "minItems": 1, "maxItems": 1000, "items": {"type": ["string", "number", "boolean", "null"]}, "description": "the row's cells, left to right"}
         },
         "required": ["spreadsheet_id", "range", "values"],
@@ -142,7 +142,7 @@
     {
       "name": "new_row",
       "title": "New row in a sheet",
-      "description": "A row is added at the end of a sheet whose first row names its columns. Rows inserted above others, or rows filled in later, are not seen as new.",
+      "description": "A row is added at the end of a sheet whose first row names its columns. Rows inserted above others, or rows filled in later, are not seen as new. One a workflow adds counts too: a workflow this starts must not add another in the same place.",
       "scopes": ["https://www.googleapis.com/auth/spreadsheets"],
       "input_schema": {
         "type": "object",
@@ -171,11 +171,12 @@
   ],
   "pickers": {
     "spreadsheet": {"title": "a spreadsheet", "action": "list_spreadsheets", "value": "id", "label": "name", "detail": "modifiedTime", "search": "text", "address": "/d/([A-Za-z0-9_-]{20,})"},
-    "sheet": {"title": "a sheet (tab)", "action": "list_sheets", "value": "properties.title", "label": "properties.title", "needs": ["spreadsheet_id"]}
+    "sheet": {"title": "a sheet (tab)", "action": "list_sheets", "value": "properties.title", "label": "properties.title", "needs": ["spreadsheet_id"]},
+    "sheet_range": {"title": "a sheet (tab)", "action": "list_sheets", "value": "properties.title", "fill": "'{{ value|replace(\"'\", \"''\") }}'", "label": "properties.title", "needs": ["spreadsheet_id"]}
   },
   "options_from": {
     "spreadsheet_id": "spreadsheet",
     "sheet": "sheet",
-    "append_row.range": "sheet"
+    "append_row.range": "sheet_range"
   }
 }

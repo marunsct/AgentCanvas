@@ -236,16 +236,34 @@ _EXCEPTIONS: dict[str, type[BaseException]] = {
 }
 
 
+def _retry_on(names: Sequence[str]) -> Callable[[Exception], bool]:
+    """Which failures of a step its retries try again: those named, else those the step says may pass (an app that was
+    down), else LangGraph's default. Never a step that may have sent something already, nor one a limit refused: what
+    it did must not be done twice, and the second try would only find that out and call it a success."""
+    from agentcanvas.adapters.langchain.actions import ActionError, ActionRefused
+
+    default: Any = RetryPolicy().retry_on
+    kinds = tuple(_EXCEPTIONS.get(n, Exception) for n in names)
+
+    def again(exc: Exception) -> bool:
+        for e in (exc, exc.__cause__):  # an app step says which app and action failed, from the failure itself
+            if isinstance(e, ActionRefused) or (isinstance(e, ActionError) and e.sent is not False):
+                return False
+        if kinds:
+            return isinstance(exc, kinds)
+        told = [p for e in (exc, exc.__cause__) if (p := getattr(e, "passing", None)) is not None]
+        return bool(told[0]) if told else bool(default(exc))
+
+    return again
+
+
 def _retry(spec: dict[str, Any]) -> RetryPolicy:
     kw = {
         k: spec[k]
         for k in ("max_attempts", "initial_interval", "backoff_factor", "max_interval", "jitter")
         if k in spec
     }
-    names = spec.get("retry_on") or []
-    if names:
-        kw["retry_on"] = tuple(_EXCEPTIONS.get(n, Exception) for n in names)
-    return RetryPolicy(**kw)
+    return RetryPolicy(**kw, retry_on=_retry_on(spec.get("retry_on") or []))
 
 
 def error_router(target: str, write_channel: str | None = None) -> Callable:

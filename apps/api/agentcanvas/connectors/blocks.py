@@ -231,11 +231,10 @@ class ConnectorAction(acts.ActionProvider):
                 p["identity"],
                 *([p["connection"]] if p.get("connection") else []),
             )
-        except ConnectorError as exc:  # the app answered: a refusal (4xx) took nothing; else it is not known
-            status = exc.provider_status
-            raise acts.ActionError(str(exc), sent=False if status and 400 <= status < 500 else None) from None
+        except ConnectorError as exc:  # a refusal took nothing; after a failure it is not known
+            raise acts.ActionError(str(exc), sent=exc.sent, passing=exc.passing) from None
         except DomainError as exc:  # not switched on, no connection, a field it refused, too many calls: nothing sent
-            raise acts.ActionError(str(exc), sent=False) from None
+            raise acts.ActionError(str(exc), sent=False, passing=getattr(exc, "passing", False)) from None
         return {"result": result}
 
 

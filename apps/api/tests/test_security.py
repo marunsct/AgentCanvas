@@ -99,6 +99,28 @@ def test_bounded_templates_still_render_ordinary_ones():
         assert render_template(template, state) == out
 
 
+def test_a_field_named_like_a_dict_method_is_the_field():
+    """Every list action of an app answers `{"items": [...]}`: `state.issues.items` printed Python's method."""
+    data = {"items": [{"title": "a"}, {"title": "b"}], "keys": 2, "values": None, "get": "g", "copy": [], "pop": 0}
+    state = {"d": data, "plain": {"a": 1}, "items": ["top"], "count": 3}
+    for template, out in [
+        ("{{ state.d.items | length }} {{ state.d.items[0].title }}", "2 a"),
+        ("{% for i in state.d.items %}{{ i.title }}{% endfor %}", "ab"),
+        ("{{ state.d.items | map(attribute='title') | join(',') }}", "a,b"),
+        ("{{ state.d.keys }} {{ state.d.values }} {{ state.d.get }} {{ state.d.copy }}", "2 None g []"),
+        ("{{ state.items | first }} {{ state.count }}", "top 3"),
+        # called, they stay the methods: whatever the fields are called
+        ("{% for k, v in state.plain.items() %}{{ k }}={{ v }}{% endfor %}", "a=1"),
+        ("{{ state.d.keys() | list | length }} {{ state.d.get('nope', 'x') }} {{ state.plain.get('a') }}", "6 x 1"),
+        ("{{ 'a,b'.split(',') | length }} {{ 'x'.upper() }} {{ '{:>3}'.format('a') }}", "2 X   a"),
+    ]:  # fmt: skip
+        assert render_template(template, state) == out
+    for escape in ("{{ state.d.items.__class__ }}", "{{ state.plain.items.__self__ }}",
+                   "{{ state.plain.items.__func__() }}", "{{ state.d.__class__.__mro__ }}"):  # fmt: skip
+        with pytest.raises(ExpressionError):
+            render_template(escape, state)
+
+
 def test_cel_cannot_reach_python_internals():
     with pytest.raises(Exception):  # noqa: B017 - any evaluation error is acceptable, success is not
         eval_condition("state.x.__class__ == 1", {"x": 1})

@@ -79,7 +79,14 @@ def _builtin(tool: dict[str, Any]) -> Callable[..., Any]:
     if meta.get("type") == "core.set":
         from jinja2.sandbox import SandboxedEnvironment
 
-        env = SandboxedEnvironment()
+        class Fields(SandboxedEnvironment):
+            """`state.x.items` is the field `items` of x when it has one, not Python's method of that name."""
+
+            def getattr(self, obj: Any, attribute: str) -> Any:
+                own = isinstance(obj, dict) and attribute in obj
+                return obj[attribute] if own else super().getattr(obj, attribute)
+
+        env = Fields()
         values = (meta.get("config") or {}).get("values") or {}
 
         def set_values(**state: Any) -> Any:

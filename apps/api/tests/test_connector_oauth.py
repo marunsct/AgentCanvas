@@ -7,10 +7,12 @@ from __future__ import annotations
 
 import copy
 
+import httpx
 import pytest
 from connector_kit import ALICE, BOB, ORG, as_service, cclient, connect, enable, provider_for, settings  # noqa: F401
 from fake_provider import CLIENT_ID, CLIENT_SECRET
 from sqlalchemy import select
+from test_connector_conformance import fixture
 
 from agentcanvas import connectors
 from agentcanvas.connectors import hooks
@@ -310,3 +312,111 @@ async def test_an_organisation_s_own_manifest_runs_knowledge_primitives(app, ccl
         await s.commit()
     with as_service(), pytest.raises(Exception, match="hooks"):
         await connectors.execute("wiki", "me")
+
+
+async def test_twilio_s_recommended_key_passes_the_test_and_stays_connected(app, cclient, monkeypatch):  # noqa: F811
+    """Twilio lets a Standard API key read messages, not the account: Test asked for the account, said that the key was
+    refused, and marked a connection that sends messages well as expired."""
+    account = "AC" + "0" * 32
+    fake = provider_for(monkeypatch, "twilio", {"account_sid": account})
+    await enable(cclient, "twilio", {"account_sid": account})
+    await connect(cclient, fake, "twilio")
+    base = f"https://api.twilio.com/2010-04-01/Accounts/{account}"
+    messages = {"request": {"method": "GET", "url": f"{base}/Messages.json"}, "response": {"json": {"messages": []}}}
+    refused = {"request": {"method": "GET", "url": f"{base}.json"},
+               "response": {"status": 401, "json": {"code": 20003, "message": "Authenticate"}}}  # fmt: skip
+    fake.script = [messages, refused, messages]
+    test = "/v1/connectors/twilio/test"
+    assert (await cclient.post(test, json={}, headers=ALICE)).json()["ok"] is True
+    r = await cclient.post("/v1/connectors/twilio/actions/who_am_i/try", json={"args": {}, "send": True},
+                           headers=ALICE)  # fmt: skip
+    assert r.status_code >= 400 and "Authenticate" in r.text
+    assert (await cclient.post(test, json={}, headers=ALICE)).json()[
+        "ok"
+    ] is True  # the key still works, and is still used
+
+
+@pytest.mark.parametrize(("cid", "url"), [
+    ("jira", "https://api.atlassian.com/ex/jira/11223344-a1b2-c3d4-e5f6-77889900aabb/rest/api/2/myself"),
+    ("confluence", "https://api.atlassian.com/ex/confluence/"), ("salesforce", "https://"),
+])  # fmt: skip
+async def test_try_shows_the_address_an_app_gave_with_the_connection(app, cclient, monkeypatch, cid, url):  # noqa: F811
+    """Their address comes from the connection: every try was refused with "no attribute 'cloud_id'"."""
+    f = fixture(cid)
+    fake = provider_for(monkeypatch, cid, f.get("params"))
+    await enable(cclient, cid, f.get("params"))
+    path = f"/v1/connectors/{cid}/actions/{builtin()[cid].test}/try"
+    r = await cclient.post(path, json={"args": {}}, headers=ALICE)
+    assert r.status_code == 422 and "connect" in r.json()["detail"] and "first" in r.json()["detail"], r.text
+    fake.script = list(f["connect"])
+    await connect(cclient, fake, cid)
+    r = await cclient.post(path, json={"args": {}}, headers=ALICE)
+    assert r.status_code == 200, r.text
+    assert r.json()["request"]["url"].startswith(url) and r.json()["result"] is None and fake.script == []
+    assert r.json()["request"]["headers"]["Authorization"] == "Bearer <your token>"
+
+
+async def test_a_token_refused_inside_a_200_is_renewed_and_else_asks_to_reconnect(app, cclient, monkeypatch):  # noqa: F811
+    """Slack answers 200 with "token_revoked": nobody noticed, the page went on saying "connected"."""
+    fake = provider_for(monkeypatch, "slack")
+    await enable(cclient, "slack")
+    await connect(cclient, fake, "slack", service=True)
+    refused = {"request": WHO_AM_I[0]["request"], "response": {"json": {"ok": False, "error": "token_expired"}}}
+    fake.script = [refused, *WHO_AM_I]
+    with as_service():
+        assert (await connectors.execute("slack", "who_am_i", {}, "service"))["team"] == "Acme"
+    assert fake.script == [] and (await connection(app, "slack")).status == "active"
+    fake.script = [refused]
+    fake.refresh_error = "invalid_refresh_token"
+    with as_service(), pytest.raises(oauth.ConnectionRequired, match="connect it again"):
+        await connectors.execute("slack", "who_am_i", {}, "service")
+    assert (await connection(app, "slack")).status == "reconnect"
+
+
+async def test_an_ordinary_refusal_leaves_the_connection_alone(app, cclient, monkeypatch):  # noqa: F811
+    fake = provider_for(monkeypatch, "slack")
+    await enable(cclient, "slack")
+    await connect(cclient, fake, "slack", service=True)
+    fake.script = [{"request": WHO_AM_I[0]["request"], "response": {"json": {"ok": False, "error": "missing_scope"}}}]
+    with as_service(), pytest.raises(connectors.ConnectorError, match="missing_scope"):
+        await connectors.execute("slack", "who_am_i", {}, "service")
+    assert (await connection(app, "slack")).status == "active"
+
+
+@pytest.mark.parametrize(("status", "answer"), [
+    (200, {"ok": False, "error": "invalid_refresh_token"}),  # Slack
+    (200, {"error": "bad_refresh_token", "error_description": "The refresh token passed is incorrect or expired."}),
+    (400, {"status": "BAD_REFRESH_TOKEN", "message": "missing or invalid refresh token"}),  # HubSpot
+])  # fmt: skip
+async def test_a_renewal_refused_in_the_provider_s_own_words_asks_to_reconnect(
+    app, cclient, monkeypatch, status, answer  # noqa: F811
+):  # fmt: skip
+    fake = provider_for(monkeypatch, "github")
+    await enable(cclient, "github")
+    await connect(cclient, fake, "github", service=True)
+    fake.expire()
+    monkeypatch.setattr(fake, "token", lambda request: httpx.Response(status, json=answer))
+    fake.script = [{"request": {"method": "GET", "url": "https://api.github.com/user"}, "response": {"json": {}}}]
+    with as_service(), pytest.raises(oauth.ConnectionRequired, match="connect it again"):
+        await connectors.execute("github", "who_am_i", {}, "service")
+    assert (await connection(app, "github")).status == "reconnect"
+
+
+async def test_a_connection_made_at_hubspot_s_old_token_address_renews_at_the_new_one(app, cclient, monkeypatch):  # noqa: F811
+    """HubSpot switches /oauth/v1/token off on 2027-02-16; a connection keeps the address it was made with."""
+    fake = provider_for(monkeypatch, "hubspot")  # answers at the manifest's present address only
+    assert "/v1/" not in builtin()["hubspot"].auth.token_url
+    await enable(cclient, "hubspot")
+    await connect(cclient, fake, "hubspot", service=True)
+    row = await connection(app, "hubspot")
+    async with app.state.db.sessionmaker() as s:
+        kept = await s.get(OAuthConnection, row.id)
+        kept.token_endpoint = "https://api.hubapi.com/oauth/v1/token"
+        await s.commit()
+    fake.expire()
+    m = builtin()["hubspot"]
+    test = m.action(m.test)
+    fake.script = [{"request": {"method": "GET", "url": m.base_url + test.request.path}, "response": {"json": {}}}]
+    with as_service():
+        await connectors.execute("hubspot", m.test, {}, "service")
+    assert fake.script == [] and (await connection(app, "hubspot")).token_endpoint == m.auth.token_url

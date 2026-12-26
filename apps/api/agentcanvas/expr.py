@@ -23,7 +23,7 @@ import celpy
 import lark
 from celpy.adapter import json_to_cel
 from celpy.evaluation import Evaluator
-from jinja2 import Environment, StrictUndefined, UndefinedError, nodes
+from jinja2 import Environment, StrictUndefined, UndefinedError, nodes, pass_environment
 from jinja2.nodes import EvalContext
 from jinja2.runtime import Context
 from jinja2.sandbox import SandboxedEnvironment
@@ -304,7 +304,15 @@ def _text_check(*args: Any, **kwargs: Any) -> None:
 
 
 class _Steps(NodeTransformer):
-    """Every `for` loop steps through a counter that checks the time; every `~` checks the size it builds."""
+    """Every `for` loop steps through a counter that checks the time; every `~` checks the size it builds; `x.name(`
+    asks for x's method, `x.name` for x's field first (see `getattr`)."""
+
+    def visit_Call(self, node: nodes.Call) -> nodes.Node:
+        self.generic_visit(node)
+        if isinstance(node.node, nodes.Getattr):
+            name = nodes.Const(node.node.attr, lineno=node.lineno)
+            node.node = nodes.Filter(node.node.node, "_ac_method", [name], [], None, None, lineno=node.lineno)
+        return node
 
     def visit_For(self, node: nodes.For) -> nodes.Node:
         self.generic_visit(node)
@@ -328,6 +336,12 @@ def _concat(parts: list[Any]) -> str:
     return "".join(str(p) for p in parts)
 
 
+@pass_environment
+def _method(env: BoundedEnvironment, obj: Any, name: str) -> Any:
+    _tick()
+    return SandboxedEnvironment.getattr(env, obj, name)
+
+
 def _finalize(value: Any) -> Any:
     _tick()
     _refuse_size(_text_size(value), MAX_TEXT)
@@ -335,6 +349,7 @@ def _finalize(value: Any) -> Any:
 
 
 _SEQUENCES = str | bytes | list | tuple
+DICT_METHODS = frozenset(name for name in dir(dict) if not name.startswith("_"))  # items, keys, values, get, pop…
 
 
 class BoundedEnvironment(SandboxedEnvironment):
@@ -351,6 +366,7 @@ class BoundedEnvironment(SandboxedEnvironment):
             self.filters[name] = _filter(_text_check)(self.filters[name])
         self.filters["_ac_steps"] = _steps
         self.filters["_ac_concat"] = _concat
+        self.filters["_ac_method"] = _method
 
     def _parse(self, source: str, name: str | None, filename: str | None) -> nodes.Template:
         return _Steps().visit(super()._parse(source, name, filename))
@@ -385,7 +401,11 @@ class BoundedEnvironment(SandboxedEnvironment):
         return super().call(__context, __obj, *args, **kwargs)
 
     def getattr(self, obj: Any, attribute: str) -> Any:
+        """`x.items` is x's field `items` when it has one, as in a condition: Jinja reads a dict's method first, so a
+        list action's answer (`{"items": [...]}`) printed Python's `items`. `x.items()` still calls the method."""
         _tick()
+        if isinstance(obj, dict) and attribute in DICT_METHODS and attribute in obj:
+            return super().getitem(obj, attribute)
         return super().getattr(obj, attribute)
 
     def getitem(self, obj: Any, argument: Any) -> Any:

@@ -191,7 +191,7 @@
         },
         "start_now": {
           "default": false,
-          "description": "the first poll keeps the time it was made (`now`) as the cursor when the app answers nothing newer: for an app whose list cannot be asked for its newest items, so the first poll asks only for what changed from now on (Asana's modified_since)",
+          "description": "the first poll keeps the time it was made (`now`) as the cursor unless the app answers something newer: for an app whose list cannot be asked for its newest items, so the first poll asks only for what changed from now on (Asana's modified_since)",
           "title": "Start Now",
           "type": "boolean"
         },
@@ -562,6 +562,14 @@
           "title": "Token Url",
           "type": "string"
         },
+        "old_token_urls": {
+          "description": "addresses `token_url` had before (without settings in them): connections made then renew at `token_url` too",
+          "items": {
+            "type": "string"
+          },
+          "title": "Old Token Urls",
+          "type": "array"
+        },
         "revoke_url": {
           "anyOf": [
             {
@@ -673,6 +681,32 @@
         }
       },
       "title": "Output",
+      "type": "object"
+    },
+    "Own": {
+      "additionalProperties": false,
+      "description": "How to tell what this connection wrote itself, so a workflow that answers where it listens does not start itself\nagain and again: `path` of the answer to `request` is who the connection writes as, and an item with that value at\n`field` is not an event. Asked once a poll, only when an item has a value there.",
+      "properties": {
+        "request": {
+          "$ref": "#/$defs/Request"
+        },
+        "path": {
+          "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+          "title": "Path",
+          "type": "string"
+        },
+        "field": {
+          "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+          "title": "Field",
+          "type": "string"
+        }
+      },
+      "required": [
+        "request",
+        "path",
+        "field"
+      ],
+      "title": "Own",
       "type": "object"
     },
     "Paginate": {
@@ -911,6 +945,19 @@
           "title": "Value",
           "type": "string"
         },
+        "fill": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "what is written in the field, a template over `value` (a sheet's name quoted, for a field that also takes a range); left out: the value itself",
+          "title": "Fill"
+        },
         "label": {
           "pattern": "^([A-Za-z0-9_\\-]+|\\*)(\\.([A-Za-z0-9_\\-]+|\\*))*$",
           "title": "Label",
@@ -1146,6 +1193,12 @@
             }
           ],
           "default": null
+        },
+        "may_refuse": {
+          "default": false,
+          "description": "the app answers 401 here also to a key that works elsewhere (Twilio's account, to a Standard API key): the call fails, and the connection stays",
+          "title": "May Refuse",
+          "type": "boolean"
         }
       },
       "title": "Request",
@@ -1251,6 +1304,18 @@
           "description": "items whose field (a dotted path) has this value are not events (Google Calendar's cancelled events, which a 'changed since' list includes)",
           "title": "Exclude",
           "type": "object"
+        },
+        "own": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Own"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "how to leave out what this connection wrote itself (Slack's bot_id)"
         },
         "scopes": {
           "items": {
@@ -1395,6 +1460,36 @@
       "default": null,
       "description": "a non-empty value here means the call failed, whatever the status (GraphQL's errors)",
       "title": "Error Path"
+    },
+    "error_code_path": {
+      "anyOf": [
+        {
+          "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "where such an answer says which error it is, as a code (Slack's error)",
+      "title": "Error Code Path"
+    },
+    "error_signin": {
+      "description": "codes that refuse the token itself (Slack's token_revoked), as a 401 does elsewhere: it is renewed, or the connection asks to be made again",
+      "items": {
+        "type": "string"
+      },
+      "title": "Error Signin",
+      "type": "array"
+    },
+    "error_unsure": {
+      "description": "codes of failures that may come after the work was done, in part or whole (Slack's fatal_error); a write refused with any other code did nothing, so it may be tried again",
+      "items": {
+        "type": "string"
+      },
+      "title": "Error Unsure",
+      "type": "array"
     },
     "actions": {
       "items": {

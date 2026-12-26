@@ -65,7 +65,7 @@ def test_a_webhook_a_sheet_an_e_mail_and_a_slack_message():
     state = map_input(hook["config"]["input_mapping"], body, keep_types=True, headers={"x-form": "contact"})
     assert state == {**body, "x_form": "contact"}
     assert _args(wf, "add_to_sheet", **state) == {
-        "spreadsheet_id": SHEET, "range": "Leads", "values": [HOSTILE, "ana@example.com", "Website", ""],
+        "spreadsheet_id": SHEET, "range": "'Leads'", "values": [HOSTILE, "ana@example.com", "Website", ""],
     }  # fmt: skip
     mail = _args(wf, "welcome_mail", **{**state, "name": "Ana"})
     assert mail["to"] == ["ana@example.com"] and mail["cc"] == ["sales@example.com", "desk@example.com"]

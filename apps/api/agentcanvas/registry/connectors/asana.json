@@ -156,7 +156,7 @@
     {
       "name": "new_task",
       "title": "New task in a project",
-      "description": "A task added to a project (its id, from List projects).",
+      "description": "A task added to a project (its id, from List projects). One a workflow creates counts too: a workflow this starts must not create another in the same place.",
       "scopes": ["tasks:read"],
       "input_schema": {
         "type": "object",

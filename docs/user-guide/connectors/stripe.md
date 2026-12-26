@@ -21,7 +21,7 @@ Triggers (checked on a schedule, for workflows that start when something happens
 
 | Trigger | What starts it |
 |---|---|
-| **New customer** (`new_customer`) | A customer created in Stripe. |
+| **New customer** (`new_customer`) | A customer created in Stripe. One a workflow creates counts too: a workflow this starts must not create another in the same place. |
 | **Successful payment** (`new_payment`) | A payment that succeeded (the event payment_intent.succeeded; the payment is in data.object). |
 
 ## Set up Stripe (an admin, once)

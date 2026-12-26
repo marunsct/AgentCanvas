@@ -9,7 +9,8 @@
     "type": "oauth2",
     "issuer": "https://app.hubspot.com",
     "authorize_url": "https://app.hubspot.com/oauth/authorize",
-    "token_url": "https://api.hubapi.com/oauth/v1/token",
+    "token_url": "https://api.hubapi.com/oauth/2026-09/token",
+    "old_token_urls": ["https://api.hubapi.com/oauth/v1/token"],
     "scopes": [
       "oauth"
     ],
@@ -642,7 +643,7 @@
     {
       "name": "new_contact",
       "title": "New contact",
-      "description": "A contact is created in HubSpot.",
+      "description": "A contact is created in HubSpot. One a workflow creates counts too: a workflow this starts must not create another in the same place.",
       "scopes": [
         "crm.objects.contacts.read"
       ],
@@ -712,7 +713,7 @@
     {
       "name": "new_deal",
       "title": "New deal",
-      "description": "A deal is created in HubSpot.",
+      "description": "A deal is created in HubSpot. One a workflow creates counts too: a workflow this starts must not create another in the same place.",
       "scopes": [
         "crm.objects.deals.read"
       ],
