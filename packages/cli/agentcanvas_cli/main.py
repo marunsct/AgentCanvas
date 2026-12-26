@@ -592,7 +592,8 @@ def _num(v: float | None) -> str:
 
 def _breaking(got: Mapping[str, Any]) -> list[str]:
     """What the release changes for those who call the version it replaces: it goes ahead, and says so."""
-    contract = next((c for c in cast(list[dict[str, Any]], got.get("checklist") or []) if c["name"] == "contract"), None)
+    checks = cast(list[dict[str, Any]], got.get("checklist") or [])
+    contract = next((c for c in checks if c["name"] == "contract"), None)
     if contract is None or not contract.get("items"):
         return []
     return [f"warning: contract: {contract['detail']}", *(f"  {item}" for item in contract["items"])]

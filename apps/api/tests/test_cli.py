@@ -686,7 +686,8 @@ async def test_a_breaking_change_is_published_and_said(api_client, cli):
     assert r.status_code == 200, r.text
     code, text, _ = await cli.arun("publish", "-w", "greeter")
     assert code == 0 and "1.1.0 is live in prod" in text
-    assert "warning: contract: 2 breaking change(s) vs v1.0.0\n" in text and "  output field 'out' was removed\n" in text
+    assert "warning: contract: 2 breaking change(s) vs v1.0.0\n" in text
+    assert "  output field 'out' was removed\n" in text
 
 
 def test_an_api_token_cannot_approve_and_is_told_where_to():
