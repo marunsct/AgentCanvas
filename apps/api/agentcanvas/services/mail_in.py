@@ -26,11 +26,12 @@ text), `full_text`, `message_id` (for a Send email step's "reply to message"), `
 `MAX_ATTACHMENTS`, each no larger than an upload may be; the others are listed in `attachments_skipped`). A mapping
 (`input_mapping`, templates over `body`, as for webhooks) picks what fills each input field.
 
-What is never run: an automatic message (`Auto-Submitted` other than `no`, `Precedence: bulk/junk/list/auto_reply`,
-auto-reply markers, bounces and delivery reports), so a workflow that answers mail never answers a robot (and two
-robots never answer each other for ever); mail from senders outside `senders`, when it is set (a filter, not a
-proof: a From line can be forged); and an e-mail seen before (its Message-ID, else its bytes' hash, remembered for
-30 days in the events' dedup table, so a second replica or a service's retry does not run it twice).
+What is never run: an automatic message (`Auto-Submitted` other than `no`, `Precedence: bulk/junk/list/auto_reply`, a
+mailing list's or newsletter's `List-Id`, `List-Post` or `List-Unsubscribe`, auto-reply markers, bounces and delivery
+reports), so a workflow that answers mail never answers a robot (and two robots never answer each other for ever);
+mail from senders outside `senders`, when it is set (a filter, not a proof: a From line can be forged); and an e-mail
+seen before (its Message-ID, else its bytes' hash, remembered for 30 days in the events' dedup table, so a second
+replica or a service's retry does not run it twice).
 """
 
 from __future__ import annotations
@@ -311,14 +312,16 @@ Header = Callable[[str], str]
 
 
 def automatic(header: Header, sender: str, content_type: str = "") -> str | None:
-    """Why an e-mail is an automatic one (RFC 3834's Auto-Submitted, bulk precedence, auto-reply markers, a bounce or
-    a delivery report), or None for one a person sent."""
+    """Why an e-mail is an automatic one (RFC 3834's Auto-Submitted, bulk precedence, a mailing list's or a
+    newsletter's own headers, auto-reply markers, a bounce or a delivery report), or None for one a person sent."""
     auto = header("auto-submitted").strip().lower()
     if auto and auto != "no":
         return f"it is an automatic message (Auto-Submitted: {auto[:40]})"
     precedence = header("precedence").strip().lower()
     if precedence in ("bulk", "junk", "list", "auto_reply"):
         return f"it is an automatic message (Precedence: {precedence})"
+    if header("list-id") or header("list-unsubscribe") or header("list-post"):  # RFC 2919, RFC 2369
+        return "it is from a mailing list or a newsletter"
     if header("x-autoreply") or header("x-autorespond") or header("x-auto-reply"):
         return "it is an automatic reply"
     local = sender.lower().partition("@")[0]

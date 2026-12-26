@@ -157,6 +157,8 @@ def test_attachments_are_files_of_kinds_runs_take_and_the_rest_are_listed():
         ({"Auto-Submitted": "auto-replied"}, None, "Auto-Submitted"),
         ({"Precedence": "bulk"}, None, "Precedence"),
         ({"X-Autoreply": "yes"}, None, "automatic reply"),
+        ({"List-Id": "News <news.example.com>"}, None, "mailing list"),
+        ({"List-Unsubscribe": "<https://example.com/off>"}, None, "newsletter"),
         ({}, "MAILER-DAEMON@mx.example.com", "bounce"),
         ({"Return-Path": "<>"}, None, "bounce"),
         ({"Auto-Submitted": "no"}, None, None),  # a person's message that says so
