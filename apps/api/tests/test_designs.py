@@ -610,3 +610,36 @@ async def test_the_kits_web_tool_connects_to_the_address_it_checked(monkeypatch)
         assert await box(args={}) == f"box.example.com:{server.server_port}"  # reached by its checked address
     finally:
         server.shutdown()
+
+
+QUIET = {
+    "crewai": {"CREWAI_DISABLE_TELEMETRY": "true", "CREWAI_TRACING_ENABLED": "false"},
+    "agno": {"AGNO_TELEMETRY": "false"},
+    "google_adk": {"LITELLM_LOCAL_MODEL_COST_MAP": "True", "LITELLM_LOCAL_ANTHROPIC_BETA_HEADERS": "True"},
+}
+
+
+@pytest.mark.parametrize("framework", list(QUIET))
+@pytest.mark.parametrize("where", ["agent export", "workflow export"])
+def test_nothing_is_sent_to_a_framework_s_maker(framework, where):
+    """Each library reads these when it is imported, so they are set before its first import; the person's own
+    setting wins."""
+    import ast
+    from pathlib import Path
+
+    if where == "agent export":
+        design = designs.AgentDesign("plain", "wf", "Hi", designs.ModelChoice("m", "openai", "gpt-5.5"))
+        source = designs.generate(framework, design)
+    else:
+        source = (Path(designs.__file__).parents[1] / "adapters" / framework / "runtime.py").read_text()
+    found = {}
+    for node in ast.parse(source).body:
+        if isinstance(node, ast.ImportFrom | ast.Import):
+            module = node.module or "" if isinstance(node, ast.ImportFrom) else node.names[0].name
+            if module.split(".")[0] in ("crewai", "agno", "google"):
+                break
+        call = node.value if isinstance(node, ast.Expr) else None
+        if isinstance(call, ast.Call) and ast.unparse(call.func) == "os.environ.setdefault":
+            name, value = (ast.literal_eval(a) for a in call.args)
+            found[name] = value
+    assert QUIET[framework].items() <= found.items()

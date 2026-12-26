@@ -48,6 +48,7 @@ WORKER_ENV = {
 TELEMETRY_OFF = {
     "CREWAI_DISABLE_TELEMETRY": "true", "CREWAI_TRACING_ENABLED": "false", "AGNO_TELEMETRY": "false",
     "ADK_DISABLE_TELEMETRY": "true", "OTEL_SDK_DISABLED": "true",
+    "LITELLM_LOCAL_MODEL_COST_MAP": "True", "LITELLM_LOCAL_ANTHROPIC_BETA_HEADERS": "True",  # its own lists, no fetch
 }  # fmt: skip
 
 

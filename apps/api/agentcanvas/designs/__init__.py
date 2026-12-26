@@ -399,6 +399,7 @@ def generate(framework: str, design: AgentDesign) -> str:
         "from __future__ import annotations",
         "",
         *imports,
+        *(["", *code.before_imports] if code.before_imports else []),
         "",
         *sorted(third_party),
         *(["", *code.after_imports] if code.after_imports else []),
@@ -459,6 +460,7 @@ class _Code:
     build: str
     ask: str
     stdlib: list[str] = field(default_factory=list)
+    before_imports: list[str] = field(default_factory=list)  # settings a library reads when it is imported
     after_imports: list[str] = field(default_factory=list)
     helpers: list[str] = field(default_factory=list)
 
@@ -532,6 +534,9 @@ def _agno(ctx: _Ctx) -> _Code:
         "    )",
     ]
     return _Code(
+        before_imports=[
+            'os.environ.setdefault("AGNO_TELEMETRY", "false")  # nothing about your runs goes to Agno',
+        ],
         imports=[
             "from agno.agent import Agent",
             "from agno.models.openai.like import OpenAILike",
@@ -601,6 +606,11 @@ def _google_adk(ctx: _Ctx) -> _Code:
         "    return INSTRUCTIONS"
     )
     return _Code(
+        before_imports=[
+            "# LiteLLM uses the price and header lists it ships with: no fetch from GitHub at each start",
+            'os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")',
+            'os.environ.setdefault("LITELLM_LOCAL_ANTHROPIC_BETA_HEADERS", "True")',
+        ],
         imports=[
             "from google.adk.agents import LlmAgent",
             "from google.adk.models.lite_llm import LiteLlm",
@@ -635,6 +645,10 @@ def _crewai(ctx: _Ctx) -> _Code:
     else:
         ask = "    return (await agent.kickoff_async(text)).raw"
     return _Code(
+        before_imports=[
+            'os.environ.setdefault("CREWAI_DISABLE_TELEMETRY", "true")  # nothing about your runs goes to CrewAI',
+            'os.environ.setdefault("CREWAI_TRACING_ENABLED", "false")',
+        ],
         imports=["from crewai import LLM, Agent", "from crewai.tools import tool"],
         build="\n".join(line for line in lines if line),
         ask=ask,
