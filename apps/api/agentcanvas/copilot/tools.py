@@ -281,7 +281,7 @@ async def propose_changes(ctx: ToolContext, args: dict[str, Any]) -> dict[str, A
             "ok": False,
             "error": f'never put secrets in config ({", ".join(leaked)}): use {{"$secret": "NAME"}} references',
         }
-    commands, unfollowed = _own_model(ctx.workflow, commands)
+    commands, unfollowed = _own_model(ctx.workflow, _without_gone(ctx.workflow, commands))
     try:
         new, _ = apply_batch(ctx.workflow, commands)
     except CommandError as exc:
@@ -306,6 +306,20 @@ async def propose_changes(ctx: ToolContext, args: dict[str, Any]) -> dict[str, A
             "leave a block's model unchanged"
         )
     return out
+
+
+def _without_gone(wf: Workflow, commands: list[Command]) -> list[Command]:
+    """`commands` without disconnecting an arrow that removing its block, earlier in the list, already took away:
+    models tidy up after themselves, and the whole batch was refused for it."""
+    gone: set[str] = set()
+    kept: list[Command] = []
+    for c in commands:
+        if c.op == "Disconnect" and c.id in gone:
+            continue
+        if c.op == "RemoveNode":
+            gone |= {e.id for e in wf.edges if c.id in (e.source.node, e.target.node)}
+        kept.append(c)
+    return kept
 
 
 def _command_errors(exc: ValidationError) -> str:
@@ -1194,10 +1208,11 @@ def _unquoted(tool: Tool, args: dict[str, Any]) -> tuple[dict[str, Any], str | N
             continue
         try:
             value = json.loads(given)
-        except ValueError as exc:
-            return (
-                out,
-                f"`{key}` is a string that is not valid JSON ({exc}): send it as a JSON {spec['type']}, not in quotes",
+        except json.JSONDecodeError as exc:  # with the text at the fault: told only its position, a model sent it again
+            at = f"{given[max(0, exc.pos - 60) : exc.pos]}<HERE>{given[exc.pos : exc.pos + 30]}"
+            return out, (
+                f"`{key}` is not valid JSON ({exc.msg} at <HERE>, often a missing or extra closing bracket before it): "
+                f"…{at}… Send it as a JSON {spec['type']}, not in quotes; a long one is safer in two or three calls"
             )
         if isinstance(value, kind):
             out[key] = value

@@ -382,4 +382,23 @@ async def test_a_list_sent_as_a_string_of_json_is_read():
     out = await run_tool(ctx, "propose_changes", {"commands": json.dumps(commands)}, ["propose_changes"])
     assert out["ok"] and ctx.workflow.name == "Triage", out
     out = await run_tool(ctx, "propose_changes", {"commands": '[{"op": "UpdateMeta", '}, ["propose_changes"])
-    assert not out["ok"] and "`commands` is a string that is not valid JSON" in out["error"], out
+    assert not out["ok"] and "`commands` is not valid JSON" in out["error"] and "<HERE>" in out["error"], out
+
+
+async def test_disconnecting_what_removing_a_block_took_away_is_no_error():
+    from agentcanvas.copilot.tools import ToolContext, run_tool
+    from agentcanvas.ir.models import Workflow
+    from agentcanvas.registry import default_registry
+
+    async def check(_wf):
+        return []
+
+    node = {"id": "n_a", "type": "core.set", "name": "a", "config": {}}
+    edge = {"id": "e_a", "kind": "flow", "source": {"node": "START"}, "target": {"node": "n_a"}}
+    wf = Workflow.model_validate({"id": "wf_q", "name": "q", "nodes": [node], "edges": [edge]})
+    ctx = ToolContext(wf, default_registry(), {}, check)
+    tidy = [{"op": "RemoveNode", "id": "n_a"}, {"op": "Disconnect", "id": "e_a"}]
+    out = await run_tool(ctx, "propose_changes", {"commands": tidy}, ["propose_changes"])
+    assert out["ok"] and out["applied"] == 1 and not ctx.workflow.edges, out
+    out = await run_tool(ctx, "propose_changes", {"commands": [{"op": "Disconnect", "id": "e_x"}]}, ["propose_changes"])
+    assert not out["ok"] and "unknown edge" in out["error"], out  # one that never was still is
