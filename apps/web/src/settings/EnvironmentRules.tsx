@@ -64,6 +64,7 @@ function RuleRow({ env, envs, rule, admin }: { env: string; envs: string[]; rule
           onChange={(e) => setD({ ...d, must_come_from: e.target.value })}>
           <option value="">anywhere</option>
           {envs.filter((e) => e !== env).map((e) => <option key={e} value={e}>{e} (promotion only)</option>)}
+          {d.must_come_from && !envs.includes(d.must_come_from) && <option value={d.must_come_from}>{d.must_come_from} (no longer an environment)</option>}
         </select>
       </label>
       {!d.must_come_from && (

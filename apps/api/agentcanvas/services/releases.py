@@ -440,6 +440,17 @@ class ReleaseService:
         await self.s.refresh(row)
         return _rule(row, env)
 
+    async def check_removal(self, org_id: str, environments: list[str]) -> None:
+        """Refuse a new list of environments ([]: no list, any name) that leaves one taking its versions from an
+        environment no longer on it: nothing could be released there any more."""
+        for rule in await self.rules(org_id) if environments else []:
+            source = rule.must_come_from
+            if rule.environment in environments and source is not None and source not in environments:
+                raise Conflict(
+                    f"'{source}' cannot be removed: {rule.environment} takes its versions from it. Change or remove "
+                    f"the release rule of {rule.environment} first"
+                )
+
     async def delete_rule(self, org_id: str, environment: str) -> None:
         row = await self.s.get(EnvironmentRule, (org_id, environment))
         if row is not None:

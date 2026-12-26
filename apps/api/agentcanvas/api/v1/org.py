@@ -49,6 +49,7 @@ from agentcanvas.services import (
 )
 from agentcanvas.services.environments import DEFAULT_ENVIRONMENTS, check_policy_environments, policy_environments
 from agentcanvas.services.org_settings import OrgLimits
+from agentcanvas.services.releases import ReleaseService
 from agentcanvas.services.spend_caps import periods, project_caps, spent_by_project
 from agentcanvas.services.spending import spending
 from agentcanvas.services.sso_groups import GroupMapping
@@ -992,6 +993,7 @@ async def put_org_settings(
         org.retention_days = body.retention_days
     if "environments" in body.model_fields_set:
         names = list(dict.fromkeys(body.environments or []))
+        await ReleaseService(session).check_removal(user.org_id, names)
         org.environments = names or None
     if body.limits is not None:
         changes = body.limits.model_dump(include=body.limits.model_fields_set)

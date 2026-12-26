@@ -198,6 +198,19 @@ async def _served(app, dep_id: str, versions: list[str], days_apart: int) -> Non
         await s.commit()
 
 
+async def test_an_environment_others_take_versions_from_is_not_removed(api_client):
+    """Without it, nothing could be released to the environment that waits for its versions."""
+    await _rule(api_client, "prod", must_come_from="dev")
+    refused = await api_client.put("/v1/org/settings", json={"environments": ["staging", "prod"]})
+    assert refused.status_code == 409 and "'dev' cannot be removed: prod takes its versions" in refused.json()["detail"]
+    assert (await api_client.get("/v1/org/settings")).json()["environments"] is None
+    # both at once, or after the rule is gone
+    assert (await api_client.put("/v1/org/settings", json={"environments": ["staging"]})).status_code == 200
+    assert (await api_client.put("/v1/org/settings", json={"environments": []})).status_code == 200
+    assert (await api_client.delete("/v1/org/environments/prod/rule")).status_code == 204
+    assert (await api_client.put("/v1/org/settings", json={"environments": ["prod"]})).status_code == 200
+
+
 async def test_a_rollback_reaches_only_versions_served_lately_where_a_rule_protects_the_environment(app, api_client):
     """N8: a rollback needs no approval and skips the gate, so a year-old version was one call away."""
     wf = await make_greeter(api_client)
