@@ -166,7 +166,7 @@ never does more than the role it was made with, in any project.
 ![Members page](img/members.png)
 
 Admins open **Settings › Members**, enter an email, pick a role and click **Invite**. The invitation takes effect at the person's
-first sign-in with that (verified) email; until then they are asked for no approval, by e-mail or in a chat, and no approval link
+first sign-in with that (verified) email. AgentCanvas sends them no e-mail: the page shows the address to pass on. Until then they are asked for no approval, by e-mail or in a chat, and no approval link
 decides in their name. Admins can change roles or remove people. An organisation can never be left without an admin who
 has signed in.
 

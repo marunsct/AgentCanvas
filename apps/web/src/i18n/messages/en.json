@@ -2028,5 +2028,10 @@
  "workflows.status": "Status",
  "workflows.triggers": "Triggers",
  "workflows.what": "workflows",
- "signIn.needed": "You are not signed in."
+ "signIn.needed": "You are not signed in.",
+ "members.invited": "{email} is invited as {role}. No e-mail was sent: pass this address on to them. They join when they first sign in there with {email}.",
+ "members.invitedElsewhere": "{email} is invited as {role}. No e-mail was sent: tell them. They already have an account in another organisation, and accept the invitation on their Home page here:",
+ "members.added": "{email} is a member now, as {role}. No e-mail was sent: pass this address on to them.",
+ "members.signInAddress": "the address to sign in",
+ "operator.tellAdmin": "No e-mail is sent: pass this app's address on to them."
 }

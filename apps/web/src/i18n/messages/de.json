@@ -2028,5 +2028,10 @@
  "workflows.status": "Status",
  "workflows.triggers": "Auslöser",
  "workflows.what": "Workflows",
- "signIn.needed": "Sie sind nicht angemeldet."
+ "signIn.needed": "Sie sind nicht angemeldet.",
+ "members.invited": "{email} ist als {role} eingeladen. Es wurde keine E-Mail verschickt: Geben Sie diese Adresse weiter. Die Person tritt bei, sobald sie sich dort zum ersten Mal mit {email} anmeldet.",
+ "members.invitedElsewhere": "{email} ist als {role} eingeladen. Es wurde keine E-Mail verschickt: Sagen Sie der Person Bescheid. Sie hat bereits ein Konto in einer anderen Organisation und nimmt die Einladung hier auf ihrer Startseite an:",
+ "members.added": "{email} ist jetzt Mitglied, als {role}. Es wurde keine E-Mail verschickt: Geben Sie diese Adresse weiter.",
+ "members.signInAddress": "die Adresse zum Anmelden",
+ "operator.tellAdmin": "Es wird keine E-Mail verschickt: Geben Sie die Adresse dieser App weiter."
 }
