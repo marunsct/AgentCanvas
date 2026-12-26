@@ -311,6 +311,19 @@ async def test_a_key_that_does_not_work_changes_nothing(app, api_client, org_key
         assert row is not None and row.master_spec is None
 
 
+async def test_a_key_whose_client_cannot_be_made_is_refused_with_the_reason(app, api_client, org_keys):
+    class NoCredentials(Exception):
+        """A cloud SDK's own error, no ValueError: it was a 500."""
+
+    def fails(spec: str, org_id: str):
+        raise NoCredentials("secret detail")
+
+    app.state.keyring.org_master = fails
+    r = await api_client.put("/v1/org/encryption-key", json={"key": ARN})
+    assert r.status_code == 422 and r.json()["detail"] == "the key service failed (NoCredentials)"
+    assert (await api_client.get("/v1/org/encryption-key")).json()["kind"] == "server"
+
+
 def test_an_organisation_never_names_a_key_file_and_the_server_chooses_which_kinds():
     with pytest.raises(ValueError, match="aws:, gcp:, azure:, vault:"):
         org_master_key("file:/etc/passwd", "org_a")
