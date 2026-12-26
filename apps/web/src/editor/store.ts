@@ -477,10 +477,16 @@ export const useEditor = create<EditorState>((set, get) => ({
     if (get().workflowId !== workflowId) return;
     const { pending, undoStack } = get();
     set({
-      version: res.version, irHash: res.ir_hash, diagnostics: res.diagnostics, unsaved: null,
-      wf: pending.length ? applyAll(normalize(res.ir), pending) : normalize(res.ir),
+      version: res.version, irHash: res.ir_hash, diagnostics: res.diagnostics, unsaved: null, wf: normalize(res.ir),
       undoStack: [...undoStack, res.inverse].slice(-200), redoStack: [],
     });
+    if (!pending.length) return;
+    try {
+      set({ wf: applyAll(normalize(res.ir), pending) });
+    } catch { // e.g. a block edited meanwhile that the change took out: the change is saved all the same
+      const text = "The edits made meanwhile no longer fit the changed workflow and were not saved. Make them again.";
+      set({ pending: [], notice: { kind: "error", text }, unsaved: text });
+    }
   },
   refactor: async (kind, body) => {
     const { workflowId, flush } = get();
