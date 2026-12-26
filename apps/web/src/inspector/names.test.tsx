@@ -3,7 +3,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
-import { triage } from "../test/fixtures";
+import { applyAll } from "../ir/commands";
+import { manifests, triage } from "../test/fixtures";
 
 vi.mock("../api/session", () => ({ can: () => true, canOrg: () => true, useCan: () => true, useCanOrg: () => true, ME: { role: "builder" } }));
 vi.mock("../api/client", () => ({ ApiError: class extends Error {}, apiFetch: vi.fn(() => new Promise(() => undefined)) }));
@@ -69,7 +70,7 @@ describe("names (W-10)", () => {
   });
 
   it("says why a data field name cannot be used", () => {
-    render(<StateDesigner />);
+    render(withQueries(<StateDesigner />));
     const [first, second] = screen.getAllByLabelText("data field name") as HTMLInputElement[];
     fireEvent.change(second, { target: { value: first.value } });
     fireEvent.blur(second);
@@ -79,12 +80,12 @@ describe("names (W-10)", () => {
 
   it("offers to update the blocks that still refer to a renamed data field", () => {
     useEditor.setState({ dispatch: useEditor.getInitialState().dispatch }); // the real one: the rename applies locally
-    render(<StateDesigner />);
+    render(withQueries(<StateDesigner />));
     const urgency = (screen.getAllByLabelText("data field name") as HTMLInputElement[]).find((i) => i.value === "urgency")!;
     fireEvent.change(urgency, { target: { value: "priority" } });
     fireEvent.blur(urgency);
-    expect(screen.getByTestId("rename-refs").textContent).toMatch(/still use state\.urgency/);
-    fireEvent.click(screen.getByRole("button", { name: /Update (it|them) to state\.priority/ }));
+    expect(screen.getByTestId("rename-refs").textContent).toMatch(/still uses? the old name urgency/);
+    fireEvent.click(screen.getByRole("button", { name: /Update (it|them) to priority/ }));
     const wf = useEditor.getState().wf!;
     expect(JSON.stringify(wf.nodes)).not.toMatch(/state\.urgency\b/);
     expect(wf.nodes.find((n) => n.id === "n_rt")!.config).toMatchObject({ cases: [{ when: 'state.priority == "high"' }] });
@@ -95,5 +96,32 @@ describe("names (W-10)", () => {
     wf.nodes[0] = { ...wf.nodes[0], config: { prompt: "{{ state.urgency }} {{ state.urgency_note }} state.urgency." } };
     const [cmd] = renameStateRefs(wf, "urgency", "priority");
     expect(cmd).toMatchObject({ op: "ReplaceNode", node: { config: { prompt: "{{ state.priority }} {{ state.urgency_note }} state.priority." } } });
+  });
+
+  it("renames a data field where a setting holds its name, in Set values and in the workflow's settings", () => {
+    const wf = triage();
+    const field = (name: string) => ({ name });
+    const node = (id: string, type: string, config: Record<string, unknown>) => ({ id, type, name: id, config });
+    wf.state = { channels: [field("answer"), field("other")] };
+    wf.settings = { ...wf.settings, output_channels: ["answer"], trace_redact: ["answer"] };
+    wf.resources = [];
+    wf.nodes = [
+      node("ask", "core.llm", { prompt: "the answer to {{ state.other }}", output: "answer" }),
+      node("set", "core.set", { values: { answer: "{{ state.answer }}!", other: "answer" } }),
+      node("mail", "action.email", { attachments: ["other", "answer"] }),
+      node("calm", "core.llm", { prompt: "answer", output: "other" }),
+      node("own", "core.subgraph", { inputs: ["other"], outputs: [], workflow: { ...wf, nodes: [], state: { channels: [field("answer")] } } }),
+      node("group", "core.subgraph", { inputs: ["answer"], outputs: ["other"], workflow: {
+        ...wf, settings: {}, state: { channels: [field("answer")] }, nodes: [node("in", "core.set", { values: { other: "{{ state.answer }}" } })] } }),
+    ] as never;
+    const cmds = renameStateRefs(wf, "answer", "reply", manifests);
+    expect(cmds.map((c) => ("node" in c ? c.node.id : c.op))).toEqual(["ask", "set", "mail", "group", "UpdateSettings"]);
+    const after = Object.fromEntries(applyAll(wf, cmds).nodes.map((n) => [n.id, n.config as Record<string, never>]));
+    expect(after.ask).toEqual({ prompt: "the answer to {{ state.other }}", output: "reply" });
+    expect(after.set).toEqual({ values: { reply: "{{ state.reply }}!", other: "answer" } });
+    expect(after.mail).toEqual({ attachments: ["other", "reply"] });
+    expect(after.group).toMatchObject({ inputs: ["reply"], outputs: ["other"], workflow: {
+      state: { channels: [{ name: "reply" }] }, nodes: [{ config: { values: { other: "{{ state.reply }}" } } }] } });
+    expect(cmds.at(-1)).toEqual({ op: "UpdateSettings", patch: { output_channels: ["reply"], trace_redact: ["answer", "reply"] } });
   });
 });

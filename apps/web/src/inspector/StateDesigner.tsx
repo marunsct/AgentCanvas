@@ -1,7 +1,9 @@
 /** State designer (FR-STATE-01, M2-T8): channels with type, reducer, storage and visibility. */
 import { useState } from "react";
+import { useManifests } from "../api/queries";
+import type { NodeManifest } from "../api/types";
 import { useEditor } from "../editor/store";
-import type { Command } from "../ir/commands";
+import { applyAll, type Command } from "../ir/commands";
 import { schemaFor, typeLabel } from "../ir/files";
 import { type Channel, nameProblem, type WF } from "../ir/model";
 
@@ -11,25 +13,61 @@ const IO = ["inout", "in", "out", "private"] as const;
 const NAME = /^[a-z][a-z0-9_]{0,62}$/;
 const NO_CHANNELS: Channel[] = [];
 
-/** The edits that make every `state.<from>` in the blocks' settings (prompts, conditions) say `state.<to>`. */
-export function renameStateRefs(wf: WF, from: string, to: string): Command[] {
+type Json = Record<string, unknown>;
+const isObject = (v: unknown): v is Json => Boolean(v) && typeof v === "object" && !Array.isArray(v);
+
+/**
+ * The edits that make the blocks (and the workflow's settings) that use the data field `from` use `to`: every
+ * `state.<from>` in their texts (prompts, conditions), every setting that holds a field's name ("Save the reply in")
+ * and the fields a Set values step fills. `manifests` say which settings those are.
+ */
+export function renameStateRefs(wf: WF, from: string, to: string, manifests: Map<string, NodeManifest> = new Map()): Command[] {
   const ref = new RegExp(`\\bstate\\.${from}\\b`, "g"); // names are identifiers: nothing to escape
-  const swap = (v: unknown): unknown => (typeof v === "string" ? v.replace(ref, `state.${to}`)
-    : Array.isArray(v) ? v.map(swap)
-    : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, swap(x)])) : v);
-  const changed = <T extends { config?: unknown }>(el: T) => {
-    const config = swap(el.config ?? {}) as T["config"];
-    return JSON.stringify(config) === JSON.stringify(el.config ?? {}) ? null : { ...el, config };
+  const name = (v: string) => (v === from ? to : v);
+  const swap = (v: unknown, schema?: Json): unknown => {
+    if (typeof v === "string") return schema?.format === "channel" ? name(v) : v.replace(ref, `state.${to}`);
+    if (Array.isArray(v)) return v.map((x) => swap(x, schema?.items as Json | undefined));
+    if (!isObject(v)) return v;
+    const props = schema?.properties as Record<string, Json> | undefined;
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, swap(x, props?.[k] ?? (schema?.additionalProperties as Json | undefined))]));
   };
+  const changed = <T extends { type: string; config?: unknown }>(el: T) => {
+    const m = manifests.get(el.type);
+    const before = (el.config ?? {}) as Json;
+    let config: Json;
+    if (el.type === "core.subgraph") {
+      // its steps have data fields of their own; one that is passed in or out has the same name on both sides
+      const inner = before.workflow as WF | undefined;
+      const passed = [before.inputs, before.outputs].some((l) => Array.isArray(l) && l.includes(from));
+      if (!passed || !inner?.state || inner.state.channels.some((c) => c.name === to)) return null;
+      const list = (l: unknown) => (Array.isArray(l) ? l.map((x: string) => name(x)) : l);
+      const renamed = { ...inner, state: { ...inner.state, channels: inner.state.channels.map((c) => ({ ...c, name: name(c.name) })) } };
+      config = { ...before, workflow: applyAll(renamed, renameStateRefs(renamed, from, to, manifests)), inputs: list(before.inputs), outputs: list(before.outputs) };
+    } else {
+      config = swap(before, m?.config_schema as Json | undefined) as Json;
+      for (const key of m?.channel_map_fields ?? []) { // the names are the keys (Set values)
+        const map = config[key];
+        if (isObject(map) && from in map) config[key] = Object.fromEntries(Object.entries(map).map(([k, x]) => [name(k), x]));
+      }
+    }
+    return JSON.stringify(config) === JSON.stringify(before) ? null : { ...el, config };
+  };
+  const { input_channels, output_channels, trace_redact } = wf.settings;
+  const patch: Json = {};
+  for (const [key, list] of Object.entries({ input_channels, output_channels })) if (list?.includes(from)) patch[key] = list.map(name);
+  // the old name stays hidden from traces too: it may also be a key inside an app's or a tool's answer
+  if (trace_redact?.includes(from) && !trace_redact.includes(to)) patch.trace_redact = [...trace_redact, to];
   return [
     ...wf.nodes.map(changed).filter((n) => n !== null).map((node): Command => ({ op: "ReplaceNode", node })),
     ...wf.resources.map(changed).filter((r) => r !== null).map((resource): Command => ({ op: "ReplaceResource", resource })),
+    ...(Object.keys(patch).length ? [{ op: "UpdateSettings", patch } as Command] : []),
   ];
 }
 
 export function StateDesigner() {
   const channels = useEditor((s) => s.wf?.state.channels ?? NO_CHANNELS);
   const dispatch = useEditor((s) => s.dispatch);
+  const manifests = useManifests();
   // a renamed channel the blocks still refer to by its old name: offer to update them
   const [renamed, setRenamed] = useState<{ from: string; to: string; count: number } | null>(null);
   const commit = (next: Channel[], debounceMs = 0) => dispatch([{ op: "SetChannels", channels: next }], { debounceMs });
@@ -37,12 +75,12 @@ export function StateDesigner() {
     const from = channels[i].name;
     edit(i, { name: to });
     const wf = useEditor.getState().wf;
-    const count = wf ? renameStateRefs(wf, from, to).length : 0;
+    const count = wf ? renameStateRefs(wf, from, to, manifests).length : 0;
     setRenamed(count ? { from, to, count } : null);
   };
   const updateRefs = () => {
     const wf = useEditor.getState().wf;
-    if (wf && renamed) dispatch(renameStateRefs(wf, renamed.from, renamed.to));
+    if (wf && renamed) dispatch(renameStateRefs(wf, renamed.from, renamed.to, manifests));
     setRenamed(null);
   };
   const edit = (i: number, patch: Partial<Channel>, debounceMs = 0) => {
@@ -101,8 +139,8 @@ export function StateDesigner() {
       </table>
       {renamed && (
         <p className="small" role="status" data-testid="rename-refs">
-          {renamed.count} block{renamed.count === 1 ? "" : "s"} still use <code>state.{renamed.from}</code>.{" "}
-          <button type="button" className="link" onClick={updateRefs}>Update {renamed.count === 1 ? "it" : "them"} to state.{renamed.to}</button>{" "}
+          {renamed.count === 1 ? "1 place still uses" : `${renamed.count} places still use`} the old name <code>{renamed.from}</code>.{" "}
+          <button type="button" className="link" onClick={updateRefs}>Update {renamed.count === 1 ? "it" : "them"} to {renamed.to}</button>{" "}
           <button type="button" className="link" onClick={() => setRenamed(null)}>Leave as is</button>
         </p>
       )}
