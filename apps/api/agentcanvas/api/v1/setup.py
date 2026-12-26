@@ -11,7 +11,9 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import APIRouter, Depends, Request
@@ -91,10 +93,20 @@ def _key_secret(p: ProviderInfo) -> str | None:
     return p.key_env or p.optional_key_env or (COMPATIBLE_KEY if p.base_url_required else None)
 
 
+def _is_address(url: str) -> bool:
+    try:
+        parts = urlsplit(url)
+        return parts.scheme in ("http", "https") and bool(parts.hostname) and not re.search(r"\s", url)
+    except ValueError:  # brackets that are no IPv6 address
+        return False
+
+
 def _default_model(body: SetupIn, p: ProviderInfo, key_given: bool) -> DefaultModel:
     if p.base_url_required and not body.base_url:
         raise InvalidInput(f"{p.label} needs a base URL")
-    base_url = body.base_url if body.base_url and body.base_url != p.base_url else None
+    base_url = body.base_url.strip() if body.base_url and body.base_url != p.base_url else None
+    if base_url and not _is_address(base_url):
+        raise InvalidInput(f"'{base_url[:100]}' is not a server address: it starts with http:// or https://")
     optional = p.optional_key_env or (COMPATIBLE_KEY if p.base_url_required else None)
     api_key = {"$secret": optional} if optional and not p.key_env and key_given else None
     return DefaultModel(model=body.model, base_url=base_url, api_key=api_key)

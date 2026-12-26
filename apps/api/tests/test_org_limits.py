@@ -124,6 +124,18 @@ async def test_an_organisation_switches_local_mcp_off_where_the_server_allows_it
         app.state.settings.allow_local_mcp = False
 
 
+async def test_send_email_only_to_takes_domains(api_client):
+    async def put(*domains: str):
+        return await api_client.put("/v1/org/settings", json={"limits": {"action_email_domains": list(domains)}})
+
+    for bad in ("domain!!", "not", "ada@example.com", "-x.example.com", "a..b"):
+        r = await put("example.com", bad)
+        assert r.status_code == 422 and f"not a domain: {bad}" in r.json()["detail"], r.text
+    good = ["example.com", "mail.eu.example.com", "münchen.example", "localhost"]
+    r = await put(*good)
+    assert r.status_code == 200 and r.json()["limits"]["own"]["action_email_domains"] == good, r.text
+
+
 async def test_an_organisation_keeps_its_audit_log_longer_and_deletes_memories_sooner(app, api_client):
     job, now = app.state.retention, datetime.now(UTC)
     async with app.state.db.sessionmaker() as s:
