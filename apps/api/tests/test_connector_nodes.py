@@ -263,3 +263,66 @@ async def test_a_step_the_app_refused_is_tried_again_when_the_run_goes_on(app, c
             await graph.ainvoke({"summary": "Release is out"}, cfg("again"))
         out = await graph.ainvoke(None, cfg("again"))
     assert out["posted"] == {"channel": "C1", "ts": "1.2"} and fake.script == []
+
+
+def _failure(detail: str, status: int | None = None, **known: Any) -> connectors.ConnectorError:
+    exc = connectors.ConnectorError(detail, status)
+    for name, value in known.items():
+        setattr(exc, name, value)
+    return exc
+
+
+def _retried(step: dict, **policy: Any):
+    doc = step_wf(step).model_dump(mode="json")
+    doc["nodes"][0]["policies"] = {"retry": {"max_attempts": 3, "initial_interval": 0, "jitter": False, **policy}}
+    return type(step_wf(step)).model_validate(doc)
+
+
+LIST_ISSUES = {"connector": "github", "action": "list_issues", "arguments": {"owner": "acme", "repo": "app"},
+               "output": "posted"}  # fmt: skip
+
+
+@pytest.mark.parametrize(("step", "failure", "tries"), [
+    (LIST_ISSUES, _failure("GitHub answered 500", 500), 3),  # a read of an app that is down
+    (LIST_ISSUES, connectors.RateLimited("GitHub is limiting requests", None), 3),
+    (LIST_ISSUES, _failure("GitHub answered 404", 404, sent=False), 1),  # it stays so
+    (LIST_ISSUES, connectors.RateLimited("GitHub is limiting requests", 3600), 1),
+    (SLACK_POST, _failure("cannot reach slack.com", sent=False, passing=True), 3),
+    (SLACK_POST, connectors.RateLimited("Slack is limiting requests", 5), 3),
+    (SLACK_POST, _failure("Slack answered 500", 500), 1),  # it may have posted: never twice
+    (SLACK_POST, _failure("Slack refused the call", 200, sent=False), 1),
+])  # fmt: skip
+async def test_retries_try_an_app_step_again_when_that_may_help_and_repeats_nothing(monkeypatch, step, failure, tries):
+    """The retries set on the step did nothing: one 500 and the run failed."""
+    asked = []
+
+    async def execute(connector: str, action: str, *_: Any, **__: Any):
+        asked.append(action)
+        if len(asked) < 3:
+            raise failure
+        return {"ok": True}
+
+    monkeypatch.setattr(connectors, "execute", execute)
+    graph = await abuild_graph(_retried(step), Resources(), checkpointer=InMemorySaver())
+    run = graph.ainvoke({"summary": "Release is out"}, cfg("r"))
+    if tries == 3:
+        assert (await run)["posted"] == {"ok": True}
+    else:
+        with pytest.raises(RuntimeError, match="failed: "):
+            await run
+    assert len(asked) == tries
+
+
+async def test_a_retry_named_for_every_error_does_not_repeat_a_write_that_may_be_done(monkeypatch):
+    """With `retry_on` the second try found the first one's claim and reported success, though nothing was known."""
+    asked = []
+
+    async def execute(connector: str, action: str, *_: Any, **__: Any):
+        asked.append(action)
+        raise _failure("slack.com gave no answer in time", passing=True)
+
+    monkeypatch.setattr(connectors, "execute", execute)
+    graph = await abuild_graph(_retried(SLACK_POST, retry_on=["Exception"]), Resources(), checkpointer=InMemorySaver())
+    with pytest.raises(RuntimeError, match="no answer in time"):
+        await graph.ainvoke({"summary": "Release is out"}, cfg("r2"))
+    assert asked == ["post_message"]

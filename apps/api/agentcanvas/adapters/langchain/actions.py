@@ -76,11 +76,13 @@ def is_action(node_type: str) -> bool:
 
 class ActionError(Exception):
     """An action that did not happen as asked. `sent`: False when nothing went out (a retry may send again), None
-    when it is not known (it is not repeated). The message is safe to show and keep: no secret."""
+    when it is not known (it is not repeated). `passing`: whether the same send may work a moment later (None: the
+    action does not say). The message is safe to show and keep: no secret."""
 
-    def __init__(self, message: str, *, sent: bool | None = False):
+    def __init__(self, message: str, *, sent: bool | None = False, passing: bool | None = None):
         super().__init__(message)
         self.sent = sent
+        self.passing = passing
 
 
 class ActionRefused(ActionError):

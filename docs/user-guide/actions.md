@@ -51,6 +51,10 @@ conversation, the step and the point in the run it was made from:
   401, 403, 404, 422 or 429, or with an error inside its answer, as Slack and Linear do), the record is removed, so
   continuing the run tries again.
 
+A step's **Retries (max attempts)** follow the same rule. A **Do something in an app** step is tried again when the app
+could not be reached, was limiting requests, or, for an action that only reads, failed or did not answer. An action that
+changes something and may have been done is not tried again: the run stops there and says so.
+
 A new run, even with the same input, is a new send.
 
 ## Limits and the kill switch

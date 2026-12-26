@@ -179,6 +179,16 @@ async def test_a_step_that_may_have_sent_is_not_sent_again_when_the_run_continue
     assert [r.detail["status"] for r in await _audit(app)] == ["failed", "duplicate"]
 
 
+async def test_retries_do_not_turn_a_send_nobody_answered_into_a_success(app, api_client, service):
+    service.answers = [httpx.ReadTimeout("slow")]
+    step = http_step()
+    step["policies"] = {"retry": {"max_attempts": 3, "initial_interval": 0}}
+    wf = await make(api_client, linear(DRAFT, step, channels=CHANNELS))
+    evs = await _run(api_client, wf, {"input": {"who": "Ada"}})
+    assert evs[-1]["type"] == "RUN_ERROR" and "may have received the request" in evs[-1]["message"]
+    assert len(service.got) == 1
+
+
 async def test_a_send_that_never_left_is_tried_again(app, api_client, service):
     service.answers = [httpx.ConnectError("refused")]
     wf = await make(api_client, linear(DRAFT, http_step(), channels=CHANNELS))

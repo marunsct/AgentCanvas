@@ -539,7 +539,7 @@ async def _post_form(
         async with client_factory(public_only) as client:
             r = await client.post(url, data=form, headers=headers)
     except (httpx.HTTPError, OSError) as exc:
-        raise UpstreamError(f"cannot reach {urlsplit(url).netloc}: {type(exc).__name__}: {exc}") from None
+        raise Unreachable(f"cannot reach {urlsplit(url).netloc}: {type(exc).__name__}: {exc}") from None
     if raw:
         return r
     body: Any = None
@@ -555,6 +555,10 @@ async def _post_form(
         why = str(body.get("error_description") or body.get("message") or "")[:200]
         raise TokenRefused(err, f"{urlsplit(url).netloc} refused: {err} {why}")
     return body
+
+
+class Unreachable(UpstreamError):
+    passing = True  # a step's retries may try again (as ConnectorError.passing)
 
 
 class TokenRefused(UpstreamError):

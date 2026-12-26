@@ -54,18 +54,23 @@ AFTER_SENDING = (httpx.ReadTimeout, httpx.WriteTimeout, httpx.ReadError, httpx.W
 
 class ConnectorError(UpstreamError):
     """The provider refused or failed a call (its status is kept for the caller), or answered something unusable.
-    `sent`: False when the provider did nothing (it refused the call, or never got it), None when it is not known."""
+    `sent`: False when the provider did nothing (it refused the call, or never got it), None when it is not known.
+    `passing`: whether the same call may work a moment later (the provider was down), so a step's retries try it."""
 
-    def __init__(self, detail: str, provider_status: int | None = None, *, sent: bool | None = None):
+    def __init__(
+        self, detail: str, provider_status: int | None = None, *, sent: bool | None = None, passing: bool | None = None
+    ):  # fmt: skip
         super().__init__(detail)
         self.provider_status = provider_status
         self.sent = sent
+        self.passing = passing if passing is not None else (provider_status or 0) >= 500 or provider_status == 408
 
 
 class RateLimited(TooManyRequests):
     def __init__(self, detail: str, retry_after: float | None):
         super().__init__(detail)
         self.retry_after = retry_after
+        self.passing = retry_after is None or retry_after <= MAX_WAIT_S
 
 
 def _default_client(public_only: bool, timeout: float) -> httpx.AsyncClient:
@@ -496,10 +501,12 @@ class Calls:
     def _no_answer(self, host: str, exc: Exception, *, write: bool) -> ConnectorError:
         """The failure of a call nothing came back for: never reached the app, or sent and not answered."""
         if not isinstance(exc, AFTER_SENDING):
-            return ConnectorError(f"cannot reach {host}: {type(exc).__name__}: {str(exc)[:200]}", sent=False)
+            return ConnectorError(
+                f"cannot reach {host}: {type(exc).__name__}: {str(exc)[:200]}", sent=False, passing=True
+            )
         said = "gave no answer in time" if isinstance(exc, httpx.TimeoutException) else "broke off before it answered"
         doubt = f": it may have been done, so look in {self.manifest.title} before you try again" if write else ""
-        return ConnectorError(f"{host} {said} ({type(exc).__name__}){doubt}")
+        return ConnectorError(f"{host} {said} ({type(exc).__name__}){doubt}", passing=True)
 
     def parse(self, ans: Answer) -> Any:
         title = self.manifest.title
