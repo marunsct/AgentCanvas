@@ -40,8 +40,9 @@ export interface EditorApi {
   setText: (text: string) => void;
 }
 
-export function CodeEditor({ path, value, diagnostics, onChange, onSave, api }: {
+export function CodeEditor({ path, value, diagnostics, onChange, onSave, readOnly = false, api }: {
   path: string; value: string; diagnostics: LintItem[]; onChange: (text: string) => void; onSave: () => void;
+  readOnly?: boolean; // shown, not typed in
   api?: MutableRefObject<EditorApi | null>;
 }) {
   const host = useRef<HTMLDivElement>(null);
@@ -62,7 +63,7 @@ export function CodeEditor({ path, value, diagnostics, onChange, onSave, api }: 
       state: EditorState.create({
         doc: value,
         extensions: [
-          basicSetup, ...lang, lintGutter(), theme.current.of(look(dark)),
+          basicSetup, ...lang, lintGutter(), EditorState.readOnly.of(readOnly), theme.current.of(look(dark)),
           keymap.of([{ key: "Mod-s", preventDefault: true, run: () => { handlers.current.onSave(); return true; } }]),
           EditorView.updateListener.of((u) => { if (u.docChanged) handlers.current.onChange(u.state.doc.toString()); }),
         ],

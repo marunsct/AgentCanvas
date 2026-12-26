@@ -17,6 +17,7 @@ vi.mock("./LibraryPanel", async (real) => ({ ...(await real<typeof import("./Lib
 
 const { WorkspacePage } = await import("./WorkspacePage");
 const { DialogHost } = await import("../ui/dialog");
+const { useMe } = await import("../api/session");
 
 // CodeMirror measures text ranges, which jsdom does not lay out
 const empty = () => Object.assign([], { item: () => null }) as unknown as DOMRectList;
@@ -56,7 +57,7 @@ beforeEach(() => {
     return { path: file, content: server[file], diagnostics: [], version: ver(server[file]) };
   });
 });
-afterEach(cleanup);
+afterEach(() => { cleanup(); useMe.setState((s) => ({ me: { ...s.me, role: "admin" } })); });
 
 let router: ReturnType<typeof createMemoryRouter>;
 function renderPage(file = "tools/a.py") {
@@ -196,6 +197,17 @@ describe("WorkspacePage", () => {
     newFile("../evil.py");
     expect((await screen.findByText(/has no \. or \.\. in it/)).getAttribute("role")).toBe("alert");
     expect(apiFetch.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(false);
+  });
+
+  it("offers a viewer nothing that ends in a refusal", async () => {
+    useMe.setState((s) => ({ me: { ...s.me, role: "viewer" } }));
+    renderPage();
+    await ready();
+    for (const name of ["New file", "+ Script step", "Save", "Rename / move…", "Delete", "Publish to library…", /sandbox\.json/]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
+    expect(screen.getByTestId("file-read-only")).toBeTruthy();
+    expect(view().state.readOnly).toBe(true);
   });
 
   it("leaves without asking when nothing is unsaved", async () => {
