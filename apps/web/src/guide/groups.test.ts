@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
-import MKDOCS from "../../../../mkdocs.yml?raw";
 import { parseBlocks, slug } from "../ui/Markdown";
 import { GROUPS } from "./groups";
 
+// read, not imported: the web image is built from a few folders, without this file (tests/test_deploy_files.py)
+const fs = await import("node:fs" as string);
+const MKDOCS: string = fs.readFileSync("../../mkdocs.yml", "utf8");
 const FILES = import.meta.glob<string>("../../../../docs/user-guide/*.md", { query: "?raw", import: "default", eager: true });
 const PAGES = Object.entries(FILES).map(([path, text]) => ({ page: path.split("/").at(-1)!.slice(0, -3), text }));
 
