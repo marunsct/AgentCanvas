@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate, useParams } from "react-router";
 import { apiFetch } from "../api/client";
 import type { GuideHit, GuidePage as Page, GuidePageRef } from "../api/generated";
-import { Markdown, slug } from "../ui/Markdown";
+import { Inline, Markdown, slug } from "../ui/Markdown";
 import { usePageTitle } from "../ui/pageTitle";
 import { QueryStatus } from "../ui/QueryStatus";
 import { useDebounced } from "../ui/useDebounced";
@@ -59,7 +59,7 @@ export function GuidePage() {
                 <Link key={p.page} to={`/guide/${p.page}`}>{p.title}</Link>
               ))}
               {(found.data ?? []).map((h) => (
-                <Link key={`${h.page}#${h.section}`} to={hitLink(h)}>{h.section === h.page ? h.title : h.section}<small className="muted">{h.title}</small></Link>
+                <Link key={`${h.page}#${h.section}`} to={hitLink(h)}><Inline text={h.section === h.page ? h.title : h.section} /><small className="muted">{h.title}</small></Link>
               ))}
               {found.data?.length === 0 && q === typed.trim() && !all.some((p) => p.title.toLowerCase().includes(q.toLowerCase()))
                 && <p className="muted small">Nothing in the guide matches “{q}”.</p>}

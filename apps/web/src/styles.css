@@ -1211,6 +1211,10 @@ button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background:
 .settings-rail a.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .settings-content { min-width: 0; display: flex; flex-direction: column; gap: 18px; }
 .settings-card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 18px 22px 20px; box-shadow: var(--shadow-sm); }
+@media (min-width: 761px) { /* the guide's list is longer than the window: it scrolls by itself, its search stays */
+  .guide-page .settings-rail { max-height: calc(100vh - var(--topbar-h) - 64px); overflow-y: auto; }
+  .guide-page .settings-rail > input { position: sticky; top: 0; flex: none; z-index: 1; }
+}
 .settings-card > h2 { margin: 0 0 4px; font-size: 17px; }
 .settings-card > h2 + p { margin-top: 0; }
 .settings-subcard { border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 8px 12px 10px; margin: 8px 0; display: grid; gap: 6px; }

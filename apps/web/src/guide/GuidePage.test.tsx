@@ -39,6 +39,7 @@ describe("the guide in the app", () => {
     fireEvent.change(box, { target: { value: "rotate" } });
     const hit = await screen.findByRole("link", { name: /Rotating/ });
     expect(hit.getAttribute("href")).toBe("/guide/deploy#rotating-agentcanvas_secret_key");
+    expect(hit.querySelector("code")?.textContent).toBe("AGENTCANVAS_SECRET_KEY");
     fireEvent.change(box, { target: { value: "zzz" } });
     expect(await screen.findByText("Nothing in the guide matches “zzz”.")).toBeTruthy();
   });
