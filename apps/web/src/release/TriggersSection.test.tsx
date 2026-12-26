@@ -4,12 +4,13 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 let deployments: unknown[] = [];
+let bound: string | null = null; // the deployment the schedule runs
 let rule: unknown = { draft_triggers: "unless_rules", needs_environment: false, why: null, environments: [] };
 vi.mock("../api/client", () => ({
   API_BASE: "/api/v1",
   apiFetch: vi.fn(async (path: string) =>
     path.endsWith("/triggers") ? [{ id: "tr1", kind: "cron", enabled: true, config: { schedule: "0 9 * * 1-5", timezone: "Europe/Berlin" },
-      deployment_id: null, last_error: "the trigger's deployment is unpublished", failures: 3,
+      deployment_id: bound, environment: bound && "staging", last_error: "the trigger's deployment is unpublished", failures: 3,
       next_runs: ["2027-01-18T08:00:00Z", "2027-01-19T08:00:00Z", "2027-01-20T08:00:00Z"],
       last_fired: "2027-01-15T08:00:00Z", last_run_status: "error",
       warnings: ["'github' signs in as the person who started the run, but a trigger's runs have no person"] }]
@@ -88,6 +89,34 @@ describe("TriggersSection (C-10)", () => {
     expect(await screen.findByText("run prod v1.0.0")).toBeTruthy();
     expect(screen.queryByTestId("trigger-draft-note")).toBeNull();
     deployments = [];
+  });
+
+  it("points a new trigger at prod, not at the first environment", async () => {
+    deployments = [{ id: "d0", environment: "dev", semver: "1.1.0", active: true }, { id: "d1", environment: "prod", semver: "1.0.0", active: true }];
+    render(<QueryClientProvider client={new QueryClient()}><TriggersSection wfId="wf_1" /></QueryClientProvider>);
+    expect(await screen.findByText("run prod v1.0.0")).toBeTruthy();
+    expect((screen.getByTestId("trigger-environment") as HTMLSelectElement).value).toBe("prod");
+    deployments = [];
+  });
+
+  it("says that a trigger of an unpublished environment starts nothing", async () => {
+    deployments = [{ id: "d2", environment: "staging", semver: "1.0.0", active: false }];
+    bound = "d2";
+    render(<QueryClientProvider client={new QueryClient()}><TriggersSection wfId="wf_1" /></QueryClientProvider>);
+    expect((await screen.findByTestId("trigger-gone-tr1")).textContent).toContain("Starts nothing: staging is unpublished");
+    expect(screen.queryByText(/Runs what/)).toBeNull();
+    deployments = [];
+    bound = null;
+  });
+
+  it("does not take a schedule that never runs", async () => {
+    render(<QueryClientProvider client={new QueryClient()}><TriggersSection wfId="wf_1" /></QueryClientProvider>);
+    const add = await screen.findByTestId("add-schedule") as HTMLButtonElement;
+    fireEvent.change(screen.getByLabelText("cron schedule"), { target: { value: "0 0 31 2 *" } });
+    expect(add.disabled).toBe(true);
+    expect(screen.getByTestId("cron-preview").textContent).toBe("This schedule never runs: no date fits it.");
+    fireEvent.change(screen.getByLabelText("cron schedule"), { target: { value: "0 0 29 2 *" } }); // some years have it
+    expect(add.disabled).toBe(false);
   });
 
   it("waits for a schedule, a time zone and an input it can read before + Schedule (HELP-10)", async () => {

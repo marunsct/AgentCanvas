@@ -1769,6 +1769,7 @@
  "triggers.runs": "New triggers run",
  "triggers.runsEnvironment": "Runs what {environment} serves.",
  "triggers.title": "Triggers",
+ "triggers.unpublished": "Starts nothing: {environment} is unpublished, so its calls and runs are refused. Publish to {environment} again, or delete this trigger.",
  "voice.failed": "Speaking did not work in this browser. Type your message instead.",
  "voice.network": "Your browser's speech service could not be reached.",
  "voice.noMicrophone": "No microphone was found.",

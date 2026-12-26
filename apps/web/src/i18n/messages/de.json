@@ -1769,6 +1769,7 @@
  "triggers.runs": "Neue Auslöser führen aus",
  "triggers.runsEnvironment": "Führt aus, was {environment} bereitstellt.",
  "triggers.title": "Auslöser",
+ "triggers.unpublished": "Startet nichts: {environment} ist nicht mehr veröffentlicht, Aufrufe und Läufe werden abgelehnt. Veröffentlichen Sie wieder in {environment} oder löschen Sie diesen Auslöser.",
  "voice.failed": "Sprechen funktioniert in diesem Browser nicht. Bitte tippen Sie Ihre Nachricht.",
  "voice.network": "Der Sprachdienst Ihres Browsers ist nicht erreichbar.",
  "voice.noMicrophone": "Es wurde kein Mikrofon gefunden.",
