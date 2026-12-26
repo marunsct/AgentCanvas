@@ -340,9 +340,9 @@ async function follow(runId: string, threadId: string): Promise<void> {
   let ended = false;
   const push = (e: RunEvent) => { if (e.type === "RUN_FINISHED" || e.type === "RUN_ERROR") ended = true; b.push(e); };
   try {
-    await getStream<RunEvent>(`/runs/${runId}/events?after=0`, push, mine.signal);
-  } catch {
-    if (!mine.signal.aborted) await followByPolling(runId, threadId, push, mine.signal);
+    await getStream<RunEvent>(`/runs/${runId}/events?after=0`, push, mine.signal).catch(() => undefined);
+    // refused (it runs on another server), or cut before the run's end (a proxy's idle timeout, an API restart)
+    if (!ended && !mine.signal.aborted) await followByPolling(runId, threadId, push, mine.signal);
   } finally {
     b.flush();
     if (active === mine) {

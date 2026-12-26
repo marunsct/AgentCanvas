@@ -103,6 +103,16 @@ describe("a stream that keeps dropping", () => {
     expect(run()).toMatchObject({ running: false, error: null, output: { n1: `a${"b".repeat(14)}` } });
   });
 
+  it("asks for the stream again after a server error, rather than only how the run is going", async () => {
+    post.mockImplementation(says(started));
+    get.mockRejectedValueOnce(new ApiError(502, { detail: "bad gateway" }));
+    get.mockImplementationOnce(says({ type: "RUN_FINISHED", threadId: "t1", outcome: "success", seq: 2 }));
+    await go();
+    expect(run()).toMatchObject({ running: false, error: null });
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(apiFetch).not.toHaveBeenCalledWith("/runs/run_1");
+  });
+
   it("leaves the colours of the steps alone when only the connection went", async () => {
     post.mockImplementation(says(started, { type: "STEP_STARTED", stepName: "a", canvas_node_id: "n1", seq: 2 }));
     get.mockRejectedValue(new TypeError("Failed to fetch"));
@@ -167,6 +177,23 @@ describe("a conversation opened from Runs", () => {
     end();
     await showing;
     expect(run()).toMatchObject({ running: false, status: {} });
+  });
+
+  it("is still followed when its stream is cut while the run goes on", async () => {
+    let status = "running";
+    apiFetch.mockImplementation(async (path: string) => {
+      if (path === "/threads/t1/runs") return [{ id: "run_g", status: "running" }];
+      if (path === "/runs/run_g") return { id: "run_g", status };
+      return { values: {}, interrupts: [] };
+    });
+    get.mockImplementation(says({ type: "STEP_STARTED", stepName: "a", canvas_node_id: "n1" })); // then a proxy closes it: no end
+    const showing = showOutcome("t1");
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+    expect(run()).toMatchObject({ running: true, runId: "run_g" }); // the panel said nothing was running, and Stop was gone
+    status = "success";
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+    await showing;
+    expect(run()).toMatchObject({ running: false, error: null });
   });
 
   it("whose runs cannot be read is left as it is", async () => {
