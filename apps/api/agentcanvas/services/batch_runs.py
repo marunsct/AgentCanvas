@@ -9,9 +9,11 @@ is, beside the row, until the batch is deleted.
 
 The batch job (`BatchJob`) starts the rows, at most `concurrency` of a batch at once (a person may pick fewer than the
 server's AGENTCANVAS_BATCH_CONCURRENCY), so one long file does not take every run slot of the organisation. It runs
-where runs run (AGENTCANVAS_ROLE all or worker); each round one server claims a batch for a short lease, so two
-servers never start the same row. A row's conversation id is chosen before its run starts: a server that stops in
-between leaves a row another server finds again (a run on that conversation: it started; none: it starts again).
+where runs run (AGENTCANVAS_ROLE all or worker): a round when one of its rows' runs ends, so the next row starts at
+once, and every `interval_s` whatever happens (rows another server ran, a limit that is over). Each round one server
+claims a batch for a short lease, so two servers never start the same row. A row's conversation id is chosen before its
+run starts: a server that stops in between leaves a row another server finds again (a run on that conversation: it
+started; none: it starts again).
 
 A row that hits a limit (the deployment's calls a minute, the end user's runs a day, a spending cap) or a hold waits
 with the rest of the batch until the limit allows it, and the batch says why. A row refused for any other reason (a
@@ -26,6 +28,7 @@ Inbox, where their approvers can reject them.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import csv
 import io
 import json
@@ -62,6 +65,7 @@ log = get_logger(__name__)
 MAX_OPEN = 5  # batches one person may have running on one app at once
 MAX_PROBLEMS = 20
 LEASE_S = 30.0  # how long a server holds a batch while it starts its rows
+MIN_PAUSE_S = 0.05  # between two rounds, however quickly rows end
 RETRY_S = 60  # a hold or a limit without its own retry time: look again after this
 MAX_PREVIEW = 3
 MAX_CELL = 20_000  # characters in one cell
@@ -300,15 +304,22 @@ async def counts(s: AsyncSession, batch_id: str) -> dict[str, int]:
 
 
 async def in_flight(s: AsyncSession, batch_id: str) -> int:
-    """Rows starting or running now (a row waiting for an approval holds no place)."""
+    """Rows starting or running now (a row waiting for an approval holds no place): `_state` "running", counted by the
+    database, since this is asked each time a row ends."""
     latest = _latest(batch_id)
     q = (
-        select(BatchItem.status, Run.status, Run.error)
+        select(func.count())
+        .select_from(BatchItem)
         .outerjoin(latest, latest.c.thread_id == BatchItem.thread_id)
         .outerjoin(Run, Run.id == latest.c.run_id)
-        .where(BatchItem.batch_id == batch_id, BatchItem.status.in_(("starting", "started")))
-    )
-    return sum(1 for r in (await s.execute(q)).all() if _state(r[0], r[1], r[2]) == "running")
+        .where(BatchItem.batch_id == batch_id, or_(
+            BatchItem.status == "starting",
+            and_(BatchItem.status == "started", or_(
+                Run.status.is_(None), Run.status == "running",
+                and_(Run.status == "interrupted", Run.error.is_not(None)))),
+        ))
+    )  # fmt: skip
+    return await s.scalar(q) or 0
 
 
 # --------------------------------------------------------------------------------- the results ----
@@ -453,6 +464,16 @@ class BatchJob:
         self.db, self.runner, self.admit = db, runner, admit
         self.interval_s, self.lease_s = interval_s, lease_s
         self._task: asyncio.Task | None = None
+        self._wake = asyncio.Event()
+
+    def wake(self) -> None:
+        """Look now, not at the next interval: a batch was made, or one of its rows ended."""
+        self._wake.set()
+
+    async def on_run_finished(self, h: Any, *_: Any) -> None:
+        """Runner finish hook (its row is saved): a row ended or waits for a person: the next may start."""
+        if h.origin == "app" and (h.labels or {}).get("batch"):
+            self.wake()
 
     def start(self) -> None:
         observability.job_started("batch_runs")
@@ -465,13 +486,20 @@ class BatchJob:
             self._task = None
 
     async def _loop(self) -> None:
+        loop = asyncio.get_running_loop()
         while True:
+            self._wake.clear()  # before the round: what ends while it looks gets another
+            began = loop.time()
             try:
                 with observability.job_round("batch_runs"):
                     await self.tick()
             except Exception:
                 log.exception("batch_runs.tick_failed")
-            await asyncio.sleep(self.interval_s)
+            # rows that end together share a round, and rounds never take more than half the time
+            pause = min(self.interval_s, max(MIN_PAUSE_S, loop.time() - began))
+            await asyncio.sleep(pause)
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._wake.wait(), max(0.0, self.interval_s - pause))
 
     async def tick(self, now: datetime | None = None) -> int:
         """Start what the running batches have room for; returns how many rows started."""

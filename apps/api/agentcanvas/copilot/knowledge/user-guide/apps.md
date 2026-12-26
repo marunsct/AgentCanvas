@@ -79,7 +79,7 @@ formatted. A formula counts as its result. A cell that holds an error (`#DIV/0!`
 does not hold, is named and nothing runs: open the file in Excel, correct it and save. Macros and links to other
 workbooks are ignored. Old `.xls` files and files with a password are refused: save them as `.xlsx`, without one.
 
-The rows run a few at a time (`batch_concurrency`, 4 by default), each exactly as if you had filled in the form
+The rows run a few at a time (`batch_concurrency`, 4 by default), the next as soon as one ends, each exactly as if you had filled in the form
 yourself: everything under [What applies to app runs](#what-applies-to-app-runs) holds for every row. When a row
 reaches a limit (your runs per day, the deployment's rate limit) or a run hold, the bulk run waits and says why, and
 goes on by itself; a row a policy refuses is marked *not started* and the others go on. A row that needs an approval

@@ -177,6 +177,7 @@ async def start_batch(
     batch = await BatchService(session).create(
         f.dep, user.org_id, user.id, file.filename or "rows.csv", values, chosen, min(concurrency or cap, cap)
     )
+    request.app.state.batches.wake()
     note(request, app=f.dep.id, batch=batch.id, rows=batch.total)
     return await _out(session, batch, _title(f))
 

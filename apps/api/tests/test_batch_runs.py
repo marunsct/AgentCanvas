@@ -171,6 +171,43 @@ async def test_rows_run_a_few_at_a_time_and_two_servers_never_start_one_row_twic
         app.state.settings.batch_concurrency = 4
 
 
+async def test_the_next_row_starts_when_one_ends_not_at_the_next_look(app, api_client, member_app, monkeypatch):
+    """Quick rows waited for the job's next look, so a bulk run did a few rows every two seconds however short they
+    were. The rows at once stay within the batch's limit, and no row runs twice, also with a second server looking."""
+    dep, runner = member_app, app.state.runner
+    going: set[str] = set()
+    most = 0
+    real = runner.start
+
+    async def start(*a, **kw):
+        nonlocal most
+        h = await real(*a, **kw)
+        going.add(h.run_id)
+        async with app.state.db.sessionmaker() as s:
+            most = max(most, await batch_runs.in_flight(s, kw["labels"]["batch"]))
+        return h
+
+    monkeypatch.setattr(runner, "start", start)
+    app.state.batches.interval_s = 60.0
+    other = BatchJob(app.state.db, runner, app.state.batches.admit, 60.0)
+    if hook := getattr(other, "on_run_finished", None):
+        runner.finish_hooks.append(hook)
+    app.state.batches.start()
+    try:
+        text = "who\n" + "".join(f"P{n}\n" for n in range(20))
+        batch = (await upload(api_client, dep, text, concurrency=2)).json()
+        other.start()  # both look when a row ends, at the same time
+        async with asyncio.timeout(20):
+            while (await api_client.get(f"/v1/apps/{dep}/batches/{batch['id']}")).json()["counts"]["success"] < 20:
+                await asyncio.sleep(0.05)
+    finally:
+        await app.state.batches.stop()
+        await other.stop()
+    assert most <= 2 and len(going) == 20
+    async with app.state.db.sessionmaker() as s:
+        assert len((await s.scalars(select(Run.id))).all()) == 20
+
+
 async def test_a_row_left_starting_by_a_stopped_server_starts_once(app, api_client, member_app):
     batch = (await upload(api_client, member_app, "who\nAda\nBo\n")).json()
     old = datetime.now(UTC) - timedelta(minutes=5)
