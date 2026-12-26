@@ -83,6 +83,19 @@ def test_config_schema_violation(triage):
     assert len(diags) == 2 and all(d.node_id == "n_cls" for d in diags)
 
 
+def test_a_missing_setting_is_named_as_the_inspector_names_it(triage):
+    """It said "'prompt' is a required property" with no path, so nothing could be marked in the Inspector."""
+    triage.require_node("n_cls").config.pop("output")
+    triage.require_node("n_rt").config["cases"].append({"when": "state.urgency == 'mid'", "route": ""})
+    triage.require_node("n_rt").config["cases"].append({"when": "state.urgency == 'low'"})
+    said = {d.path: d.message for d in validate(triage) if d.code == "E004"}
+    assert said == {
+        "config.output": "'classify' needs “Save the reply in”",
+        "config.cases[1].route": "'route_urgency' needs “Rules 2 › Path name”",
+        "config.cases[2].route": "'route_urgency' needs “Rules 3 › Path name”",
+    }
+
+
 def test_flow_edge_on_resource_is_refused(triage):
     triage.edges.append(flow("ex", "r_fast", "n_cls"))
     assert "E006" in codes(triage)
