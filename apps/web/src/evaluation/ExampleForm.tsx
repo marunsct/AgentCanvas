@@ -2,6 +2,7 @@
  * "As JSON" stays for nested values. A field's text is read as JSON when it is a number, true/false, a list or an
  * object, and as text otherwise. */
 import { useState } from "react";
+import { useSubmitOnce } from "../ui/useSubmitOnce";
 
 interface Channel { name: string; io?: string | null }
 
@@ -20,7 +21,7 @@ function collect(values: Record<string, string>): Record<string, unknown> {
 export function ExampleForm({ channels, busy, onAdd }: {
   channels: Channel[];
   busy: boolean;
-  onAdd: (example: { input: Record<string, unknown>; reference: Record<string, unknown>; split: string }) => void;
+  onAdd: (example: { input: Record<string, unknown>; reference: Record<string, unknown>; split: string }) => Promise<unknown>;
 }) {
   const open = channels.filter((c) => c.io !== "private");
   const marked = open.some((c) => c.io === "in" || c.io === "out");
@@ -33,21 +34,24 @@ export function ExampleForm({ channels, busy, onAdd }: {
   const [rawRef, setRawRef] = useState("");
   const [split, setSplit] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const submit = () => {
+  const submit = async () => {
     setError(null);
+    let example: Parameters<typeof onAdd>[0];
     try {
-      const example = json
+      example = json
         ? { input: JSON.parse(rawIn || "{}"), reference: rawRef.trim() ? JSON.parse(rawRef) : {}, split }
         : { input: collect(input), reference: collect(reference), split };
-      onAdd(example);
-      setReference({});
-      setRawRef("");
     } catch (e) {
       setError(`Not valid JSON: ${(e as Error).message}`);
+      return;
     }
+    await onAdd(example); // refused: the page says why, and what was typed stays
+    setReference({});
+    setRawRef("");
   };
+  const once = useSubmitOnce(submit);
   return (
-    <form className="policy-form example-form" aria-label="New example" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+    <form className="policy-form example-form" aria-label="New example" {...once}>
       {json ? (
         <div className="row gap wrap">
           <input aria-label="example input" placeholder='input, e.g. {"question": "…"}' value={rawIn} onChange={(e) => setRawIn(e.target.value)} />

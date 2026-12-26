@@ -177,7 +177,9 @@ async def add_records(session: AsyncSession, kit: Kit, wf_id: str, user_id: str 
             out.prompts.append(p.name)
     if kit.dataset:
         datasets = DatasetService(session)
-        version = await datasets.create(wf_id, kit.dataset.name, kit.dataset.description, user_id)
+        version = await datasets.create(
+            wf_id, await datasets.free_name(wf_id, kit.dataset.name), kit.dataset.description, user_id
+        )
         examples = [Example.model_validate(e) for e in kit.dataset.examples]
         await datasets.add(version.dataset_id, examples, "examples from the template", user_id)
         out.dataset_id = version.dataset_id

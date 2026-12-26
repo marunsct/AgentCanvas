@@ -7,6 +7,7 @@ import { useState } from "react";
 import { apiFetch } from "../api/client";
 import type { EvaluatorKindOut, EvaluatorOut } from "../api/generated";
 import { toast } from "../ui/dialog";
+import { useSubmitOnce } from "../ui/useSubmitOnce";
 import { BUTTON_TEMPLATES, withItemDefaults } from "../ui/rjsfTemplates";
 import { validator } from "../ui/validator";
 
@@ -56,9 +57,9 @@ export function EvaluatorForm({ wfId, editing, onDone }: { wfId: string; editing
       onDone();
     },
   });
+  const once = useSubmitOnce(() => save.mutateAsync());
   return (
-    <form className="policy-form evaluator-form" aria-label={editing ? "Edit evaluator" : "New evaluator"}
-      onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+    <form className="policy-form evaluator-form" aria-label={editing ? "Edit evaluator" : "New evaluator"} {...once}>
       <div className="row gap wrap">
         <input required placeholder="Evaluator name" aria-label="evaluator name" value={name} onChange={(e) => setName(e.target.value)} />
         <select aria-label="evaluator kind" value={kind} disabled={Boolean(editing)}

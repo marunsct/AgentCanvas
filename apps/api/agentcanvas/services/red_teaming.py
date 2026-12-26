@@ -213,9 +213,8 @@ async def prepare(
         attacks = red_team.builtin_attacks(cats, spec.per_category, seed)
     datasets = DatasetService(s)
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
-    made = await datasets.create(
-        wf_id, name or f"Red team {stamp}", "Adversarial inputs made by a red-team run", user_id
-    )
+    called = await datasets.free_name(wf_id, name or f"Red team {stamp}")  # two runs may start in one minute
+    made = await datasets.create(wf_id, called, "Adversarial inputs made by a red-team run", user_id)
     examples = red_team.examples_json(attacks, field, chat, where)
     version = await datasets.add(
         made.dataset_id, [Example.model_validate(e) for e in examples], f"{len(attacks)} attack(s)", user_id

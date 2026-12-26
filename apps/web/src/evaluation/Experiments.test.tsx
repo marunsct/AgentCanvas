@@ -52,3 +52,12 @@ it("compares on as many frameworks as an experiment takes, and names those left 
   expect(screen.getByTestId("targets-full").textContent).toBe("An experiment compares at most 10 targets. Left out: FW9, FW10.");
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "+ Add a version or variant" }).disabled).toBe(true);
 });
+
+it("starts one experiment for a double click", async () => {
+  show("?tab=experiments");
+  await screen.findByRole("option", { name: /Smoke/ });
+  const run = screen.getByRole("button", { name: "▶ Run experiment" });
+  await act(async () => { fireEvent.click(run, { detail: 1 }); });
+  await act(async () => { fireEvent.click(run, { detail: 2 }); });
+  expect(posts.map(([path]) => path)).toEqual(["/workflows/wf1/experiments"]);
+});

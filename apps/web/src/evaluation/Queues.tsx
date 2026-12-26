@@ -10,6 +10,7 @@ import { can } from "../api/session";
 import { QueryStatus, errorText } from "../ui/QueryStatus";
 import { toast } from "../ui/dialog";
 import { ago } from "../ui/time";
+import { useSubmitOnce } from "../ui/useSubmitOnce";
 import { pct } from "./compare";
 import { ScoreBadge } from "./ScoreBadge";
 
@@ -32,6 +33,7 @@ export function Queues({ wfId }: { wfId: string }) {
     },
     onSuccess: (q) => { setName(""); setOpen(q.id); void qc.invalidateQueries({ queryKey: key }); },
   });
+  const once = useSubmitOnce(() => create.mutateAsync());
   return (
     <section className="pad">
       <p className="small muted">
@@ -57,7 +59,7 @@ export function Queues({ wfId }: { wfId: string }) {
         </table>
       )}
       {can("builder") && (
-        <form className="policy-form" onSubmit={(e) => { e.preventDefault(); create.mutate(); }} data-testid="queue-form">
+        <form className="policy-form" {...once} data-testid="queue-form">
           <div className="row gap">
             <input aria-label="queue name" placeholder="queue name" value={name} onChange={(e) => setName(e.target.value)} />
             <label className="row small"><input type="checkbox" checked={rules.failed} onChange={(e) => setRules((r) => ({ ...r, failed: e.target.checked }))} />failed runs</label>

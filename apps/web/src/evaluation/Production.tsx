@@ -8,6 +8,7 @@ import type { AlertOut, BackfillOut, BucketOut, DeploymentOut, EvaluatorOut, Onl
 import { can } from "../api/session";
 import { confirmDialog } from "../ui/dialog";
 import { QueryStatus, errorText } from "../ui/QueryStatus";
+import { useSubmitOnce } from "../ui/useSubmitOnce";
 import { fmt, pct } from "./compare";
 import { CalibrationBadge } from "./Calibration";
 import { ScoreBadge } from "./ScoreBadge";
@@ -77,6 +78,7 @@ function DeploymentScores({ wfId, dep }: { wfId: string; dep: DeploymentOut }) {
     },
     onSuccess: () => void qc.invalidateQueries({ queryKey: key }),
   });
+  const once = useSubmitOnce(() => add.mutateAsync());
   const remove = useMutation({ mutationFn: (id: string) => apiFetch(`/online-evaluators/${id}`, { method: "DELETE" }), onSuccess: () => void qc.invalidateQueries({ queryKey: key }) });
   // AIQ-08a: queue the last week's runs the evaluators have not scored (one added later, runs a full backlog left out)
   const backfill = useMutation({
@@ -136,7 +138,7 @@ function DeploymentScores({ wfId, dep }: { wfId: string; dep: DeploymentOut }) {
       )}
       {backfill.error && <p role="alert" className="error-text">{errorText(backfill.error)}</p>}
       {can("builder") && (
-        <form className="policy-form" onSubmit={(e) => { e.preventDefault(); add.mutate(); }} data-testid="online-form">
+        <form className="policy-form" {...once} data-testid="online-form">
           <div className="row gap">
             <select aria-label="online evaluator" value={form.evaluator_id} onChange={set("evaluator_id")}>
               {evaluators.data?.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}

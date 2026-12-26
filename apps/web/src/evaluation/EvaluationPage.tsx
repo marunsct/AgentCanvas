@@ -22,6 +22,7 @@ import { FineTune } from "./FineTune";
 import { GenerateExamples } from "./GenerateExamples";
 import { fromRows, OverrideEditor } from "./OverrideEditor";
 import { PageHeader } from "../ui/PageHeader";
+import { useSubmitOnce } from "../ui/useSubmitOnce";
 import { NEW_RED_TEAM, RedTeamFields, redTeamBody, type RedTeamDraft } from "./RedTeam";
 import { GateForm, useRedTeamText } from "./GateForm";
 import { CALIBRATED_KINDS, CalibrateForm, CalibrationBadge } from "./Calibration";
@@ -89,11 +90,12 @@ function Datasets({ wfId, channels }: { wfId: string; channels: { name: string; 
     mutationFn: () => apiFetch<DatasetDetail>(`/workflows/${wfId}/datasets`, { method: "POST", json: { name } }),
     onSuccess: (d) => { setName(""); setOpen(d.id); void qc.invalidateQueries({ queryKey: key }); },
   });
+  const once = useSubmitOnce(() => create.mutateAsync());
   const builder = can("builder");
   return (
     <section className="pad">
       {builder && (
-        <form className="row gap" onSubmit={(e) => { e.preventDefault(); create.mutate(); }}>
+        <form className="row gap" {...once}>
           <input required placeholder="New dataset name" aria-label="dataset name" value={name} onChange={(e) => setName(e.target.value)} />
           <button type="submit" disabled={create.isPending}>Create dataset</button>
           {create.error && <span role="alert" className="error-text">{errorText(create.error)}</span>}
@@ -213,10 +215,10 @@ function DatasetView({ dsId, channels, onGone }: { dsId: string; channels: { nam
       </table>
       {builder && (
         <>
-          <ExampleForm channels={channels} busy={add.isPending} onAdd={(ex) => add.mutate(ex)} />
+          <ExampleForm channels={channels} busy={add.isPending} onAdd={(ex) => add.mutateAsync(ex)} />
           <GenerateExamples dsId={dsId} workflowId={d.workflow_id} onDone={changed} />
           <div className="row gap small">
-            <button type="button" className="link small" onClick={() => fromTests.mutate()}>Add the saved test cases</button>
+            <button type="button" className="link small" disabled={fromTests.isPending} onClick={(e) => { if (e.detail <= 1) fromTests.mutate(); }}>Add the saved test cases</button>
             <label className="small">Import CSV or JSONL <input type="file" accept=".csv,.jsonl,.json" aria-label="import file"
               onChange={(e) => { const f = e.target.files?.[0]; if (f) upload.mutate(f); e.target.value = ""; }} /></label>
           </div>
@@ -342,6 +344,7 @@ function Experiments({ wfId, wfFramework, elements, redTeam = false }: {
     },
     onSuccess: (e) => { setOpen(e.id); void qc.invalidateQueries({ queryKey: key }); },
   });
+  const once = useSubmitOnce(() => start.mutateAsync());
   const cancel = useMutation({ mutationFn: (eid: string) => apiFetch(`/experiments/${eid}/cancel`, { method: "POST" }), onSuccess: () => void qc.invalidateQueries({ queryKey: key }) });
   const setTarget = (i: number, patch: Partial<TargetDraft>) => setTargets((ts) => ts.map((t, j) => (j === i ? { ...t, ...patch } : t)));
   const others = frameworksToCompare(frameworks, wfFramework, targets, () => ({ version: "", changes: [], label: "" }));
@@ -351,7 +354,7 @@ function Experiments({ wfId, wfFramework, elements, redTeam = false }: {
   return (
     <section className="pad">
       {builder && (
-        <form className="policy-form" onSubmit={(e) => { e.preventDefault(); start.mutate(); }} data-testid="start-experiment">
+        <form className="policy-form" {...once} data-testid="start-experiment">
           <div className="row gap">
             {!rt.on && (
               <>
