@@ -24,7 +24,7 @@
 - **Configure:** click a card. The Inspector shows its name (used in code and the API), label (shown on the
   card) and a settings form. Prompts and many fields are templates over the state: `{{ state.ticket }}`. A
   template that takes longer than a second to fill in, or builds a text longer than 10 million characters (or a
-  list of over a million items), stops its step with an error.
+  list of over a million items, or more than 200 MB in all), stops its step with an error.
   Conditions (routers, policies, filters) are written in [CEL](https://cel.dev), e.g. `state.urgency == "high"`.
   Whole and decimal numbers go together: `state.score >= 0.8` holds for a score of 1, and `state.amount * 1.19` is a
   decimal number. Two whole numbers divide to a whole number (`7 / 2` is 3; write `7 / 2.0` for 3.5).
