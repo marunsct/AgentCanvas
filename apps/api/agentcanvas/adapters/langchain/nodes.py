@@ -15,6 +15,7 @@ import asyncio
 import copy
 import functools
 import hashlib
+import importlib
 import inspect
 import json
 import operator
@@ -463,18 +464,22 @@ def private_address(url: str | None) -> bool:
     return ip.is_private or ip.is_loopback or ip.is_link_local
 
 
+# LangChain integration -> the SDK whose `Timeout` its client takes: each SDK names the HTTP library it uses (httpx, or
+# httpx2 for OpenAI's since version 3), and refuses the other one's. The integrations not listed take only seconds.
+TIMEOUT_SDK = {"ollama": "httpx", "openai": "openai", "azure_openai": "openai", "deepseek": "openai", "xai": "openai",
+               "groq": "groq"}  # fmt: skip
+
+
 def call_timeouts(model: str, model_id: str, args: dict[str, Any]) -> dict[str, Any]:
     """`init_chat_model` arguments (for `model`, built as `model_id`) with the time limits of a local model."""
-    import httpx
-
     provider = model.partition(":")[0]
     if provider not in LOCAL_PROVIDERS and not private_address(args.get("base_url")):
         return args
-    seconds = args.get("timeout")
-    if isinstance(seconds, httpx.Timeout):
+    seconds, sdk = args.get("timeout"), TIMEOUT_SDK.get(model_id.partition(":")[0])
+    if sdk is None or not isinstance(seconds, int | float | None):
         return args
-    answer = float(seconds) if isinstance(seconds, int | float) and seconds > 0 else None
-    limit = httpx.Timeout(answer, connect=min(CONNECT_TIMEOUT_S, answer or CONNECT_TIMEOUT_S))
+    answer = float(seconds) if seconds and seconds > 0 else None
+    limit = importlib.import_module(sdk).Timeout(answer, connect=min(CONNECT_TIMEOUT_S, answer or CONNECT_TIMEOUT_S))
     if model_id.partition(":")[0] == "ollama":  # ChatOllama ignores `timeout`: its HTTP client takes it
         rest = {k: v for k, v in args.items() if k != "timeout"}
         return {**rest, "client_kwargs": {"timeout": limit, **(args.get("client_kwargs") or {})}}
