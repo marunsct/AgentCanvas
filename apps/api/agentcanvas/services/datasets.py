@@ -138,7 +138,7 @@ def parse_csv(content: str, wf: Workflow, mapping: Mapping | None) -> list[Examp
 
 
 def _parse_csv(content: str, wf: Workflow, mapping: Mapping | None) -> list[Example]:
-    reader = csv.DictReader(io.StringIO(content))
+    reader = csv.DictReader(io.StringIO(content.removeprefix("\ufeff")))  # Excel starts a CSV with a byte order mark
     columns = reader.fieldnames or []
     terms = contract(wf)
     fields = terms.input
@@ -174,7 +174,7 @@ def parse_jsonl(content: str) -> list[Example]:
     """One object per line: {input, reference, context, trajectory, split, metadata}. LangSmith-style
     {inputs, outputs} lines are accepted too."""
     out = []
-    for n, line in enumerate(content.splitlines(), start=1):
+    for n, line in enumerate(content.removeprefix("\ufeff").split("\n"), start=1):  # U+2028 in a text ends no line
         if not line.strip():
             continue
         try:
@@ -184,7 +184,7 @@ def parse_jsonl(content: str) -> list[Example]:
             if "inputs" in obj and "input" not in obj:
                 obj = {**obj, "input": obj.pop("inputs"), "reference": obj.pop("outputs", {}) or {}}
             out.append(Example.model_validate({k: v for k, v in obj.items() if k != "id"}))
-        except (ValueError, ValidationError) as exc:
+        except (ValueError, ValidationError, RecursionError) as exc:
             raise InvalidInput(f"line {n}: {str(exc).splitlines()[0]}") from None
     return out
 

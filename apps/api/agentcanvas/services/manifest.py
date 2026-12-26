@@ -894,7 +894,7 @@ class DatasetKind(Kind):
                 if not safe_relative(rel) or path not in files:
                     raise InvalidInput(f"{index_path}: dataset '{name}': no file {path}", file=index_path)
                 examples = []
-                for n, line in enumerate(files[path].splitlines(), 1):
+                for n, line in enumerate(files[path].split("\n"), 1):
                     if not line.strip():
                         continue
                     try:
