@@ -35,6 +35,7 @@ from agentcanvas.db.models import (
     Thread,
     WorkflowRow,
 )
+from agentcanvas.db.repositories import has_signed_in
 from agentcanvas.errors import Conflict, Forbidden, NotFound
 from agentcanvas.runtime.runner import Runner
 from agentcanvas.runtime.types import ResumeSpec
@@ -184,6 +185,8 @@ async def decide_by_link(
     ).first()
     if member is None:
         raise Forbidden("this link was sent to someone who is no longer a member of the organisation")
+    if not await session.scalar(select(has_signed_in()).where(AppUser.id == uid)):
+        raise Forbidden("this link was sent to someone who has not signed in yet: sign in, then decide in the Inbox")
     member_role, custom_role = member
     closed = await offboarding.closed(session, org_id)
     if closed is not None:

@@ -405,11 +405,14 @@ async def test_only_members_who_may_decide_can_press_the_buttons(app, api_client
     binding, iid, _ = await _waiting(app, api_client, slack)
     await _member(app, "usr_vic", "vic@example.com", "viewer")
     await _member(app, "usr_ext", "ext@example.com", "reviewer")
+    invited = await api_client.put("/v1/org/members", json={"email": "ina@example.com", "role": "admin"})
+    assert invited.status_code == 200
+    slack.emails |= {"U6": "ina@example.com"}  # invited, but has not signed in yet
     slack.emails |= {"U3": "stranger@elsewhere.example", "U4": "vic@example.com", "U5": "ext@example.com"}
     slack.teams["U5"] = "T_OTHER"  # Slack Connect: another workspace says what its people's addresses are
     for user, said in (
         ("U3", "not a member"), ("U4", "reviewer or above"), ("U5", "not a member"),
-        ("U9", "could not say who you are"),
+        ("U6", "not a member"), ("U9", "could not say who you are"),
     ):  # fmt: skip
         r = await press(api_client, binding, "approve", iid, user)
         assert r.status_code == 200

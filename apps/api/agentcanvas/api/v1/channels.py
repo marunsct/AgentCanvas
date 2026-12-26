@@ -39,6 +39,7 @@ from agentcanvas.db.models import (
     Organization,
     Thread,
 )
+from agentcanvas.db.repositories import has_signed_in
 from agentcanvas.errors import (
     Conflict,
     DomainError,
@@ -556,7 +557,7 @@ async def _decide(
     if settings.auth_mode == "matura" or mfa.server_requires(settings) or mfa.org_requires(own):
         raise Refusal(f"Your organisation decides approvals after a multi-factor sign-in: {inbox}")
     email = await identify(ct)
-    uid = await s.scalar(select(AppUser.id).where(func.lower(AppUser.email) == email).limit(1))
+    uid = await s.scalar(select(AppUser.id).where(func.lower(AppUser.email) == email, has_signed_in()).limit(1))
     member = (
         await s.execute(
             select(Membership.role, Membership.custom_role).where(

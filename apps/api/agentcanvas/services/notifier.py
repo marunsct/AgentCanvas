@@ -69,7 +69,7 @@ from agentcanvas.db.models import (
     Thread,
     WorkflowRow,
 )
-from agentcanvas.db.repositories import AuditRepo
+from agentcanvas.db.repositories import AuditRepo, has_signed_in
 from agentcanvas.errors import InvalidInput
 from agentcanvas.ids import new_id
 from agentcanvas.log import get_logger
@@ -535,14 +535,16 @@ async def deciders_of(
 ) -> list[str]:
     """The user ids of the organisation's active members who may decide an item: those it names (with the role it
     was escalated to), else every member with the reviewer role or above. Of `project_id`'s, only those who see the
-    project, by their role there (services/project_access.py): a private project's item is not sent to the rest."""
+    project, by their role there (services/project_access.py): a private project's item is not sent to the rest.
+    Nobody who is invited but has not signed in yet."""
     if project_id is not None:
         roles = await project_access.member_roles(session, org_id, project_id)
     else:
         found = await session.execute(
-            select(Membership.user_id, Membership.role).where(
-                Membership.org_id == org_id, Membership.accepted.is_(True), Membership.suspended.is_(False)
-            )
+            select(Membership.user_id, Membership.role)
+            .join(AppUser, AppUser.id == Membership.user_id)
+            .where(Membership.org_id == org_id, Membership.accepted.is_(True), Membership.suspended.is_(False))
+            .where(has_signed_in())
         )
         roles = dict(found.tuples().all())
     wanted = [*policy.roles, *([assignee_role] if assignee_role else [])] if policy.named else list(ROLES)
