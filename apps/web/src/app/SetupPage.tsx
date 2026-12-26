@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import { apiFetch } from "../api/client";
 import { PROJECT_ID, useChatModels, useModelHealth, useModelProviders, useModels, useSecretNames, useSetup } from "../api/queries";
-import { can } from "../api/session";
+import { can, useMay } from "../api/session";
 import type { ServerModelsOut, TestOut, UsedProjectModel } from "../api/generated";
 import type { SetupOut } from "../api/types";
 import { QueryStatus } from "../ui/QueryStatus";
@@ -12,6 +12,7 @@ import { confirmDialog, toast } from "../ui/dialog";
 import { ModelStatus } from "../ui/ModelStatus";
 import { providerHint } from "../inspector/widgets";
 import { latestError } from "../settings/latest";
+import { useT } from "../i18n";
 import { ModelReach } from "./ModelReach";
 
 export function SetupPage() {
@@ -28,6 +29,8 @@ export function SetupPage() {
   const [model, setModel] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
   const [apiKey, setApiKey] = useState("");
+  const maySaveKey = useMay("secrets.manage");
+  const t = useT();
 
   const provider = providers.data?.find((p) => p.id === providerId);
   const suggestions = useMemo(() => (models.data ?? []).filter((m) => m.provider === providerId), [models.data, providerId]);
@@ -143,7 +146,9 @@ export function SetupPage() {
             <input id="setup-key" type="password" autoComplete="off" value={apiKey} aria-label="API key"
               placeholder={keySaved ? "saved — leave empty to keep it" : `stored as the project secret ${keyName}`}
               onChange={(e) => setApiKey(e.target.value)} />
-            <p className="small muted">Stored encrypted as the project secret <code>{keyName}</code>. It is never shown again.</p>
+            {maySaveKey
+              ? <p className="small muted">Stored encrypted as the project secret <code>{keyName}</code>. It is never shown again.</p>
+              : <p className="small muted" data-testid="setup-key-refused">{t("setup.keyNotYours", { name: keyName ?? "" })}</p>}
           </>}
 
           <label htmlFor="setup-model">Model</label>
@@ -165,7 +170,8 @@ export function SetupPage() {
             <button type="button" disabled={!model.trim() || test.isPending} onClick={() => test.mutate()}>
               {test.isPending ? "Testing…" : "Test connection"}
             </button>
-            <button type="submit" className="primary" disabled={!model.trim() || save.isPending}>Save</button>
+            <button type="submit" className="primary" disabled={!model.trim() || save.isPending || Boolean(apiKey.trim() && !maySaveKey)}
+              title={apiKey.trim() && !maySaveKey ? t("setup.keyNotYours", { name: keyName ?? "" }) : undefined}>Save</button>
             {!setup.data?.done && <button type="button" className="link" title="Stop showing “Set up your model” on Workflows; templates keep their own models"
               onClick={() => skip.mutate()}>Not now, hide the reminder</button>}
           </div>

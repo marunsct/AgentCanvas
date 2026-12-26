@@ -24393,6 +24393,21 @@
             "title": "Name",
             "type": "string"
           },
+          "permissions": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what your role may do in this project",
+            "title": "Permissions"
+          },
           "role": {
             "anyOf": [
               {
@@ -78761,7 +78776,7 @@
         ]
       },
       "put": {
-        "description": "Save the default model (and its key as a project secret) and mark setup as done. A model the organisation\ndoes not allow (Settings > Models) is refused. Drafts whose blocks follow the project's model use it from their\nnext run; published versions keep the model they were saved with (`GET .../setup/reach` lists them).",
+        "description": "Save the default model (and its key as a project secret, for which the caller must be allowed to manage\nsecrets) and mark setup as done. A model the organisation does not allow (Settings > Models) is refused. Drafts\nwhose blocks follow the project's model use it from their next run; published versions keep the model they were\nsaved with (`GET .../setup/reach` lists them).",
         "operationId": "put_setup_v1_projects__project_id__setup_put",
         "parameters": [
           {

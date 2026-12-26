@@ -21,7 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.api.audit import note
-from agentcanvas.api.deps import CurrentUser, current_user, get_session
+from agentcanvas.api.deps import CurrentUser, also, current_user, get_session
 from agentcanvas.db.repositories import ProjectRepo
 from agentcanvas.errors import InvalidInput
 from agentcanvas.registry import ProviderInfo, default_registry, installed_providers
@@ -157,9 +157,10 @@ async def put_setup(
     session: AsyncSession = Depends(get_session),
     user: CurrentUser = Depends(current_user),
 ) -> SetupOut:
-    """Save the default model (and its key as a project secret) and mark setup as done. A model the organisation
-    does not allow (Settings > Models) is refused. Drafts whose blocks follow the project's model use it from their
-    next run; published versions keep the model they were saved with (`GET .../setup/reach` lists them)."""
+    """Save the default model (and its key as a project secret, for which the caller must be allowed to manage
+    secrets) and mark setup as done. A model the organisation does not allow (Settings > Models) is refused. Drafts
+    whose blocks follow the project's model use it from their next run; published versions keep the model they were
+    saved with (`GET .../setup/reach` lists them)."""
     project = await ProjectRepo(session).require(project_id)
     p = _provider(body.model)
     _, lists = await org_models.load_for_project(session, project_id)
@@ -167,6 +168,8 @@ async def put_setup(
         raise InvalidInput(f"{why}; pick an approved model, or ask an admin (Settings > Models)")
     key = (body.api_key or "").strip()
     name = _key_secret(p)
+    if key and name:
+        also(user, "secrets.manage", "also.setupKey", name=name)
     dm = _default_model(body, p, bool(key) or _key_set(request, project_id, name))
     if key and name:
         await SecretService(session, request.app.state.keyring).put(project_id, name, key, user.id)

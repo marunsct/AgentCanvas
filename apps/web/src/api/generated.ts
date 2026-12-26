@@ -7555,6 +7555,10 @@ export type CreatedAt49 = string;
 export type Id98 = string;
 export type Name98 = string;
 /**
+ * what your role may do in this project
+ */
+export type Permissions1 = string[] | null;
+/**
  * your role in this project
  */
 export type Role12 = ("admin" | "builder" | "reviewer" | "viewer" | "user") | null;
@@ -9041,7 +9045,7 @@ export type Name113 = string;
 /**
  * everything it may do
  */
-export type Permissions1 = string[];
+export type Permissions2 = string[];
 export type Message27 = string;
 /**
  * a version this environment served before, by id or semver (none: the release before this one)
@@ -18943,6 +18947,7 @@ export interface ProjectOut {
   created_at: CreatedAt49;
   id: Id98;
   name: Name98;
+  permissions?: Permissions1;
   role?: Role12;
   workspace_id?: WorkspaceId1;
 }
@@ -19771,7 +19776,7 @@ export interface RoleOut {
   kind: Kind33;
   members?: Members2;
   name: Name113;
-  permissions: Permissions1;
+  permissions: Permissions2;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema

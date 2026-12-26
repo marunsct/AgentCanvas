@@ -18,6 +18,8 @@ export type Me = Omit<MeOut, "role" | "memberships"> & {
   memberships: Record<string, Role>;
   /** the role in the current project (E-10): it can differ from `role`, the organisation's */
   project_role?: Role;
+  /** what they may do in the current project, from the API (a custom role may have more or less than its base) */
+  project_permissions?: string[];
 };
 
 // dev-mode default until `loadMe` answers (and in unit tests)
@@ -50,9 +52,15 @@ export function projectRole(me: Me): Role {
   return me.project_role ?? me.role;
 }
 
-/** Remember the role in the project just chosen. */
-export function setProjectRole(role: Role | null | undefined): void {
-  useMe.setState((s) => ({ me: { ...s.me, project_role: role ?? undefined } }));
+/** Remember the role in the project just chosen, and what it may do there. */
+export function setProjectRole(role: Role | null | undefined, permissions?: string[] | null): void {
+  useMe.setState((s) => ({ me: { ...s.me, project_role: role ?? undefined, project_permissions: permissions ?? undefined } }));
+}
+
+/** Whether they may do what `permission` covers in the current project; redraws when that changes. Unknown (dev
+ * mode's first moment, unit tests): yes, the API checks every call. */
+export function useMay(permission: string): boolean {
+  return useMe((s) => s.me.project_permissions?.includes(permission) ?? true);
 }
 
 /** Remember the organisation's new name, for the places that show it (the Settings rail, the menus). */

@@ -4979,6 +4979,8 @@ class ProjectOut(TypedDict):
     created_at: str
     id: str
     name: str
+    #: what your role may do in this project
+    permissions: NotRequired[list[str] | None]
     #: your role in this project
     role: NotRequired[Literal["admin", "builder", "reviewer", "viewer", "user"] | None]
     workspace_id: NotRequired[str | None]

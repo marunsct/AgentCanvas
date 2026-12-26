@@ -1,4 +1,5 @@
 {
+ "also.setupKey": "saving the key as the project secret {name} needs the permission '{needed}', which your role does not have: leave the key out, or ask someone who may manage secrets",
  "app.approvalWait": "This needs approval before it can continue: find the result under Your runs once it is decided.",
  "app.fileNotFound": "file '{id}' not found",
  "app.fileTwice": "a file twice",

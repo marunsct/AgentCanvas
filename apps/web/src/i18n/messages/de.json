@@ -1627,6 +1627,7 @@
  "settings.which.connectors": "Ein Mailserver, ein Postfach oder eine Webhook-Adresse wird unter {mail} eingerichtet; die Konten, mit denen Sie sich angemeldet haben, stehen unter {signins}.",
  "settings.which.mail": "Um in Gmail, Slack, Jira oder einer anderen App mit Anmeldung zu arbeiten, nutzen Sie {connectors}. Diese Seite ist für einen Mailserver, ein Postfach, den Schlüssel einer Web-API oder eine Webhook-Adresse.",
  "settings.which.signins": "Welche Apps es gibt, entscheidet ein Admin unter {connectors}. Mailserver und Webhook-Adressen eines Projekts stehen unter {mail}.",
+ "setup.keyNotYours": "Ihre Rolle darf die Geheimnisse dieses Projekts nicht verwalten. Ein hier eingegebener Schlüssel dient nur „Test connection“; um das Modell zu speichern, lassen Sie ihn leer und bitten Sie jemanden mit dieser Berechtigung, das Geheimnis {name} anzulegen.",
  "share.aiNotice": "Sie chatten mit einem KI-Assistenten. Antworten können falsch sein.",
  "share.assistant": "Assistent:",
  "share.bad": "Schlechte Antwort",

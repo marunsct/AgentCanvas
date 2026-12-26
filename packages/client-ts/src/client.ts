@@ -4280,9 +4280,10 @@ export class AgentCanvasClient extends BaseClient {
   /**
    * Put Setup (`PUT /v1/projects/{project_id}/setup`).
    *
-   * Save the default model (and its key as a project secret) and mark setup as done. A model the organisation
-   * does not allow (Settings > Models) is refused. Drafts whose blocks follow the project's model use it from their
-   * next run; published versions keep the model they were saved with (`GET .../setup/reach` lists them).
+   * Save the default model (and its key as a project secret, for which the caller must be allowed to manage
+   * secrets) and mark setup as done. A model the organisation does not allow (Settings > Models) is refused. Drafts
+   * whose blocks follow the project's model use it from their next run; published versions keep the model they were
+   * saved with (`GET .../setup/reach` lists them).
    */
   putSetup(projectId: string, body: S.SetupIn, options: CallOptions = {}): Promise<S.SetupOut> {
     return this.request("PUT", "/v1/projects/{project_id}/setup", { ...options, path: { project_id: projectId }, body, bodyKind: "json" });

@@ -689,6 +689,14 @@ async def role_policy(
     raise Forbidden(i18n.said(f"role.level.{where}", name=name, level=level, needed=needed))
 
 
+def also(user: CurrentUser, needed: str, said: str, **values: Any) -> None:
+    """The request does something besides what its route is for (saves a secret, writes code, makes tests), and that
+    needs its own permission as if it had been asked for alone (`permissions.SIDE_EFFECTS` lists where). `said`: the
+    message that says what, and what to do without it. Call it before anything is written."""
+    if needed not in (user.permissions or frozenset()):
+        raise Forbidden(i18n.said(said, needed=needed, **values), permissions=[needed])
+
+
 # what a token confined to some projects (SEC-5) may do where a request names none of them: read (the project list
 # and the organisation's pages show it only what it may see) and use the apps shared with it, never change anything
 CONFINED_OUTSIDE = frozenset({"workspace.read", "apps.use"})

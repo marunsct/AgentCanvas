@@ -4957,6 +4957,8 @@ export interface ProjectOut {
   created_at: string;
   id: string;
   name: string;
+  /** what your role may do in this project */
+  permissions?: string[] | null;
   /** your role in this project */
   role?: "admin" | "builder" | "reviewer" | "viewer" | "user" | null;
   workspace_id?: string | null;

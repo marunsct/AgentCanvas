@@ -4835,6 +4835,7 @@ One person (by the email they are a member of the organisation with) or one SCIM
 | `created_at` | string (date-time) | yes |  |
 | `id` | string | yes |  |
 | `name` | string | yes |  |
+| `permissions` | array of string or null |  | what your role may do in this project |
 | `role` | one of `"admin"`, `"builder"`, `"reviewer"`, `"viewer"`, `"user"` or null |  | your role in this project |
 | `workspace_id` | string or null |  |  |
 

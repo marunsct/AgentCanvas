@@ -1,4 +1,5 @@
 {
+ "also.setupKey": "Den Schlüssel als Projektgeheimnis {name} zu speichern, braucht die Berechtigung „{needed}“, die Ihre Rolle nicht hat: Lassen Sie den Schlüssel weg, oder bitten Sie jemanden, der Geheimnisse verwalten darf",
  "app.approvalWait": "Das braucht eine Genehmigung, bevor es weitergeht: Sobald entschieden ist, finden Sie das Ergebnis unter „Ihre Läufe“.",
  "app.fileNotFound": "Datei „{id}“ nicht gefunden",
  "app.fileTwice": "eine Datei ist doppelt dabei",

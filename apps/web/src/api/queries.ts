@@ -40,7 +40,7 @@ export async function chooseProject(): Promise<string> {
   const ws = WORKSPACES.find((w) => w.id === saved) ?? null;
   WORKSPACE_ID = ws?.id ?? null;
   // `role`: the caller's role in each project (E-10); the list holds only the projects they see
-  let projects = await apiFetch<{ id: string; name: string; role?: Role | null }[]>(
+  let projects = await apiFetch<{ id: string; name: string; role?: Role | null; permissions?: string[] | null }[]>(
     ws ? `/projects?workspace_id=${encodeURIComponent(ws.id)}` : "/projects");
   if (projects.length === 0) {
     const where = ws ? `the workspace '${ws.name}'` : "your organisation";
@@ -48,13 +48,13 @@ export async function chooseProject(): Promise<string> {
       throw new Error(`${where} has no project you can see yet; ask an admin to add you to one, or a builder to create one`);
     }
     const body = ws ? { name: `${ws.name} project`, workspace_id: ws.id } : { name: "Default project" };
-    projects = [await apiFetch<{ id: string; name: string; role?: Role | null }>("/projects", { method: "POST", json: body })];
+    projects = [await apiFetch<{ id: string; name: string; role?: Role | null; permissions?: string[] | null }>("/projects", { method: "POST", json: body })];
   }
   const chosen = projects.find((p) => p.id === stored(PROJECT_KEY)) ?? projects[0];
   PROJECT_ID = chosen.id;
   PROJECT_NAME = chosen.name;
   store(PROJECT_KEY, PROJECT_ID);
-  setProjectRole(chosen.role);
+  setProjectRole(chosen.role, chosen.permissions);
   try { // following it worked: the same link may be followed again after going back to another project
     if (sessionStorage.getItem(FOLLOWED)?.startsWith(`${PROJECT_ID} `)) sessionStorage.removeItem(FOLLOWED);
   } catch { /* storage blocked */ }
