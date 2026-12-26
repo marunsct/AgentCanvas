@@ -14,6 +14,22 @@ const { normalize } = await import("../ir/model");
 
 afterEach(cleanup);
 
+it("runs the tests against a saved version, or the draft", async () => {
+  apiFetch.mockImplementation(async (path) => path.endsWith("/versions") ? [{ id: "ver_2", semver: "1.1.0" }]
+    : path.endsWith("/run") ? { passed: 1, failed: 0 } : [{ id: "tc1", name: "greets", last_result: null }]);
+  useEditor.setState({ wf: normalize({ id: "wf_1", name: "triage", state: { channels: [] } }), flush: async () => undefined });
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><TestsPanel /></QueryClientProvider>);
+  const pick = await screen.findByLabelText("run the tests against");
+  fireEvent.click(await screen.findByRole("button", { name: "▶ Run tests" }));
+  await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/workflows/wf_1/test-cases/run", { method: "POST", json: {} }));
+  await screen.findByTestId("test-summary");
+  fireEvent.change(pick, { target: { value: "ver_2" } });
+  expect(screen.queryByTestId("test-summary")).toBeNull(); // that was the draft's
+  fireEvent.click(screen.getByRole("button", { name: "▶ Run tests" }));
+  await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/workflows/wf_1/test-cases/run", { method: "POST", json: { version: "ver_2" } }));
+  apiFetch.mockImplementation(async () => []);
+});
+
 describe("a new test case (HELP-10)", () => {
   it("is typed in the workflow's input form, filled with what the Run tab tried, and says what the run must do", async () => {
     useInputDrafts.setState({ byWf: { wf_1: { ticket: "The site is down" } } });
