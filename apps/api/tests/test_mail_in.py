@@ -280,6 +280,7 @@ class Box:
         self.peeked: list[int] = []
         self.opened: list[tuple[str, str, int, str]] = []
         self.selected_readonly: list[bool] = []
+        self.folders: list[str] = []
 
     def add(self, raw: bytes) -> int:
         uid = max(self.messages, default=100) + 1
@@ -293,11 +294,21 @@ class FakeIMAP:
         box.opened.append((name, address, port, security))
 
     def login(self, user: str, password: str):
+        password.encode("ascii")  # as imaplib sends it
+        return self._enter(password)
+
+    def authenticate(self, mechanism: str, answer):
+        assert mechanism == "PLAIN"
+        return self._enter(answer(b"").decode().split("\0")[2])
+
+    def _enter(self, password: str):
         if password != self.box.password:
             raise imaplib.IMAP4.error("[AUTHENTICATIONFAILED] Invalid credentials (Failure)")
         return "OK", [b"LOGIN completed"]
 
     def status(self, mailbox: str, names: str):
+        self.box.folders.append(mailbox)
+        mailbox.encode("ascii")  # as imaplib sends it
         nxt = max(self.box.messages, default=100) + 1
         return "OK", [f"{mailbox} (UIDNEXT {nxt} UIDVALIDITY {self.box.validity})".encode()]
 
@@ -446,6 +457,53 @@ async def test_what_a_mailbox_trigger_does_not_run(app, api_client, box):
     box.add(message(mid="after"))
     assert await poller.tick(T0 + timedelta(minutes=5)) == []
     assert (await _trigger(app, trig["id"])).config["mailbox"] == {"uidvalidity": 8, "last_uid": 104}
+
+
+@pytest.mark.parametrize(
+    ("name", "sent"),
+    [
+        ("INBOX", "INBOX"),
+        ("Aufträge", "Auftr&AOQ-ge"),
+        ("Tom & Jerry", "Tom &- Jerry"),
+        ("~peter/mail/台北/日本語", "~peter/mail/&U,BTFw-/&ZeVnLIqe-"),  # RFC 3501's own example
+        ("📥 Neu", "&2D3c5Q- Neu"),
+        ("Auftr&AOQ-ge", "Auftr&AOQ-ge"),  # copied from the server's own list
+        ("R&D", "R&-D"),
+        ("A&B-C", "A&-B-C"),
+    ],
+)
+async def test_a_folder_is_named_as_imap_writes_it(app, api_client, box, name, sent):
+    trig = await _mailbox_trigger(api_client, await make_greeter(api_client), folder=name)
+    assert await _poller(app).tick(T0) == []
+    assert box.folders == [f'"{sent}"']
+    assert (await _trigger(app, trig["id"])).last_error is None
+
+
+async def test_a_mailbox_password_with_an_umlaut_signs_in(app, api_client, box):
+    trig = await _mailbox_trigger(api_client, await make_greeter(api_client))
+    async with app.state.db.sessionmaker() as s:
+        row = await s.get(Trigger, trig["id"])
+        conn_id = row.config["connection_id"]
+    box.password = "grün"
+    r = await api_client.patch(
+        f"/v1/projects/prj_default/action-connections/{conn_id}", json={"secret": {"password": "grün"}}
+    )
+    assert r.status_code == 200, r.text
+    await _poller(app).tick(T0)
+    row = await _trigger(app, trig["id"])
+    assert row.last_error is None and row.config["mailbox"]["last_uid"] == 100
+
+
+async def test_a_mailbox_failure_nobody_foresaw_is_shown_on_the_trigger(app, api_client, box, monkeypatch):
+    trig = await _mailbox_trigger(api_client, await make_greeter(api_client))
+
+    def broken(*a):
+        raise ValueError("an answer no one reads")
+
+    monkeypatch.setattr(mail_in, "_status", broken)
+    assert await _poller(app).tick(T0) == []
+    row = await _trigger(app, trig["id"])
+    assert row.failures == 1 and "ValueError: an answer no one reads" in str(row.last_error)
 
 
 async def test_a_trigger_shows_the_mail_it_did_not_run_and_why(app, api_client, box):

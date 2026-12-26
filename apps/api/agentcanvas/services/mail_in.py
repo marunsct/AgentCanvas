@@ -716,8 +716,51 @@ def imap_connect(name: str, address: str, port: int, security: str, timeout: flo
     return session
 
 
+def utf7(name: str) -> str:
+    """A folder's name as IMAP writes it (RFC 3501's modified UTF-7): `Aufträge` is `Auftr&AOQ-ge`."""
+    out, other = [], ""
+
+    def flush() -> None:
+        nonlocal other
+        if other:
+            coded = base64.b64encode(other.encode("utf-16-be", "surrogatepass")).decode().rstrip("=")
+            out.append(f"&{coded.replace('/', ',')}-")
+            other = ""
+
+    for c in name:
+        if " " <= c <= "~":
+            flush()
+            out.append("&-" if c == "&" else c)
+        else:
+            other += c
+    flush()
+    return "".join(out)
+
+
+def _is_utf7(name: str) -> bool:
+    """Whether a name is written IMAP's way already (copied from a mail server's own list)."""
+
+    def read(m: re.Match[str]) -> str:
+        coded = m[1].replace(",", "/")
+        return base64.b64decode(coded + "=" * (-len(coded) % 4)).decode("utf-16-be") if coded else "&"
+
+    try:
+        return utf7(re.sub(r"&([^-]*)-", read, name)) == name
+    except ValueError:  # not base64, not UTF-16
+        return False
+
+
 def _quoted(folder: str) -> str:
+    folder = folder if _is_utf7(folder) else utf7(folder)
     return '"' + folder.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def _login(session: imaplib.IMAP4, conn: Connection) -> None:
+    user, password = str(conn.config.get("username") or ""), str(conn.secret.get("password") or "")
+    if user.isascii() and password.isascii():
+        session.login(user, password)
+    else:  # LOGIN takes ASCII only
+        session.authenticate("PLAIN", lambda _: f"\0{user}\0{password}".encode())
 
 
 _STATUS = re.compile(rb"(UIDNEXT|UIDVALIDITY)\s+(\d+)", re.I)
@@ -750,7 +793,6 @@ class ImapSource:
         host, port, security = _server(conn)
         address = await _address(host, port, public_only)
         folder = str(config.get("folder") or "INBOX")
-        password = str(conn.secret.get("password") or "")
 
         def read() -> tuple[list[Fetched], dict[str, Any]]:
             try:
@@ -758,7 +800,7 @@ class ImapSource:
             except (OSError, imaplib.IMAP4.error, ssl.SSLError) as exc:
                 raise MailError(f"could not reach the mail server: {type(exc).__name__}: {str(exc)[:200]}") from None
             try:
-                session.login(str(conn.config.get("username") or ""), password)
+                _login(session, conn)
                 uidnext, validity = _status(session, folder)
                 last = state.get("last_uid") if state.get("uidvalidity") == validity else None
                 if not isinstance(last, int):  # the first round, or the folder was made again: from now on
@@ -836,7 +878,7 @@ async def test_imap(conn: Connection, *, public_only: bool) -> None:
         except (OSError, imaplib.IMAP4.error, ssl.SSLError) as exc:
             raise ActionError(f"{type(exc).__name__}: {str(exc)[:200]}") from None
         try:
-            session.login(str(conn.config.get("username") or ""), str(conn.secret.get("password") or ""))
+            _login(session, conn)
             _status(session, "INBOX")
         except (imaplib.IMAP4.error, OSError, ssl.SSLError, MailError) as exc:
             raise ActionError(f"the mail server: {str(exc)[:200]}") from None
@@ -929,7 +971,10 @@ class MailPoller:
                     conn, trig.config, state, limit=self.limit, max_bytes=self.max_bytes,
                     public_only=self.settings.edition == "hosted",
                 )  # fmt: skip
-            except MailError as exc:
+            except Exception as exc:
+                if not isinstance(exc, MailError):  # nobody foresaw it: whoever made the trigger is told all the same
+                    log.warning("mail.poll_failed", trigger=trig.id, exc_info=True)
+                    exc = MailError(f"reading the mailbox failed: {type(exc).__name__}: {str(exc)[:300]}")
                 await self._outcome(trig.id, {"last_error": str(exc)[:500], "failures": Trigger.failures + 1})
                 return []
             started: list[str] = []
