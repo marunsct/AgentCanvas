@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { apiFetch } from "../api/client";
 import type { OrgSettingsOut } from "../api/generated";
-import { useCanOrg } from "../api/session";
+import { setOrgName, useCanOrg } from "../api/session";
 import { toast } from "../ui/dialog";
 import { QueryStatus } from "../ui/QueryStatus";
 import { EnvironmentRules } from "./EnvironmentRules";
@@ -43,7 +43,7 @@ export function OrgSettings() {
         ...(JSON.stringify(envs) !== JSON.stringify(q.data?.offered_environments) ? { environments: envs } : {}),
       },
     }),
-    onSuccess: (out) => { qc.setQueryData(["org-settings"], out); setEdits({}); toast("Saved the organisation settings"); },
+    onSuccess: (out) => { qc.setQueryData(["org-settings"], out); setEdits({}); setOrgName(out.name); toast("Saved the organisation settings"); },
   });
   if (!q.data) return <section className="settings-card"><h2>General</h2><QueryStatus q={q} what="the organisation settings" /></section>;
   const d = q.data;

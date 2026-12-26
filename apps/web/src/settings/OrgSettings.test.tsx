@@ -5,7 +5,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const apiFetch = vi.hoisted(() => vi.fn());
 vi.mock("../api/client", () => ({ ApiError: class extends Error {}, apiFetch }));
-vi.mock("../api/session", () => ({ useCan: () => true, useCanOrg: () => true }));
+const setOrgName = vi.hoisted(() => vi.fn());
+vi.mock("../api/session", () => ({ useCan: () => true, useCanOrg: () => true, setOrgName }));
 vi.mock("./EnvironmentRules", () => ({ EnvironmentRules: () => null }));
 vi.mock("./SsoGroups", () => ({ SsoGroups: () => null }));
 vi.mock("./ScimSettings", () => ({ ScimSettings: () => null }));
@@ -36,6 +37,7 @@ describe("Settings › Organisation › General", () => {
     fireEvent.change(runs, { target: { value: "7" } });
     await press("Save");
     expect(stored.name).toBe("Acme Ltd");
+    expect(setOrgName).toHaveBeenCalledWith("Acme Ltd"); // the rail and the menus show it without a reload
     expect(runs.value).toBe("7");
     expect(stored.limits.own).toEqual({ max_concurrent_runs: 4 });
   });

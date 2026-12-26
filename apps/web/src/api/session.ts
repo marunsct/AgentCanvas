@@ -49,6 +49,11 @@ export function setProjectRole(role: Role | null | undefined): void {
   useMe.setState((s) => ({ me: { ...s.me, project_role: role ?? undefined } }));
 }
 
+/** Remember the organisation's new name, for the places that show it (the Settings rail, the menus). */
+export function setOrgName(name: string): void {
+  useMe.setState((s) => ({ me: { ...s.me, org_names: { ...s.me.org_names, [s.me.org_id]: name } } }));
+}
+
 /** `can`, for components: redraws when the role changes. */
 export function useCan(role: Role): boolean {
   return RANK[useMe((s) => projectRole(s.me))] >= RANK[role];
