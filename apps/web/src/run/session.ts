@@ -4,8 +4,8 @@ import { errorText } from "../ui/QueryStatus";
 import { can } from "../api/session";
 import { useEditor } from "../editor/store";
 import { useUi } from "../editor/ui";
-import type { InterruptInfo, RunEvent } from "./events";
-import { stopped, useRun } from "./runStore";
+import type { InterruptInfo, RunEvent, Usage } from "./events";
+import { plus, stopped, useRun } from "./runStore";
 import { getStream, postStream } from "./sse";
 
 /** Most events held back for one frame; a longer queue is applied at once. */
@@ -68,7 +68,7 @@ function sleep(ms: number, signal: AbortSignal): Promise<boolean> {
   });
 }
 
-type RunOutLike = { id: string; status: string; error?: string | null; tokens_in?: number; tokens_out?: number; cost_usd?: number };
+type RunOutLike = { id: string; status: string; error?: string | null; started_at?: string; ended_at?: string | null; tokens_in?: number; tokens_out?: number; cost_usd?: number };
 
 /** The end of a run that streams on another server (or ended before it could be followed again), read from the run and
  * its conversation once the run has finished: the events the stream would have ended with. */
@@ -85,7 +85,7 @@ async function followByPolling(runId: string, threadId: string, push: (e: RunEve
     }
     if (signal.aborted) return false;
     if (run.status !== "running") {
-      const usage = { input_tokens: run.tokens_in ?? 0, output_tokens: run.tokens_out ?? 0, cost_usd: run.cost_usd ?? 0, priced: true };
+      const usage = usageOf(run);
       if (run.status === "error") push({ type: "RUN_ERROR", message: run.error || "The run failed", usage });
       else if (run.status === "cancelled") push({ type: "RUN_ERROR", message: run.error || "Stopped: the run was cancelled", usage });
       else {
@@ -225,6 +225,9 @@ export async function startRun(input: Record<string, unknown>, opts: { continueT
   });
 }
 
+/** What the paused run took until now: its summary then counts the whole run, not only the part after the pause. */
+const soFar = () => ({ usage: useRun.getState().usage, ms: useRun.getState().durationMs ?? 0 });
+
 export async function resumeRun(value: unknown, interruptId?: string) {
   const { threadId } = useRun.getState();
   if (!threadId) return;
@@ -232,7 +235,7 @@ export async function resumeRun(value: unknown, interruptId?: string) {
     useRun.getState().setInput(null);
     // the Output shown is the paused run's, not a result: with a real model the run goes on for seconds before its
     // first event, and the panel looked finished in between
-    useRun.setState({ finalOutput: null });
+    useRun.setState({ finalOutput: null, carried: soFar() });
     await stream(`/threads/${threadId}/resume`, { value, interrupt_id: interruptId, ...debugAids(), ...stops() });
   });
 }
@@ -242,7 +245,7 @@ export async function continueRun() {
   if (!threadId) return;
   await once(async () => {
     useRun.getState().setInput(null);
-    useRun.setState({ finalOutput: null }); // as for an answer: the paused run's Output is not this run's
+    useRun.setState({ finalOutput: null, carried: soFar() }); // as for an answer: the paused run's Output is not this run's
     await stream(`/threads/${threadId}/continue`, { ...debugAids(), ...stops() });
   });
 }
@@ -261,6 +264,21 @@ export async function cancelRun(): Promise<boolean> {
     useRun.setState((s) => ({ stopping: false, warnings: [...s.warnings, `Could not stop the run: ${errorText(e)}`] }));
     return false;
   }
+}
+
+const usageOf = (run: RunOutLike) =>
+  ({ input_tokens: run.tokens_in ?? 0, output_tokens: run.tokens_out ?? 0, cost_usd: run.cost_usd ?? 0, priced: true });
+
+/** The tokens and time of a run that waits, from its parts: each answer or Continue is a run of its own to the server. */
+function tookUntilPause(runs: RunOutLike[]): { usage: Usage | null; durationMs: number | null } {
+  let usage: Usage | null = null;
+  let ms = 0;
+  for (const run of [...runs].reverse()) {
+    if (run.status !== "interrupted") break;
+    usage = plus(usage, usageOf(run));
+    ms += run.started_at && run.ended_at ? Math.max(0, Date.parse(run.ended_at) - Date.parse(run.started_at)) : 0;
+  }
+  return { usage, durationMs: ms || null };
 }
 
 interface ThreadLike {
@@ -301,7 +319,7 @@ export async function showOutcome(threadId: string): Promise<void> {
   else if (last.status === "cancelled") useRun.setState({ runId: last.id, error: last.error || "Stopped: the run was cancelled" });
   else if (last.status === "running") await follow(last.id, threadId);
   else if (last.status === "interrupted") { // its decision cards, or Continue, as at the end of a run here
-    useRun.setState({ runId: last.id });
+    useRun.setState({ runId: last.id, ...tookUntilPause(runs) });
     await readPause(threadId).catch(() => undefined); // the Timeline says when the conversation cannot be loaded
   } else useRun.setState({ runId: last.id });
 }

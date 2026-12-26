@@ -297,6 +297,33 @@ describe("a state edit while a question waits", () => {
   });
 });
 
+describe("the summary of a run that paused", () => {
+  const used = (n: number) => ({ input_tokens: n, output_tokens: 0, cost_usd: 0.5, priced: true });
+
+  it("counts the whole run after an approval, not only the part after it", async () => {
+    useRun.setState({ threadId: "t1", running: false, starting: false, usage: used(599), durationMs: 4000,
+      metrics: { n1: { tokens: 599, cost: 0.5, priced: true, ms: 4000 } } });
+    events = [{ type: "RUN_STARTED", threadId: "t1", workflowId: "wf_1" }, { type: "RUN_FINISHED", threadId: "t1", outcome: "success", usage: used(1), duration_ms: 6 }];
+    await resumeRun({ approved: true }, "i1");
+    expect(useRun.getState()).toMatchObject({ usage: { input_tokens: 600, cost_usd: 1 }, durationMs: 4006 });
+    expect(useRun.getState().metrics.n1.tokens).toBe(599); // the cards of the first part keep theirs
+    useRun.getState().reset();
+    await startRun({}); // a new run starts from nothing
+    expect(useRun.getState()).toMatchObject({ usage: { input_tokens: 1 }, durationMs: 6 });
+  });
+
+  it("is read from its parts when it is opened again", async () => {
+    const part = (status: string, tokens_in: number, s: number) => ({ id: `r${s}`, status, tokens_in,
+      started_at: `2026-12-26T10:00:0${s}Z`, ended_at: `2026-12-26T10:00:0${s + 1}Z` });
+    apiFetch.mockReset();
+    apiFetch.mockImplementation(async (path: string) => path === "/threads/t5/runs"
+      ? [part("success", 7, 1), part("interrupted", 10, 2), part("interrupted", 20, 4)] : { status: "interrupted", next: ["n2"], interrupts: [] });
+    useRun.setState({ threadId: "t5", error: null, running: false, starting: false, usage: null, durationMs: null });
+    await showOutcome("t5");
+    expect(useRun.getState()).toMatchObject({ usage: { input_tokens: 30 }, durationMs: 2000 });
+  });
+});
+
 describe("a stopped wait", () => {
   it("shows its step as stopped, not still waiting", async () => {
     apiFetch.mockReset();

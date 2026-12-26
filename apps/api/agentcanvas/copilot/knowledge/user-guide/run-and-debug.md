@@ -28,7 +28,8 @@ stopped local server shows here, before the run, rather than as its error.
 
 While a run streams, each card shows its status (running, *done*, waiting, *stopped*, error) and, when finished, its
 tokens and time. The Run tab shows streamed output, the run's totals (tokens, latency, cost when the model has
-catalog prices), and the final state as JSON.
+catalog prices; a run you approved or continued counts from its start), and what it gave: each output field as text
+with **Copy**, a conversation by its last answer, and all of it under **As JSON**.
 
 **■ Stop** reads *Stopping…* until the run has ended. In chat, **New conversation** during a run reads **Stop and
 start a new conversation**: the run is stopped first. If the connection to the server drops during a run, the Run

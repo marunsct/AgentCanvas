@@ -42,6 +42,7 @@ export interface RunState {
   deltas: Record<string, Record<string, unknown>>; // canvas node id -> last state update it wrote (pin source)
   usage: Usage | null; // run totals
   durationMs: number | null;
+  carried: { usage: Usage | null; ms: number } | null; // a paused run going on: what its earlier parts took
   route: string[]; // canvas node ids in the order they started (saved test cases, M6-T9)
   input: Record<string, unknown> | null; // input of a fresh run (null after resume/continue)
   traced: boolean; // the last run went to LangSmith ("Open trace", M6-T6)
@@ -54,7 +55,7 @@ export interface RunState {
 
 const empty = {
   status: {}, output: {}, written: {} as RunState["written"], interrupts: [], interrupt: null, finalOutput: null, warnings: [], rubric: [] as RubricRound[], error: null, breakpoint: false, edited: false,
-  highlight: [], next: [], metrics: {}, usage: null, durationMs: null, deltas: {}, route: [] as string[],
+  highlight: [], next: [], metrics: {}, usage: null, durationMs: null, carried: null, deltas: {}, route: [] as string[],
   input: null as Record<string, unknown> | null, traced: false,
 };
 
@@ -91,6 +92,15 @@ export function stopped(status: Record<string, NodeStatus>): Record<string, Node
   return Object.fromEntries(Object.entries(status).map(([id, st]) => [id, st === "running" || st === "interrupted" ? "stopped" : st]));
 }
 
+/** The tokens and cost of two parts of a run (an approval, a breakpoint or a wait between them). */
+export function plus(a: Usage | null | undefined, b: Usage | null | undefined): Usage | null {
+  if (!a || !b) return a ?? b ?? null;
+  return {
+    input_tokens: a.input_tokens + b.input_tokens, output_tokens: a.output_tokens + b.output_tokens, cost_usd: a.cost_usd + b.cost_usd,
+    priced: a.priced && b.priced, cache_hits: (a.cache_hits ?? 0) + (b.cache_hits ?? 0), fallbacks: (a.fallbacks ?? 0) + (b.fallbacks ?? 0),
+  };
+}
+
 /** Text streamed by a step, added to the message it belongs to. */
 function write(s: RunState, node: string, id: string, delta: string): Partial<RunState> {
   const before = s.written[node] ?? [];
@@ -104,7 +114,7 @@ export function reduce(s: RunState, ev: RunEvent): Partial<RunState> {
   switch (ev.type) {
     case "RUN_STARTED":
       return { threadId: ev.threadId, runId: ev.runId ?? null, running: true, stopping: false, error: null, interrupt: null, interrupts: [], rubric: [],
-        breakpoint: false, edited: false, finalOutput: null, metrics: {}, usage: null, durationMs: null, route: [] };
+        breakpoint: false, edited: false, finalOutput: null, metrics: s.carried ? s.metrics : {}, usage: null, durationMs: null, route: [] };
     case "STEP_STARTED":
       return {
         warnings: unqueued(s.warnings),
@@ -168,11 +178,12 @@ export function reduce(s: RunState, ev: RunEvent): Partial<RunState> {
     case "RUN_FINISHED":
       // a queued run can end before its first step (stopped while it waited, over budget at admission)
       return { running: false, stopping: false, warnings: unqueued(s.warnings), finalOutput: ev.output ?? null, breakpoint: Boolean(ev.breakpoint), next: ev.next ?? [],
-        runSeq: s.runSeq + 1, usage: ev.usage ?? null, durationMs: ev.duration_ms ?? null, traced: Boolean(ev.traced) };
+        runSeq: s.runSeq + 1, usage: plus(s.carried?.usage, ev.usage), carried: null,
+        durationMs: ev.duration_ms === undefined && !s.carried ? null : (ev.duration_ms ?? 0) + (s.carried?.ms ?? 0), traced: Boolean(ev.traced) };
     case "RUN_ERROR":
       return { running: false, stopping: false, warnings: unqueued(s.warnings), error: ev.message,
         // not when the run never began (an answer refused: its step still waits), nor when only the connection went
-        status: s.running && ev.code !== "connection_lost" ? stopped(s.status) : s.status, runSeq: s.runSeq + 1, usage: ev.usage ?? s.usage };
+        status: s.running && ev.code !== "connection_lost" ? stopped(s.status) : s.status, runSeq: s.runSeq + 1, usage: plus(s.carried?.usage, ev.usage) ?? s.usage, carried: null };
     default:
       return {};
   }
