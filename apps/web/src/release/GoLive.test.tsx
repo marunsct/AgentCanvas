@@ -67,6 +67,12 @@ describe("the Go-live checklist (HELP-8)", () => {
     expect(screen.getByTestId("go-live-fix-trigger").textContent).toBe("Turn the form on");
   });
 
+  it("has one main button, on the first thing left to do", async () => {
+    renderIt();
+    const first = await screen.findByTestId("go-live-fix-sample_run");
+    expect([...document.querySelectorAll("button.primary")]).toEqual([first]);
+  });
+
   it("stays open and says how many warnings stand when nothing is to do (P3)", async () => {
     const list = checks("ok");
     list.ready = true;

@@ -79,6 +79,8 @@ export function GoLive({ wfId, outside = false }: { wfId: string; outside?: bool
   };
   const data = list.data;
   const left = data ? data.checks.filter((c) => c.status === "todo" || c.status === "warn") : [];
+  // one main button: the first thing left to do. It stood on the last one (what starts it) while the steps before were open
+  const next = data?.checks.find((c) => c.fix && c.status === "todo")?.id;
   return (
     <details className="go-live" data-testid="go-live" open={!data || left.length > 0}>
       <summary>
@@ -101,7 +103,7 @@ export function GoLive({ wfId, outside = false }: { wfId: string; outside?: bool
                 <span className="muted small">{c.why}</span>
               </div>
               {c.fix && c.status !== "ok" && (
-                <button type="button" className={`small${c.fix.kind === "action" ? " primary" : ""}`}
+                <button type="button" className={`small${c.id === next ? " primary" : ""}`}
                   disabled={(c.fix.kind !== "open" && !canBuild) || act.isPending} data-testid={`go-live-fix-${c.id}`}
                   title={c.fix.kind !== "open" && !canBuild ? t("common.needsBuilder") : undefined}
                   onClick={() => void fix(c, c.fix!)}>{c.fix.label}</button>
