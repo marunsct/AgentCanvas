@@ -57,6 +57,23 @@ describe("Settings › Connectors", () => {
     expect(document.body.textContent).not.toContain("shh");
   });
 
+  it("switches an app on with the settings typed and not saved yet", async () => {
+    enabled = false;
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Set up: Airtable" }));
+    fireEvent.change(await screen.findByLabelText("Base"), { target: { value: " app42 " } });
+    fireEvent.click(screen.getByLabelText("Airtable switched on"));
+    await waitFor(() => expect(calls.find((c) => c.init?.method === "PUT")?.init?.json).toEqual({ enabled: true, params: { base: "app42" } }));
+  });
+
+  it("sends an http address as an address, so that the server says it must be https", async () => {
+    show();
+    fireEvent.change(await screen.findByLabelText("connector id"), { target: { value: "pets" } });
+    fireEvent.change(screen.getByLabelText("OpenAPI document or address"), { target: { value: "http://pets.test/openapi.json" } });
+    fireEvent.click(screen.getByRole("button", { name: "Make the connector" }));
+    await waitFor(() => expect(calls.find((c) => c.path === "/org/connectors/from-openapi")?.init?.json).toEqual({ id: "pets", url: "http://pets.test/openapi.json" }));
+  });
+
   it("saves an app's settings", async () => {
     show();
     fireEvent.click(await screen.findByRole("button", { name: "Connect and test: Airtable" }));

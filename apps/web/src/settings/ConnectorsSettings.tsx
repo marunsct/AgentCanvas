@@ -118,17 +118,18 @@ function OrgSetup({ id, c }: { id: string; c: NonNullable<ReturnType<typeof useB
     },
   });
   const oauth = c.auth === "oauth2";
+  const typed = Object.fromEntries(Object.entries(params).filter(([, v]) => v.trim()).map(([k, v]) => [k, v.trim()]));
+  const client = oauth && clientId.trim() ? { client_id: clientId.trim(), ...(secret ? { client_secret: secret } : {}) } : {};
+  // switching on takes along what is typed and not saved: the app may need it to be switched on at all
+  const unsaved = { ...(JSON.stringify(typed) === JSON.stringify(c.org.params) ? {} : { params: typed }), ...client };
   return (
     <form className="connector-setup" aria-label={`${c.title} set-up`} onSubmit={(e) => {
       e.preventDefault();
-      const body: Record<string, unknown> = {};
-      if (c.params.length) body.params = Object.fromEntries(Object.entries(params).filter(([, v]) => v.trim()).map(([k, v]) => [k, v.trim()]));
-      if (oauth && clientId.trim()) { body.client_id = clientId.trim(); if (secret) body.client_secret = secret; }
-      save.mutate(body);
+      save.mutate({ ...(c.params.length ? { params: typed } : {}), ...client });
     }}>
       <label className="row gap">
         <input type="checkbox" checked={c.org.enabled} disabled={save.isPending} aria-label={`${c.title} switched on`}
-          onChange={(e) => save.mutate({ enabled: e.target.checked })} />
+          onChange={(e) => save.mutate({ enabled: e.target.checked, ...(e.target.checked ? unsaved : {}) })} />
         Switched on for this organisation
       </label>
       {c.params.map((p) => (
@@ -240,7 +241,7 @@ function FromOpenAPI({ onMade }: { onMade: (id: string) => void }) {
     mutationFn: () => {
       const text = source.trim();
       const ops = operations.split(",").map((o) => o.trim()).filter(Boolean);
-      const body: Record<string, unknown> = { id: id.trim(), ...(/^https:\/\/\S+$/.test(text) ? { url: text } : { document: text }) };
+      const body: Record<string, unknown> = { id: id.trim(), ...(/^https?:\/\/\S+$/i.test(text) ? { url: text } : { document: text }) };
       if (ops.length) body.operations = ops;
       return apiFetch<FromOpenAPIOut>("/org/connectors/from-openapi", { method: "POST", json: body });
     },
