@@ -57,6 +57,22 @@ describe("LivePage", () => {
     expect(screen.queryByTestId("live-drift-dep_1")).toBeNull();
   });
 
+  it("names what each trigger is, and says when it starts nothing", async () => {
+    live = [{
+      ...base, id: "wf_f", name: "Expenses",
+      deployments: [{
+        id: "dep_3", environment: "staging", semver: "1.0.0", active: false, created_at: "2026-12-01T00:00:00Z",
+        draft_changed: false, api_url: "https://x/a", mcp_url: "https://x/m", a2a_url: "https://x/2", share_path: null,
+      }],
+      triggers: [{ id: "trg_f", kind: "form", enabled: true, deployment_id: "dep_3", failures: 0 }],
+    }];
+    renderLive();
+    const row = await screen.findByTestId("live-trigger-trg_f");
+    expect(row.textContent).toContain("Form");
+    expect(row.textContent).not.toContain("Webhook");
+    expect(row.textContent).toContain("starts nothing: staging is unpublished");
+  });
+
   it("says when a published version breaks the organisation's policies as they are now", async () => {
     live = [{
       ...base, id: "wf_d", name: "Drifted",

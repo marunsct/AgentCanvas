@@ -46,7 +46,7 @@ export function describeRule(r: RuleOut, triggers: TriggerOut[] = [], deployment
   return t("results.rule", {
     when: joinAnd(r.events.map((event) => t("results.rule.event", { event, n: r.consecutive }))),
     channel: r.channel, to: r.to.join(", "), app: t(WHERE.find((w) => w.id === r.channel)?.label ?? r.channel), hint: r.target_hint ?? "",
-    runs: trigger ? (trigger.kind === "cron" ? "schedule" : "webhook") : d ? "published" : "all",
+    runs: trigger ? (trigger.kind === "cron" ? "schedule" : trigger.kind) : d ? "published" : "all",
     schedule: trigger ? describeCron(String(trigger.config.schedule)) : "", environment: d?.environment ?? "",
   });
 }
@@ -270,7 +270,7 @@ function RuleForm({ wfId, rules, emailAvailable, triggers, deployments, fixedTri
           <select aria-label={t("results.which")} value={scope} onChange={(e) => setScope(e.target.value)}>
             <option value="all">{t("results.for.all")}</option>
             {triggers.map((x) => <option key={x.id} value={`t:${x.id}`}>
-              {x.kind === "cron" ? t("results.for.schedule", { schedule: describeCron(String(x.config.schedule)) }) : t("results.for.webhook", { id: x.id })}</option>)}
+              {x.kind === "cron" ? t("results.for.schedule", { schedule: describeCron(String(x.config.schedule)) }) : t("results.for.trigger", { kind: x.kind, name: x.kind === "form" && x.config.title ? String(x.config.title) : x.id })}</option>)}
             {deployments.map((d) => <option key={d.id} value={`d:${d.id}`}>{t("results.for.published", { environment: d.environment })}</option>)}
           </select>
         </label>
