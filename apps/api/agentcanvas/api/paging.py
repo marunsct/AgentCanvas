@@ -82,7 +82,7 @@ def int_cursor(cursor: str | None) -> int | None:
     """A cursor that carries a number (a version number, an offset): 422 when it does not."""
     if cursor is None:
         return None
-    if not cursor.isdigit() or len(cursor) > 18:
+    if not cursor.isdecimal() or len(cursor) > 18:  # not isdigit: int() does not read "²"
         raise unknown(cursor)
     return int(cursor)
 

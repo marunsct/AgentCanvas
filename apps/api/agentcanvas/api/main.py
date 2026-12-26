@@ -17,7 +17,7 @@ import time
 from contextlib import asynccontextmanager
 from typing import Any, cast
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy import text
@@ -35,7 +35,13 @@ from agentcanvas.api.audit import record as audit_record
 from agentcanvas.api.conventions import ConventionHeaders, conventions_openapi
 from agentcanvas.api.deps import release_sessions
 from agentcanvas.api.limits import BodyLimit, RefuseClients
-from agentcanvas.api.problems import install_problem_handlers, no_connection, problem_responses, unexpected_error
+from agentcanvas.api.problems import (
+    install_problem_handlers,
+    no_connection,
+    problem_responses,
+    unexpected_error,
+    whole_text,
+)
 from agentcanvas.api.ready import ReadyChecks
 from agentcanvas.api.scim import router as scim_router
 from agentcanvas.api.shutdown import WindDown
@@ -713,7 +719,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # the attack surface for anonymous callers (S15); signed-in callers read the document at /v1/openapi.json
     public_docs = settings.env in ("dev", "test") and settings.edition != "hosted"
     docs: dict = {} if public_docs else {"docs_url": None, "redoc_url": None, "openapi_url": None}
-    app = FastAPI(title="AgentCanvas API", version=version.VERSION, lifespan=lifespan, **docs)
+    app = FastAPI(title="AgentCanvas API", version=version.VERSION, lifespan=lifespan,
+                  dependencies=[Depends(whole_text)], **docs)  # fmt: skip
     app.state.settings = settings
     app.state.ready_checks = ReadyChecks(settings)  # /readyz: the workspaces folder and the sandbox service
     app.openapi = lambda: plain_openapi(app)  # type: ignore[method-assign]

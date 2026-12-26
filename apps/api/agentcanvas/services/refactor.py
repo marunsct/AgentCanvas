@@ -37,6 +37,12 @@ def _unique_name(wf: Workflow, wanted: str) -> str:
     return name
 
 
+def _step(wf: Workflow, node_id: str) -> Node:
+    if (node := wf.node(node_id)) is None:
+        raise InvalidInput(f"this workflow has no step '{node_id}': reload it and select again")
+    return node
+
+
 def to_subgraph(wf: Workflow, node_ids: list[str], name: str | None = None) -> list[_Cmd]:
     """Commands that replace the given steps by one `core.subgraph` step behaving the same.
 
@@ -44,7 +50,7 @@ def to_subgraph(wf: Workflow, node_ids: list[str], name: str | None = None) -> l
     edge leaves from the same step through its default output); error routes may not cross its border.
     """
     registry = default_registry()
-    group = [wf.require_node(i) for i in dict.fromkeys(node_ids)]
+    group = [_step(wf, i) for i in dict.fromkeys(node_ids)]
     if not group:
         raise InvalidInput("select at least one step")
     ids = {n.id for n in group}
@@ -128,7 +134,7 @@ def to_subgraph(wf: Workflow, node_ids: list[str], name: str | None = None) -> l
 
 def inline_subgraph(wf: Workflow, node_id: str) -> list[_Cmd]:
     """Commands that replace a `core.subgraph` step by its steps again (the reverse of `to_subgraph`)."""
-    sub = wf.require_node(node_id)
+    sub = _step(wf, node_id)
     if sub.type != "core.subgraph":
         raise InvalidInput(f"'{sub.name}' is not a subgraph")
     inner = wf.subworkflow(sub)
