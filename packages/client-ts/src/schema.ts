@@ -6767,6 +6767,16 @@ export interface Skipped {
   ref: string;
 }
 
+export interface SkippedMail {
+  at: string;
+  detail: string;
+  /** the address in its From line (empty: it was too large to read) */
+  sender: string;
+  subject: string;
+  /** automatic: an auto-reply, a bounce or a mailing list; sender: not one the trigger takes mail from; too_large: not read; held: new runs were on hold; refused: the run could not start (`detail`) */
+  why: "automatic" | "sender" | "too_large" | "held" | "refused";
+}
+
 export interface SlackIn {
   /** approvals may be decided with Slack's buttons */
   approvals?: boolean | null;
@@ -7700,6 +7710,8 @@ export interface TriggerCreated {
   secret_set?: boolean;
   /** a secret address (auth=token): the path to POST, once */
   secret_url?: string | null;
+  /** e-mail: the last e-mails that did not start a run and why, newest first (at most 10, for a week), for builders only */
+  skipped_mail?: SkippedMail[];
   /** webhooks and e-mail a mail service posts: where to POST (a secret address shows its token only when made: `secret_url`) */
   url?: string | null;
   /** what would stop this trigger's runs from working */
@@ -7771,6 +7783,8 @@ export interface TriggerOut {
   sample_at?: string | null;
   /** webhooks: it has what it checks deliveries with */
   secret_set?: boolean;
+  /** e-mail: the last e-mails that did not start a run and why, newest first (at most 10, for a week), for builders only */
+  skipped_mail?: SkippedMail[];
   /** webhooks and e-mail a mail service posts: where to POST (a secret address shows its token only when made: `secret_url`) */
   url?: string | null;
   /** what would stop this trigger's runs from working */

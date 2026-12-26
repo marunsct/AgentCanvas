@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
@@ -25,7 +25,7 @@ from agentcanvas.db.models import Deployment, Run, Trigger, WorkflowRow
 from agentcanvas.db.repositories import ScopeRepo
 from agentcanvas.errors import InvalidInput, NotFound
 from agentcanvas.expr import ExpressionError
-from agentcanvas.services import draft_triggers, push_triggers, webhook_auth
+from agentcanvas.services import draft_triggers, push_triggers, skipped_mail, webhook_auth
 from agentcanvas.services.run_hold import RunsHeld
 from agentcanvas.services.triggers import (
     MINUTE,
@@ -45,6 +45,17 @@ from agentcanvas.services.triggers import (
 
 router = APIRouter(tags=["triggers"])
 public_router = APIRouter(tags=["triggers"])  # signed webhooks, not user sign-in
+
+
+class SkippedMail(BaseModel):
+    at: datetime
+    sender: str = Field(description="the address in its From line (empty: it was too large to read)")
+    subject: str
+    why: Literal["automatic", "sender", "too_large", "held", "refused"] = Field(
+        description="automatic: an auto-reply, a bounce or a mailing list; sender: not one the trigger takes mail "
+        "from; too_large: not read; held: new runs were on hold; refused: the run could not start (`detail`)"
+    )
+    detail: str
 
 
 class TriggerOut(BaseModel):
@@ -81,6 +92,11 @@ class TriggerOut(BaseModel):
     polled_at: datetime | None = Field(default=None, description="app triggers: when the app was last polled")
     primed: bool = Field(
         default=False, description="app triggers: its first poll was made (it starts runs for what is new since)"
+    )
+    skipped_mail: list[SkippedMail] = Field(
+        default_factory=list,
+        description="e-mail: the last e-mails that did not start a run and why, newest first (at most 10, for a week), "
+        "for builders only",
     )
 
 
@@ -182,6 +198,8 @@ async def _more(s: TriggerService, t: Trigger, request: Request) -> dict[str, An
         conn = await s.s.get(ConnectionRow, str(t.config["connection_id"]))
         if conn is not None:
             out["address"] = (conn.config or {}).get("address") or (conn.config or {}).get("username")
+    if t.kind == "email" and _builder(request):
+        out["skipped_mail"] = await skipped_mail.listed(s, t)
     if t.kind == "form" and _builder(request):
         token = await s.form_token(t)
         out["form_url"] = f"/f/{token}" if token else None

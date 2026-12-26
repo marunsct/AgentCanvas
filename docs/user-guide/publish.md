@@ -795,7 +795,8 @@ Under **Publish › Triggers & schedules**:
   Attachments become files of the run (up to ten, of the kinds a run takes and at most the upload limit each;
   others are listed in `attachments_skipped`) when a field takes files. **Only from** keeps mail from other senders
   out (addresses or domains; a sender's address can be forged, so this is a filter, not a check of who sent it).
-  Automatic mail (out-of-office replies, bounces, mailing lists and newsletters) never starts a run, and an e-mail
+  The trigger lists the last ten e-mails of the past week that did not start a run, with the reason: automatic mail, a
+  sender it does not take, too large, new runs on hold, or a run that could not start. Automatic mail (out-of-office replies, bounces, mailing lists and newsletters) never starts a run, and an e-mail
   seen before (the same `Message-ID`, within 30 days) runs once, however many servers read it.
 - **Form** makes a public page, behind a link, that asks for the input fields you tick, by the labels you give
   them, with a title, a text above the fields, the button's text and what people see once it is sent. Under a field

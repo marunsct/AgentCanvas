@@ -10219,6 +10219,17 @@ export type Sessions1 = number;
  * a sitemap.xml (or a sitemap index) on a public host
  */
 export type Url11 = string;
+export type At9 = string;
+export type Detail11 = string;
+/**
+ * the address in its From line (empty: it was too large to read)
+ */
+export type Sender = string;
+export type Subject1 = string;
+/**
+ * automatic: an auto-reply, a bounce or a mailing list; sender: not one the trigger takes mail from; too_large: not read; held: new runs were on hold; refused: the run could not start (`detail`)
+ */
+export type Why3 = "automatic" | "sender" | "too_large" | "held" | "refused";
 /**
  * approvals may be decided with Slack's buttons
  */
@@ -10298,7 +10309,7 @@ export type EveryHours3 = number | null;
 export type Id121 = string;
 export type KbId = string;
 export type Added6 = number;
-export type At9 = string;
+export type At10 = string;
 /**
  * why the sync stopped (nothing was removed then)
  */
@@ -10811,7 +10822,7 @@ export type Children = TrajectoryNode[];
 /**
  * what the row shows when opened: arguments, replies, …
  */
-export type Detail11 = {
+export type Detail12 = {
   [k: string]: unknown;
 } | null;
 export type DurationMs2 = number | null;
@@ -11017,6 +11028,10 @@ export type SecretSet2 = boolean;
  */
 export type SecretUrl1 = string | null;
 /**
+ * e-mail: the last e-mails that did not start a run and why, newest first (at most 10, for a week), for builders only
+ */
+export type SkippedMail1 = SkippedMail[];
+/**
  * webhooks and e-mail a mail service posts: where to POST (a secret address shows its token only when made: `secret_url`)
  */
 export type Url12 = string | null;
@@ -11096,6 +11111,10 @@ export type SampleAt1 = string | null;
  */
 export type SecretSet3 = boolean;
 /**
+ * e-mail: the last e-mails that did not start a run and why, newest first (at most 10, for a week), for builders only
+ */
+export type SkippedMail2 = SkippedMail[];
+/**
  * webhooks and e-mail a mail service posts: where to POST (a secret address shows its token only when made: `secret_url`)
  */
 export type Url13 = string | null;
@@ -11143,7 +11162,7 @@ export type NeedsEnvironment = boolean;
 /**
  * why it must: the release rules and the organisation's setting
  */
-export type Why3 = string | null;
+export type Why4 = string | null;
 export type Connector6 = string;
 export type Description58 = string;
 export type Title34 = string;
@@ -11552,7 +11571,7 @@ export type Version37 = string | null;
 export type Error28 = string | null;
 export type Ok11 = boolean;
 export type Reply1 = string | null;
-export type Detail12 = string;
+export type Detail13 = string;
 export type Ok12 = boolean;
 
 export interface ApiSchemas {
@@ -12153,6 +12172,7 @@ export interface ApiSchemas {
   Simulation?: Simulation;
   SitemapIn?: SitemapIn;
   Skipped?: Skipped1;
+  SkippedMail?: SkippedMail;
   SlackIn?: SlackIn;
   SlackOut?: SlackOut;
   SourceIn?: SourceIn;
@@ -20840,6 +20860,17 @@ export interface SitemapIn {
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "SkippedMail".
+ */
+export interface SkippedMail {
+  at: At9;
+  detail: Detail11;
+  sender: Sender;
+  subject: Subject1;
+  why: Why3;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
  * via the `definition` "SlackIn".
  */
 export interface SlackIn {
@@ -20916,7 +20947,7 @@ export interface Config14 {
  */
 export interface SyncResult {
   added: Added6;
-  at: At9;
+  at: At10;
   error: Error26;
   failed: Failed5;
   more: More;
@@ -21530,7 +21561,7 @@ export interface ThreadTrajectory {
 export interface TrajectoryNode {
   canvas_node_id?: CanvasNodeId1;
   children?: Children;
-  detail?: Detail11;
+  detail?: Detail12;
   duration_ms?: DurationMs2;
   id: Id134;
   kind: Kind37;
@@ -21683,6 +21714,7 @@ export interface TriggerCreated {
   secret?: Secret7;
   secret_set?: SecretSet2;
   secret_url?: SecretUrl1;
+  skipped_mail?: SkippedMail1;
   url?: Url12;
   warnings?: Warnings3;
 }
@@ -21728,6 +21760,7 @@ export interface TriggerOut {
   primed?: Primed2;
   sample_at?: SampleAt1;
   secret_set?: SecretSet3;
+  skipped_mail?: SkippedMail2;
   url?: Url13;
   warnings?: Warnings4;
 }
@@ -21756,7 +21789,7 @@ export interface TriggerRuleOut {
   draft_triggers: DraftTriggers1;
   environments: Environments19;
   needs_environment: NeedsEnvironment;
-  why: Why3;
+  why: Why4;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -22169,6 +22202,6 @@ export interface TestOut {
  * via the `definition` "agentcanvas__api__v1__traces__TestOut".
  */
 export interface TestOut1 {
-  detail: Detail12;
+  detail: Detail13;
   ok: Ok12;
 }

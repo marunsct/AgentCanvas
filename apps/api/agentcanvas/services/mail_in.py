@@ -66,6 +66,7 @@ from agentcanvas.errors import Conflict, DomainError, InvalidInput, Unavailable
 from agentcanvas.expr import ExpressionError
 from agentcanvas.security.kms import Keyring
 from agentcanvas.services import files as files_
+from agentcanvas.services import skipped_mail
 from agentcanvas.services.approvers import STARTED_BY, member_with
 from agentcanvas.services.run_hold import RunsHeld
 from agentcanvas.services.webhook_auth import Delivery
@@ -573,6 +574,7 @@ class Outcome:
     sample: bool = False
     duplicate: bool = False
     skipped: str | None = None
+    why: str = ""  # which kind of skip (services/skipped_mail.py)
 
     def answer(self) -> dict[str, Any]:
         out: dict[str, Any] = {"run_id": self.run_id, "thread_id": self.thread_id}
@@ -586,6 +588,19 @@ class Outcome:
 
 
 async def handle(svc: Any, runner: Any, db: Any, trig: Trigger, mail: Mail, now: datetime, max_bytes: int) -> Outcome:
+    """What an e-mail asks for (`_handle`); one that is not run is remembered, so its trigger shows it and why."""
+    try:
+        out = await _handle(svc, runner, db, trig, mail, now, max_bytes)
+    except DomainError as exc:
+        if not isinstance(exc, Unavailable):  # a passing failure is tried again
+            await skipped_mail.note(svc, trig, mail, skipped_mail.REFUSED, str(exc) or type(exc).__name__, now)
+        raise
+    if out.skipped:
+        await skipped_mail.note(svc, trig, mail, out.why, out.skipped.removeprefix("not run: "), now)
+    return out
+
+
+async def _handle(svc: Any, runner: Any, db: Any, trig: Trigger, mail: Mail, now: datetime, max_bytes: int) -> Outcome:
     """Start the run an e-mail asks for (or keep it as the listened-for sample, or skip it: an automatic message, a
     sender not allowed, one seen before). `svc`: a `TriggerService`. Raises what the run's start raised (the claim
     on the e-mail is given back first, so it is tried again)."""
@@ -597,10 +612,10 @@ async def handle(svc: Any, runner: Any, db: Any, trig: Trigger, mail: Mail, now:
             return Outcome(sample=True)
     if mail.automatic and trig.config.get("skip_automatic", True):
         log.info("mail.automatic", trigger=trig.id, why=mail.automatic)
-        return Outcome(skipped=f"not run: {mail.automatic}")
+        return Outcome(skipped=f"not run: {mail.automatic}", why=skipped_mail.AUTOMATIC)
     if not sender_allowed(mail.sender, trig.config.get("senders")):
         log.info("mail.sender_refused", trigger=trig.id)
-        return Outcome(skipped="not run: the sender is not one this trigger takes mail from")
+        return Outcome(skipped="not run: the sender is not one this trigger takes mail from", why=skipped_mail.SENDER)
     wf, kw = await svc.target(trig)
     channels = [c.name for c in wf.state.channels]
     body = input_body(mail, store_files=wants_files(trig.config, channels), max_bytes=max_bytes)
@@ -621,7 +636,7 @@ async def handle(svc: Any, runner: Any, db: Any, trig: Trigger, mail: Mail, now:
         await svc.release_delivery(claim)
         await mark_skipped(db, trig.id, skipped(exc))
         await note_skipped(db, trig, {"message_id": mail.message_id})
-        return Outcome(skipped=exc.detail)
+        return Outcome(skipped=exc.detail, why=skipped_mail.HELD)
     except BaseException:
         await svc.release_delivery(claim)
         raise
@@ -923,6 +938,7 @@ class MailPoller:
             for i, msg in enumerate(fetched):
                 if msg.raw is None:
                     notes.append(f"an e-mail of {msg.size / (1024 * 1024):.1f} MB was larger than may be read")
+                    await self._too_large(trig, notes[-1], now)
                     continue
                 try:
                     out = await self._one(trig, msg.raw, now)
@@ -947,6 +963,12 @@ class MailPoller:
             if not fetched and trig.last_error and state:  # read again without trouble
                 await self._outcome(trig.id, {"last_error": None, "failures": 0})
             return started
+
+    async def _too_large(self, trig: Trigger, detail: str, now: datetime) -> None:
+        from agentcanvas.services.triggers import TriggerService
+
+        async with self.db.sessionmaker() as s:
+            await skipped_mail.note(TriggerService(s, self.keyring), trig, None, skipped_mail.TOO_LARGE, detail, now)
 
     async def _one(self, trig: Trigger, raw: bytes, now: datetime) -> Outcome:
         from agentcanvas.services.triggers import TriggerService

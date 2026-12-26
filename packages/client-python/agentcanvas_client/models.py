@@ -6800,6 +6800,16 @@ class Skipped(TypedDict):
     ref: str
 
 
+class SkippedMail(TypedDict):
+    at: str
+    detail: str
+    #: the address in its From line (empty: it was too large to read)
+    sender: str
+    subject: str
+    #: automatic: an auto-reply, a bounce or a mailing list; sender: not one the trigger takes mail from; too_large: not read; held: new runs were on hold; refused: the run could not start (`detail`)
+    why: Literal["automatic", "sender", "too_large", "held", "refused"]
+
+
 class SlackIn(TypedDict):
     #: approvals may be decided with Slack's buttons
     approvals: NotRequired[bool | None]
@@ -7734,6 +7744,8 @@ class TriggerCreated(TypedDict):
     secret_set: NotRequired[bool]
     #: a secret address (auth=token): the path to POST, once
     secret_url: NotRequired[str | None]
+    #: e-mail: the last e-mails that did not start a run and why, newest first (at most 10, for a week), for builders only
+    skipped_mail: NotRequired['list[SkippedMail]']
     #: webhooks and e-mail a mail service posts: where to POST (a secret address shows its token only when made: `secret_url`)
     url: NotRequired[str | None]
     #: what would stop this trigger's runs from working
@@ -7805,6 +7817,8 @@ class TriggerOut(TypedDict):
     sample_at: NotRequired[str | None]
     #: webhooks: it has what it checks deliveries with
     secret_set: NotRequired[bool]
+    #: e-mail: the last e-mails that did not start a run and why, newest first (at most 10, for a week), for builders only
+    skipped_mail: NotRequired['list[SkippedMail]']
     #: webhooks and e-mail a mail service posts: where to POST (a secret address shows its token only when made: `secret_url`)
     url: NotRequired[str | None]
     #: what would stop this trigger's runs from working
@@ -8836,6 +8850,7 @@ __all__ = [
     "Simulation",
     "SitemapIn",
     "Skipped",
+    "SkippedMail",
     "SlackIn",
     "SlackOut",
     "SourceIn",

@@ -33569,6 +33569,49 @@
         "title": "Skipped",
         "type": "object"
       },
+      "SkippedMail": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "sender": {
+            "description": "the address in its From line (empty: it was too large to read)",
+            "title": "Sender",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "why": {
+            "description": "automatic: an auto-reply, a bounce or a mailing list; sender: not one the trigger takes mail from; too_large: not read; held: new runs were on hold; refused: the run could not start (`detail`)",
+            "enum": [
+              "automatic",
+              "sender",
+              "too_large",
+              "held",
+              "refused"
+            ],
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "sender",
+          "subject",
+          "why",
+          "detail"
+        ],
+        "title": "SkippedMail",
+        "type": "object"
+      },
       "SlackIn": {
         "properties": {
           "approvals": {
@@ -38283,6 +38326,14 @@
             "description": "a secret address (auth=token): the path to POST, once",
             "title": "Secret Url"
           },
+          "skipped_mail": {
+            "description": "e-mail: the last e-mails that did not start a run and why, newest first (at most 10, for a week), for builders only",
+            "items": {
+              "$ref": "#/components/schemas/SkippedMail"
+            },
+            "title": "Skipped Mail",
+            "type": "array"
+          },
           "url": {
             "anyOf": [
               {
@@ -38652,6 +38703,14 @@
             "description": "webhooks: it has what it checks deliveries with",
             "title": "Secret Set",
             "type": "boolean"
+          },
+          "skipped_mail": {
+            "description": "e-mail: the last e-mails that did not start a run and why, newest first (at most 10, for a week), for builders only",
+            "items": {
+              "$ref": "#/components/schemas/SkippedMail"
+            },
+            "title": "Skipped Mail",
+            "type": "array"
           },
           "url": {
             "anyOf": [

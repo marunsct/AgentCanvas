@@ -448,6 +448,53 @@ async def test_what_a_mailbox_trigger_does_not_run(app, api_client, box):
     assert (await _trigger(app, trig["id"])).config["mailbox"] == {"uidvalidity": 8, "last_uid": 104}
 
 
+async def test_a_trigger_shows_the_mail_it_did_not_run_and_why(app, api_client, box):
+    """The next quiet round clears the trigger's last word; the e-mails it skipped stay listed for a week."""
+    from agentcanvas.services import skipped_mail
+
+    wf = await make_greeter(api_client)
+    trig = await _mailbox_trigger(api_client, wf, senders=["example.com"])
+    poller = _poller(app)
+    now = datetime.now(UTC).replace(second=0)
+    await poller.tick(now - timedelta(minutes=9))
+    box.add(message(mid="ooo", subject="Out of office", headers={"Auto-Submitted": "auto-replied"}))
+    box.add(message(mid="stranger", sender="eve@evil.org", subject="Offer"))
+    box.add(message(mid="fine"))  # one that ran does not hide the others
+    assert len(await poller.tick(now - timedelta(minutes=8))) == 1
+    app.state.settings.mail_max_mb, saved = 0.0001, app.state.settings.mail_max_mb
+    box.add(message(mid="big", body="x" * 2000))
+    await poller.tick(now - timedelta(minutes=7))
+    app.state.settings.mail_max_mb = saved
+    await poller.tick(now - timedelta(minutes=6))  # nothing new
+
+    [shown] = (await api_client.get(f"/v1/workflows/{wf}/triggers")).json()
+    assert shown["last_error"] is None
+    assert [(m["why"], m["sender"], m["subject"]) for m in shown["skipped_mail"]] == [
+        ("too_large", "", ""),
+        ("sender", "eve@evil.org", "Offer"),
+        ("automatic", "ada@example.com", "Out of office"),
+    ]
+    assert "larger than may be read" in shown["skipped_mail"][0]["detail"]
+    row = await _trigger(app, trig["id"])
+    assert "Offer" not in json.dumps(row.state) and "evil.org" not in json.dumps(row.state)  # encrypted
+    async with app.state.db.sessionmaker() as s:
+        assert await skipped_mail.expire(s, now) == 0
+        assert await skipped_mail.expire(s, now + timedelta(days=8)) == 1
+    assert (await _trigger(app, trig["id"])).state is None
+
+
+async def test_posted_mail_that_did_not_run_is_listed_too(app, api_client):
+    wf = await make_greeter(api_client)
+    trig = await _posted(api_client, wf, "sendgrid", senders=["example.com"])
+    for i in range(12):
+        body, headers = multipart(
+            {"email": message(mid=f"s{i}", sender="eve@evil.org", subject=f"No {i}").decode()}, []
+        )
+        assert (await api_client.post(trig["secret_url"], content=body, headers=headers)).status_code == 202
+    [shown] = (await api_client.get(f"/v1/workflows/{wf}/triggers")).json()
+    assert [m["subject"] for m in shown["skipped_mail"]] == [f"No {i}" for i in range(11, 1, -1)]
+
+
 async def test_listening_keeps_the_next_email_and_attachments_become_files(app, api_client, box):
     wf = await make_greeter(api_client)
     cur = (await api_client.get(f"/v1/workflows/{wf}")).json()
@@ -527,10 +574,11 @@ async def test_a_workflow_whose_ai_reads_mail_is_warned_to_check_for_injection(a
 
 
 # --------------------------------------------------------------------------------- mail services posting ----
-async def _posted(api, wf: str, source: str, **extra) -> dict:
+async def _posted(api, wf: str, source: str, secret: str | None = None, **config) -> dict:
+    config = {"source": source, "input_mapping": {"who": "{{ body.from_name }}"}, **config}
     r = await api.post(
         f"/v1/workflows/{wf}/triggers",
-        json={"kind": "email", "config": {"source": source, "input_mapping": {"who": "{{ body.from_name }}"}}, **extra},
+        json={"kind": "email", "config": config} | ({"secret": secret} if secret else {}),
     )
     assert r.status_code == 201, r.text
     return r.json()
