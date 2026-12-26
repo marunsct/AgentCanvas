@@ -5,7 +5,7 @@ import {
   answerQuestion, closeConversation, defaultAiNotice, isEmbed, loadConversation, loadShare, rate, sendMessage, ShareError, tokenFromPath,
   uploadShareFile, type SavedConversation, type ShareEvent, type ShareInfo, type ShareQuestion,
 } from "./share";
-import { originAllowed, parseCommand, postToParent } from "./embedApi";
+import { escapes, originAllowed, parseCommand, postToParent } from "./embedApi";
 import type { FileRef } from "../ir/files";
 import { FilePicker } from "../ui/FilePicker";
 import { Markdown } from "../ui/Markdown";
@@ -114,9 +114,11 @@ export function SharePage() {
       const command = parseCommand(e.data);
       if (command?.type === "prefill") { setDraft(command.text); input.current?.focus(); }
     };
+    const onKey = (e: globalThis.KeyboardEvent) => { if (escapes(e)) postToParent({ type: "escape" }, allowed); };
     window.addEventListener("message", onMessage);
+    window.addEventListener("keydown", onKey);
     postToParent({ type: "ready" }, allowed);
-    return () => window.removeEventListener("message", onMessage);
+    return () => { window.removeEventListener("message", onMessage); window.removeEventListener("keydown", onKey); };
   }, [embed, info, allowed]);
 
   // follows the end only while the visitor is at it: one who scrolled up to re-read is left there

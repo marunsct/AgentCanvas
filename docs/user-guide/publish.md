@@ -609,7 +609,9 @@ form, the share link shows the same form instead of a chat.) To answer people in
    for example in your visitors' language) but not remove it; the audit log keeps each wording you save.
 3. **Copy link** and send it to people, or **Open the page** to try it yourself. The page works on phones and
    follows the visitor's light or dark setting. Each message, the greeting and the message box take the direction
-   of their own text, so Arabic or Hebrew reads right to left; the page's own buttons and notes are in English.
+   of their own text, so Arabic or Hebrew reads right to left. The page's own buttons and notes are in the language
+   your organisation chose for its public pages, or the visitor's (English or German;
+   [Languages](settings.md#languages)); what you write yourself, such as the greeting, is shown as you wrote it.
 
 Visitors need no account. Each message they send runs the published version, and the answer streams in as it is
 written (when the workflow has a safety block, the answer appears once it has passed the checks). **New
@@ -667,7 +669,7 @@ is an object with `agentcanvas: 1` and a `type`; post to your own window (`locat
 |---|---|
 | `{ agentcanvas: 1, type: "ready" }` | The chat page has loaded (after the first open) |
 | `{ agentcanvas: 1, type: "reply", text, runId, threadId, question }` | An answer arrived (`question: true`: the assistant asks the visitor something) |
-| `{ agentcanvas: 1, type: "opened" }` / `"closed"` | The chat was opened or closed, by a visitor or by a command |
+| `{ agentcanvas: 1, type: "opened" }` / `"closed"` | The chat was opened or closed, by a visitor (the button, or Escape, also inside the chat) or by a command |
 
 ```html
 <button id="help">Ask about my order</button>
@@ -687,7 +689,8 @@ on commands from its own page, never from another frame. Inside the chat frame, 
 (below) decide who may talk to it: a `prefill` from a site that is not on your list is ignored, and the chat page
 sends its events only to a site on the list. If you build the iframe yourself instead of using `widget.js`, send
 `{ agentcanvas: 1, type: "prefill", text }` to the frame (`frame.contentWindow.postMessage(message, "<chat origin>")`)
-and listen for the `ready` and `reply` messages from it; the same rules apply.
+and listen for the `ready`, `reply` and `escape` (the visitor pressed Escape: close your panel) messages from it; the
+same rules apply.
 
 **Which input gets the message.** The visitor's message goes to the workflow's text input: one named like
 `message`, `question`, `query` or `input` if there is one, else a chat message list (`messages`), else its only

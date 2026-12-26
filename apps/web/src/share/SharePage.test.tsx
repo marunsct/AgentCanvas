@@ -164,6 +164,24 @@ describe("share page postMessage API (G-15)", () => {
     act(() => command("https://anywhere.example", "Hi"));
     expect(full.value).toBe(""); // a full page is not framed: it takes no commands
   });
+
+  it("tells the site that Escape was pressed: the frame has the keyboard, so its widget could not close", async () => {
+    isEmbed.mockReturnValue(true);
+    const post = vi.fn();
+    const own = Object.getOwnPropertyDescriptor(window, "parent")!;
+    Object.defineProperty(window, "parent", { configurable: true, value: { postMessage: post } });
+    try {
+      render(<SharePage />);
+      const box = await messageBox();
+      fireEvent.keyDown(box, { key: "Escape", isComposing: true }); // ends an input method's word
+      const said = () => post.mock.calls.map(([m]) => (m as { type: string }).type);
+      expect(said()).not.toContain("escape");
+      fireEvent.keyDown(box, { key: "Escape" });
+      expect(said()).toContain("escape");
+    } finally {
+      Object.defineProperty(window, "parent", own);
+    }
+  });
 });
 
 describe("share page, a saved message still being answered", () => {
