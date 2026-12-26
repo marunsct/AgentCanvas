@@ -2,7 +2,7 @@
  * parts, each row on its run's time bar. On the Runs page and in the editor's Timeline. */
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { apiFetch } from "../api/client";
+import { ApiError, apiFetch } from "../api/client";
 import type { ThreadTrajectory } from "../api/generated";
 import { QueryStatus } from "../ui/QueryStatus";
 import { bar, rows, took } from "./trajectory";
@@ -12,6 +12,12 @@ const KIND: Record<string, string> = {
   part: "Part", interrupt: "Waits", error: "Error", note: "Note",
 };
 const STATUS: Record<string, string> = { ok: "ok", success: "ok", error: "err", interrupted: "warn", running: "status-running", cancelled: "" };
+
+/** Why a framework has no saved states to show ("… does not support …"), or null when that is not what went wrong: the
+ * Timeline and Explain then show the trajectory, which every framework has, not an error whose Retry cannot help. */
+export function noHistory(error: unknown): string | null {
+  return error instanceof ApiError && error.status === 409 && error.problem?.ability ? error.message : null;
+}
 
 export function TrajectoryView({ threadId, runSeq = 0, onPick }: {
   threadId: string; runSeq?: number; onPick?: (canvasNodeId: string) => void;

@@ -10,7 +10,7 @@ import { QueryStatus } from "../ui/QueryStatus";
 import { toast } from "../ui/dialog";
 import type { ScoreOut } from "../api/generated";
 import { ScoreBadge } from "../evaluation/ScoreBadge";
-import { TrajectoryView } from "./TrajectoryView";
+import { noHistory, TrajectoryView } from "./TrajectoryView";
 import { RunError } from "./RunError";
 
 export interface Checkpoint {
@@ -49,7 +49,9 @@ export function Timeline() {
   const index = ticks.findIndex((t) => t.checkpoint_id === selected);
   const cp = index >= 0 ? ticks[index] : undefined;
   const [draft, setDraft] = useState("");
-  const [view, setView] = useState<"checkpoints" | "trajectory">("checkpoints");
+  const unsupported = noHistory(history.error);
+  const [chosen, setView] = useState<"checkpoints" | "trajectory">("checkpoints");
+  const view = unsupported ? "trajectory" : chosen;
   // keyed on the checkpoint, not the object: a refetch hands back a new one and used to wipe what was being typed
   const cpId = cp?.checkpoint_id;
   const state = useQuery({
@@ -81,7 +83,7 @@ export function Timeline() {
   const views = (
     <div className="toolbar-group" role="group" aria-label="Timeline view">
       {(["checkpoints", "trajectory"] as const).map((v) => (
-        <button type="button" key={v} className={view === v ? "active" : ""} aria-pressed={view === v} onClick={() => setView(v)}
+        <button type="button" key={v} className={view === v ? "active" : ""} aria-pressed={view === v} disabled={v === "checkpoints" && unsupported !== null} onClick={() => setView(v)}
           title={v === "trajectory" ? "What each step, agent and helper did, as a tree with times" : "Every saved state: inspect, edit, fork"}>
           {v === "trajectory" ? "Trajectory" : "Checkpoints"}
         </button>
@@ -93,6 +95,7 @@ export function Timeline() {
       <div className="timeline" data-testid="timeline">
         <div className="row gap"><ThreadScores threadId={threadId} runSeq={runSeq} /><span className="spacer" />{views}</div>
         <RunError compact />
+        {unsupported && <p className="muted small">{unsupported}</p>}
         <TrajectoryView threadId={threadId} runSeq={runSeq} onPick={(id) => setHighlight([id])} />
       </div>
     );
