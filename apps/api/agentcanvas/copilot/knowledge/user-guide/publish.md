@@ -744,10 +744,13 @@ Under **Publish › Triggers & schedules**:
     `X-AgentCanvas-Timestamp: <unix seconds>` and `X-AgentCanvas-Signature: sha256=<hex HMAC-SHA256 of
     "<timestamp>." + body>` using the trigger's secret. Requests older than five minutes are refused.
 
-  Every refused call gets the same `401`, whatever the reason. A call the app sends again (a retry, a redelivery) is
-  refused with `409` rather than run twice: the app's own delivery id when it sends one (GitHub, Shopify, Stripe's
-  event id…), else the same body within ten minutes (send an `Idempotency-Key` header to say two identical bodies
-  are different calls). The body may be JSON or a form (`application/x-www-form-urlencoded`, or
+  Every refused call gets the same `401`, whatever the reason. A call sent again (a retry, a redelivery) never runs
+  twice. An app from the list is told `200` with `{"duplicate": true}`, because it would take a refusal for a failure
+  and send the call again; its calls are told apart by the app's own delivery id (GitHub, Shopify, Stripe's event
+  id…) or their body, and remembered for four days, longer than any of them goes on trying. Everyone else, your own
+  code included, is refused with `409`: the same delivery id within a day, or the same body within ten minutes (send
+  an `Idempotency-Key` header to say two identical bodies are different calls). A call that starts a run is answered
+  `202`; Mailgun and Postmark, which take nothing but `200` for received, get that. The body may be JSON or a form (`application/x-www-form-urlencoded`, or
   `multipart/form-data` as a Mailgun route or a form tool's upload sends it: its text fields are read as a form's,
   and each file is described by its name, kind and size).
 

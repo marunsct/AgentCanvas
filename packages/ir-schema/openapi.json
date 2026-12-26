@@ -55886,7 +55886,7 @@
     },
     "/v1/hooks/{trigger_id}": {
       "post": {
-        "description": "Start a run from a webhook delivery signed by AgentCanvas's signature or by the sending app's own (401 on a\nbad, stale or missing signature, before anything else happens; 409 for a delivery already received).",
+        "description": "Start a run from a webhook delivery signed by AgentCanvas's signature or by the sending app's own (401 on a\nbad, stale or missing signature, before anything else happens). A delivery already received starts nothing: 409,\nor, for an app that takes that for a failure and sends it again, 200 with `duplicate: true`. Mailgun and Postmark\ntake only 200 for received, so that is what they get instead of 202.",
         "operationId": "webhook_v1_hooks__trigger_id__post",
         "parameters": [
           {

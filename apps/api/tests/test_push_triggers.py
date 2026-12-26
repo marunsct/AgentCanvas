@@ -86,7 +86,7 @@ async def test_a_github_issue_starts_a_run_at_once_with_the_polled_item(app, ccl
     # delivered again: once is enough
     again = await send(cclient, trig, secret, {"action": "opened", "issue": ISSUE, "repository": REPO},
                        **{"X-GitHub-Event": "issues", "X-GitHub-Delivery": "d1"})  # fmt: skip
-    assert again.status_code == 409
+    assert again.status_code == 200 and again.json()["duplicate"]
 
 
 async def test_what_is_not_the_event_is_answered_and_starts_nothing(app, cclient, wf):  # noqa: F811

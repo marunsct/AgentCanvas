@@ -171,6 +171,10 @@ class Preset(BaseModel):
     dedup_header: list[str] = Field(default_factory=list)
     dedup_field: str | None = None  # a dotted path into the body
     dedup_window_s: int = 600
+    # what the app takes for "received": most take any 2xx, some only 200, and an app that got no answer sends the
+    # delivery again until it gets one, so a repeat is answered as received too (conflict: 409, for a caller's own code)
+    received_status: Literal[200, 202] = 202
+    repeats: Literal["received", "conflict"] = "received"
     # hmac / ecdsa
     signature_header: list[str] = Field(default_factory=list)
     algorithm: Literal["sha1", "sha256", "sha512"] = "sha256"

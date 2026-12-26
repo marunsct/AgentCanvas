@@ -709,10 +709,10 @@ async def test_postmark_posts_an_email_and_a_redelivery_runs_nothing(app, api_cl
         await api_client.post(trig["url"], content=body, headers={"content-type": "application/json"})
     ).status_code == 401
     ok = await api_client.post(trig["url"], content=body, headers=headers)
-    assert ok.status_code == 202, ok.text
+    assert ok.status_code == 200, ok.text  # all Postmark takes for received
     assert (await _values(app, api_client, ok.json()["run_id"]))["out"] == "Hello Ada"
     again = await api_client.post(trig["url"], content=body, headers=headers)  # Postmark retries: answered, not run
-    assert again.status_code == 202 and again.json() == {"run_id": None, "thread_id": None, "duplicate": True}
+    assert again.status_code == 200 and again.json() == {"run_id": None, "thread_id": None, "duplicate": True}
     async with app.state.db.sessionmaker() as s:
         claims = (await s.scalars(select(EventDedup).where(EventDedup.handler.like(f"webhook:{trig['id']}%")))).all()
         assert [c.value for c in claims] == ["mid:<pm-7@example.com>"]
@@ -737,7 +737,7 @@ async def test_a_mailgun_route_posts_a_multipart_email_with_attachments(app, api
     forged, forged_headers = multipart({**fields, "signature": "0" * 64}, [])
     assert (await api_client.post(trig["url"], content=forged, headers=forged_headers)).status_code == 401
     ok = await api_client.post(trig["url"], content=body, headers=headers)
-    assert ok.status_code == 202, ok.text
+    assert ok.status_code == 200, ok.text  # Mailgun sends it again after a 202
     assert (await _values(app, api_client, ok.json()["run_id"]))["out"] == "Hello Ada"
 
 
