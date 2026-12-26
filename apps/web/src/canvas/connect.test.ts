@@ -29,7 +29,7 @@ describe("checkConnection (M2-T6)", () => {
     const wf = triage();
     expect(checkConnection(wf, manifests, c("END", null, "n_cls", "in")).ok).toBe(false);
     expect(checkConnection(wf, manifests, c("n_cls", "next", "START", null)).ok).toBe(false);
-    expect(checkConnection(wf, manifests, c("n_rt", "route:high", "n_ag", "in")).reason).toMatch(/already has a target/);
+    expect(checkConnection(wf, manifests, c("n_rt", "route:high", "n_ag", "in"))).toMatchObject({ ok: false, reason: expect.stringMatching(/already has a target/) });
     expect(checkConnection(wf, manifests, c("n_esc", "next", "END", "in"))).toEqual({ ok: true, kind: "flow" });
   });
 

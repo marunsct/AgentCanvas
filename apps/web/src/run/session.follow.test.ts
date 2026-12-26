@@ -15,7 +15,7 @@ vi.mock("../api/client", async (original) => ({ ...(await original<typeof import
 vi.stubGlobal("requestAnimationFrame", (fn: () => void) => setTimeout(fn, 0) as unknown as number);
 vi.stubGlobal("cancelAnimationFrame", (id: number) => clearTimeout(id));
 
-const { cancelRun, continueRun, editState, POLL_MS, showOutcome, stopStreaming, stopWaiting } = await import("./session");
+const { cancelRun, continueRun, editState, POLL_FOR_MS, POLL_MS, showOutcome, stopStreaming, stopWaiting } = await import("./session");
 const { ApiError } = await import("../api/client");
 const { useRun } = await import("./runStore");
 const { useEditor } = await import("../editor/store");
@@ -194,6 +194,17 @@ describe("a conversation opened from Runs", () => {
     await vi.advanceTimersByTimeAsync(POLL_MS);
     await showing;
     expect(run()).toMatchObject({ running: false, error: null });
+  });
+
+  it("lets go of the panel when the run reads as running for ever (its server is gone)", async () => {
+    apiFetch.mockImplementation(async (path: string) => (path === "/threads/t1/runs" ? [{ id: "run_g", status: "running" }] : { id: "run_g", status: "running" }));
+    elsewhere();
+    const showing = showOutcome("t1");
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+    expect(run().running).toBe(true);
+    await vi.advanceTimersByTimeAsync(POLL_FOR_MS + POLL_MS);
+    await showing;
+    expect(run().running).toBe(false); // Run can be pressed again
   });
 
   it("whose runs cannot be read is left as it is", async () => {
