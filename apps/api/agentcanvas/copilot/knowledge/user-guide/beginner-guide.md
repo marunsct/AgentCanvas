@@ -68,7 +68,7 @@ or more varied (higher); models that always use their own sampling, such as curr
 off. If the project's [Workspace](workspace.md) has tools, tick the ones the model may call: each call and its
 result show above the answer (tools run for real). When the answers look right, give it a name and press **Make it a workflow**: you get a workflow with one AI
 agent that has those instructions, that model, that temperature and those tools, ready for tools, approvals and more steps.
-Nothing you type in the playground is saved.
+The chat and its settings stay in this browser tab while it is open; nothing you type is saved on the server.
 
 ## Simple mode
 
