@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Command } from "../ir/commands";
-import { normalize } from "../ir/model";
 
 /** What the store asked of the server, and what it answers (a function may wait or throw). */
 const asked: { path: string; method: string; json?: Record<string, unknown>; version?: number }[] = [];
