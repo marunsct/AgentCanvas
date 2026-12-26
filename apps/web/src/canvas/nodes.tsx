@@ -115,9 +115,9 @@ export const WidgetNode = memo(function WidgetNode({ id, data, selected }: NodeP
       </header>
       {data.breakpoint && <span className="bp-dot" title="breakpoint: debug runs pause before this block" />}
       {data.pinned && <span className="pin" title="pinned output: debug runs replay it" data-testid={`pinned-${data.name}`}>📌</span>}
-      <div className="subtitle">
-        {data.name}{data.disabled ? " · bypassed" : ""}
-        {data.metrics && <span className="metrics" data-testid={`metrics-${data.name}`}> · {data.metrics}</span>}
+      <div className="subtitle" title={data.metrics ? `${data.name} · ${data.metrics}` : undefined}>
+        <span className="node-name">{data.name}{data.disabled ? " · bypassed" : ""}</span>
+        {data.metrics && <span className="metrics" data-testid={`metrics-${data.name}`}>&nbsp;· {data.metrics}</span>}
       </div>
       {wiring.map((p, i) => (
         <div key={p.name} className="port-row in" style={{ top: HEAD + i * ROW }}>

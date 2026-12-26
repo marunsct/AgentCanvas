@@ -443,7 +443,11 @@ p a, small a, .small a, li > a:not([class]), td a:not([class]), td a[title] { te
 .widget.disabled { opacity: .55; border-style: dashed; }
 .widget header { display: flex; align-items: center; gap: 6px; padding: 8px 10px 0; font-weight: 600; font-size: 12.5px; }
 .widget .title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.widget .subtitle { padding: 0 10px; color: var(--muted); font-family: var(--mono); font-size: 10.5px; }
+/* one line: a second one lay over the first port's label; a long name gives way to the run's numbers */
+.widget .subtitle { display: flex; padding: 0 10px; color: var(--muted); font-family: var(--mono); font-size: 10.5px; white-space: nowrap; }
+.widget .subtitle > * { overflow: hidden; text-overflow: ellipsis; }
+.widget .subtitle > .node-name { flex: 0 1 auto; min-width: 3ch; }
+.widget .subtitle > .metrics { flex: none; max-width: calc(100% - 3ch); }
 .widget.status-running { border-color: var(--run); box-shadow: 0 0 0 4px var(--tint-run), var(--shadow-md); }
 .widget.status-ok { border-color: var(--ok); }
 .widget.status-error { border-color: var(--err); box-shadow: 0 0 0 4px var(--tint-err), var(--shadow-md); }

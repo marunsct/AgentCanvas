@@ -10,6 +10,14 @@ afterEach(() => { document.head.innerHTML = ""; document.body.innerHTML = ""; })
 
 const styleOf = (selector: string) => getComputedStyle(document.querySelector(selector) as Element);
 
+describe("a card's name and the numbers of its last run", () => {
+  it("stay on one line: the second one lay over the port labels", () => {
+    document.body.innerHTML = `<div class="widget"><div class="subtitle"><span class="node-name">a_long_name</span><span class="metrics">1.2k tok</span></div></div>`;
+    expect(styleOf(".subtitle").whiteSpace).toBe("nowrap");
+    expect(styleOf(".node-name").textOverflow).toBe("ellipsis");
+  });
+});
+
 describe("link buttons in a row", () => {
   it("have a gap in a table's actions: Trajectory and Delete ran together", () => {
     document.body.innerHTML = `<table class="table"><tbody><tr><td class="actions">
