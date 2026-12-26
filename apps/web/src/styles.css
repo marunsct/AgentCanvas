@@ -1419,7 +1419,9 @@ ul.plain.files { max-height: none; }
 
 /* trajectory (G-10) */
 .trajectory ul { list-style: none; margin: 0; padding: 0; }
-.trajectory-row > .row { align-items: center; min-height: 26px; font-size: 12px; }
+.trajectory-row > .row { align-items: center; min-height: 26px; font-size: 12px; white-space: nowrap; }
+.trajectory { overflow-x: auto; } /* in a narrow panel the rows scroll: the names had shrunk to nothing */
+.trajectory-row > .row > :not(.spacer) { flex-shrink: 0; }
 .trajectory-label { max-width: 46ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 button.trajectory-label { width: auto; } /* more than button.link's 100%: that pushed the names out and cut them */
 button.trajectory-toggle { width: 18px; padding: 0; flex-shrink: 0; }
