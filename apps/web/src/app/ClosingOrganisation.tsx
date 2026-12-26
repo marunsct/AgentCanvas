@@ -35,8 +35,10 @@ function Closing({ children }: { children?: React.ReactNode }) {
         the data, or place a legal hold, which puts the deletion off until it is released.
       </p>
       {deletion.isError && <p role="alert" className="error-text">Could not read when it is deleted: {(deletion.error as Error).message}</p>}
-      <OrgData />
-      <LegalHolds />
+      <div className="settings-content">
+        <OrgData />
+        <LegalHolds />
+      </div>
       {children}
     </main>
   );

@@ -48,7 +48,7 @@ function EnvironmentChecks({ offered, chosen, onChange }: { offered: string[]; c
       <legend>Environments (none ticked: always, also in the editor)</legend>
       <div className="row gap wrap">
         {[...new Set([...known, ...chosen])].map((e) => (
-          <label key={e} className="row gap small">
+          <label key={e} className="row gap small fit">
             <input type="checkbox" checked={chosen.includes(e)}
               onChange={(ev) => onChange(ev.target.checked ? [...chosen, e] : chosen.filter((x) => x !== e))} />
             {e}{offered.length > 0 && !known.includes(e) && <span className="muted"> (not on the organisation's list)</span>}
@@ -96,7 +96,7 @@ export function PoliciesPage() {
       )}
       <p className="small muted">
         Each policy checks every step, resource or workflow its <b>match</b> picks and requires <b>require</b> to hold.
-        Policies for named environments block publishing there and show as warnings in the editor.
+        Policies for named environments block publishing there and show as warnings in the editor.{" "}
         {rich("policies.draftEnvironment", { draft: <code>draft</code> })}{" "}
         Names: <code>node</code> (<code>type</code>, <code>config</code>, <code>effects</code>, <code>ungated</code>,{" "}
         <code>models</code>, <code>tools</code>), <code>resource</code>, <code>workflow</code>, <code>env</code>.
@@ -133,7 +133,7 @@ export function PoliciesPage() {
           </div>
           <EnvironmentChecks offered={settings.data?.offered_environments ?? []} chosen={draft.environments}
             onChange={(environments) => edit({ environments })} />
-          <label>Match: which of them it checks (CEL; <code>true</code>: all)
+          <label><span>Match: which of them it checks (CEL; <code>true</code>: all)</span>
             <input className="mono" aria-label="match" value={draft.match} onChange={(e) => edit({ match: e.target.value })} />
           </label>
           <label>Require: what must hold (CEL)
