@@ -2,6 +2,7 @@
  * answer? Without a project default model (setup skipped, or never done) the templates keep their own Claude or GPT
  * models, which fail without a key; with one whose key is missing or whose server is down, every run fails too. So
  * ask to fix it first, and let people go ahead where going ahead can work (the server has keys of its own). */
+import { useEffect, useRef } from "react";
 import { Link } from "react-router";
 import type { ModelHealth } from "../api/generated";
 import { useModelHealth, useSetup } from "../api/queries";
@@ -31,9 +32,13 @@ export function ModelGate({ what, onAnyway, anyway = "Continue anyway", testId =
   onCancel?: () => void;
 }) {
   const broken = health && dead(health) ? health : undefined;
+  // it answers a click made elsewhere on the page, and may open below what is on screen: bring it into view, or the
+  // button looks dead
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => box.current?.scrollIntoView?.({ block: "nearest" }), []);
   const fix = broken?.status === "no_key" ? { to: "/settings/secrets", text: "Add the key" } : { to: "/settings/models", text: broken ? "Fix the model" : "Set up a model" };
   return (
-    <div className="model-gate" role="alert" data-testid={testId} data-reason={broken ? broken.status : "no_model"}>
+    <div ref={box} className="model-gate" role="alert" data-testid={testId} data-reason={broken ? broken.status : "no_model"}>
       {broken
         ? <p><b>Your model does not answer.</b> {what} needs an AI model, and <code>{broken.model}</code> cannot answer now: {broken.detail}.</p>
         : <p><b>Set up a model first.</b> {what} needs an AI model, and this project has none yet: without one its runs fail.</p>}

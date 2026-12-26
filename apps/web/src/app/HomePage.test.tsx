@@ -97,6 +97,21 @@ describe("HomePage first steps", () => {
     expect(askFor).toHaveBeenCalledWith("Sort support emails by topic.\nThen draft replies.", "build");
   });
 
+  it("brings the model notice into view: it opens below what is on screen, and the button looked dead", async () => {
+    setup = { done: false, default_model: null };
+    const into = vi.fn();
+    Element.prototype.scrollIntoView = into;
+    try {
+      renderHome();
+      await settle();
+      expect(into).not.toHaveBeenCalled();
+      await act(async () => { fireEvent.click(screen.getByTestId("start-tour")); });
+      expect(into.mock.contexts).toEqual([screen.getByTestId("tour-model-gate")]);
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
+
   it("asks to set up a model before the Copilot or the guided build, and goes ahead when told to", async () => {
     setup = { done: true, default_model: null }; // setup skipped
     renderHome();
