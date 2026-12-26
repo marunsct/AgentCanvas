@@ -762,6 +762,7 @@ label.button:has(+ input:focus-visible) { outline: 2px solid var(--accent); outl
 .notes { margin-top: 6px; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--panel-2); }
 .notes ul { margin: 4px 0 10px; padding-left: 18px; }
 .setup-form { display: flex; flex-direction: column; gap: 8px; max-width: 560px; }
+.setup-form fieldset { border: 0; padding: 0; margin: 0; max-width: none; min-width: 0; }
 .setup-form label { font-weight: 600; margin-top: 8px; }
 .setup-form .row { margin-top: 12px; }
 .setup-form .row button.link { width: auto; color: var(--muted); }
