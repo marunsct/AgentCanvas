@@ -184,6 +184,14 @@ def test_answers_fill_settings_and_leave_out_what_was_not_given():
                    "text": "Hi !", "kept": "{{ state.x }}"}  # fmt: skip
 
 
+def test_the_workflow_says_what_the_wizard_said_it_does():
+    """It kept its template's description: "your Python code gathers yesterday's numbers" of a report from a sheet."""
+    for r in (r for r in recipes.all_recipes().values() if r.template):
+        for locale in ("en", "de"):
+            doc = recipes.build(r, _filled(r, _ways(r)[0]), list_templates_doc(r), locale)
+            assert doc["description"] == recipes.localized(r, locale).outcome, r.key
+
+
 def test_answers_are_checked_against_the_project():
     r = recipes.recipe("support_inbox")
     project = recipes.Project(connections=[{"id": "acn_m", "name": "Box", "kind": "imap"},

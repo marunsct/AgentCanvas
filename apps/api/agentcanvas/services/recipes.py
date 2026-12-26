@@ -705,6 +705,8 @@ def build(
             _write_in(doc, node_id, i18n.t("recipe.writeIn", locale))
     if r.guard_first:
         _guard_first(doc, r.guard_first, say)
+    if r.template:  # what this job does, not what its template did: the report no longer comes from "your Python code"
+        doc["description"] = localized(r, locale).outcome
     meta = doc.setdefault("metadata", {})
     kit = meta.get("kit")
     if isinstance(kit, dict):
