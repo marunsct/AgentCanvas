@@ -11,7 +11,8 @@ vi.mock("../ui/dialog", () => ({ toast: vi.fn(), confirmDialog: vi.fn(async () =
 vi.mock("../api/client", () => ({
   apiFetch: vi.fn(async (path: string, init?: { method?: string }) => {
     if (init?.method === "PUT") { puts.push(path); return { done: true, default_model: null, key_set: false }; }
-    if (path === "/model-providers") return [{ id: "anthropic", label: "Anthropic", key_env: "ANTHROPIC_API_KEY", installed: true, local: false, example: "anthropic:claude-haiku-5-5" }];
+    if (path === "/model-providers") return [{ id: "anthropic", label: "Anthropic", key_env: "ANTHROPIC_API_KEY", installed: true, local: false, example: "anthropic:claude-haiku-5-5" },
+      { id: "llamacpp", label: "llama.cpp server", installed: true, local: true, optional_key_env: "LLAMACPP_API_KEY", example: "llamacpp:<model>" }];
     if (path === "/models") return [{ id: "anthropic:claude-haiku-5-5", provider: "anthropic", label: "Claude Haiku" }];
     if (path.endsWith("/setup")) return { done: false, default_model: null, key_set: false };
     if (path.includes("/model-health")) return { model: null, status: "not_set", detail: "", local: false };
@@ -32,5 +33,13 @@ describe("Settings › Models", () => {
     confirmed = true;
     await act(async () => { fireEvent.click(save); });
     await waitFor(() => expect(puts).toHaveLength(1));
+  });
+
+  it("asks for a local server's address before its model, which is found there", async () => {
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter><SetupPage /></MemoryRouter></QueryClientProvider>);
+    fireEvent.change(await screen.findByLabelText("provider"), { target: { value: "llamacpp" } });
+    const [url, model] = [screen.getByLabelText("base URL"), screen.getByLabelText("model") as HTMLInputElement];
+    expect(url.compareDocumentPosition(model) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(model.placeholder).not.toContain("<");
   });
 });
