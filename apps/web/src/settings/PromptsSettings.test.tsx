@@ -8,7 +8,7 @@ const builder = vi.hoisted(() => ({ is: true }));
 const apiFetch = vi.hoisted(() => vi.fn());
 vi.mock("../api/client", () => ({ apiFetch }));
 vi.mock("../api/session", () => ({ useCan: () => builder.is }));
-const confirmDialog = vi.hoisted(() => vi.fn(async (_: { title: string }) => true));
+const confirmDialog = vi.hoisted(() => vi.fn<(o: { title: string }) => Promise<boolean>>(async () => true));
 vi.mock("../ui/dialog", () => ({ toast: vi.fn(), confirmDialog }));
 
 const BASE = "/projects/prj_default/prompts";

@@ -12,8 +12,10 @@ vi.mock("../api/client", () => ({
       environments: [] },
   ]),
 }));
+const builder = vi.hoisted(() => ({ is: true }));
+vi.mock("../api/session", () => ({ useCan: () => builder.is, usePermission: () => builder.is }));
 const { DraftTriggers } = await import("./DraftTriggers");
-afterEach(cleanup);
+afterEach(() => { cleanup(); builder.is = true; });
 
 describe("DraftTriggers (N1)", () => {
   it("lists the triggers that run a draft and binds one with its button", async () => {
@@ -23,5 +25,12 @@ describe("DraftTriggers (N1)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Run prod v2.0.0 instead" }));
     const { apiFetch } = await import("../api/client");
     await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/triggers/trg_1", { method: "PATCH", json: { environment: "prod" } }));
+  });
+
+  it("offers no button to someone who may not change triggers", async () => {
+    builder.is = false;
+    render(<MemoryRouter><QueryClientProvider client={new QueryClient()}><DraftTriggers /></QueryClientProvider></MemoryRouter>);
+    expect(await screen.findByText("A builder can choose a published version")).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
   });
 });

@@ -413,6 +413,7 @@
  "cron.wrong.fields": "a schedule has 5 fields: minute hour day-of-month month day-of-week",
  "cron.wrong.value": "'{value}' is not a valid value ({lo}-{hi})",
  "draftTriggers.about": "These triggers name no environment, so they run the workflow as it is being edited: past release gates, approvals and policies for an environment. Choose what each should run. Whether triggers may run a draft at all is set in Limits and policies. Event handlers start the draft too unless their code names an environment; they are not listed here.",
+ "draftTriggers.askBuilder": "A builder can choose a published version",
  "draftTriggers.bind": "What it should run",
  "draftTriggers.none": "None. Every trigger runs a published version.",
  "draftTriggers.off": "off",

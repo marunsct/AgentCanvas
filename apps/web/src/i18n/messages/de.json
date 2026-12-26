@@ -413,6 +413,7 @@
  "cron.wrong.fields": "ein Zeitplan hat 5 Felder: Minute Stunde Tag-des-Monats Monat Wochentag",
  "cron.wrong.value": "„{value}“ ist kein gültiger Wert ({lo}-{hi})",
  "draftTriggers.about": "Diese Auslöser nennen keine Umgebung und führen den Workflow so aus, wie er gerade bearbeitet wird: an Freigabeprüfungen, Genehmigungen und Richtlinien für eine Umgebung vorbei. Wählen Sie, was jeder ausführen soll. Ob Auslöser überhaupt einen Entwurf ausführen dürfen, steht unter „Limits and policies“. Auch Ereignis-Handler starten den Entwurf, wenn ihr Code keine Umgebung nennt; sie sind hier nicht aufgeführt.",
+ "draftTriggers.askBuilder": "Wer Workflows bearbeiten darf, kann eine veröffentlichte Version wählen",
  "draftTriggers.bind": "Was er ausführen soll",
  "draftTriggers.none": "Keine. Jeder Auslöser führt eine veröffentlichte Version aus.",
  "draftTriggers.off": "aus",

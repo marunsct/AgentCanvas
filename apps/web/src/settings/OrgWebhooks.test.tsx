@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const apiFetch = vi.hoisted(() => vi.fn());
-const confirmDialog = vi.hoisted(() => vi.fn(async (_: { title: string }) => true));
+const confirmDialog = vi.hoisted(() => vi.fn<(o: { title: string }) => Promise<boolean>>(async () => true));
 vi.mock("../api/client", () => ({ ApiError: class extends Error {}, apiFetch }));
 vi.mock("../ui/dialog", () => ({ toast: vi.fn(), confirmDialog }));
 

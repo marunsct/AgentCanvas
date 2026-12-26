@@ -101,6 +101,7 @@ export function PoliciesPage() {
         Names: <code>node</code> (<code>type</code>, <code>config</code>, <code>effects</code>, <code>ungated</code>,{" "}
         <code>models</code>, <code>tools</code>), <code>resource</code>, <code>workflow</code>, <code>env</code>.
       </p>
+      {!admin && <p className="muted small">Your role can see the policies; an admin can add, change and delete them.</p>}
       {admin && (
         <form className="policy-form" aria-label={editing ? "Edit policy" : "New policy"}
           onSubmit={(e) => { e.preventDefault(); if (editing) update.mutate({ ...draft, id: editing }); else create.mutate(draft); }}>
@@ -108,26 +109,39 @@ export function PoliciesPage() {
             Start from:
             {EXAMPLES.map((x) => <button key={x.name} type="button" className="link small" onClick={() => setDraft(x)}>{x.name}</button>)}
           </div>
-          <div className="row gap">
-            <input required placeholder="Name" aria-label="policy name" value={draft.name} onChange={(e) => edit({ name: e.target.value })} />
-            <select aria-label="scope" value={draft.scope} onChange={(e) => edit({ scope: e.target.value as Scope })}>
-              <option value="node">each step</option><option value="resource">each resource</option><option value="workflow">the workflow</option>
-            </select>
-            <select aria-label="severity" value={draft.severity} onChange={(e) => edit({ severity: e.target.value as PolicyIn["severity"] })}>
-              <option value="error">error</option><option value="warning">warning</option>
-            </select>
-            <select aria-label="when a run starts" title="What the policy does when a run starts" value={draft.runtime}
-              onChange={(e) => edit({ runtime: e.target.value as PolicyIn["runtime"] })}>
-              <option value="block">at run start: block</option><option value="warn">at run start: warn</option>
-              <option value="off">at run start: off</option>
-            </select>
+          <label>Name
+            <input required aria-label="policy name" value={draft.name} onChange={(e) => edit({ name: e.target.value })} />
+          </label>
+          <div className="policy-choices">
+            <label>Checks
+              <select aria-label="scope" value={draft.scope} onChange={(e) => edit({ scope: e.target.value as Scope })}>
+                <option value="node">each step</option><option value="resource">each resource</option><option value="workflow">the workflow</option>
+              </select>
+            </label>
+            <label>A breach is
+              <select aria-label="severity" value={draft.severity} onChange={(e) => edit({ severity: e.target.value as PolicyIn["severity"] })}>
+                <option value="error">an error</option><option value="warning">a warning</option>
+              </select>
+            </label>
+            <label>When a run starts
+              <select aria-label="when a run starts" value={draft.runtime}
+                onChange={(e) => edit({ runtime: e.target.value as PolicyIn["runtime"] })}>
+                <option value="block">refuse the run</option><option value="warn">let it run and note it</option>
+                <option value="off">do nothing</option>
+              </select>
+            </label>
           </div>
           <EnvironmentChecks offered={settings.data?.offered_environments ?? []} chosen={draft.environments}
             onChange={(environments) => edit({ environments })} />
-          <input placeholder="match (CEL)" aria-label="match" value={draft.match} onChange={(e) => edit({ match: e.target.value })} />
-          <input required placeholder="require (CEL)" aria-label="require" value={draft.require} onChange={(e) => edit({ require: e.target.value })} />
-          <input placeholder="What it means (shown with every breach)" aria-label="description" value={draft.description}
-            onChange={(e) => edit({ description: e.target.value })} />
+          <label>Match: which of them it checks (CEL; <code>true</code>: all)
+            <input className="mono" aria-label="match" value={draft.match} onChange={(e) => edit({ match: e.target.value })} />
+          </label>
+          <label>Require: what must hold (CEL)
+            <input className="mono" required aria-label="require" value={draft.require} onChange={(e) => edit({ require: e.target.value })} />
+          </label>
+          <label>What it means (shown with every breach)
+            <input aria-label="description" value={draft.description} onChange={(e) => edit({ description: e.target.value })} />
+          </label>
           <div className="row gap">
             <button type="submit" className="primary" disabled={create.isPending || update.isPending}>{editing ? "Save policy" : "Add policy"}</button>
             {editing && <button type="button" onClick={() => { setEditing(null); setDraft(EMPTY); update.reset(); create.reset(); remove.reset(); }}>Cancel</button>}

@@ -109,3 +109,10 @@ describe("Settings › Policies: the environments of a policy", () => {
     expect((await screen.findByRole("checkbox", { name: /^moon/ }) as HTMLInputElement).checked).toBe(true); // can be unticked
   });
 });
+
+it("tells someone who is not an admin who changes the policies, and offers them nothing to change", async () => {
+  admin.is = false;
+  await show();
+  expect(screen.getByText(/an admin can add, change and delete them/)).toBeTruthy();
+  expect(screen.queryByRole("button")).toBeNull();
+});
