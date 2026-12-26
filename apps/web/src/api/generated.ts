@@ -3127,7 +3127,7 @@ export type Accept1 = string | null;
 export type Description20 = string | null;
 export type File7 = boolean;
 /**
- * text fields: line, email or text (a longer text, also when none is set)
+ * text fields: line, email, date or text (a longer text, also when none is set)
  */
 export type Input6 = string | null;
 /**

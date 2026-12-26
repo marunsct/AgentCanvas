@@ -7758,7 +7758,7 @@ class TriggerFormField(TypedDict):
     #: a line under the field, for the person who fills it in
     description: NotRequired[str | None]
     file: NotRequired[bool]
-    #: text fields: line, email or text (a longer text, also when none is set)
+    #: text fields: line, email, date or text (a longer text, also when none is set)
     input: NotRequired[str | None]
     #: what people see; the field's name when none is set
     label: NotRequired[str | None]

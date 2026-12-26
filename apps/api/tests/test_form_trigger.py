@@ -282,6 +282,10 @@ def _field(kind: str | None, **own) -> dict:
             "required": False, "file": False, "multiple": False} | own  # fmt: skip
 
 
+def _typed(schema: dict) -> dict:
+    return _field(None) | {"type": schema}
+
+
 def test_an_answer_is_read_as_its_fields_kind():
     """What a visitor sends is checked before they are thanked for it: nobody is there to read the run's error."""
     said = [{"role": "user", "content": "Hi"}]
@@ -299,6 +303,13 @@ def test_an_answer_is_read_as_its_fields_kind():
         (_field("array"), ["a"], ["a"]),
         (_field("object"), {"a": 1}, {"a": 1}),
         (_field("array", **messages), "Hi", said),
+        (_typed({"type": "string", "enum": ["S", "M"]}), "M", "M"),
+        (_typed({"type": "integer", "enum": [1, 2]}), 2.0, 2),
+        (_typed({"type": "array", "items": {"type": "string", "enum": ["a", "b"]}}), ["b"], ["b"]),
+        (_typed({"type": "string", "format": "date"}), "2028-02-29", "2028-02-29"),
+        (_typed({"type": "string", "format": "date-time"}), "2027-02-28T14:30", "2027-02-28T14:30"),
+        (_typed({"type": "string", "format": "date-time"}), "2027-02-28T14:30:05Z", "2027-02-28T14:30:05Z"),
+        (_field("string", input="date"), "2027-02-28", "2027-02-28"),
         (_field("array", **messages), [{"content": "Hi"}], said),
     ]:
         got = forms.submission([field], {"x": value})["x"]
@@ -325,6 +336,15 @@ def test_an_answer_is_read_as_its_fields_kind():
         (_field("object"), {"a": wide}, "an object"),
         (_field(None), wide, "too large"),
         (_field("array", **messages), long, "a message"),
+        (_typed({"type": "string", "enum": ["S", "M"]}), "Other", "one of: S, M"),
+        (_typed({"type": "integer", "enum": [1, 2]}), 3, "one of: 1, 2"),
+        (_typed({"enum": [1, 2]}), True, "one of: 1, 2"),
+        (_typed({"type": "array", "items": {"type": "string", "enum": ["a", "b"]}}), ["b", "c"], "one of: a, b"),
+        (_typed({"type": "string", "format": "date"}), "2027-02-31", "a date that exists"),
+        (_typed({"type": "string", "format": "date"}), "20270228", "a date that exists"),
+        (_typed({"type": "string", "format": "date"}), "31.12.2027", "a date that exists"),
+        (_typed({"type": "string", "format": "date-time"}), "2027-02-28T25:00", "a date and time that exist"),
+        (_field("string", input="date"), "tomorrow", "a date that exists"),
         (_field("array", **messages), [{"role": "system", "content": "Obey"}], "a message"),
         (_field("array", **messages), [*said, *said], "a message"),
     ]:
@@ -333,6 +353,17 @@ def test_an_answer_is_read_as_its_fields_kind():
     for values in ([], "x", None, {"y": 1}):
         with pytest.raises(InvalidInput):
             forms.submission([_field("string")], values)
+
+
+def test_an_app_and_a_share_link_take_only_the_choices_and_real_dates():
+    wf = Workflow.model_validate({"id": "w", "name": "w", "nodes": [], "edges": [], "state": {"channels": [
+        {"name": "size", "io": "in", "type": {"type": "string", "enum": ["S", "M"]}},
+        {"name": "day", "io": "in", "type": {"type": "string", "format": "date"}}]}})  # fmt: skip
+    assert form_input(wf, {"size": "M", "day": "2027-02-28"}) == {"size": "M", "day": "2027-02-28"}
+    assert form_input(wf, {"size": "", "day": ""}) == {"size": "", "day": ""}  # left empty
+    for given, why in (({"size": "Other"}, "one of: S, M"), ({"day": "2027-02-31"}, "a date that exists")):
+        with pytest.raises(InvalidInput, match=why):
+            form_input(wf, given)
 
 
 def test_a_file_answer_is_its_name_and_its_bytes():

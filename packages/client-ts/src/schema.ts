@@ -7724,7 +7724,7 @@ export interface TriggerFormField {
   /** a line under the field, for the person who fills it in */
   description?: string | null;
   file?: boolean;
-  /** text fields: line, email or text (a longer text, also when none is set) */
+  /** text fields: line, email, date or text (a longer text, also when none is set) */
   input?: string | null;
   /** what people see; the field's name when none is set */
   label?: string | null;

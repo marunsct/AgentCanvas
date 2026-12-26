@@ -38406,7 +38406,7 @@
                 "type": "null"
               }
             ],
-            "description": "text fields: line, email or text (a longer text, also when none is set)",
+            "description": "text fields: line, email, date or text (a longer text, also when none is set)",
             "title": "Input"
           },
           "label": {

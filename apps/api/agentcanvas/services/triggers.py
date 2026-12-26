@@ -300,8 +300,9 @@ class FormConfig(BaseModel):
         default=None, description="field -> a line shown under it, for the person who fills it in; null (a form "
         "made before this setting): the data fields' own descriptions",
     )  # fmt: skip
-    inputs: dict[str, Literal["line", "email", "text"]] = Field(
-        default_factory=dict, description="text fields -> what is typed: one line, an e-mail address, or a longer text "
+    inputs: dict[str, Literal["line", "email", "date", "text"]] = Field(
+        default_factory=dict, description="text fields -> what is typed: one line, an e-mail address, a date, or a "
+        "longer text "
         "(the default)",
     )  # fmt: skip
     required: list[str] = Field(

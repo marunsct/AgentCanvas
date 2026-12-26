@@ -7532,7 +7532,7 @@ A project's trace destination (stored in the project's settings under `trace_exp
 | `accept` | string or null |  | file fields: the kinds of file it takes, e.g. image/* |
 | `description` | string or null |  | a line under the field, for the person who fills it in |
 | `file` | boolean |  | Default `false`. |
-| `input` | string or null |  | text fields: line, email or text (a longer text, also when none is set) |
+| `input` | string or null |  | text fields: line, email, date or text (a longer text, also when none is set) |
 | `label` | string or null |  | what people see; the field's name when none is set |
 | `multiple` | boolean |  | Default `false`. |
 | `name` | string | yes |  |
