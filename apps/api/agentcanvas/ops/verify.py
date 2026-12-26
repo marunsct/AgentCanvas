@@ -215,10 +215,9 @@ async def _with_state(db: Any, threads: list[str]) -> set[str]:
         try:
             if conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'checkpoints'").fetchone() is None:
                 return
+            sql = "SELECT DISTINCT thread_id FROM checkpoints WHERE thread_id IN (SELECT value FROM json_each(?))"
             for batch in batches:
-                marks = ",".join("?" * len(batch))  # only question marks go into the statement
-                sql = f"SELECT DISTINCT thread_id FROM checkpoints WHERE thread_id IN ({marks})"
-                found.update(r[0] for r in conn.execute(sql, batch))
+                found.update(r[0] for r in conn.execute(sql, (json.dumps(batch),)))
         finally:
             conn.close()
 
