@@ -91,15 +91,30 @@ describe("moving blocks", () => {
     expect(ed().layout.n1).toEqual({ x: 0, y: 0 });
   });
 
+  it("leaves no undo step in a workflow opened while the edit before the move was being saved", async () => {
+    let saved!: () => void;
+    answer = (path) => (path.endsWith("/commands") ? new Promise((r) => { saved = () => r(out("wf_1", 2)); }) : undefined);
+    ed().dispatch([patch("n1", { label: "x" })]);
+    await vi.advanceTimersByTimeAsync(0);
+    ed().setPositions({ n1: { x: 7, y: 7 } }, true, { n1: { x: 0, y: 0 } });
+    answer = () => undefined;
+    ed().reset();
+    await ed().load("wf_2");
+    saved();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(ed()).toMatchObject({ workflowId: "wf_2", undoStack: [] });
+  });
+
   it("by someone who may only look are not sent", async () => {
     builder = false;
     ed().setPositions({ n1: { x: 7, y: 7 } }, true, { n1: { x: 0, y: 0 } });
     ed().dispatch([patch("n1", { name: "x" })]);
     await vi.advanceTimersByTimeAsync(1000);
-    expect(asked).toEqual([]);
+    expect(ed().undoStack).toEqual([]);
     expect(ed().wf?.nodes[0].name).toBe("one");
     expect(ed().notice?.text).toBe("View only: your role (viewer) cannot edit workflows.");
     expect(await ed().refactor("subgraph", {})).toBeNull();
+    expect(asked).toEqual([]);
   });
 });
 
@@ -211,7 +226,66 @@ describe("a refactoring", () => {
   });
 });
 
+describe("a save that did not arrive", () => {
+  const fails = (e: Error) => { answer = (path) => { if (path.endsWith("/commands")) throw e; }; };
+
+  it.each([
+    [new TypeError("Failed to fetch"), "the server could not be reached. Trying"],
+    [new ApiError(503, "busy" as never), "the server answered 503 (busy). Trying"],
+    [new ApiError(0, "too slow" as never), "the server did not answer in time (too slow). Trying"],
+  ])("says why, and that the edits are kept: %s", async (e, why) => {
+    fails(e);
+    ed().dispatch([patch("n1", { label: "x" })]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ed().retrying).toContain(`Your edits are kept in this tab: ${why}`);
+    expect(hasUnsavedEdits()).toBe(true);
+    answer = () => undefined;
+  });
+
+  it("is sent again at once when the connection is back, and only then", async () => {
+    window.dispatchEvent(new Event("online"));
+    ed().dispatch([patch("n1", { label: "typing" })], { debounceMs: 400 });
+    window.dispatchEvent(new Event("online"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent("/commands")).toEqual([]); // still typing: nothing failed, nothing to hurry
+    fails(new TypeError("Failed to fetch"));
+    await vi.advanceTimersByTimeAsync(400);
+    expect(sent("/commands")).toHaveLength(1);
+    answer = () => undefined;
+    window.dispatchEvent(new Event("online"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent("/commands")).toHaveLength(2);
+    expect(ed()).toMatchObject({ retrying: null, pending: [] });
+  });
+
+  it("of an undo stays an undo when it is sent again, and the edit typed after it an edit", async () => {
+    ed().dispatch([patch("n1", { label: "x" })]);
+    await vi.advanceTimersByTimeAsync(0);
+    useEditor.setState({ undoStack: [[patch("n1", { label: "one" })]] });
+    fails(new TypeError("Failed to fetch"));
+    ed().undo();
+    await vi.advanceTimersByTimeAsync(0);
+    ed().dispatch([patch("n2", { label: "typed" })]);
+    answer = () => undefined;
+    window.dispatchEvent(new Event("online"));
+    await vi.advanceTimersByTimeAsync(0);
+    const batches = sent("/commands").slice(-2).map((r) => (r.json as { commands: unknown[] }).commands);
+    expect(batches).toEqual([[patch("n1", { label: "one" })], [patch("n2", { label: "typed" })]]);
+    expect(ed().undoStack).toHaveLength(1); // the undone step is gone, the typed edit is one
+  });
+});
+
 describe("typing in a form", () => {
+  it("is sent once it pauses, not at every key", async () => {
+    for (const label of ["a", "ab", "abc"]) {
+      ed().dispatch([patch("n1", { label })], { debounceMs: 400 });
+      await vi.advanceTimersByTimeAsync(300);
+    }
+    expect(sent("/commands")).toEqual([]);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(sent("/commands").map((r) => r.json)).toEqual([{ commands: [patch("n1", { label: "abc" })] }]);
+  });
+
   it("is one command per block, unless one patch cannot say both", () => {
     const typed = [patch("n1", { config: { a: 1 } }), patch("n1", { config: { b: null } })].reduce(coalesce, [] as Command[]);
     expect(typed).toEqual([patch("n1", { config: { a: 1, b: null } })]);

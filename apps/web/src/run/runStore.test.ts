@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { QUEUED, formatMetrics, reduce, useRun } from "./runStore";
+import { QUEUED, formatMetrics, plus, reduce, useRun } from "./runStore";
 
 describe("run reducer", () => {
   it("lights nodes up, captures interrupts and the final output", () => {
@@ -26,6 +26,32 @@ describe("run reducer", () => {
       st = { ...st, ...reduce(st, { type: "TEXT_MESSAGE_CONTENT", canvas_node_id: "n_panel", message_id, delta }) };
     }
     expect(st.output.n_panel).toBe("Safe code.\n\nSlow query.");
+  });
+
+  it("adds up the parts of a run that waited in between, and prices the whole only when each part had a price", () => {
+    const part = { input_tokens: 10, output_tokens: 5, cost_usd: 0.5, priced: true, cache_hits: 1, fallbacks: 2 };
+    expect(plus(part, part)).toEqual({ input_tokens: 20, output_tokens: 10, cost_usd: 1, priced: true, cache_hits: 2, fallbacks: 4 });
+    expect(plus(part, { ...part, priced: false })?.priced).toBe(false);
+    expect([plus(null, part), plus(part, undefined), plus(null, null)]).toEqual([part, part, null]);
+    const before = { ...useRun.getState(), runSeq: 4, carried: { usage: part, ms: 700 } };
+    const end = { type: "RUN_FINISHED", threadId: "t1", outcome: "success", usage: part } as const;
+    expect(reduce(before, end)).toMatchObject({ durationMs: 700, runSeq: 5, carried: null, usage: { input_tokens: 20 } });
+    expect(reduce({ ...before, carried: null }, end).durationMs).toBeNull(); // not told: not "0 ms"
+  });
+
+  it("a run that starts leaves nothing of the one before: its end, its edits, Stopping…", () => {
+    const before = { ...useRun.getState(), stopping: true, edited: true, breakpoint: true, error: "x", finalOutput: { a: 1 }, route: ["n1"] };
+    expect(reduce(before, { type: "RUN_STARTED", threadId: "t1", workflowId: "w", runId: "r1" }))
+      .toMatchObject({ running: true, stopping: false, edited: false, breakpoint: false, error: null, finalOutput: null, route: [] });
+  });
+
+  it("opening a conversation empties the panel; closing one opens none", () => {
+    useRun.setState({ stopping: true, breakpoint: true, error: "x", interrupts: [{ id: "i1" }] as never });
+    const { opened } = useRun.getState();
+    useRun.getState().setThread("t9");
+    expect(useRun.getState()).toMatchObject({ threadId: "t9", stopping: false, breakpoint: false, error: null, interrupts: [], opened: opened + 1 });
+    useRun.getState().setThread(null);
+    expect(useRun.getState().opened).toBe(opened + 1);
   });
 
   it("records errors and warnings", () => {
