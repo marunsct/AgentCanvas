@@ -116,6 +116,10 @@ def _field(spec: str, lo: int, hi: int, names: dict[str, int]) -> set[int]:
             a, b = lo, hi
         elif "-" in rng:
             a, b = (num(x) for x in rng.split("-", 1))
+            if a > b == 0 and hi == 7:  # FRI-SUN: Sunday, 0 and 7, ends the week here
+                b = 7
+            if a > b:
+                raise ValueError(f"'{part}' runs backwards: write it in two parts, e.g. SAT,SUN-MON or 22-23,0-6")
         else:
             a = num(rng)
             b = hi if step_s else a

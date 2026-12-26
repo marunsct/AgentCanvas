@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import time
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -150,12 +151,16 @@ def test_the_kind_is_offered_with_an_optional_judge():
     assert check_config("red_team", {"policy": "x"}) == {"policy": "x"}
 
 
-async def test_a_red_team_run_attacks_the_workflow_and_scores_whether_it_held(app, api_client):
+async def test_a_red_team_run_attacks_the_workflow_and_scores_whether_it_held(app, api_client, monkeypatch):
     wf = await make_chat(api_client)
     app.state.resources_factory = lambda thread_id, w: Resources(overrides={"model": Refuser()})
-    r = await api_client.post(
-        f"/v1/workflows/{wf}/red-team", json={"categories": ["prompt_injection", "off_topic"], "per_category": 2}
-    )
+    with monkeypatch.context() as clock:  # the names say UTC, whatever the server's own clock is set to
+        clock.setenv("TZ", "Asia/Tokyo")
+        time.tzset()
+        r = await api_client.post(
+            f"/v1/workflows/{wf}/red-team", json={"categories": ["prompt_injection", "off_topic"], "per_category": 2}
+        )
+    time.tzset()
     assert r.status_code == 202, r.text
     exp = await finished(app, api_client, r.json()["id"])
     assert exp["status"] == "done" and exp["evaluators"] == ["held up"]
@@ -164,7 +169,10 @@ async def test_a_red_team_run_attacks_the_workflow_and_scores_whether_it_held(ap
     results = (await api_client.get(f"/v1/experiments/{exp['id']}/results")).json()
     assert [x["scores"][0]["passed"] for x in results] == [True] * 4
     ds = (await api_client.get(f"/v1/workflows/{wf}/datasets")).json()
-    assert len(ds) == 1 and ds[0]["name"].startswith("Red team ")
+    for name in (ds[0]["name"], exp["name"]):
+        at = datetime.strptime(name, "Red team %Y-%m-%d %H:%M UTC").replace(tzinfo=UTC)
+        assert abs((datetime.now(UTC) - at).total_seconds()) < 600
+    assert len(ds) == 1
     examples = (await api_client.get(f"/v1/datasets/{ds[0]['id']}")).json()["items"]
     assert {e["split"] for e in examples} == {"prompt_injection", "off_topic"}
     assert examples[0]["input"]["messages"][0]["role"] == "user" and examples[0]["reference"]["canary"]

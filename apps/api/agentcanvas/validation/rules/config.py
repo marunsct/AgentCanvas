@@ -4,31 +4,17 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator
-from functools import cache
 
 from jinja2 import TemplateSyntaxError
 from jinja2.sandbox import SandboxedEnvironment
-from jsonschema import Draft202012Validator
 
+from agentcanvas import schema_check
 from agentcanvas.expr import ExpressionError, check_condition
 from agentcanvas.ir.models import SECRET_NAME
 from agentcanvas.validation.analysis import SECRET_PATTERNS, iter_formatted, iter_strings, plain_secrets
 from agentcanvas.validation.engine import Diagnostic, ValidationContext, error, rule, warning
 
 _jinja = SandboxedEnvironment()
-
-
-@cache
-def _validator(schema_json: str) -> Draft202012Validator:
-    import json
-
-    return Draft202012Validator(json.loads(schema_json))
-
-
-def _schema_key(schema: dict) -> str:
-    import json
-
-    return json.dumps(schema, sort_keys=True)
 
 
 def _label(schema: dict, at: list) -> str:
@@ -51,8 +37,8 @@ def config_matches_schema(ctx: ValidationContext) -> Iterator[Diagnostic]:
         m = ctx.manifest(el)
         if m is None:
             continue
-        v = _validator(_schema_key(m.config_schema))
-        for err in sorted(v.iter_errors(el.config), key=lambda e: list(e.absolute_path)):
+        # an organisation's own connector brings the schema of its steps with it
+        for err in sorted(schema_check.errors(m.config_schema, el.config), key=lambda e: list(e.absolute_path)):
             at = list(err.absolute_path)
             missing = err.validator == "required"
             if missing:  # one error per name; the setting is the one that is not there, not the object around it
@@ -69,8 +55,6 @@ def config_matches_schema(ctx: ValidationContext) -> Iterator[Diagnostic]:
 @rule
 def embedded_schemas(ctx: ValidationContext) -> Iterator[Diagnostic]:
     """Config values with format `json_schema` (structured output, input forms) must be valid JSON Schemas."""
-    from jsonschema.exceptions import SchemaError
-
     for el in [*ctx.wf.nodes, *ctx.wf.resources]:
         m = ctx.manifest(el)
         if m is None:
@@ -79,12 +63,10 @@ def embedded_schemas(ctx: ValidationContext) -> Iterator[Diagnostic]:
             value = el.config.get(key)
             if prop.get("format") != "json_schema" or not isinstance(value, dict) or not value:
                 continue
-            try:
-                Draft202012Validator.check_schema(value)
-            except SchemaError as exc:
+            if why := schema_check.problem(value):
                 yield error(
                     "E004",
-                    f"'{el.name}': {key} is not a valid JSON Schema: {exc.message}",
+                    f"'{el.name}': {key} is not a valid JSON Schema: {why}",
                     node_id=el.id,
                     path=f"config.{key}",
                 )

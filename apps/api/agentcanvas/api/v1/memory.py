@@ -19,7 +19,7 @@ from agentcanvas.api.v1.runs import runner
 from agentcanvas.errors import Forbidden, InvalidInput
 from agentcanvas.runtime.runner import Runner
 from agentcanvas.services import legal_holds
-from agentcanvas.services.data_subjects import NAMESPACES
+from agentcanvas.services.data_subjects import org_namespaces
 
 router = APIRouter(prefix="/memory", tags=["memory"])
 
@@ -74,7 +74,7 @@ async def _refuse_held(session: AsyncSession, memory: MemoryAbility, org_id: str
     held.refuse_org(what)
     if not (held.users or held.end_users):
         return
-    for ns in [prefix, *[tuple(n) for n in await memory.memory_namespaces(prefix, limit=NAMESPACES)]]:
+    for ns in [prefix, *await org_namespaces(memory, prefix)]:
         held.refuse(what, held.covering_namespace(ns))
 
 
@@ -89,7 +89,7 @@ async def namespaces(
         found = await _memory(r).memory_namespaces(_parse(prefix, user, allow_empty=True), limit=pages.reach)
     else:  # everyone else sees only the namespaces that are theirs
         parts = _labels(prefix)
-        found = await _memory(r).memory_namespaces(_root(user) + parts, limit=10_000)
+        found = await org_namespaces(_memory(r), _root(user) + parts)
         found = sorted(ns for ns in found if user.id in ns[len(_root(user)) :])
     own = [ns[len(_root(user)) :] for ns in sorted(pages.offset(found))]
     return [NamespaceOut(namespace="/".join(ns), parts=list(ns)) for ns in own]

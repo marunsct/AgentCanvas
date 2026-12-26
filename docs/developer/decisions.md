@@ -42,7 +42,16 @@ The run error is seen by more people than the run's data. Reverse: `ExpressionEr
 - Google Sheets steps that hold a bare `Q4` are warned about (W038), not changed: the person may have meant the cell.
 - HubSpot: `/oauth/2026-09/token`, from its newest documentation; its migration guide names an older one.
 
-### PT-7: smaller choices in the web app
+### PT-7: schemas and patterns other people write
+- One checker for all of them (`schema_check.py`, also in the exports). Patterns run on RE2, which cannot hang. Lookarounds and
+  backreferences run only where they are provably short; others are refused on save (E004) or when used. What cannot be
+  checked is never valid. One second per value.
+- A pattern in an imported OpenAPI file that we cannot check is dropped: the service checks it.
+- For the answers of MCP servers a private method of the `mcp` package is replaced; a test notices when it disappears.
+- Not refused on save, only when used: the types of data fields and the schema files of events.
+- TypeScript exports read 1.0 as whole and round whole numbers above 2^53, as JavaScript does.
+
+### PT-8: smaller choices in the web app
 - Pages with several actions show the error of the last action only.
 - "Copy" of everything leaves out the arrows from Start and to Finish, as those two are not copied.
 - Event streams end lines only at CR and LF.

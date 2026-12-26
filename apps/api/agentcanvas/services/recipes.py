@@ -34,7 +34,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
-from agentcanvas import i18n
+from agentcanvas import i18n, schema_check
 from agentcanvas.errors import InvalidInput
 from agentcanvas.services import recipe_words as words
 from agentcanvas.services.recipe_words import Say, as_written
@@ -416,7 +416,7 @@ def _item(q: RecipeQuestion, v: Any) -> dict[str, Any]:
             not x
             or len(x) > min(1000, props[name].get("maxLength", 1000))
             or any(k in x for k in MARKERS)
-            or (pattern and not re.search(pattern, x))
+            or (pattern and not schema_check.fits(pattern, x))
         ):
             raise _Wrong("item", fields=name.replace("_", " "))
     label = given.get("label", "")[:200]

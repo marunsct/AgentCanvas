@@ -40,8 +40,8 @@ os.environ.setdefault("OTEL_SDK_DISABLED", "true")
 
 from crewai import LLM, Agent
 from crewai.flow import Flow, HumanFeedbackPending, PendingFeedbackContext
-from jsonschema import Draft202012Validator
 
+from agentcanvas import schema_check
 from agentcanvas.expr import about, chosen, decide_prompt, decision, eval_condition, render_template
 
 YES_WORDS = {"yes", "y", "true", "approve", "approved", "ok", "okay"}
@@ -438,7 +438,7 @@ class Run:
         if self._answer is _MISSING:
             raise Interrupted(request)
         if schema:
-            problems = sorted(Draft202012Validator(schema).iter_errors(self._answer), key=str)
+            problems = sorted(schema_check.errors(schema, self._answer), key=str)
             if problems:
                 raise Interrupted({**request, "error": problems[0].message})
         return {output: self._answer}

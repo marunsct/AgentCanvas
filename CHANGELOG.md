@@ -53,7 +53,18 @@ independent stand-ins of the hosted products) and an end user with a real local 
 - A run whose stream is cut is still followed and can be stopped. Text with Unicode line separators is read whole.
 - Tokens, service accounts, schedules, wait steps, uploads and downloads: smaller corrections.
 
+#### Security
+- **A `$ref` with an address in a JSON Schema made the server fetch it**, past the address checks, also `file://`. Anyone who
+  may edit a workflow could write one, and so could an imported OpenAPI file or an MCP server. Nothing is fetched any more.
+- A pattern in a JSON Schema can no longer stop the server; one that cannot be checked is refused when it is saved, or
+  counts as not valid.
+- One template or condition builds at most 200 MB in all.
+
 #### Server
+- Conditions compare and compute with whole and decimal numbers together: `score >= 0.8` failed the run when the score was
+  exactly 1. `3 / 2.0` is 1.5 (it was 1); `7 / 2` stays 3.
+- Schedules accept `FRI-SUN`. Red-team runs are named in UTC. A refused fork leaves no conversation behind.
+- A personal data export holds every memory; it stopped at 10,000.
 - Templates: width, precision, repeat and filters are checked before the text is made; one could take gigabytes.
 - Postmark: a sender's display name can no longer pass as an allowed address.
 - Guards: an organisation's own pattern hides every match, however many, and what overlapping Presidio findings cover.

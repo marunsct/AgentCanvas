@@ -26,6 +26,18 @@ you declare on the Workflow panel (click the empty canvas). Each channel has:
 Steps read channels (prompts use templates like `{{ state.ticket }}`) and write their results to channels. The
 inputs and outputs of the whole workflow form its **contract**, which the API uses.
 
+**JSON Schemas you write** (a field's type, the answer a person or an AI must give, an event's data, an app
+connector's inputs) can use everything in JSON Schema 2020-12, with these limits, because they are checked inside the
+server:
+
+- A **`pattern`** is a regular expression as Python writes them. Lookaheads work at the start (`^(?!draft)`,
+  `^(?=.*\d).{8,}$`). Other lookarounds, backreferences (`\1`), atomic groups and possessive repeats work while the
+  pattern has few ways to match; one that could take too long is refused when you save it, or, on a very long
+  text, when the text is checked.
+- A **`$ref`** names a part of the same schema (`#/$defs/address`). Nothing is fetched from a web address or a file.
+- A schema that cannot be checked never counts as passed: the step says "it cannot be checked" and why.
+- `format` is a note to the reader; it is not checked.
+
 ## Steps, resources and edges
 
 - **Steps** (nodes) do work in sequence: *Ask AI*, an *AI Agent*, *Choose a path*, a script, *Ask for approval*.

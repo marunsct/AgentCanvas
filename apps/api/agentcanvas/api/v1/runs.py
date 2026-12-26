@@ -985,28 +985,38 @@ async def fork_thread(
             )
         )
         await session.commit()
-        async with _code(r, wf, target_kw):
-            with own.using(await own.of_workflow(session, wf)):
-                checkpoint = await _travel(r, wf).copy_thread(
-                    wf, thread_id, target, r.resources(target, wf), body.checkpoint_id
-                )
-    if body.values is not None:
-        async with _code(r, wf, target_kw):
-            with own.using(await own.of_workflow(session, wf)):
-                checkpoint = await _travel(r, wf).update_state(
-                    wf, target, r.resources(target, wf), body.values, body.as_node, checkpoint
-                )
-    h = await r.start(
-        wf,
-        thread_id=target,
-        input=None,
-        checkpoint_id=checkpoint,
-        user_id=user.id,
-        context_from=thread_id,
-        mode="debug" if debug else "normal",
-        **debug,
-        **target_kw,
-    )
+    try:
+        if body.mode == "copy" or body.values is not None:
+            async with _code(r, wf, target_kw):
+                with own.using(await own.of_workflow(session, wf)):
+                    resources = r.resources(target, wf)
+                    if body.mode == "copy":
+                        checkpoint = await _travel(r, wf).copy_thread(
+                            wf, thread_id, target, resources, body.checkpoint_id
+                        )
+                    if body.values is not None:
+                        checkpoint = await _travel(r, wf).update_state(
+                            wf, target, resources, body.values, body.as_node, checkpoint
+                        )
+        h = await r.start(
+            wf,
+            thread_id=target,
+            input=None,
+            checkpoint_id=checkpoint,
+            user_id=user.id,
+            context_from=thread_id,
+            mode="debug" if debug else "normal",
+            **debug,
+            **target_kw,
+        )
+    except Exception:
+        if target != thread_id:  # nothing runs in the copy: it would stay as a conversation nobody asked for
+            await session.rollback()
+            if not await session.scalar(select(func.count()).select_from(Run).where(Run.thread_id == target)):
+                await r.forget_threads([target])
+                await delete_thread_rows(session, target)
+                await session.commit()
+        raise
     return _respond(r, h, body.stream)
 
 

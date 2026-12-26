@@ -380,7 +380,7 @@ def _without_gone(wf: Workflow, commands: list[Command]) -> list[Command]:
 
 
 def _command_errors(exc: ValidationError) -> str:
-    """What is wrong with the commands, with the settings a policy takes: a model that wrote `"timeout": 30` was only
+    """What is wrong with the commands, with the settings a policy takes: a model that wrote `"timeout": "30 s"` was only
     told that a dictionary was expected, and guessed the names in it one try at a time."""
     out = []
     for e in exc.errors()[:8]:
