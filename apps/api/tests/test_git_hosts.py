@@ -323,9 +323,9 @@ class FakeAzure(FakeRepo):
         if m == "POST" and path == "/pushes":
             [update], [commit] = body["refUpdates"], body["commits"]
             branch = update["name"].removeprefix("refs/heads/")
-            if update["oldObjectId"] != self.branches.get(branch, self.ZERO):
+            parent = update["oldObjectId"]  # a new branch: the commit it starts from, as Microsoft's sample has it
+            if parent != self.branches.get(branch, parent) or parent not in self.commits:
                 return httpx.Response(409, json={"message": "TF401028: The reference has already been updated"})
-            [parent] = commit["parents"]
             files = dict(self.commits[parent]["files"])
             for c in commit["changes"]:
                 name, exists = c["item"]["path"].lstrip("/"), c["item"]["path"].lstrip("/") in files
