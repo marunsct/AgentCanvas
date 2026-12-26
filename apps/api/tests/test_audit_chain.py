@@ -12,6 +12,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from agentcanvas import audit as audit_cli
 from agentcanvas.api.deps import CurrentUser, current_user
 from agentcanvas.db.models import AuditAnchor, AuditLog, Organization
 from agentcanvas.db.repositories import AuditRepo
@@ -340,3 +341,27 @@ def test_two_deployments_on_one_server_make_the_role_at_the_same_moment():
         finally:
             watch.execute(f"DROP OWNED BY {role}")
             watch.execute(f"DROP ROLE {role}")
+
+
+async def test_the_command_exits_1_when_a_chain_is_broken(app, api_client, settings, monkeypatch, capsys):
+    """python -m agentcanvas.audit verify, as a nightly job runs it: its exit code is what raises the alarm."""
+
+    async def run(*args: str) -> int:
+        return await asyncio.to_thread(audit_cli.main, list(args))  # it runs a loop of its own
+
+    monkeypatch.setattr(audit_cli, "Settings", lambda: settings)
+
+    await api_client.put("/v1/projects/prj_default/secrets/API_TOKEN", json={"value": "tok-3f9a1c77e2"})
+    assert await run("verify") == 0 and "org_default\tok\tchecked=" in capsys.readouterr().out
+    assert await run("verify", "--org", "org_default") == 0
+    assert await run("verify", "--checkpoints") == 2 and await run("checkpoint") == 2  # there is no bucket
+    assert "BUCKET is not set" in capsys.readouterr().err
+    assert await run("outbox") == 0 and await run("retry") == 0
+    assert "0 entries will be sent again" in capsys.readouterr().err
+    first = (await entries(app))[0]
+    async with app.state.db.sessionmaker() as s:
+        await s.execute(update(AuditLog).where(AuditLog.id == first.id).values(target="name=innocent"))
+        await s.commit()
+    assert await run("verify") == 1
+    out = capsys.readouterr().out
+    assert "org_default\tBROKEN" in out and f"entry {first.id}: changed" in out

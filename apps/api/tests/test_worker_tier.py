@@ -22,7 +22,8 @@ from test_redeploy import run_row
 from test_runs_v1 import make
 
 from agentcanvas.api.main import create_app
-from agentcanvas.db.models import Organization, Run, Thread
+from agentcanvas.db.models import InterruptTask, Organization, Run, Thread
+from agentcanvas.errors import Conflict, Unavailable
 from agentcanvas.runtime.admission import MOVED
 from agentcanvas.runtime.runner import CANCELLED_BY_USER
 from agentcanvas.services import dispatch, run_hold
@@ -412,3 +413,88 @@ async def test_a_dispatched_run_keeps_the_organisations_model_prices(settings):
         assert models is not None and "ollama:house-model" in models.models, models
         await worker.state.runner.cancel(run_id)
         await asyncio.wait_for(worker.state.runner.wait(run_id), 20)
+
+
+# ------------------------------------------------------------------------------ one round, without Postgres ---
+class FakeRunner:
+    """Takes a run, or refuses it as `refused` says (run id -> error); room for `rooms`."""
+
+    def __init__(self, rooms: int | None = None, **refused: Exception):
+        self.rooms, self.refused, self.took, self.draining = rooms, refused, [], False
+
+    def room(self) -> int | None:
+        return None if self.rooms is None else self.rooms - len(self.took)
+
+    async def adopt(self, run_id: str) -> None:
+        if exc := self.refused.get(run_id):
+            raise exc
+        self.took.append(run_id)
+
+
+async def _dispatched(app, wf: str, *ids: str, **more: Any) -> None:
+    """Runs left for a worker, each of its own conversation and with one answered Inbox item."""
+    async with app.state.db.sessionmaker() as s:
+        for run_id in ids:
+            s.add(Thread(id=f"th_{run_id}", workflow_id=wf, status="running"))
+            await s.flush()
+            s.add(Run(id=run_id, thread_id=f"th_{run_id}", ir_hash="x", status="running", handover=True, queued=True,
+                      pending={"decided": [f"int_{run_id}", 5]}, **more))  # fmt: skip
+            await s.flush()
+            s.add(InterruptTask(id=f"int_{run_id}", thread_id=f"th_{run_id}", run_id=run_id, canvas_node_id="n_a",
+                                kind="approval", payload={}, status="decided", decision={"ok": True}))  # fmt: skip
+        await s.commit()
+
+
+async def _now(app, run_id: str) -> tuple[Any, ...]:
+    async with app.state.db.sessionmaker() as s:
+        run, thread = await s.get(Run, run_id), await s.get(Thread, f"th_{run_id}")
+        item = await s.get(InterruptTask, f"int_{run_id}")
+        return run.status, run.handover, run.error, thread.status, item.status, item.decision
+
+
+async def test_each_dispatched_run_is_taken_once_and_no_more_than_there_is_room_for(app, api_client):
+    await _dispatched(app, await make(api_client, SLOW), "run_1", "run_2", "run_3")
+    one, two = FakeRunner(rooms=1), FakeRunner()
+    first, second = dispatch.DispatchJob(app.state.db, one), dispatch.DispatchJob(app.state.db, two)
+    assert await first.tick() == ["run_1"] == one.took and await first.tick() == []  # full
+    two.draining = True
+    assert await second.tick() == []
+    two.draining = False
+    assert await second.tick() == ["run_2", "run_3"] and await second.tick() == []
+    assert not await second._claim("run_1")  # a server that read the queue before the other took it
+    assert (await _now(app, "run_1"))[:2] == ("running", False)
+
+
+async def test_a_run_a_server_cannot_start_waits_for_another_or_ends_with_the_reason(app, api_client):
+    """A server going away gives its run back; any other failure ends it, and its Inbox answer is asked again. What a
+    database error says can hold the run's data: only its kind is shown."""
+    await _dispatched(app, await make(api_client, SLOW), "run_away", "run_no", "run_odd", "run_ok")
+    runner = FakeRunner(run_away=Unavailable("draining"), run_no=Conflict("the organisation is suspended"),
+                        run_odd=OSError("password=hunter2"))  # fmt: skip
+    assert await dispatch.DispatchJob(app.state.db, runner).tick() == ["run_ok"]
+    assert (await _now(app, "run_away"))[:2] == ("running", True)
+    for run_id, why in (("run_no", "the organisation is suspended"), ("run_odd", "OSError (see the server log)")):
+        status, handover, error, *rest = await _now(app, run_id)
+        assert (status, handover, rest) == ("error", False, ["interrupted", "pending", None]), run_id
+        assert why in error and "hunter2" not in error
+    assert await dispatch.DispatchJob(app.state.db, FakeRunner()).tick() == ["run_away"]
+
+
+async def test_a_stopped_run_nobody_took_ends_and_its_answer_is_asked_again(app, api_client):
+    wf = await make(api_client, SLOW)
+    await _dispatched(app, wf, "run_wait", "run_taken", "run_left")
+    await _dispatched(app, wf, "run_marked", stop_requested=True, stop_reason="stopped by Ada")
+    db, runner = app.state.db, FakeRunner()
+    assert await dispatch.DispatchJob(db, runner)._claim("run_taken")
+    async with db.sessionmaker() as s:
+        stopped = await dispatch.stop(s, ["run_wait", "run_taken", "run_gone"], "enough")
+        assert sorted(stopped) == ["run_taken", "run_wait"]
+        assert await dispatch.stop(s, [], "enough") == []
+        await s.commit()
+    again = ("interrupted", "pending", None)
+    assert await _now(app, "run_wait") == ("cancelled", False, "enough", *again)
+    assert (await _now(app, "run_taken"))[:3] == ("running", False, None)  # only marked: its server stops it
+    async with db.sessionmaker() as s:
+        assert (await s.get(Run, "run_taken")).stop_reason == "enough"
+    assert await dispatch.DispatchJob(db, runner).tick() == ["run_left"]
+    assert await _now(app, "run_marked") == ("cancelled", False, "stopped by Ada", *again)  # keeps who stopped it

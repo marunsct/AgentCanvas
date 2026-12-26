@@ -39,7 +39,7 @@ async def test_a_release_waits_pinned_and_someone_else_approves_it(app, api_clie
     as_user("builder")
     req = await _ask(api_client, wf, message="first release")
     assert req["status"] == "pending" and req["semver"] == "1.0.0" and req["requested_by"] == "usr_dev"
-    assert req["may_approve"] is False and req["may_withdraw"] is True
+    assert req["may_approve"] is False and req["may_reject"] is False and req["may_withdraw"] is True
     ev = req["evidence"]
     assert ev["live"] is None and ev["diff"]["summary"] == "the first version" and ev["gate"] is None
     assert [c["name"] for c in ev["checklist"]][:5] == ["validation", "policies", "secrets", "model keys", "tests"]
@@ -58,12 +58,13 @@ async def test_a_release_waits_pinned_and_someone_else_approves_it(app, api_clie
 
     as_user("admin", "usr_ann")
     listed = (await api_client.get("/v1/release-requests", params={"status": "pending"})).json()
-    assert [(r["id"], r["may_approve"]) for r in listed] == [(req["id"], True)]
+    assert [(r["id"], r["may_approve"], r["may_reject"]) for r in listed] == [(req["id"], True, True)]
     ok = await api_client.post(f"/v1/release-requests/{req['id']}/approve", json={"comment": "looks right"})
     assert ok.status_code == 200, ok.text
     out = ok.json()
     assert out["request"]["status"] == "approved" and out["request"]["decided_by"] == "usr_ann"
     assert out["request"]["approvals"][0]["comment"] == "looks right"
+    assert not any(out["request"][k] for k in ("may_approve", "may_reject", "may_withdraw"))  # it is decided
     assert out["deployment"]["version_id"] == req["version_id"] and out["api_key"]
     assert await _say(api_client, out["deployment"], out["api_key"]) == "Hello Ada"  # the pinned version
     [release] = (await api_client.get(f"/v1/deployments/{out['deployment']['id']}/releases")).json()

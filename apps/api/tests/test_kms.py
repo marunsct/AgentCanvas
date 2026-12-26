@@ -43,6 +43,7 @@ async def test_legacy_secrets_stay_readable_and_move_to_the_data_key(app):
         assert await migrate_legacy(s, app.state.keyring) == 1
         row = await s.get(Secret, "sec_legacy")
         assert row is not None and row.org_key and row.ciphertext != legacy
+    async with app.state.db.sessionmaker() as s:  # it was saved: the old secret key may be thrown away now
         assert await migrate_legacy(s, app.state.keyring) == 0
     assert (await read(app, app.state.keyring))["OLD_TOKEN"] == "tok-old"
 

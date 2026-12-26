@@ -19,7 +19,7 @@ from agentcanvas.api.ready import ReadyChecks
 from agentcanvas.db.models import OrgExport, OrgExportPart, StoredFile
 from agentcanvas.services.files import FileStore
 from agentcanvas.settings import Settings
-from agentcanvas.storage import blob, rows, sigv4
+from agentcanvas.storage import blob, migrate, rows, sigv4
 
 
 @pytest.fixture
@@ -335,3 +335,20 @@ def test_an_answer_with_a_document_type_is_not_parsed():
     bomb = b'<?xml version="1.0"?><!DOCTYPE e [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;&a;">]><Error>&b;</Error>'
     assert _xml(bomb) is None and _error_code(bomb) == ""
     assert _xml(b'<!DOCTYPE x SYSTEM "file:///etc/passwd"><x/>') is None
+
+
+async def test_the_move_command_says_where_the_bytes_are_and_moves_them_back(fs_app, fs_client, fs_settings):
+    """python -m agentcanvas.storage.migrate: --status changes nothing, --to-db undoes the move."""
+    fid = (await upload(fs_client, "a.png", PNG)).json()["id"]
+    in_db = fs_settings.model_copy(update={"blob_store": "db"})
+    with pytest.raises(SystemExit, match="AGENTCANVAS_BLOB_STORE is db"):
+        await migrate.run(in_db, status=False, to_db=False, batch=50)
+    before = await migrate.run(fs_settings, status=True, to_db=True, batch=50)
+    assert await migrate.run(fs_settings, status=True, to_db=False, batch=50) == before  # it only counts
+    back = await migrate.run(fs_settings, status=False, to_db=True, batch=1)
+    assert (back["direction"], back["files"], back["bytes"], back["problems"]) == ("to database", 1, len(PNG), [])
+    async with fs_app.state.db.sessionmaker() as s:
+        assert await s.scalar(select(StoredFile.data).where(StoredFile.id == fid)) == PNG
+    again = await migrate.run(fs_settings, status=False, to_db=False, batch=1)
+    assert again["files"] == 1 and "database" not in again["direction"]
+    assert (await fs_client.get(f"{P}/uploads/{fid}")).content == PNG
