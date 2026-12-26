@@ -565,6 +565,7 @@ p a, small a, .small a, li > a:not([class]), td a:not([class]), td a[title] { te
 .value-editor textarea, .value-editor input:not([type="checkbox"]) { width: 100%; }
 @media (max-width: 600px) { .value-fields > div { grid-template-columns: 1fr; } }
 .interrupt-card .link.small { color: color-mix(in srgb, var(--accent) 75%, var(--text)); } /* readable on the amber */
+.decision-about { margin: 8px 0; display: grid; gap: 8px; max-height: 40vh; overflow-y: auto; overflow-wrap: anywhere; }
 .interrupt-card .card-step { margin: 0 0 2px; font-weight: 600; }
 .json.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
 .stream { margin: 4px 0 12px; overflow-wrap: anywhere; }
@@ -1635,3 +1636,8 @@ button.trajectory-toggle { width: 18px; padding: 0; flex-shrink: 0; }
 .prompts .chip, .saved-prompt .chip { margin-right: 4px; border: 1px solid var(--border); }
 .saved-prompt { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0; }
 .saved-prompt select { max-width: 12rem; }
+
+/* a callout on a plain page (the Inbox): a box of its own */
+.callout.boxed { border: 1px solid var(--warn); border-radius: var(--radius); background: var(--tint-warn); padding: 10px 14px; margin: 12px 0; }
+.callout.boxed p { margin: 0 0 6px; }
+.callout.boxed p:last-child { margin: 0; }

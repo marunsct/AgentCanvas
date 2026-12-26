@@ -125,6 +125,7 @@
       "label": "Recruiter review",
       "config": {
         "show": "structured_response",
+        "also_show": ["resume"],
         "output": "approved"
       }
     },

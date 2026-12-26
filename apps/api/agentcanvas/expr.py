@@ -495,6 +495,13 @@ MAX_OBJECTS = 100  # `{` the answer is read from at most: a decision is near the
 _NUMBER = re.compile(r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?")  # a number as JSON writes it
 
 
+def about(state: Any, fields: Any) -> dict[str, Any]:
+    """What an approval shows beside the value it asks about (its "Also show" fields), as part of the pause; nothing
+    when it names none. A draft alone cannot be judged: the message it answers has to be there."""
+    named = [f for f in fields or () if isinstance(f, str)]
+    return {"about": {f: _jsonable(state.get(f)) for f in named}} if named else {}
+
+
 def _reject(name: str) -> Any:
     raise ValueError(f"{name} is not JSON")  # NaN and Infinity: TypeScript's JSON.parse refuses them too
 

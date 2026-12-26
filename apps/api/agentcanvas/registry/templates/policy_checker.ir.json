@@ -125,6 +125,7 @@
       "label": "Reviewer decides",
       "config": {
         "show": "findings",
+        "also_show": ["document"],
         "output": "approved"
       }
     }

@@ -262,6 +262,7 @@
       "label": "Manager approval",
       "config": {
         "show": "reply",
+        "also_show": ["sender", "subject", "email"],
         "output": "approved"
       }
     },
@@ -272,6 +273,7 @@
       "label": "Review the reply",
       "config": {
         "show": "reply",
+        "also_show": ["sender", "subject", "email"],
         "output": "approved"
       }
     },

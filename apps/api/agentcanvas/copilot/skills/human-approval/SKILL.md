@@ -12,7 +12,9 @@ Three ways, pick the one that matches the request:
   Use this for tools that send, pay, delete or write somewhere (the validator warns with W002 when they are not
   approved).
 - **Approve a value**: a `core.approval` step after the step that drafts it. `show` is the data field the person
-  sees (and may edit); `output` gets true or false. Route on it with a router (`state.approved == true`).
+  sees (and may edit); `also_show` lists the fields they need to judge it (the customer's message a draft answers):
+  always name them, a draft alone cannot be judged. `output` gets true or false. Route on it with a router
+  (`state.approved == true`).
 - **Ask for an answer**: `core.human_input` with a `prompt` and optionally a `response_schema`; the answer is written
   to `output`.
 

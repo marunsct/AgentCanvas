@@ -77,6 +77,7 @@
       "label": "Review the quote",
       "config": {
         "show": "quote",
+        "also_show": ["customer", "request"],
         "output": "approved"
       }
     },

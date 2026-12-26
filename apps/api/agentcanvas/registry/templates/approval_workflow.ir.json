@@ -63,6 +63,7 @@
       "label": "Human review",
       "config": {
         "show": "draft",
+        "also_show": ["brief"],
         "output": "approved"
       }
     },

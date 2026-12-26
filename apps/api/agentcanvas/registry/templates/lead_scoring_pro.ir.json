@@ -254,6 +254,7 @@
       "label": "Review the email",
       "config": {
         "show": "structured_response",
+        "also_show": ["lead"],
         "output": "approved"
       }
     },

@@ -10,7 +10,7 @@ import { waitingFor } from "../inspector/wait";
 import { Markdown } from "../ui/Markdown";
 import { ValueEditor } from "./ValueEditor";
 import { ValueView } from "./ValueView";
-import { ready, same, typedAnswer } from "./value";
+import { fieldLabel, isEmpty, ready, same, typedAnswer } from "./value";
 
 export interface PendingInterrupt {
   id: string;
@@ -51,7 +51,7 @@ export function DecisionCard({ intr, step, onDecide, busy, onStop }: {
       {intr.kind === "tool_approval"
         ? <ToolApproval requests={(payload.action_requests as ActionRequest[]) ?? []} onDecide={onDecide} busy={busy} />
         : intr.kind === "approval"
-          ? <ValueApproval value={payload.value} onDecide={onDecide} busy={busy} />
+          ? <><About about={payload.about} /><ValueApproval value={payload.value} onDecide={onDecide} busy={busy} /></>
           : <InputRequest payload={payload} onDecide={onDecide} busy={busy} />}
     </div>
   );
@@ -108,6 +108,18 @@ function ToolApproval({ requests, onDecide, busy }: { requests: ActionRequest[];
         </button>
       </div>
     </>
+  );
+}
+
+/** The fields the step shows beside what it asks (its "Also show"), such as the message a draft answers. */
+function About({ about }: { about: unknown }) {
+  const t = useT();
+  const read = about && typeof about === "object" ? Object.entries(about).filter(([, v]) => !isEmpty(v)) : [];
+  if (!read.length) return null;
+  return (
+    <section className="decision-about" aria-label={t("inbox.card.about")} data-testid="decision-about">
+      {read.map(([name, value]) => <div key={name}><b className="small">{fieldLabel(name)}</b><ValueView value={value} /></div>)}
+    </section>
   );
 }
 

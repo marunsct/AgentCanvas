@@ -24,7 +24,7 @@ from typing import Any
 from jsonschema import Draft202012Validator
 
 from agentcanvas.errors import WorkflowHasErrors
-from agentcanvas.expr import eval_condition, render_template
+from agentcanvas.expr import about, eval_condition, render_template
 from agentcanvas.ir.contract import output_names
 from agentcanvas.ir.models import Node, Workflow
 from agentcanvas.registry import default_registry
@@ -329,7 +329,14 @@ class EchoAdapter:
             return {cfg["output"]: text}
         if node.type == "core.approval":
             if node.id not in answers:
-                raise Interrupted({"kind": "approval", "canvas_node_id": node.id, "value": values.get(cfg["show"])})
+                raise Interrupted(
+                    {
+                        "kind": "approval",
+                        "canvas_node_id": node.id,
+                        "value": values.get(cfg["show"]),
+                        **about(values, cfg.get("also_show")),
+                    }
+                )
             decision = answers[node.id]
             decision = decision if isinstance(decision, dict) else {"approved": decision}
             approved = decision.get("approved")

@@ -685,6 +685,7 @@
  "inbox.batch.only": "{n, plural, one {# Zeile} other {# Zeilen}} von {file} {n, plural, one {wartet} other {warten}} hier.",
  "inbox.card.answer": "Ihre Antwort (Text oder JSON)",
  "inbox.card.answerLabel": "Antwort",
+ "inbox.card.about": "Zum Lesen",
  "inbox.card.approvalHint": "Genehmigen Sie, bearbeiten Sie den Wert oder lehnen Sie ab.",
  "inbox.card.approvalNeeded": "Genehmigung nötig",
  "inbox.card.approvalTitle": "Genehmigen, um fortzufahren",

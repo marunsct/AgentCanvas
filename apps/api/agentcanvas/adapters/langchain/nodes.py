@@ -62,7 +62,7 @@ from agentcanvas import cloudmodels, filecontent, waits
 from agentcanvas import guardrails as guard
 from agentcanvas import knowledge_search as ks
 from agentcanvas.adapters.langchain.gateway import AnswerCache, GatewayModel
-from agentcanvas.expr import chosen, decide_prompt, decision, eval_condition, render_template
+from agentcanvas.expr import about, chosen, decide_prompt, decision, eval_condition, render_template
 from agentcanvas.sampling import without_sampling
 from agentcanvas.workspace.loader import load_attr
 
@@ -2099,11 +2099,14 @@ def decide_fn(*, output: str, default: str = "default", min_confidence: float | 
     return route
 
 
-def approval_node(*, node_id: str, show: str, output: str) -> Callable:
-    """Pause for a human. Resume value must be {"approved": bool, "value": optional edit}."""
+def approval_node(*, node_id: str, show: str, output: str, also: Sequence[str] = ()) -> Callable:
+    """Pause for a human, who reads the fields `also` beside what is asked. The resume value must be
+    {"approved": bool, "value": optional edit}."""
 
     async def run(state: Any) -> dict:
-        decision = interrupt({"kind": "approval", "canvas_node_id": node_id, "value": state.get(show)})
+        decision = interrupt(
+            {"kind": "approval", "canvas_node_id": node_id, "value": state.get(show), **about(state, also)}
+        )
         decision = decision if isinstance(decision, dict) else {"approved": decision}
         if isinstance(decision.get("approved"), str):  # "no" / "false" must not read as approval
             decision = {**decision, "approved": decision["approved"].strip().lower() in YES_WORDS}

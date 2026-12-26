@@ -66,6 +66,7 @@ HOSTS = ["slack.com"]
 DEDUP_S = 86400  # Slack retries for about an hour; an event id is remembered for a day
 MAX_TEXT = 3500  # characters of a reply (Slack shows about 4000 before it folds a message)
 MAX_DETAIL = 1500  # characters of what an approval shows
+MAX_ABOUT = 600  # of each field shown beside what an approval asks
 MAX_IN = 8000  # characters of a person's message the run gets
 WORKING = "Working on it…"
 SORRY = "Something went wrong while this ran. Please try again, or tell the people who built this assistant."
@@ -403,7 +404,9 @@ def asked(payload: dict[str, Any]) -> str:
     """`detail` of an approval's value, or of the tool calls it asks for."""
     calls = payload.get("action_requests")
     if "value" in payload or not isinstance(calls, list):
-        return detail(payload.get("value"))
+        beside = payload.get("about")  # what a person reads to judge it: before it, and short, as the value must show
+        read = detail({k: cut(detail(v, 1), MAX_ABOUT) for k, v in beside.items()}) if isinstance(beside, dict) else ""
+        return cut("\n\n".join(x for x in (read, detail(payload.get("value"))) if x), MAX_DETAIL)
     shown = [f"**{c.get('name')}**\n{detail(c.get('args') or {})}".strip() for c in calls if isinstance(c, dict)]
     return cut("\n\n".join(shown), MAX_DETAIL)
 

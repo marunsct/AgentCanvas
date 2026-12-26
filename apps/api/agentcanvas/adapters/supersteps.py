@@ -20,13 +20,13 @@ import asyncio
 import json
 import time
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import asdict, dataclass, field
 from typing import Any, Protocol
 
 from jsonschema import Draft202012Validator
 
-from agentcanvas.expr import chosen, decide_prompt, decision, eval_condition, render_template
+from agentcanvas.expr import about, chosen, decide_prompt, decision, eval_condition, render_template
 
 YES_WORDS = {"yes", "y", "true", "approve", "approved", "ok", "okay"}
 ROLES = {"human": "user", "user": "user", "ai": "assistant", "assistant": "assistant", "system": "system"}
@@ -436,10 +436,12 @@ class Run:
         return decisions(self._answer, count)
 
     # ---- people ----
-    def approval(self, state: dict[str, Any], *, show: str, output: str) -> dict[str, Any]:
-        """Pause until a person approves or rejects `show` (and maybe edits it)."""
+    def approval(self, state: dict[str, Any], *, show: str, output: str, also: Sequence[str] = ()) -> dict[str, Any]:
+        """Pause until a person approves or rejects `show` (and maybe edits it), reading `also` beside it."""
         if self._answer is MISSING:
-            raise Interrupted({"kind": "approval", "canvas_node_id": self.node_id, "value": state.get(show)})
+            raise Interrupted(
+                {"kind": "approval", "canvas_node_id": self.node_id, "value": state.get(show), **about(state, also)}
+            )
         decision = self._answer if isinstance(self._answer, dict) else {"approved": self._answer}
         approved = decision.get("approved")
         if isinstance(approved, str):  # "no" / "false" must not read as approval

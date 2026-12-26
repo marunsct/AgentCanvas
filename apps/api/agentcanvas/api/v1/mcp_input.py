@@ -84,7 +84,10 @@ def form(interrupt: dict[str, Any], workflow: str) -> dict[str, Any]:
     elif kind == "approval":
         what = payload.get("question") or payload.get("message") or payload.get("title")
         shown = payload.get("value")
+        beside = payload.get("about")
         message = str(what) if what else f"{workflow} asks for your approval to go on."
+        if beside:
+            message += f"\n\n{_shown(beside)}"
         if shown not in (None, "", {}, []):
             message += f"\n\n{_shown(shown)}"
         schema = decide

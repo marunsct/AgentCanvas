@@ -343,7 +343,7 @@ def build_from_plan(plan: Plan, resources: ac.Resources, checkpointer=None, stor
                 append=p.append_outputs,
             )
         elif n.type == "core.approval":
-            fn = ac.approval_node(node_id=n.id, show=cfg["show"], output=cfg["output"])
+            fn = ac.approval_node(node_id=n.id, show=cfg["show"], output=cfg["output"], also=cfg.get("also_show") or ())
         elif n.type == "core.human_input":
             fn = ac.human_input_node(
                 node_id=n.id, prompt=cfg["prompt"], output=cfg["output"], response_schema=cfg.get("response_schema")

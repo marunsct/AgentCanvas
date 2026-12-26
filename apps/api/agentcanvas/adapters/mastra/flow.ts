@@ -537,10 +537,11 @@ export class Run {
   }
 
   // ---- people ----
-  /** Pause until a person approves or rejects `show` (and maybe edits it). */
-  approval(state: State, opts: { show: string; output: string }): Update {
+  /** Pause until a person approves or rejects `show` (and maybe edits it), reading the fields `also` beside it. */
+  approval(state: State, opts: { show: string; output: string; also?: string[] }): Update {
     if (this.answer === MISSING) {
-      throw new Interrupted({ kind: "approval", canvas_node_id: this.nodeId, value: state[opts.show] ?? null });
+      const about = opts.also?.length ? { about: Object.fromEntries(opts.also.map((f) => [f, state[f] ?? null])) } : {};
+      throw new Interrupted({ kind: "approval", canvas_node_id: this.nodeId, value: state[opts.show] ?? null, ...about });
     }
     const decision = isObject(this.answer) ? this.answer : { approved: this.answer };
     let approved = decision.approved;

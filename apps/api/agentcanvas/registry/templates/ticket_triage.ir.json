@@ -101,6 +101,7 @@
       "label": "Manager approval",
       "config": {
         "show": "summary",
+        "also_show": ["ticket"],
         "output": "approved"
       }
     },

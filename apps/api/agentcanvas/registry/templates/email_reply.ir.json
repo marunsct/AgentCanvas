@@ -83,6 +83,7 @@
       "label": "Review the reply",
       "config": {
         "show": "draft",
+        "also_show": ["email"],
         "output": "approved"
       }
     },

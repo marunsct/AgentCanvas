@@ -685,6 +685,7 @@
  "inbox.batch.only": "{n, plural, one {# row} other {# rows}} of {file} waiting here.",
  "inbox.card.answer": "Your answer (text or JSON)",
  "inbox.card.answerLabel": "answer",
+ "inbox.card.about": "For you to read",
  "inbox.card.approvalHint": "Approve, edit the value, or reject.",
  "inbox.card.approvalNeeded": "Approval needed",
  "inbox.card.approvalTitle": "Approve this to continue",

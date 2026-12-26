@@ -176,7 +176,10 @@ def _step(wf: Workflow, n: Node, fn: str, names: _Names) -> str:
             + f"  return run.decision(reply, {choices}, {{ output: {_js(c['output'])} }});\n}}"
         )  # fmt: skip
     if n.type == "core.approval":
-        return head + f"  return run.approval(state, {{ show: {_js(c['show'])}, output: {_js(c['output'])} }});\n}}"
+        also = f", also: {_js(c['also_show'])}" if c.get("also_show") else ""
+        return (
+            head + f"  return run.approval(state, {{ show: {_js(c['show'])}, output: {_js(c['output'])}{also} }});\n}}"
+        )
     if n.type == "core.human_input":
         schema = f", schema: {_js(c['response_schema'])}" if c.get("response_schema") else ""
         return head + (

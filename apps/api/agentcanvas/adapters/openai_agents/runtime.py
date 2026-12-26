@@ -20,14 +20,14 @@ from __future__ import annotations
 import json
 import time
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import asdict, dataclass, field
 from typing import Any, Protocol
 
 from agents import Agent, MaxTurnsExceeded, Model, Runner, RunState, set_tracing_disabled
 from jsonschema import Draft202012Validator
 
-from agentcanvas.expr import chosen, decide_prompt, decision, eval_condition, render_template
+from agentcanvas.expr import about, chosen, decide_prompt, decision, eval_condition, render_template
 
 set_tracing_disabled(True)  # runs are traced by AgentCanvas (or your own tracer), never sent to OpenAI's
 
@@ -464,10 +464,12 @@ class Run:
         return result.final_output
 
     # ---- people ----
-    def approval(self, state: dict[str, Any], *, show: str, output: str) -> dict[str, Any]:
-        """Pause until a person approves or rejects `show` (and maybe edits it)."""
+    def approval(self, state: dict[str, Any], *, show: str, output: str, also: Sequence[str] = ()) -> dict[str, Any]:
+        """Pause until a person approves or rejects `show` (and maybe edits it), reading `also` beside it."""
         if self._answer is _MISSING:
-            raise Interrupted({"kind": "approval", "canvas_node_id": self.node_id, "value": state.get(show)})
+            raise Interrupted(
+                {"kind": "approval", "canvas_node_id": self.node_id, "value": state.get(show), **about(state, also)}
+            )
         decision = self._answer if isinstance(self._answer, dict) else {"approved": self._answer}
         approved = decision.get("approved")
         if isinstance(approved, str):  # "no" / "false" must not read as approval

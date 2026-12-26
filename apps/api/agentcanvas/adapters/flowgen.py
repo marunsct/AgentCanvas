@@ -166,7 +166,8 @@ def _step(wf: Workflow, n: Node, fn: str, names: _Names, dialect: Dialect) -> tu
             + f"    return run.decision(reply, {choices}, output={_py(c['output'])})"
         ), ""  # fmt: skip
     if n.type == "core.approval":
-        return head + f"    return run.approval(state, show={_py(c['show'])}, output={_py(c['output'])})", ""
+        also = f", also={_py(c['also_show'])}" if c.get("also_show") else ""
+        return head + f"    return run.approval(state, show={_py(c['show'])}, output={_py(c['output'])}{also})", ""
     if n.type == "core.human_input":
         schema = f", schema={_py(c['response_schema'])}" if c.get("response_schema") else ""
         return head + f"    return run.ask(state, prompt={_lit(c['prompt'])}, output={_py(c['output'])}{schema})", ""
