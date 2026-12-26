@@ -196,8 +196,8 @@ steps, so a mistake can be undone:
    request to delete and the job's record of what it deleted (counts, no content), which stay with an empty
    organisation record as proof of the deletion.
 
-During the grace period an admin can still sign in, see when it happens (`GET /v1/org/deletion`), export the
-organisation (above), place or release a legal hold, and click **Take the deletion back** (`DELETE /v1/org/deletion`);
+During the grace period an admin who signs in gets one page in place of the app, with what is still possible: see
+when it happens (`GET /v1/org/deletion`), export the organisation (above), place or release a legal hold, and click **Take the deletion back** (`DELETE /v1/org/deletion`);
 everyone else is refused. An organisation with a legal hold on cannot be deleted (409), and a deletion that is due
 waits, suspended, until its last hold is released ([Retention and deletion](security.md#retention-and-deletion)).
 Taken back, the organisation opens again as it was, but the runs that were stopped stay stopped. Once the job has started, the deletion can no longer be taken back.

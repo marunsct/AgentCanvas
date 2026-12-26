@@ -61,9 +61,19 @@ export function OrgData() {
     if (reason && reason.trim()) remove.mutate({ confirm: name, reason: reason.trim() });
   };
   const error = (start.error ?? download.error ?? remove.error ?? keep.error) as Error | null;
+  // first while it is on: taking it back is what the page is opened for then
+  const scheduled = deletion.data?.scheduled && (
+    <div role="status" data-testid="deletion-scheduled">
+      <p>Suspended: nobody can use it. It will be deleted for good on <b>{when(deletion.data.delete_after)}</b>.</p>
+      <button type="button" className="primary" disabled={keep.isPending} onClick={async () => {
+        if (await confirmDialog({ title: "Take the deletion back?", body: "The organisation opens again as it was. Runs that were stopped stay stopped.", confirm: "Take it back" })) keep.mutate();
+      }}>Take the deletion back</button>
+    </div>
+  );
   return (
     <section className="settings-card danger-zone" aria-label="The organisation's data">
       <h2>The organisation's data</h2>
+      {scheduled}
       <h3>Export</h3>
       <p className="muted small">
         A zip of everything the organisation holds (no keys or secrets), built in the background. It downloads once and
@@ -80,18 +90,11 @@ export function OrgData() {
           {latest.status === "failed" && <span className="error-text">The export failed: {latest.error}</span>}
         </span>}
       </div>
-      <h3>Delete the organisation</h3>
-      {deletion.data?.scheduled
-        ? <div role="status" data-testid="deletion-scheduled">
-            <p>Suspended: nobody can use it. It will be deleted for good on <b>{when(deletion.data.delete_after)}</b>.</p>
-            <button type="button" disabled={keep.isPending} onClick={async () => {
-              if (await confirmDialog({ title: "Take the deletion back?", body: "The organisation opens again as it was. Runs that were stopped stay stopped.", confirm: "Take it back" })) keep.mutate();
-            }}>Take the deletion back</button>
-          </div>
-        : <>
-            <p className="muted small">Suspended at once, deleted for good after a grace period (7 days unless your operator set another).</p>
-            <button type="button" className="danger" disabled={remove.isPending} onClick={ask}>Delete the organisation…</button>
-          </>}
+      {!scheduled && <>
+        <h3>Delete the organisation</h3>
+        <p className="muted small">Suspended at once, deleted for good after a grace period (7 days unless your operator set another).</p>
+        <button type="button" className="danger" disabled={remove.isPending} onClick={ask}>Delete the organisation…</button>
+      </>}
       {error && <p role="alert" className="error-text small">{error.message}</p>}
     </section>
   );
