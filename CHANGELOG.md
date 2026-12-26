@@ -51,6 +51,33 @@ Every page, menu and option was used in the browser, with a scripted and with a 
 - The Code tab says when the server failed, instead of blaming the workflow.
 - The Data fields panel shows types and in/out in full.
 
+#### Publishing and sharing
+- Publishing, promoting or starting a canary with a change that breaks callers lists it and asks first; the command line
+  prints a warning.
+- Keys and secrets shown once scroll into view with a Copy button. Promoting or approving a first release shows its key.
+- Admins can promote past a failed release gate, with a reason.
+- Forms can ask for files, and saving a form keeps its file field.
+- New triggers run prod when it is live. Unpublish says what stops. A new webhook or e-mail secret is asked about first.
+  Schedules that never run are refused.
+- Chat apps reopen old conversations. The share chat shows formatted answers and says when a daily limit ends.
+- Test cases can run against a saved version; version compare shows before and after.
+- Share and app settings no longer say "Saved." after a failed save, and a limit of 0 is refused.
+
+#### Evaluation
+- A red-team run no longer makes every later experiment and release gate fail. Save again a gate whose saved copy includes
+  "held up".
+- A refused form says which field is wrong and why, everywhere, instead of "1 invalid field(s)".
+- A double click makes one dataset, evaluator, experiment, queue or recorded test.
+- "Compare on the other frameworks" stops at 10 targets and names those left out.
+- Unreadable filters, alerts, rules and minimums are refused, not ignored; number-like text stays text.
+- Renaming an evaluator updates its composites and queue rules; one a composite uses cannot be deleted.
+- Evaluator forms offer the workflow's fields and evaluators and take a full JSON Schema; the open tab is in the address.
+- API: duplicate dataset names are refused (409); an empty fine-tuning export and an empty JSON Schema evaluator are
+  refused (422); `POST /runs/{id}/test-case` takes an optional `workflow_id`.
+
+#### Access
+- People who only use apps can read the user guide. Keyboard focus can be seen on tick boxes, radio buttons and blocks.
+
 ### Product review of 2026-12-23
 
 Fixes from the seven-angle review ([product-review-2026-12-23.md](docs/developer/product-review-2026-12-23.md)).

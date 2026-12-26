@@ -52,6 +52,26 @@ Reverse: `MAX_STEPS` and `WRAP_UP` in `copilot/service.py`.
 - **`Diagnostic` has a new optional `field`** (the missing data field, E021 and E023), so that the editor does not parse
   messages. Additive. Reverse: remove it, then `make schema` and `pnpm gen`.
 
+### E2E-6: publishing and sharing
+- **A breaking contract change** is a warning, not a refusal: the API and the command line keep working, and a person
+  confirms. Reverse: `agreeToBreak`, or `ok=False` in `contract_check` to refuse everywhere.
+- **The first key of an approved release** is shown to the approver: it exists only in that answer. Reverse:
+  `noticeDialog` in `ApprovalSection`.
+- **New triggers** run prod when it is live; dev was a silent surprise. Reverse: the default in `TriggersSection`.
+- **Schedules that never run** are refused in the editor only; the API still takes them. Reverse: `never` in
+  `ScheduleTrigger`.
+- **The share chat renders Markdown**, as apps do: links, no HTML and no images. Reverse: plain text in `SharePage`.
+
+### E2E-7: evaluation
+- **"Held up"** (a red team's evaluator) is used by default only on a dataset with attacks: it cannot score anything else,
+  and what is not scored fails. Reverse: `gates.fitting`.
+- **Duplicate dataset names** are refused in code, without a database constraint, to avoid a migration; two requests at
+  the same moment could still both pass. Reverse: the check in `DatasetService`.
+- **Comparing frameworks** leaves out echo and stops at 10, the API's limit. Reverse: `MAX_TARGETS`.
+- **An evaluator's new name** goes into composites and queue rules, not into gates, which measure with their saved copy.
+  Reverse: `_rename` in `api/v1/evaluators.py`.
+- **An empty training export** is an error: an empty file looks like success. Reverse: `api/v1/finetune.py`.
+
 ## 2026-12-24 (enterprise readiness)
 
 The work packages that answer the [enterprise review of 2026-12-23](enterprise-review-2026-12-23.md), built in their own

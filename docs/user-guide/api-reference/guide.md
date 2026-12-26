@@ -13,7 +13,7 @@ The 2 endpoints of this area, as the server of this release describes them. What
 
 The guide's pages, the introduction first.
 
-- **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
+- **Sign-in:** any signed-in person or token, for themselves
 - **Clients:** Python `list_guide`, TypeScript `listGuide`
 
 | Answer | Meaning | Body |
@@ -25,7 +25,7 @@ The guide's pages, the introduction first.
 
 Guide Page
 
-- **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
+- **Sign-in:** any signed-in person or token, for themselves
 - **Clients:** Python `guide_page`, TypeScript `guidePage`
 
 | Parameter | In | Type | Required | Description |
