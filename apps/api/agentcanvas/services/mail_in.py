@@ -74,6 +74,7 @@ from agentcanvas.services.webhook_auth import Delivery
 log = structlog.get_logger()
 
 MAX_TEXT = 100_000  # characters of a message's text kept
+MAX_LINK = 500  # characters of a link's address
 MAX_SUBJECT = 1000
 MAX_ADDRESSES = 50  # of each kind (to, cc, reply-to)
 MAX_ATTACHMENTS = 10
@@ -162,7 +163,10 @@ FIELDS: dict[str, str] = {
 
 
 class _Text(HTMLParser):
-    """HTML to plain text: blocks on lines of their own, list items marked, scripts and styles left out."""
+    """HTML to plain text: blocks on lines of their own, list items marked, a table row's cells apart, a link's
+    address after its words (as text: nothing opens it), scripts and styles left out."""
+
+    CELL: ClassVar = "\x1f"  # between two cells, until `html_to_text` writes it
 
     BLOCK: ClassVar = {"p", "div", "br", "tr", "li", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "hr"}
     SKIP: ClassVar = {"script", "style", "head", "title", "noscript", "template"}
@@ -173,6 +177,7 @@ class _Text(HTMLParser):
         self.out: list[str] = []
         self.skipping = 0
         self.in_head = False
+        self.link: tuple[str, int] | None = None  # the open link's address, and where its words start in `out`
 
     def handle_starttag(self, tag: str, attrs: Any) -> None:
         if self.in_head and tag not in self.IN_HEAD:
@@ -181,6 +186,12 @@ class _Text(HTMLParser):
             self.in_head = True
         elif tag in self.SKIP:
             self.skipping += 1
+        elif tag == "a":
+            self._end_link()
+            if shown := _shown_link(dict(attrs).get("href")):
+                self.link = (shown, len(self.out))
+        elif tag in ("td", "th"):
+            self.out.append(self.CELL)
         elif tag in self.BLOCK:
             self.out.append("\n")
             if tag == "li":
@@ -191,12 +202,34 @@ class _Text(HTMLParser):
             self.in_head, self.skipping = False, 0
         elif tag in self.SKIP:
             self.skipping = max(0, self.skipping - 1)
+        elif tag == "a":
+            self._end_link()
         elif tag in self.BLOCK:
             self.out.append("\n")
 
     def handle_data(self, data: str) -> None:
         if not self.skipping and not self.in_head:
-            self.out.append(data)
+            self.out.append(data.replace(self.CELL, " "))
+
+    def _end_link(self) -> None:
+        if self.link is None:
+            return
+        (address, start), self.link = self.link, None
+        words = "".join("".join(self.out[start:]).split())
+        if (
+            words
+            and address not in words
+            and words.rstrip("/") not in (address, address.partition("://")[2].rstrip("/"))
+        ):
+            self.out.append(f" ({address})")
+
+
+def _shown_link(href: str | None) -> str | None:
+    """A link's address as a mail's text shows it: a web address, or a mailto link's e-mail address."""
+    href = "".join(c for c in (href or "") if c.isprintable() and not c.isspace())[:MAX_LINK]
+    if href[:7].lower() == "mailto:":
+        return href[7:].partition("?")[0] or None
+    return href if href[:8].lower().startswith(("http://", "https://")) else None
 
 
 def html_to_text(html: str) -> str:
@@ -206,9 +239,15 @@ def html_to_text(html: str) -> str:
         parser.close()
     except Exception:  # noqa: BLE001 - a broken page still gives what was read
         pass
-    lines = [" ".join(line.split()) for line in "".join(parser.out).splitlines()]
+    parser._end_link()
+    lines = [" ".join(_row(line).split()) for line in "".join(parser.out).splitlines()]
     text = "\n".join(lines)
     return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+def _row(line: str) -> str:
+    cells = [c.strip() for c in line.split(_Text.CELL)]
+    return " | ".join(cells).strip(" |") if len(cells) > 1 else line
 
 
 # where the quoted part of a reply starts: "On … wrote:" (and its translations), Outlook's separators and header

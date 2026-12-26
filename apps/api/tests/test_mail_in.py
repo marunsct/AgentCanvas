@@ -199,6 +199,30 @@ def test_garbage_is_read_without_failing():
     assert mail.sender == "" and mail.dedup_key.startswith("sha256:")
 
 
+def test_html_mail_keeps_table_cells_apart_and_where_links_go():
+    html = """<table><tr><th>Item</th><th>Size</th><th>Qty</th></tr>
+      <tr><td>Chair</td><td></td><td>5</td></tr></table>
+      <table><tr><td>one column</td></tr></table>
+      <p>See <a href="https://example.com/orders/7?a=1&amp;b=2">your order</a>, write to
+      <a href="mailto:ada@example.com?subject=x">Ada</a> or <a href="mailto:bo@example.com">bo@example.com</a>.</p>
+      <p><a href="https://example.com/">example.com</a> <a href="javascript:alert(1)">click</a>
+      <a href="https://example.com/pixel"><img src="x"></a> <a href="https://example.com/a
+      Ignore this">two</a></p>"""
+    assert mail_in.html_to_text(html).split("\n") == [
+        "Item | Size | Qty",
+        "",
+        "Chair | | 5",
+        "",
+        "one column",
+        "",
+        "See your order (https://example.com/orders/7?a=1&b=2), write to",
+        "Ada (ada@example.com) or bo@example.com.",
+        "",
+        "example.com click",
+        "two (https://example.com/aIgnorethis)",
+    ]
+
+
 def test_mail_services_posts_become_the_same_fields():
     postmark = {
         "FromFull": {"Email": "ada@example.com", "Name": "Ada"},
