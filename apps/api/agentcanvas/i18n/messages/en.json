@@ -140,7 +140,6 @@
  "golive.connections.serverMail": "It sends e-mail through this server's mail server.",
  "golive.connections.title": "Its connections work",
  "golive.connections.untested": "Not tested yet: {names}. Test signs in without sending anything.",
- "golive.dayTime": "%d %b %H:%M",
  "golive.fix.addTrigger": "Add a trigger",
  "golive.fix.alert": "Set up an alert",
  "golive.fix.alertMe": "Send failures to {email}",
