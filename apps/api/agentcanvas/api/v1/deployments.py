@@ -69,6 +69,7 @@ from agentcanvas.services.deployments import KEY_PREFIX, Check, DeploymentServic
 from agentcanvas.services.disclosure import AI_HEADER, GeneratedBy, marked
 from agentcanvas.services.projects import PROJECT_OF
 from agentcanvas.services.redeploy import thread_version
+from agentcanvas.services.rollout import OverrideReason
 from agentcanvas.services.run_results import ResultRepo, RunResult, from_handle
 from agentcanvas.services.share import visitor_hash
 from agentcanvas.services.testcases import TestCaseService
@@ -84,8 +85,8 @@ WAIT_TIMEOUT_S = 300.0
 class PublishIn(BaseModel):
     environment: str = Field("prod", pattern=r"^[a-z][a-z0-9-]{0,30}$")
     message: str = Field("", max_length=500)
-    override_reason: str | None = Field(
-        None, max_length=500, description="admins: publish although the release gate fails (audited)"
+    override_reason: OverrideReason = Field(
+        None, description="admins: publish although the release gate fails (audited)"
     )
 
 
