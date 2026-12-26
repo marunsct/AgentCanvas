@@ -124,7 +124,9 @@ export function RunsPage() {
           { label: "Cost" }, { label: "Actions", hidden: true },
         ]}>
           {items.map((t) => {
-            const s = STATUS[outcome(t)] ?? { label: t.status, tone: "neutral" as Tone };
+            // a test that stopped at a question is over: nobody finds it in the Inbox
+            const s = t.source === "test" && outcome(t) === "interrupted" ? { label: "ended at a question", tone: "neutral" as Tone }
+              : STATUS[outcome(t)] ?? { label: t.status, tone: "neutral" as Tone };
             return (
               <Fragment key={t.id}>
               <tr>
