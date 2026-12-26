@@ -53,6 +53,10 @@ def test_events_name_the_helper_agent_that_produced_them():
     top = {"type": "messages", "ns": (), "data": (AIMessageChunk(content="hi"), {"langgraph_node": "planner"})}
     assert "agent" not in next(iter(translate(top, {"planner": "n_plan"})))
 
+    # which message it belongs to: parallel branches of one step stream at the same time
+    named = {**top, "data": (AIMessageChunk(content="hi", id="run-1"), {"langgraph_node": "planner"})}
+    assert next(iter(translate(named, {"planner": "n_plan"})))["message_id"] == "run-1"
+
     tracker = UsageTracker({"planner": "n_plan"})
     run_id = uuid.uuid4()
     md = {"checkpoint_ns": "planner:1|tools:2", "ac_resource": "model", "lc_agent_name": "researcher"}

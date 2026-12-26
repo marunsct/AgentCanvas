@@ -20,7 +20,8 @@ export interface RunState {
   threadId: string | null;
   runId: string | null;
   status: Record<string, NodeStatus>; // canvas node id -> status
-  output: Record<string, string>; // streamed text per node
+  output: Record<string, string>; // streamed text per node: its messages, a blank line between two
+  written: Record<string, { id: string; text: string }[]>; // the messages of `output` (parallel branches write at once)
   interrupts: InterruptInfo[];
   interrupt: InterruptInfo | null; // first pending interrupt (convenience)
   finalOutput: Record<string, unknown> | null;
@@ -52,7 +53,7 @@ export interface RunState {
 }
 
 const empty = {
-  status: {}, output: {}, interrupts: [], interrupt: null, finalOutput: null, warnings: [], rubric: [] as RubricRound[], error: null, breakpoint: false, edited: false,
+  status: {}, output: {}, written: {} as RunState["written"], interrupts: [], interrupt: null, finalOutput: null, warnings: [], rubric: [] as RubricRound[], error: null, breakpoint: false, edited: false,
   highlight: [], next: [], metrics: {}, usage: null, durationMs: null, deltas: {}, route: [] as string[],
   input: null as Record<string, unknown> | null, traced: false,
 };
@@ -90,6 +91,14 @@ export function stopped(status: Record<string, NodeStatus>): Record<string, Node
   return Object.fromEntries(Object.entries(status).map(([id, st]) => [id, st === "running" || st === "interrupted" ? "stopped" : st]));
 }
 
+/** Text streamed by a step, added to the message it belongs to. */
+function write(s: RunState, node: string, id: string, delta: string): Partial<RunState> {
+  const before = s.written[node] ?? [];
+  const known = before.some((m) => m.id === id);
+  const messages = known ? before.map((m) => (m.id === id ? { id, text: m.text + delta } : m)) : [...before, { id, text: delta }];
+  return { written: { ...s.written, [node]: messages }, output: { ...s.output, [node]: messages.map((m) => m.text).join("\n\n") } };
+}
+
 /** Pure reducer (unit-tested): how each canonical event changes the canvas. */
 export function reduce(s: RunState, ev: RunEvent): Partial<RunState> {
   switch (ev.type) {
@@ -114,7 +123,7 @@ export function reduce(s: RunState, ev: RunEvent): Partial<RunState> {
       return { deltas: { ...s.deltas, [ev.canvas_node_id]: ev.delta } };
     case "TEXT_MESSAGE_CONTENT":
       if (!ev.canvas_node_id) return {};
-      return { output: { ...s.output, [ev.canvas_node_id]: (s.output[ev.canvas_node_id] ?? "") + ev.delta } };
+      return write(s, ev.canvas_node_id, ev.message_id ?? "", ev.delta);
     case "CUSTOM":
       if (ev.name === "ac.interrupt" && typeof ev.value.id === "string") {
         const intr = ev.value as unknown as InterruptInfo;

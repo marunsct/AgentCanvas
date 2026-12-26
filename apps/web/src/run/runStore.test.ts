@@ -20,6 +20,14 @@ describe("run reducer", () => {
     expect(st.runId).toBe("r1");
   });
 
+  it("keeps the messages apart that branches of one step stream at the same time", () => {
+    let st = useRun.getState();
+    for (const [message_id, delta] of [["a", "Safe "], ["b", "Slow "], ["a", "code."], ["b", "query."]]) {
+      st = { ...st, ...reduce(st, { type: "TEXT_MESSAGE_CONTENT", canvas_node_id: "n_panel", message_id, delta }) };
+    }
+    expect(st.output.n_panel).toBe("Safe code.\n\nSlow query.");
+  });
+
   it("records errors and warnings", () => {
     let st = useRun.getState();
     st = { ...st, ...reduce(st, { type: "CUSTOM", name: "ac.warning", value: { message: "tokens off" } }) };
