@@ -1,6 +1,6 @@
 /** Settings-form buttons with visible words (S17). RJSF's defaults draw Bootstrap icon fonts this app does not
  * load, so its list buttons (add, remove, move, copy) showed up empty. */
-import type { IconButtonProps, SubmitButtonProps, TemplatesType } from "@rjsf/utils";
+import { getSubmitButtonOptions, type IconButtonProps, type SubmitButtonProps, type TemplatesType } from "@rjsf/utils";
 
 type Props = IconButtonProps & { className?: string };
 
@@ -22,7 +22,7 @@ export const BUTTON_TEMPLATES: Partial<TemplatesType["ButtonTemplates"]> = {
   CopyButton: (p) => <TextButton label="Copy" name="Copy this item" props={p as Props} />,
   ClearButton: (p) => <TextButton label="Clear" name="Clear this value" props={p as Props} />,
   SubmitButton: ({ uiSchema }: SubmitButtonProps) =>
-    uiSchema?.["ui:submitButtonOptions"]?.norender ? null : <button type="submit" className="primary">Submit</button>,
+    getSubmitButtonOptions(uiSchema).norender ? null : <button type="submit" className="primary">Submit</button>,
 };
 
 /** A new list item starts empty instead of null ("Instance type null is invalid"): array items without a default
