@@ -241,7 +241,7 @@ export function WorkspacePage() {
           {selected && !file.data && <QueryStatus q={file} what={selected} />}
           {selected && file.data && origin?.path === selected ? (
             <>
-              <div className="row gap">
+              <div className="row gap wrap">
                 <code>{selected}</code>{dirty && <span className="badge warn">unsaved</span>}
                 {inLibrary && <span className="badge" data-testid="library-read-only">organisation library · read-only</span>}
                 {!inLibrary && !canBuild && <span className="badge" data-testid="file-read-only" title="Changing code needs the builder role">read-only</span>}

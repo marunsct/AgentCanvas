@@ -59,4 +59,15 @@ describe("MemoryPage", () => {
     show();
     expect((await screen.findByTestId("memory-empty")).textContent).toContain("Nothing has been remembered yet");
   });
+
+  it("wraps a long value instead of widening the page (Tables, the Workspace and an app's result too)", async () => {
+    const fs = await import("node:fs" as string); // jsdom lays nothing out: the rules that keep it inside
+    const css: string = fs.readFileSync("src/styles.css", "utf8");
+    for (const layout of ["memory-layout", "workspace-layout"]) {
+      const columns = [...css.matchAll(new RegExp(`\\.${layout} \\{[^}]*grid-template-columns: ([^;}]+)`, "g"))].map((m) => m[1].trim());
+      expect(columns).toEqual(["260px minmax(0, 1fr)", "minmax(0, 1fr)"]); // a plain 1fr grows with its content
+    }
+    expect(css).toMatch(/\.memory-table pre \{[^}]*overflow-wrap: anywhere/);
+    expect(css).toMatch(/\.app-result, \.app-chat-log \{ overflow-wrap: anywhere/);
+  });
 });
