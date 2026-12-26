@@ -402,3 +402,20 @@ async def test_disconnecting_what_removing_a_block_took_away_is_no_error():
     assert out["ok"] and out["applied"] == 1 and not ctx.workflow.edges, out
     out = await run_tool(ctx, "propose_changes", {"commands": [{"op": "Disconnect", "id": "e_x"}]}, ["propose_changes"])
     assert not out["ok"] and "unknown edge" in out["error"], out  # one that never was still is
+
+
+async def test_a_field_a_step_fills_is_not_left_as_a_question_to_the_person():
+    async def check(_wf):
+        return []
+
+    def fields(io: str) -> list[dict[str, Any]]:
+        return [{"op": "SetChannels", "channels": [{"name": "message", "io": "in"}, {"name": "category", "io": io}]}]
+
+    node = {"id": "n_a", "type": "core.set", "name": "a", "config": {"values": {"category": "{{ state.message }}"}}}
+    ctx = ToolContext(Workflow(id="wf_q", name="q"), default_registry(), {}, check)
+    out = await run_tool(
+        ctx, "propose_changes", {"commands": [*fields("inout"), {"op": "AddNode", "node": node}]}, ["propose_changes"]
+    )
+    assert out["ok"] and out["input_note"].startswith("category: a step fills this"), out
+    out = await run_tool(ctx, "propose_changes", {"commands": fields("out")}, ["propose_changes"])
+    assert out["ok"] and "input_note" not in out, out

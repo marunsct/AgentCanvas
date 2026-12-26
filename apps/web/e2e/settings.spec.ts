@@ -121,7 +121,7 @@ test("the workflow list shows 25 at a time, with pages, and filters by when it c
   await expect(list.locator("tr")).toHaveCount(2);
   await expect(pager.getByRole("button", { name: "page 2" })).toHaveAttribute("aria-current", "page");
   await page.getByLabel("changed").selectOption("older"); // all of them were just made: none is older than 30 days
-  await expect(page.locator(".empty-state")).toContainText("changed older than 30 days");
+  await expect(page.locator(".empty-state")).toContainText("(changed: Older than 30 days)");
   await expect(pager).toHaveCount(0);
 });
 

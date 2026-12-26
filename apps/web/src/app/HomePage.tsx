@@ -90,6 +90,9 @@ export function HomePage() {
   // the guided build runs a model in its first step: without one, ask to set it up first
   const startGuided = () => (ready === false ? setTourGate(true) : tour.mutate());
   const fresh = (workflows.data?.items.length ?? 0) < 3 && Boolean(workflows.data); // a new project: lead with ways to start
+  // the first workflows come first: they were at the end of the page, below every template
+  const few = fresh && (workflows.data?.items.length ?? 0) > 0;
+  const list = <><h2 className="home-list-title">{t("home.yourWorkflows")}</h2><WorkflowList /></>;
 
   const guided = canBuild && (
     <>
@@ -162,9 +165,10 @@ export function HomePage() {
         <p className="muted" data-testid="read-only-note">{t("home.readOnly", { role: projectRole(me) })}</p>
       )}
       {canBuild && <SetupBanner />}
+      {few && list}
       {canBuild && fresh && copilotOn && <BuildPrompt ready={ready} health={health} copilot={copilot.data} lead />}
       {guided}
-      {fresh ? <>{newWorkflow}<h2 className="home-list-title">{t("home.yourWorkflows")}</h2><WorkflowList /></> : <><WorkflowList />{newWorkflow}</>}
+      {fresh ? <>{newWorkflow}{!few && list}</> : <><WorkflowList />{newWorkflow}</>}
       {preview && (
         <TemplatePreview template={preview} defaultModel={model} ready={ready} health={health} busy={create.isPending}
           error={create.variables?.template ? create.error as Error | null : null}

@@ -10,7 +10,9 @@ commands; the person sees your change as a proposal on the canvas and accepts or
   default `{"type": "string"}`), `reducer` (`replace` default, `append`, `add_messages` for chat history, `sum`,
   `merge`), `io` (`inout` default, `in`, `out`, `private`) and `description`. Chat workflows use a `messages`
   channel: `{"name": "messages", "type": {"type": "array"}, "reducer": "add_messages", "storage": "delta"}`.
-  The workflow's input is the channels with io `in`/`inout`, its output those with `out`/`inout`.
+  The workflow's input is the channels with io `in`/`inout`, its output those with `out`/`inout`. The run form asks a
+  person for every input, so a field that a step fills (a category, a draft) is `out`, not the default `inout`; later
+  steps can still read it.
 - `nodes`: steps that run, `{"id", "type", "name", "label", "config", "policies"?}`. `name` is snake_case and
   unique; `label` is the human title shown on the canvas.
 - `resources`: things steps use (AI models, tools, MCP servers, middleware, file backends),

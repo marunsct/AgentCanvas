@@ -185,6 +185,15 @@ describe("HomePage first steps", () => {
     expect(screen.getByTestId("template-gallery").compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     cleanup();
 
+    // the first ones come first too: they were at the end of the page, below every template
+    workflows = [{ id: "wf_a", name: "a", version: 1, updated_at: "2026-12-01T00:00:00Z" }];
+    renderHome();
+    await screen.findByLabelText("What do you want to build?");
+    const [few, ...more] = screen.getAllByRole("region", { name: "Workflows" });
+    expect(more).toHaveLength(0);
+    expect(few.compareDocumentPosition(screen.getByTestId("build-prompt")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    cleanup();
+
     workflows = ["a", "b", "c"].map((n) => ({ id: `wf_${n}`, name: n, version: 1, updated_at: "2026-12-01T00:00:00Z" }));
     renderHome();
     await screen.findByText("Describe it, and the Copilot builds it");

@@ -36,4 +36,18 @@ describe("a log that follows its end", () => {
     expect(into).toHaveBeenCalledTimes(3);
     expect(nearBottom({ scrollHeight: 1000, scrollTop: 760, clientHeight: 200 })).toBe(true);
   });
+
+  it("stays at the end when the box gets smaller: a shorter window put the last buttons out of view", () => {
+    let resized = () => {};
+    vi.stubGlobal("ResizeObserver", class { constructor(cb: () => void) { resized = cb; } observe() {} disconnect() {} });
+    const into = vi.fn();
+    Element.prototype.scrollIntoView = into;
+    render(<Log n={1} />);
+    resized();
+    expect(into).toHaveBeenCalledTimes(2);
+    scrollTo(screen.getByTestId("log"), 100); // reading something earlier: left alone
+    resized();
+    expect(into).toHaveBeenCalledTimes(2);
+    vi.unstubAllGlobals();
+  });
 });

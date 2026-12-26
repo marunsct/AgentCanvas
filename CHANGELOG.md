@@ -12,6 +12,8 @@ review of 2026-10-29 ([HARDENING.md](docs/developer/hardening.md)); no version h
 Every page, menu and option was used in the browser, with a scripted and with a real local model; these are the fixes.
 
 #### Copilot, start and sign-in
+- The Copilot makes a field that a step fills (a category, a draft) a result, so the run form no longer asks a person for it.
+- The conversation stays at its end when the window or panel gets smaller.
 - The Copilot's proposal, its permission question and its errors are part of the conversation and scroll with it; on a
   laptop they left it a few lines.
 - Blocks the Copilot adds carry the project's own model, and it is told about that model first; it no longer writes about
@@ -42,6 +44,7 @@ Every page, menu and option was used in the browser, with a scripted and with a 
 - Wizards: adding a connection no longer reloads the page and loses the answers; a pasted spreadsheet link is accepted;
   Support inbox works with Gmail.
 - Texts say what only previews: dry runs, saved tests and experiments. A run from the Run panel is real.
+- The first workflows stand at the top of Home; they were below every template until there were three.
 - A template preview opens at its title even when it warns that no model is set up, and "Use it anyway" uses the template at
   once. A wizard's workflow is described as the wizard described it.
 - Home: Back returns to the same page, search and order; template previews open at the top and warn when the knowledge base
