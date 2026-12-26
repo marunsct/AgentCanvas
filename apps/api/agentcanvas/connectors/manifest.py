@@ -281,7 +281,7 @@ class Cursor(_Strict):
     param: str = Field(description="sent as `cursor` to the request's templates")
     start_now: bool = Field(
         False,
-        description="the first poll keeps the time it was made (`now`) as the cursor when the app answers nothing "
+        description="the first poll keeps the time it was made (`now`) as the cursor unless the app answers something "
         "newer: for an app whose list cannot be asked for its newest items, so the first poll asks only for what "
         "changed from now on (Asana's modified_since)",
     )

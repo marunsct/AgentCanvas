@@ -292,3 +292,19 @@ async def test_a_channel_with_only_the_app_s_own_messages_starts_after_them():
     c = calls(m, lambda r: httpx.Response(200, json={"ok": True, "bot_id": "B_ME", "messages": mine}))
     p = await c.poll(m.trigger("new_message"), {"channel": "C1"}, None, 25)
     assert (p.items, p.cursor, p.seen) == ([], "12.0", ["12.0"])
+
+
+async def test_a_calendar_that_has_not_changed_for_days_starts_from_the_first_poll_not_from_its_last_change():
+    """Google's answer says when the calendar last changed: going on from there started runs for old events."""
+    old = {"id": "ev1", "status": "confirmed", "updated": "2026-12-20T10:00:00.000Z"}
+
+    def calendar(r: httpx.Request) -> httpx.Response:
+        items = [old] if r.url.params["updatedMin"] <= old["updated"] else []
+        return httpx.Response(200, json={"updated": old["updated"], "items": items})
+
+    m = builtin()["google_calendar"]
+    c, t = calls(m, calendar), m.trigger("new_event")
+    first = await c.poll(t, {"calendar": "primary"}, None, 25)
+    assert first.items == [] and first.cursor > old["updated"]
+    p = await c.poll(t, {"calendar": "primary"}, first.cursor, 25, seen=first.seen, primed=True)
+    assert p.items == [] and p.cursor == first.cursor

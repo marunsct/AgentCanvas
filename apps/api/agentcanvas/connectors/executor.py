@@ -635,8 +635,8 @@ class Calls:
         newest = max((c for c, _ in left_out), key=_order, default=None)
         if first:  # start after everything there is now
             ends = [r["cursor"] for r in new] + [c for c in (given, newest) if c not in (None, "")]
-            if not ends and trigger.cursor.start_now:  # nothing yet: from the time of this first poll
-                ends = [names["now"]]
+            if trigger.cursor.start_now:  # never from before this first poll: the app's own "start here next time"
+                ends.append(names["now"])  # may be older (Google Calendar: when the calendar last changed)
             end = max(ends, key=_order) if ends else None
             read = [(r["cursor"], r["id"]) for r in new] + left_out
             there = [ident for at, ident in read if _order(at) == _order(end)]

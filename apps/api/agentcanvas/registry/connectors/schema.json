@@ -191,7 +191,7 @@
         },
         "start_now": {
           "default": false,
-          "description": "the first poll keeps the time it was made (`now`) as the cursor when the app answers nothing newer: for an app whose list cannot be asked for its newest items, so the first poll asks only for what changed from now on (Asana's modified_since)",
+          "description": "the first poll keeps the time it was made (`now`) as the cursor unless the app answers something newer: for an app whose list cannot be asked for its newest items, so the first poll asks only for what changed from now on (Asana's modified_since)",
           "title": "Start Now",
           "type": "boolean"
         },
