@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { useInbox, useNodeTypes } from "../api/queries";
 import { Canvas } from "../canvas/Canvas";
+import { isTyping } from "../canvas/keys";
 import { Palette } from "../canvas/Palette";
 import { CodePanel } from "../code/CodePanel";
 import { CopilotPanel } from "../copilot/CopilotPanel";
@@ -60,7 +61,7 @@ export function HistoryButtons({ canBuild }: { canBuild: boolean }) {
     <div className="toolbar-group" role="group" aria-label="History">
       <button type="button" onClick={() => useEditor.getState().undo()} title="Undo (Ctrl/⌘+Z)" aria-label="Undo"
         disabled={!canBuild || !canUndo}>↶</button>
-      <button type="button" onClick={() => useEditor.getState().redo()} title="Redo (Ctrl/⌘+Shift+Z)" aria-label="Redo"
+      <button type="button" onClick={() => useEditor.getState().redo()} title="Redo (Ctrl/⌘+Shift+Z, or Ctrl+Y)" aria-label="Redo"
         disabled={!canBuild || !canRedo}>↷</button>
     </div>
   );
@@ -168,8 +169,7 @@ export function EditorPage() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement;
-      if (target.closest("input, textarea, select, .code-view")) return;
+      if (isTyping(e.target)) return;
       const mod = e.metaKey || e.ctrlKey;
       if (mod && e.key.toLowerCase() === "k") {
         e.preventDefault();
@@ -180,6 +180,10 @@ export function EditorPage() {
         e.preventDefault();
         if (e.shiftKey) useEditor.getState().redo();
         else useEditor.getState().undo();
+      }
+      if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === "y") { // Windows' redo
+        e.preventDefault();
+        useEditor.getState().redo();
       }
       if (mod && e.key.toLowerCase() === "g") {
         e.preventDefault();
