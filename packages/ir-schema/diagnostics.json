@@ -190,7 +190,7 @@
     },
     "E071": {
       "what": "This memory is kept per user, but the workflow does not know who the user is.",
-      "fix": "In the workflow settings (click empty canvas), add a context field such as user_id with source \u201cuser\u201d, or share the memory per workflow instead."
+      "fix": "Click \u201cAdd user_id\u201d under this problem: each run is then told who it is for (you in a test run, your end user once published). Or share the memory per workflow instead (\u201cShared per\u201d)."
     },
     "E080": {
       "what": "The Python function is not in your Workspace.",

@@ -8,6 +8,7 @@ import { useState } from "react";
 import { findElement, isResource, type IRNode, type IRResource, nameProblem } from "../ir/model";
 import { ConfigForm } from "./ConfigForm";
 import { MockPanel, PinPanel } from "./DebugAids";
+import { DiagnosticFix } from "./DiagnosticFix";
 import { ConnectPanel } from "./ConnectPanel";
 import { BusinessAppPanel } from "./ConnectorFields";
 import { McpBrowser } from "./McpBrowser";
@@ -90,6 +91,7 @@ export function Inspector() {
             <li key={i} className={d.severity}>
               <b>{d.code}</b> {d.message}{d.hint ? ` — ${d.hint}` : ""}
               <HelpText help={diagnosticHelp(d)} />
+              <DiagnosticFix d={d} />
             </li>
           ))}
         </ul>

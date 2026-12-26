@@ -3,6 +3,7 @@ import { useEditor } from "../editor/store";
 import { findElement } from "../ir/model";
 import { diagnosticHelp } from "../help/diagnostics";
 import { HelpText } from "../help/HelpText";
+import { DiagnosticFix } from "../inspector/DiagnosticFix";
 import { useCopilot } from "../copilot/copilot";
 
 const ICON = { error: "⛔", warning: "⚠", info: "ℹ" } as const;
@@ -47,6 +48,7 @@ export function ProblemsPanel() {
                   </button>
                 )}
                 <HelpText help={diagnosticHelp(d)} />
+                <DiagnosticFix d={d} />
               </li>
             );
           })}
