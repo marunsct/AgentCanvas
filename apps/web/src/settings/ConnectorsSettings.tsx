@@ -14,6 +14,7 @@ import { QueryStatus } from "../ui/QueryStatus";
 import {
   actionsOf, BUSINESS_KEY, businessKey, connectApp, statusText, useBusinessConnector, useBusinessConnectors, type Status,
 } from "./businessConnectors";
+import { latestError } from "./latest";
 import { ServiceConnections } from "./ServiceConnections";
 
 export function ConnectorsSettings() {
@@ -174,14 +175,17 @@ function Connection({ id, title, auth, state, service }: {
     mutationFn: () => apiFetch(`/connectors/${encodeURIComponent(id)}/credentials`, {
       method: "PUT", json: auth === "basic" ? { service, username: user.trim(), password: key } : { service, api_key: key.trim() },
     }),
+    onMutate: () => setError(null),
     onSuccess: () => { toast("Connected"); setKey(""); setUser(""); refresh(); },
   });
   const test = useMutation({
     mutationFn: () => apiFetch<ConnectorTestOut>(`/connectors/${encodeURIComponent(id)}/test`, { method: "POST", json: { service } }),
+    onMutate: () => setError(null),
     onSettled: refresh,
   });
+  const failed = error ?? latestError(credentials, test)?.message;
   const signIn = async () => {
-    setBusy(true); setError(null);
+    setBusy(true); setError(null); test.reset();
     try { if (!(await connectApp(id, service))) setBusy(false); } catch (e) { setError((e as Error).message); setBusy(false); }
   };
   const label = service ? `${title} service account` : `your ${title} account`;
@@ -203,9 +207,7 @@ function Connection({ id, title, auth, state, service }: {
       )}
       {status && <button type="button" className="link small" disabled={test.isPending} onClick={() => test.mutate()}>Test {label}</button>}
       {test.data && <p className={`small ${test.data.ok ? "" : "error-text"}`} role="status">{test.data.ok ? "Works: " : "Failed: "}{test.data.detail}</p>}
-      {(error || credentials.error || test.error) && (
-        <p className="error-text small" role="alert">{error ?? ((credentials.error || test.error) as Error).message}</p>
-      )}
+      {failed && <p className="error-text small" role="alert">{failed}</p>}
     </div>
   );
 }

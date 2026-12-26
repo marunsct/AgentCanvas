@@ -12,6 +12,7 @@ import { ACTION_CONNECTIONS, useActionConnections } from "../inspector/ActionFie
 import { confirmDialog, toast } from "../ui/dialog";
 import { QueryStatus } from "../ui/QueryStatus";
 import { msg, t, useT } from "../i18n";
+import { latest } from "./latest";
 import { WhichPage } from "./WhichPage";
 
 export type Kind = "smtp" | "imap" | "http_auth" | "slack_webhook" | "slack_bot" | "teams_webhook" | "webhook";
@@ -137,7 +138,9 @@ export function ActionConnections() {
     mutationFn: (c: ActionConnectionOut) => apiFetch(`${base}/${c.id}`, { method: "DELETE" }),
     onSuccess: (_, c) => { toast(t("connection.deleted", { name: c.name })); refresh(); },
   });
-  const edit = (c: ActionConnectionOut | null) => { setEditing(c); setDraft(c ? toDraft(c) : { ...EMPTY }); save.reset(); };
+  const clear = () => { save.reset(); test.reset(); remove.reset(); };
+  const edit = (c: ActionConnectionOut | null) => { setEditing(c); setDraft(c ? toDraft(c) : { ...EMPTY }); clear(); };
+  const last = latest<{ submittedAt: number; error: unknown }>(save, test, remove);
   return (
     <section className="settings-card" aria-label={t("connection.list")}>
       <h2>{t("settings.nav.action-connections")}</h2>
@@ -173,15 +176,15 @@ export function ActionConnections() {
           </tbody>
         </table>
       )}
-      {test.error && <p className="error-text small" role="alert">{t("connection.testFailed", { why: (test.error as Error).message })}</p>}
-      {remove.error && <p className="error-text small" role="alert">{t("connection.deleteFailed", { why: (remove.error as Error).message })}</p>}
+      {last === test && test.error && <p className="error-text small" role="alert">{t("connection.testFailed", { why: (test.error as Error).message })}</p>}
+      {last === remove && remove.error && <p className="error-text small" role="alert">{t("connection.deleteFailed", { why: (remove.error as Error).message })}</p>}
       {!canBuild && <p className="muted small">{t("connection.readOnly")}</p>}
       {canBuild && !draft && <button type="button" className="primary" onClick={() => edit(null)}>{t("connection.add")}</button>}
       {canBuild && draft && (
         <ConnectionForm draft={draft} setDraft={setDraft} editing={editing} pending={save.isPending}
-          onSave={() => save.mutate(draft)} onCancel={() => { setDraft(null); setEditing(null); }} />
+          onSave={() => save.mutate(draft)} onCancel={() => { setDraft(null); setEditing(null); clear(); }} />
       )}
-      {save.error && <p className="error-text small" role="alert">{t("connection.saveFailed", { why: (save.error as Error).message })}</p>}
+      {last === save && save.error && <p className="error-text small" role="alert">{t("connection.saveFailed", { why: (save.error as Error).message })}</p>}
     </section>
   );
 }

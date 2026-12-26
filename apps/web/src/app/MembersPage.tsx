@@ -5,6 +5,7 @@ import { useState } from "react";
 import { maturaMode } from "../api/auth";
 import { apiDownload, apiFetch } from "../api/client";
 import { orgPortalUrl, useMe, usePermission } from "../api/session";
+import { latestError } from "../settings/latest";
 import { roleOptions, useRoles } from "../settings/OrgRoles";
 import { QueryStatus } from "../ui/QueryStatus";
 import type { MemberOut as Member } from "../api/generated";
@@ -86,7 +87,7 @@ export function MembersPage() {
   // who manages members: admins, or a custom role with that permission (the API refuses what is above them)
   const admin = usePermission("members.manage") && !maturaMode();
   const portal = orgPortalUrl("members");
-  const error = (set.error ?? remove.error ?? erase.error ?? exportData.error ?? signOutMember.error) as Error | null;
+  const error = latestError(set, remove, erase, exportData, signOutMember);
   return (
     <section className="settings-card members">
       <h2>Members</h2>

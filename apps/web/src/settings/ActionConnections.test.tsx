@@ -53,6 +53,28 @@ describe("Settings › Mailboxes and webhooks", () => {
       name: "Tickets", config: { scheme: "bearer", hosts: ["api.example.com", "eu.example.com"] } } });
   });
 
+  it("forgets a refusal when the form is closed, and when something else works", async () => {
+    const answer = apiFetch.getMockImplementation()!;
+    const refuse = async (path: string, init?: { method?: string }) => {
+      if (init?.method === "POST" && !path.endsWith("/test")) throw new Error("the name is taken");
+      return answer(path, init);
+    };
+    try {
+      apiFetch.mockImplementation(refuse);
+      renderIt();
+      fireEvent.click(await screen.findByRole("button", { name: "Add a connection" }));
+      fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Tickets" } });
+      fireEvent.click(screen.getByRole("button", { name: "Add connection" }));
+      expect((await screen.findByRole("alert")).textContent).toContain("the name is taken");
+      fireEvent.click(screen.getByRole("button", { name: "test Tickets" }));
+      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+      fireEvent.click(screen.getByRole("button", { name: "Add connection" }));
+      await screen.findByRole("alert");
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    } finally { apiFetch.mockImplementation(answer); }
+  });
+
   it("deletes after asking", async () => {
     renderIt();
     await act(async () => { fireEvent.click(await screen.findByLabelText("delete Tickets")); });

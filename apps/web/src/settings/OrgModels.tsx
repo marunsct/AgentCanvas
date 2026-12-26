@@ -14,6 +14,7 @@ import { useCanOrg } from "../api/session";
 import { useT } from "../i18n";
 import { confirmDialog, toast } from "../ui/dialog";
 import { QueryStatus } from "../ui/QueryStatus";
+import { latestError } from "./latest";
 
 export const ORG_MODELS = ["org-models"] as const;
 export const MODEL_STATS = ["org-models", "stats"] as const;
@@ -117,16 +118,18 @@ export function OrgModels() {
     }))) return;
     approval.mutate({ model_id: m.id, approved: on });
   };
-  const edit = (m: OrgModelOut | null) => { setEditing(m); setDraft(m ? modelDraft(m) : { ...NEW_MODEL }); save.reset(); remove.reset(); };
+  const clear = () => { save.reset(); remove.reset(); approval.reset(); };
+  const edit = (m: OrgModelOut | null) => { setEditing(m); setDraft(m ? modelDraft(m) : { ...NEW_MODEL }); clear(); };
+  const failed = latestError(save, remove);
   const form = admin && draft && (
     <>
       <ModelForm key={editing?.id ?? "new"} draft={draft} setDraft={setDraft} editing={editing} pending={save.isPending || remove.isPending}
-        onSave={() => save.mutate(draft)} onCancel={() => { setDraft(null); setEditing(null); }}
+        onSave={() => save.mutate(draft)} onCancel={() => { setDraft(null); setEditing(null); clear(); }}
         onRemove={editing?.entry_id ? async () => {
           const what = editing.custom ? `Remove ${editing.label}?` : `Forget what you set for ${editing.label}?`;
           if (await confirmDialog({ title: what, body: editing.custom ? "Workflows that use it are no longer priced or checked by it." : "Its catalogue price and dates apply again.", confirm: "Remove", danger: true })) remove.mutate(editing);
         } : undefined} />
-      {(save.error || remove.error) && <p className="error-text small" role="alert">Could not save: {((save.error ?? remove.error) as Error).message}</p>}
+      {failed && <p className="error-text small" role="alert">Could not save: {failed.message}</p>}
     </>
   );
   // the list is long: a listed model's form opens under its row, not at the end of the page

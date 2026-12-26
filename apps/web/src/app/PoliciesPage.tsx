@@ -6,6 +6,7 @@ import { apiFetch } from "../api/client";
 import type * as G from "../api/generated";
 import { maturaMode } from "../api/auth";
 import { canOrg, orgPortalUrl } from "../api/session";
+import { latestError } from "../settings/latest";
 import { QueryStatus } from "../ui/QueryStatus";
 import { ApprovedLists } from "./ApprovedLists";
 import { DraftTriggers } from "./DraftTriggers";
@@ -80,7 +81,7 @@ export function PoliciesPage() {
   const admin = canOrg("admin");
   const warns = (p: G.PolicyOut) => p.enabled && p.runtime === "warn";
   const preview = useBlockingPreview(admin && !!policies.data?.some((p) => warns(p) && p.severity === "error"));
-  const error = (create.error ?? update.error ?? remove.error) as Error | null;
+  const error = latestError(create, update, remove);
   const edit = (patch: Partial<PolicyIn>) => setDraft((d) => ({ ...d, ...patch }));
   const portal = orgPortalUrl();
   return (
@@ -129,7 +130,7 @@ export function PoliciesPage() {
             onChange={(e) => edit({ description: e.target.value })} />
           <div className="row gap">
             <button type="submit" className="primary" disabled={create.isPending || update.isPending}>{editing ? "Save policy" : "Add policy"}</button>
-            {editing && <button type="button" onClick={() => { setEditing(null); setDraft(EMPTY); }}>Cancel</button>}
+            {editing && <button type="button" onClick={() => { setEditing(null); setDraft(EMPTY); update.reset(); create.reset(); remove.reset(); }}>Cancel</button>}
           </div>
         </form>
       )}

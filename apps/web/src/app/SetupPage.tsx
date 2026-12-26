@@ -11,6 +11,7 @@ import { QueryStatus } from "../ui/QueryStatus";
 import { confirmDialog, toast } from "../ui/dialog";
 import { ModelStatus } from "../ui/ModelStatus";
 import { providerHint } from "../inspector/widgets";
+import { latestError } from "../settings/latest";
 import { ModelReach } from "./ModelReach";
 
 export function SetupPage() {
@@ -47,8 +48,7 @@ export function SetupPage() {
     setModel((models.data ?? []).find((m) => m.provider === id)?.id.split(":").slice(1).join(":") ?? "");
     setBaseUrl("");
     setApiKey("");
-    test.reset();
-    found.reset();
+    for (const m of [test, found, save, skip]) m.reset();
   };
 
   const body = () => ({ model: `${providerId}:${model.trim()}`, base_url: baseUrl.trim() || null, api_key: apiKey.trim() || null });
@@ -89,6 +89,8 @@ export function SetupPage() {
     onSuccess: done,
   });
   const skip = useMutation({ mutationFn: () => apiFetch<SetupOut>(`/projects/${PROJECT_ID}/setup/skip`, { method: "POST" }), onSuccess: done });
+
+  const failed = latestError(found, test, save, skip);
 
   // hosted providers need a key; local servers and OpenAI-compatible APIs take one only if they require it
   const keyName = provider?.key_env ?? provider?.optional_key_env ?? (provider?.base_url_required ? "OPENAI_COMPATIBLE_API_KEY" : null);
@@ -169,7 +171,7 @@ export function SetupPage() {
           </div>
           {test.data?.ok && <p className="ok-text" data-testid="setup-test">Connected. The model replied: “{test.data.reply}”</p>}
           {test.data && !test.data.ok && <p className="error-text" data-testid="setup-test">Could not reach the model: {test.data.error}</p>}
-          {(test.error || save.error || skip.error) && <p className="error-text">{((test.error || save.error || skip.error) as Error).message}</p>}
+          {failed && <p className="error-text" role="alert">{failed.message}</p>}
         </form>
       )}
     </section>
