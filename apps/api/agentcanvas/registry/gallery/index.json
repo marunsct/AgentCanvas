@@ -4,8 +4,8 @@
     {
       "id": "email-reply",
       "name": "Email reply with approval",
-      "version": "1.0.0",
-      "description": "Drafts a reply to an email in the tone you choose; a person approves or edits it, then it is sent to the customer. Test runs only show the e-mail they would send.",
+      "version": "1.0.1",
+      "description": "Drafts a reply to an email in the tone you choose; a person approves or edits it, then it is sent to the customer. Dry runs and saved tests only show the e-mail they would send.",
       "author": "AgentCanvas",
       "category": "Customer support",
       "tags": [
@@ -14,8 +14,8 @@
         "send email"
       ],
       "pack_url": "email-reply.acpack",
-      "sha256": "5510d9afd9f3c669568873cdce421fe1da46416d138ba225f6e4f920f8ca548c",
-      "size": 2438,
+      "sha256": "aa3552b8422420b348b4fb10254c008a12cf9b5b98101453defb4cb67d23dbd6",
+      "size": 2466,
       "needs": {
         "models": [
           "anthropic:claude-sonnet-5-5"
@@ -32,7 +32,7 @@
     {
       "id": "event-support-inbox",
       "name": "Support inbox from email events",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "description": "Each email that reaches your support address starts a run: it is checked for prompt injection, personal data is hidden, your workspace code tidies it, and an AI sorts it and drafts a reply. A person adds a missing order number; every reply is approved (urgent ones by a manager) before it is sent in the customer's thread, and each is logged in the Support log table.",
       "author": "AgentCanvas",
       "category": "Customer support",
@@ -45,8 +45,8 @@
         "send email"
       ],
       "pack_url": "event-support-inbox.acpack",
-      "sha256": "1acd22df564ac61ec4cf8028b6581d35dc1606d4841e051e8450399fc2a9204c",
-      "size": 7484,
+      "sha256": "08352015ac9d04d88a5f2c39236dc1b199938ee4f7b0523dee3641b025ded5e4",
+      "size": 7493,
       "needs": {
         "models": [
           "anthropic:claude-haiku-5-5",
@@ -65,7 +65,7 @@
     {
       "id": "feedback-triage",
       "name": "Feedback sentiment triage",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "Reads a piece of customer feedback, labels its sentiment and routes it: negative feedback gets a careful drafted reply, positive feedback a thank-you. Each one is added to the Feedback table (Tables page).",
       "author": "AgentCanvas",
       "category": "Customer support",
@@ -76,8 +76,8 @@
         "tables"
       ],
       "pack_url": "feedback-triage.acpack",
-      "sha256": "ca8981e38fa1cd25f9a433f8a38865af010c30c887ad11c2a05b76b73c6740cb",
-      "size": 2507,
+      "sha256": "e24edc0a6b14775c506d5961a3cac23bad4dcd11a2c9ac08dfaa62bc7777436d",
+      "size": 2513,
       "needs": {
         "models": [
           "anthropic:claude-haiku-5-5",
@@ -91,7 +91,7 @@
     {
       "id": "folder-digest",
       "name": "Shared folder digest",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "Each week (or day) an agent looks at a shared Google Drive folder, reads the files that changed and writes a short digest: what is new, what was decided, what needs someone. A person approves it, then it is posted to a Slack channel. An admin switches Google Drive and Slack on in Settings › Connectors.",
       "author": "AgentCanvas",
       "category": "Operations",
@@ -103,8 +103,8 @@
         "human approval"
       ],
       "pack_url": "folder-digest.acpack",
-      "sha256": "6552cab812a3f7ad8e09c901774693e8699ae1eb45244441ec1ef92be8e21e6b",
-      "size": 4385,
+      "sha256": "cac6dd307b76fe5463bed9cf8a1b214efd616fec1fe9c7b1c815f2b8e91a915e",
+      "size": 4395,
       "needs": {
         "models": [
           "anthropic:claude-haiku-5-5"
@@ -154,7 +154,7 @@
     {
       "id": "incident-summary",
       "name": "Incident summary",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "Turns raw incident notes (alerts, chat, timeline) into a timeline and a blameless summary; the incident lead approves it, then it is posted to your status channel in Slack or Teams.",
       "author": "AgentCanvas",
       "category": "Engineering",
@@ -165,8 +165,8 @@
         "slack"
       ],
       "pack_url": "incident-summary.acpack",
-      "sha256": "a976c94456876b84bfc9010c2f11d064674bbee178fd66f28a4ef0cc93f6c7f2",
-      "size": 2497,
+      "sha256": "d47a4a48383038fb899199b576004445aefa8499f1cc78c0596ce36885aafa10",
+      "size": 2505,
       "needs": {
         "models": [
           "anthropic:claude-haiku-5-5",
@@ -184,7 +184,7 @@
     {
       "id": "lead-qualification",
       "name": "Lead qualification",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "Scores an inbound lead (need, budget, timeline) as structured output; hot leads get a drafted first email, and every lead is added to the Leads table (Tables page) with its tier, for the sales team to follow up.",
       "author": "AgentCanvas",
       "category": "Sales",
@@ -195,8 +195,8 @@
         "tables"
       ],
       "pack_url": "lead-qualification.acpack",
-      "sha256": "d4d686392408f80c0f015d97a5adcc6754fa5f7eb83b64eef120536ff25a20e6",
-      "size": 2814,
+      "sha256": "22860b24a13d15744e128b7e5d190cc95bc2ed2ed05b86cd0d8262210deb7408",
+      "size": 2823,
       "needs": {
         "models": [
           "anthropic:claude-haiku-5-5",
@@ -210,7 +210,7 @@
     {
       "id": "lead-scoring-pro",
       "name": "Lead scoring with research",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "Your own scoring block rates each inbound lead with clear rules; for a hot lead an agent looks the company up with Python tools from the workspace and drafts a first email, which is sent once a sales rep approves it. Every lead is saved in your CRM through its web API.",
       "author": "AgentCanvas",
       "category": "Sales",
@@ -223,8 +223,8 @@
         "web API"
       ],
       "pack_url": "lead-scoring-pro.acpack",
-      "sha256": "5805c17291689faeee5b81e02f8ad46d6911a47cf7303fde75f599f48b579713",
-      "size": 8986,
+      "sha256": "f6c6cc3529cd286686e1dbe1b491837a8cf9cf230b14aee26ebab4b637ea1510",
+      "size": 8995,
       "needs": {
         "models": [
           "anthropic:claude-sonnet-5-5",
@@ -252,7 +252,7 @@
     {
       "id": "meeting-notes",
       "name": "Meeting notes and action items",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "Turns a meeting transcript into a summary, decisions and action items (owner, task, due date) as structured output, then drafts the follow-up email; once you approve it, it is sent to the attendees.",
       "author": "AgentCanvas",
       "category": "Data extraction",
@@ -263,8 +263,8 @@
         "send email"
       ],
       "pack_url": "meeting-notes.acpack",
-      "sha256": "2022dc37846d2baace947609caf8a37db3a8bb47d33ea31267b556320c2c368f",
-      "size": 2990,
+      "sha256": "98304e3120b276700af14ff1b254e7849afdc90fad0781d5e3807467bcc9e1a8",
+      "size": 2999,
       "needs": {
         "models": [
           "anthropic:claude-haiku-5-5"
@@ -281,7 +281,7 @@
     {
       "id": "quote-follow-up",
       "name": "Quote with a follow-up",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "Drafts a quote for a customer; once you approve it, it is e-mailed to them. Then it waits up to three days for their reply (an event with the customer's address). If nobody replies, it writes a friendly reminder.",
       "author": "AgentCanvas",
       "category": "Sales",
@@ -292,8 +292,8 @@
         "send email"
       ],
       "pack_url": "quote-follow-up.acpack",
-      "sha256": "3462d7f9f86132ac1324a58eb28f4ba352e6f20518df85dcdb46ec5ae84a45ed",
-      "size": 2637,
+      "sha256": "13a659be8fd4a44936882c666750cb8d2b4e268b94884be4785922a778d383ec",
+      "size": 2642,
       "needs": {
         "models": [
           "anthropic:claude-sonnet-5-5"
@@ -310,7 +310,7 @@
     {
       "id": "scheduled-metrics-report",
       "name": "Daily metrics report",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "Every weekday morning your Python code gathers yesterday's numbers, an AI writes a short report as structured data and its format is checked; once someone approves it in the Inbox, it is posted to your team's Slack or Teams channel.",
       "author": "AgentCanvas",
       "category": "Operations",
@@ -322,8 +322,8 @@
         "slack"
       ],
       "pack_url": "scheduled-metrics-report.acpack",
-      "sha256": "29f6d576a9b8b4705602b8c4fcdb8cb484fdfb5130652f8bf08bc4a377897ede",
-      "size": 4681,
+      "sha256": "2c4aa84e784ae3f0f4ca5995db4bbc15dda4ba40ef921f5421ff2b5336ea189a",
+      "size": 4694,
       "needs": {
         "models": [
           "anthropic:claude-haiku-5-5"
@@ -343,7 +343,7 @@
     {
       "id": "social-posts",
       "name": "Social media posts",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "description": "Turns one announcement into a LinkedIn post, a post for X and an Instagram caption, one step per network. It reads the newest entries of the Content calendar table first, so the new posts do not repeat them, and adds the new ones to it (Tables page) for someone to review and post.",
       "author": "AgentCanvas",
       "category": "Content",
@@ -353,8 +353,8 @@
         "tables"
       ],
       "pack_url": "social-posts.acpack",
-      "sha256": "1b1d14531095449d3d260ec10bd4aeebbc7149677da61c15f0df1a9fd505172d",
-      "size": 2565,
+      "sha256": "fd77e38b518140ef4049c15d7dfe5dfbbb53aee6361bae077526f5d6001840b6",
+      "size": 2576,
       "needs": {
         "models": [
           "anthropic:claude-haiku-5-5"
@@ -367,7 +367,7 @@
     {
       "id": "ticket-draft-note",
       "name": "Draft a reply on each ticket",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "Each new Zendesk ticket gets a drafted reply as an internal note: only your agents see it, and they send, change or ignore it. Personal data is hidden from the AI, and a ticket that tries to give the AI instructions gets no draft. An admin switches Zendesk on in Settings › Connectors.",
       "author": "AgentCanvas",
       "category": "Customer support",
@@ -378,8 +378,8 @@
         "privacy"
       ],
       "pack_url": "ticket-draft-note.acpack",
-      "sha256": "e1730c0d18b0821ceef398b96df54b79e1bdb2614ab0e01d437faacaea8f1fdf",
-      "size": 3418,
+      "sha256": "43f17bc6eb5f4a47f4ad65fe12c73926c2f2aef34f32914ffbdbd9e9bc4bcf87",
+      "size": 3427,
       "needs": {
         "models": [
           "anthropic:claude-sonnet-5-5"

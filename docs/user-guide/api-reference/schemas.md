@@ -7158,7 +7158,7 @@ Instructions from the system.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `actions` | array of string |  | what its steps that act do, e.g. 'sends an e-mail (after a person approves)'; test runs only preview them |
+| `actions` | array of string |  | what its steps that act do, e.g. 'sends an e-mail (after a person approves)'; dry runs and saved tests only preview them |
 | `approvals` | integer |  | steps that pause for a person: approvals, questions, tools Default `0`. |
 | `apps` | array of string |  | business apps to switch on and connect (Settings &gt; Connectors) |
 | `connections` | array of string |  | connections to add in Settings &gt; Mailboxes and webhooks first, e.g. "'Team channel': a Slack, Teams or webhook connection" |

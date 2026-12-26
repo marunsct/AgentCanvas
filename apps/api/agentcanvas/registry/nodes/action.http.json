@@ -5,7 +5,7 @@
   "category": "Actions",
   "icon": "send",
   "color": "#0F766E",
-  "description": "Sends a request to a web service (an HTTP API) as a step of the flow, for example to create a ticket or update a record, and saves the answer in a data field. Test runs only say what it would send.",
+  "description": "Sends a request to a web service (an HTTP API) as a step of the flow, for example to create a ticket or update a record, and saves the answer in a data field. Dry runs and saved tests only say what it would send.",
   "outputs": [
     {
       "name": "next",
@@ -99,7 +99,7 @@
         "title": "Save the answer in",
         "format": "channel",
         "default": "response",
-        "description": "Gets {ok, status, status_code, body, summary}: status is sent, preview (a test run), duplicate (not sent twice) or failed."
+        "description": "Gets {ok, status, status_code, body, summary}: status is sent, preview (a dry run or a saved test), duplicate (not sent twice) or failed."
       },
       "on_error": {
         "enum": ["stop", "continue"],

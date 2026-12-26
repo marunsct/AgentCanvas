@@ -42,8 +42,8 @@
 - **Steps that act:** **Send email**, **Post message**, **Add row** and **HTTP request** (under **Actions**) send
   something outside the run.
   Their settings are plain fields: pick a connection from the list, and add the fields to send as rows of a name and
-  a value (text, or a data field picked from the list), with no JSON to write. Test runs only show what they would
-  send ([Steps that act](actions.md)).
+  a value (text, or a data field picked from the list), with no JSON to write. Dry runs and saved tests only show
+  what they would send ([Steps that act](actions.md)).
 
 Everything saves automatically. If someone else saved the same workflow in the meantime, you are told about the
 conflict instead of overwriting it.

@@ -118,7 +118,7 @@ export function TablesPage() {
               </>}
             </div>
             <QueryStatus q={rows} what="the table's rows" />
-            {rows.data && rows.data.rows.length === 0 && <p className="muted">No rows yet. A live run of an Add row step adds one; test runs only preview.</p>}
+            {rows.data && rows.data.rows.length === 0 && <p className="muted">No rows yet. A live run of an Add row step adds one; dry runs and saved tests only preview.</p>}
             {rows.data && rows.data.rows.length > 0 && (
               <div className="table-scroll">
                 <table className="memory-table" data-testid="table-rows">

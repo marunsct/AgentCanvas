@@ -3313,7 +3313,7 @@ export type Id61 = string;
 export type Licence1 = string;
 export type Name56 = string;
 /**
- * what its steps that act do, e.g. 'sends an e-mail (after a person approves)'; test runs only preview them
+ * what its steps that act do, e.g. 'sends an e-mail (after a person approves)'; dry runs and saved tests only preview them
  */
 export type Actions2 = string[];
 /**

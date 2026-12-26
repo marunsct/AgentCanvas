@@ -121,3 +121,19 @@ def test_every_connector_page_is_on_the_site():
         p.name for p in sorted((GUIDE / "connectors").glob("*.md")) if f"user-guide/connectors/{p.name}" not in nav
     ]
     assert not missing, f"add these connector pages to mkdocs.yml's nav: {missing}"
+
+
+def test_no_text_says_that_a_test_run_does_not_send():
+    """The Run panel calls its runs "Test run", and they send: what only previews is a dry run or a saved test (and
+    the Copilot's own test runs), which is what the texts must name."""
+    wrong = re.compile(r"\btest runs? (?:still |only |never )*(?:previews?|shows?|says?|sends?)\b", re.IGNORECASE)
+    registry = ROOT / "apps" / "api" / "agentcanvas" / "registry"
+    texts = [
+        *GUIDE.glob("*.md"),
+        *(p for folder in ("nodes", "recipes", "templates", "gallery") for p in (registry / folder).glob("*.json")),
+        ROOT / "apps" / "api" / "agentcanvas" / "validation" / "help.json",
+        *(ROOT / "apps" / "api" / "agentcanvas" / "importers").glob("*.py"),
+        ROOT / "apps" / "web" / "src" / "i18n" / "messages" / "en.json",
+    ]
+    found = [f"{p.name}: {m.group()}" for p in texts for m in wrong.finditer(p.read_text(encoding="utf-8"))]
+    assert not found

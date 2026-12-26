@@ -352,7 +352,7 @@ def _step(f: _Flow, nid: str) -> None:
                           instead="an HTTP request step", why=got)  # fmt: skip
             return
         b.step(nid, "action.http", label, got, label=label, position=pos)
-        b.note(f"'{label}' became an HTTP request step: a test run only shows what it would send.")
+        b.note(f"'{label}' became an HTTP request step: a dry run or a saved test only shows what it would send.")
     else:
         b.placeholder(nid, label, f"the Langflow component '{k}'", position=pos, label=label, instead=instead(k))
 

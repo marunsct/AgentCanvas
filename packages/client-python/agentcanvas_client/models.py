@@ -7366,7 +7366,7 @@ class TemplateInfo(TypedDict):
 
 
 class TemplateNeeds(TypedDict):
-    #: what its steps that act do, e.g. 'sends an e-mail (after a person approves)'; test runs only preview them
+    #: what its steps that act do, e.g. 'sends an e-mail (after a person approves)'; dry runs and saved tests only preview them
     actions: NotRequired[list[str]]
     #: steps that pause for a person: approvals, questions, tools
     approvals: NotRequired[int]

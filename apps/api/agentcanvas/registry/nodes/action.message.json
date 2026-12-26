@@ -5,7 +5,7 @@
   "category": "Actions",
   "icon": "message-square",
   "color": "#0F766E",
-  "description": "Posts a message to Slack, a Microsoft Teams channel or a webhook as a step of the flow, for example a summary an AI step wrote once a person approved it. Test runs only say what it would post. Put an “Ask for approval” step before it when AI writes the text.",
+  "description": "Posts a message to Slack, a Microsoft Teams channel or a webhook as a step of the flow, for example a summary an AI step wrote once a person approved it. Dry runs and saved tests only say what it would post. Put an “Ask for approval” step before it when AI writes the text.",
   "outputs": [
     {
       "name": "next",
@@ -79,7 +79,7 @@
         "title": "Save the result in",
         "format": "channel",
         "default": "posted",
-        "description": "Gets {ok, status, summary} and, for a Slack bot, channel and ts: status is sent, preview (a test run), duplicate (not posted twice) or failed."
+        "description": "Gets {ok, status, summary} and, for a Slack bot, channel and ts: status is sent, preview (a dry run or a saved test), duplicate (not posted twice) or failed."
       },
       "on_error": {
         "enum": ["stop", "continue"],

@@ -28,7 +28,7 @@
       {
         "name": "posted",
         "io": "out",
-        "description": "What Post the summary did (a test run only says what it would post)"
+        "description": "What Post the summary did (a dry run or a saved test only says what it would post)"
       }
     ]
   },

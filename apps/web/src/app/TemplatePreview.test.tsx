@@ -22,10 +22,10 @@ const FEEDBACK = tpl("feedback_triage", { actions: ["adds a row to the table 'Fe
 const DIGEST = tpl("github_issues_to_slack", { actions: ["Slack: post a message"], apps: ["GitHub", "Slack"] });
 
 describe("a template that does real work (HELP-9)", () => {
-  it("the preview says what it does, that test runs only preview, and what to set up, with links", () => {
+  it("the preview says what it does, what only previews, and what to set up, with links", () => {
     const lines = needsLines(REPORT, null);
     const by = Object.fromEntries(lines.map((l) => [l.label, l]));
-    expect(by.Does.text).toBe("Posts a message (after a person approves) — test runs only show what it would do");
+    expect(by.Does.text).toBe("Posts a message (after a person approves) — dry runs and saved tests only show what it would do");
     expect(by["Set up first"]).toEqual({ label: "Set up first", text: "'Team channel': a Slack, Teams or webhook connection", to: "/settings/action-connections" });
     expect(by.Also.text).toContain("switched off");
     expect(needsLines(DIGEST, null).find((l) => l.label === "Business apps")?.to).toBe("/settings/connectors");

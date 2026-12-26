@@ -49,8 +49,8 @@ class TemplateNeeds(BaseModel):
     secrets: list[str] = Field(default_factory=list, description="project secrets it reads")
     actions: list[str] = Field(
         default_factory=list,
-        description="what its steps that act do, e.g. 'sends an e-mail (after a person approves)'; test runs only "
-        "preview them",
+        description="what its steps that act do, e.g. 'sends an e-mail (after a person approves)'; dry runs "
+        "and saved tests only preview them",
     )
     connections: list[str] = Field(
         default_factory=list,

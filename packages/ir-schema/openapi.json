@@ -36231,7 +36231,7 @@
       "TemplateNeeds": {
         "properties": {
           "actions": {
-            "description": "what its steps that act do, e.g. 'sends an e-mail (after a person approves)'; test runs only preview them",
+            "description": "what its steps that act do, e.g. 'sends an e-mail (after a person approves)'; dry runs and saved tests only preview them",
             "items": {
               "type": "string"
             },

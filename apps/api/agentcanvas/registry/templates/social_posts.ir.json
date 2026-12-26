@@ -33,7 +33,7 @@
       {
         "name": "calendar_row",
         "io": "out",
-        "description": "The row added to the Content calendar (a test run only says what it would add)"
+        "description": "The row added to the Content calendar (a dry run or a saved test only says what it would add)"
       }
     ]
   },

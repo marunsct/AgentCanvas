@@ -23,7 +23,7 @@ export function needsLines(t: Pick<TemplateInfo, "needs" | "kit" | "sample_input
   if (n.knowledge?.includes("memory")) out.push({ label: "Memory", text: "remembers facts per user between runs", to: "/memory" });
   if (n.approvals) out.push({ label: "People", text: `${n.approvals} step${n.approvals === 1 ? "" : "s"} wait for a person to approve or answer (Run tab or Inbox)` });
   if (n.secrets?.length) out.push({ label: "Secrets", text: n.secrets.join(", "), to: "/settings/secrets" });
-  if (n.actions?.length) out.push({ label: "Does", text: `${sentence(n.actions)} — test runs only show what it would do` });
+  if (n.actions?.length) out.push({ label: "Does", text: `${sentence(n.actions)} — dry runs and saved tests only show what it would do` });
   if (n.connections?.length) out.push({ label: "Set up first", text: n.connections.join("; "), to: "/settings/action-connections" });
   if (n.apps?.length) out.push({ label: "Business apps", text: `${n.apps.join(", ")} — switched on and connected in Settings › Connectors`, to: "/settings/connectors" });
   if (n.setup?.length) out.push({ label: "Also", text: n.setup.join("; ") });
