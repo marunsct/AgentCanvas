@@ -297,3 +297,22 @@ async def test_an_end_users_data_is_exported_by_key_or_by_an_admin(app, api_clie
         assert {"api_export_end_user", "export_end_user"} <= actions
     no_key = await api_client.post(f"/v1/deployments/{dep}/end-users/export", json={"user_id": "bob"})
     assert no_key.status_code == 401
+
+
+async def test_an_export_has_every_memory_and_an_erasure_every_namespace(app, monkeypatch):
+    """Both asked for the first so many and said nothing about the rest."""
+    from agentcanvas.api.v1.memory import org_namespaces
+    from agentcanvas.services import data_subjects
+
+    monkeypatch.setattr(data_subjects, "MEMORIES", 3)
+    monkeypatch.setattr(data_subjects, "NAMESPACES", 3)
+    runner = app.state.runner
+    root = ("org:org_x", "prefs", "user")
+    for i in range(35):
+        await runner.adapter.store.aput((*root, "ana"), f"k{i}", {"value": i})
+        await runner.adapter.store.aput((*root, f"other{i}"), "k", {"value": i})
+    mine = await data_subjects.memory_namespaces(runner, "org_x", "ana")
+    assert mine == [(*root, "ana")] and await data_subjects.memory_namespaces(runner, "org_x", "other34")
+    assert {m["key"] for m in await data_subjects.memories_in(runner, "org_x", mine)} == {f"k{i}" for i in range(35)}
+    assert len(await org_namespaces(runner.adapter, ("org:org_x",))) == 36
+    assert await data_subjects.erase_memories(runner, "org_x", "ana") == 35
