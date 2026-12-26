@@ -506,7 +506,7 @@
  "export.needed": "needed",
  "export.needs": "You will need",
  "export.notOffered": "Not offered: {list}. A single AI agent exports to nine frameworks from its own settings.",
- "export.noteProject": "A {framework} project: the workflow's code, a runner, pinned packages, a README and tests that need no API key. The Echo demo engine runs only inside AgentCanvas, so it has no deploy kit.",
+ "export.noteProject": "A {framework} project: an outline of the workflow, the workflow itself as a file and a README. The Echo demo engine runs only inside AgentCanvas, so there is nothing to run or test outside it, and no deploy kit.",
  "export.noteService": "A {framework} project with its service and deploy kit. The workflow itself stays as it is; this only writes it for another framework.",
  "export.nothingStops": "Nothing stops this workflow from running there.",
  "export.open": "⬇ Export to run in your own environment…",

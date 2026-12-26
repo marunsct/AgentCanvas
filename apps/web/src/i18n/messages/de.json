@@ -506,7 +506,7 @@
  "export.needed": "nötig",
  "export.needs": "Das brauchen Sie",
  "export.notOffered": "Nicht angeboten: {list}. Ein einzelner KI-Agent lässt sich aus seinen eigenen Einstellungen in neun Frameworks exportieren.",
- "export.noteProject": "Ein {framework}-Projekt: der Code des Workflows, ein Startskript, fest versionierte Pakete, eine README und Tests, die keinen API-Schlüssel brauchen. Die Demo-Engine Echo läuft nur in AgentCanvas und hat deshalb kein Deployment-Kit.",
+ "export.noteProject": "Ein {framework}-Projekt: eine Übersicht des Workflows, der Workflow selbst als Datei und eine README. Die Demo-Engine Echo läuft nur in AgentCanvas: Außerhalb gibt es nichts zu starten oder zu testen, und kein Deployment-Kit.",
  "export.noteService": "Ein {framework}-Projekt mit Dienst und Deployment-Kit. Der Workflow selbst bleibt, wie er ist; er wird nur für ein anderes Framework geschrieben.",
  "export.nothingStops": "Nichts hindert diesen Workflow daran, dort zu laufen.",
  "export.open": "⬇ Für den Betrieb in Ihrer eigenen Umgebung exportieren…",
