@@ -27,7 +27,7 @@ const DIGEST = {
   ...SUPPORT, key: "folder_digest", title: "Sum up a folder", apps: ["google_drive"],
   questions: [
     { id: "folder", kind: "item", label: "Which folder?", connector: "google_drive", owner: "search_files", field: "folder_id", fields: ["folder_id"],
-      picking: { title: "a folder", folders: true, address: "/folders/([^/?]+)" } },
+      picking: { title: "a folder", folders: true, address: "/folders/([^/?]+)" }, addresses: { folder_id: "/folders/([^/?]+)" } },
     { id: "where", kind: "choice", label: "Where should it be posted?", default: "slack",
       options: [{ value: "slack", label: "A Slack channel", connector: "slack" }, { value: "teams", label: "A Teams channel", connector: "microsoft_teams" }] },
     { id: "slack_channel", kind: "item", label: "Which Slack channel?", when: { where: "slack" } },
@@ -36,6 +36,11 @@ const DIGEST = {
 const REPORT = {
   ...SUPPORT, key: "morning_report", title: "Send a report",
   questions: [{ id: "table", kind: "table", label: "Which table?" }],
+};
+const SHEET = {
+  ...SUPPORT, key: "sheet_report", title: "Report on a sheet",
+  questions: [{ id: "google_sheet", kind: "item", label: "Which sheet?", connector: "google_sheets", owner: "read_rows", field: "sheet",
+    fields: ["spreadsheet_id", "sheet"], picking: { title: "a sheet (tab)", needs: ["spreadsheet_id"] }, addresses: { spreadsheet_id: "/d/([A-Za-z0-9_-]{20,})" } }],
 };
 const app = (id: string, title: string, enabled: boolean, service: string | null) => ({ id, title, org: { enabled }, connection: { service }, actions: [] });
 const APPS = {
@@ -55,7 +60,7 @@ const OUTCOME = {
   answer: "", result: [], stopped: null,
 };
 apiFetch.mockImplementation(async (path: string, init?: { method?: string; json?: unknown }) => {
-  if (path === "/recipes") return [SUPPORT, FORM, DIGEST, REPORT];
+  if (path === "/recipes") return [SUPPORT, FORM, DIGEST, REPORT, SHEET];
   if (path.endsWith("/tables")) return [{ id: "tbl_1", name: "Sales", columns: ["Day"], rows: 12 }];
   if (path === "/connectors") return APPS;
   if (path === "/connectors/google_drive/options/search_files") return { options: [{ id: "F1", label: "Board papers" }], account: "service" };
@@ -169,6 +174,13 @@ describe("outcome wizards (HELP-8)", () => {
     expect(screen.queryByTestId("new-connection-mailbox")).toBeNull();
     expect((screen.getByLabelText("Which mailbox?") as HTMLSelectElement).value).toBe("acn_imap");
     expect((screen.getByLabelText("Sign the replies as") as HTMLInputElement).value).toBe("Ana");
+  });
+
+  it("takes the pasted link of the spreadsheet a sheet is in", async () => {
+    renderAt("/wizards/sheet_report");
+    const typed = (await screen.findByLabelText(/spreadsheet ID/)) as HTMLInputElement;
+    fireEvent.change(typed, { target: { value: "https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz012345/edit#gid=0" } });
+    expect(typed.value).toBe("1AbCdEfGhIjKlMnOpQrStUvWxYz012345");
   });
 
   it("says when there is no such wizard", async () => {

@@ -5197,6 +5197,8 @@ class PushTriggerOut(TypedDict):
 
 
 class QuestionOut(TypedDict):
+    #: item: for a field that also takes the thing's web address, a pattern whose first group is the id
+    addresses: NotRequired[dict[str, str]]
     #: connection: the kinds that fit
     connection_kinds: NotRequired[list[str]]
     #: item: the app it is in

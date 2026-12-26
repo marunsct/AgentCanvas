@@ -5070,6 +5070,7 @@ A model provider: the `provider:` prefix of a model id, its integration and wher
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `addresses` | object of string |  | item: for a field that also takes the thing's web address, a pattern whose first group is the id |
 | `connection_kinds` | array of string |  | connection: the kinds that fit |
 | `connector` | string or null |  | item: the app it is in |
 | `default` | string or null |  |  |

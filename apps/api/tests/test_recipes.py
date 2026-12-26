@@ -323,6 +323,10 @@ def _said(r: recipes.Recipe) -> set[str]:
         answers = _filled(r, way)
         recipes.build(r, answers, list_templates_doc(r), say=say)
         recipes.trigger_of(r, answers, say)
+    sheet = next(q for x in listed for q in x["questions"] if q["id"] == "google_sheet")
+    link = "https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz012345/edit#gid=0"
+    assert re.search(sheet["addresses"]["spreadsheet_id"], link).group(1) == "1AbCdEfGhIjKlMnOpQrStUvWxYz012345"  # type: ignore[union-attr]
+    assert "sheet" not in sheet["addresses"]
         recipes.tests_of(r, answers, say)
     return asked
 

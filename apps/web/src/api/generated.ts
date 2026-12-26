@@ -19167,6 +19167,7 @@ export interface PushTriggerOut {
  * via the `definition` "QuestionOut".
  */
 export interface QuestionOut {
+  addresses?: Addresses;
   connection_kinds?: ConnectionKinds;
   connector?: Connector1;
   default?: Default2;
@@ -19184,6 +19185,12 @@ export interface QuestionOut {
   placeholder?: Placeholder;
   required?: Required4;
   when?: When;
+}
+/**
+ * item: for a field that also takes the thing's web address, a pattern whose first group is the id
+ */
+export interface Addresses {
+  [k: string]: string;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema

@@ -5175,6 +5175,8 @@ export interface PushTriggerOut {
 }
 
 export interface QuestionOut {
+  /** item: for a field that also takes the thing's web address, a pattern whose first group is the id */
+  addresses?: { [key: string]: string };
   /** connection: the kinds that fit */
   connection_kinds?: string[];
   /** item: the app it is in */

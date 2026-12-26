@@ -184,10 +184,11 @@ function ItemQuestion({ q, value, onChange, help, id }: {
   const fields = q.fields ?? [];
   const main = q.field ?? "";
   const picking = (q.picking ?? {}) as Picking;
+  const addresses = q.addresses ?? {};
   const type = (f: string, text: string) => {
     // the name, and what the picker found with it (a workbook's drive), belonged to what was chosen before
     const rest = Object.fromEntries(Object.entries(item).filter(([k]) => fields.includes(k)));
-    onChange(JSON.stringify({ ...rest, [f]: f === main ? fromAddress(text, picking) : text }));
+    onChange(JSON.stringify({ ...rest, [f]: fromAddress(text, { address: addresses[f] }) }));
   };
   return (
     <fieldset className="stack">
@@ -197,7 +198,7 @@ function ItemQuestion({ q, value, onChange, help, id }: {
         onPick={(patch, o) => onChange(JSON.stringify({ ...item, ...patch, label: o.label }))} />
       {fields.map((f) => (
         <label key={f} className="stack small" htmlFor={`${id}-${f}`}>
-          <span className="muted">{f === main && picking.address ? t("wizard.item.typedOrPasted", { field: idName(f) }) : t("wizard.item.typed", { field: idName(f) })}</span>
+          <span className="muted">{addresses[f] ? t("wizard.item.typedOrPasted", { field: idName(f) }) : t("wizard.item.typed", { field: idName(f) })}</span>
           <input id={`${id}-${f}`} type="text" value={item[f] ?? ""} maxLength={1000} autoComplete="off" onChange={(e) => type(f, e.target.value)} />
         </label>
       ))}

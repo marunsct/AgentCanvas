@@ -25304,6 +25304,14 @@
       },
       "QuestionOut": {
         "properties": {
+          "addresses": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "item: for a field that also takes the thing's web address, a pattern whose first group is the id",
+            "title": "Addresses",
+            "type": "object"
+          },
           "connection_kinds": {
             "description": "connection: the kinds that fit",
             "items": {
