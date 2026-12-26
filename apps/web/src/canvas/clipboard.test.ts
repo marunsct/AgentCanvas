@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment jsdom
+import { describe, expect, it, vi } from "vitest";
 import { applyAll } from "../ir/commands";
 import { triage } from "../test/fixtures";
-import { copySelection, pasteCommands } from "./clipboard";
+import { copySelection, freeOffset, loadClip, pasteCommands, saveClip } from "./clipboard";
 
 describe("copy/paste", () => {
   it("re-identifies nodes, keeps internal edges and makes names unique", () => {
@@ -16,5 +17,32 @@ describe("copy/paste", () => {
     expect(pasted.name).toBe("reply_drafter_2");
     expect(Object.values(positions)).toEqual([{ x: 50, y: 60 }]);
     expect(next.edges.filter((e) => ids.includes(e.target.node)).length).toBe(2);
+  });
+
+  it("moves a second paste on, rather than on top of the first (T2-6)", () => {
+    const clip = copySelection(triage(), ["n_ag"], { n_ag: { x: 10, y: 20 } })!;
+    expect(freeOffset(clip, [{ x: 10, y: 20 }])).toBe(40);
+    expect(freeOffset(clip, [{ x: 10, y: 20 }, { x: 50, y: 60 }])).toBe(80);
+    expect(freeOffset(clip, [{ x: 10, y: 20 }, { x: 50, y: 60 }, { x: 90, y: 100 }])).toBe(120);
+  });
+
+  it("keeps the copied blocks in the browser for a reload and the other tabs (T2-I4)", async () => {
+    const clip = copySelection(triage(), ["n_ag"], { n_ag: { x: 10, y: 20 } })!;
+    saveClip(clip);
+    vi.resetModules();
+    const reloaded = await import("./clipboard"); // the page loaded again: nothing in memory
+    expect(reloaded.loadClip()).toEqual(clip);
+    localStorage.clear();
+    expect(loadClip()).toBeNull();
+    localStorage.setItem("agentcanvas.clipboard", '{"nodes": 1}');
+    expect(loadClip()).toBeNull(); // not a copy
+  });
+
+  it("still pastes in this tab when the browser keeps nothing", () => {
+    const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("full"); });
+    const clip = copySelection(triage(), ["n_ag"], {})!;
+    saveClip(clip);
+    full.mockRestore();
+    expect(loadClip()).toEqual(clip);
   });
 });

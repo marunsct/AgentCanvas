@@ -35,7 +35,9 @@ describe("leaving a session", () => {
   ])("%s forgets what the app kept in this tab (Playground conversation, views)", async (_name, leave) => {
     await initAuth({ mode: "matura", issuer: "https://idp.test", client_id: "web" });
     seed();
+    localStorage.setItem("agentcanvas.clipboard", "{}"); // copied blocks reach every tab of this browser
     await leave();
+    expect(localStorage.getItem("agentcanvas.clipboard")).toBeNull();
     // the redirect guard stays (it stops a sign-in loop); the identity provider's own entries are its business
     expect(left()).toEqual(["agentcanvas.signin.redirected_at", "oidc.user:https://idp.test:web"]);
   });

@@ -2,13 +2,43 @@
 import { ulid } from "ulid";
 import type { Command } from "../ir/commands";
 import { allNames, type IREdge, type IRNode, type IRResource, uniqueName, type WF } from "../ir/model";
-import type { Layout } from "../api/types";
+import type { Layout, Position } from "../api/types";
 
 export interface Clip {
   nodes: IRNode[];
   resources: IRResource[];
   edges: IREdge[];
   positions: Layout;
+}
+
+const KEY = "agentcanvas.clipboard"; // forgotten with the session (api/auth.ts)
+let memory: Clip | null = null; // when the browser's storage is off or full: this tab still pastes
+
+/** Keep copied blocks for the next paste, in this browser: it outlives a reload and reaches its other tabs. */
+export function saveClip(clip: Clip): void {
+  memory = clip;
+  try {
+    localStorage.setItem(KEY, JSON.stringify(clip));
+    memory = null; // the storage has it, and a later copy in another tab replaces it
+  } catch { /* the copy in memory stays */ }
+}
+
+export function loadClip(): Clip | null {
+  if (memory) return memory;
+  try {
+    const kept = JSON.parse(localStorage.getItem(KEY) ?? "null") as Clip | null;
+    return kept && [kept.nodes, kept.resources, kept.edges].every(Array.isArray) && kept.positions ? kept : null;
+  } catch {
+    return null;
+  }
+}
+
+/** How far to move the pasted blocks so that none lands exactly on a block already there (a second paste did). */
+export function freeOffset(clip: Clip, taken: Position[], step = 40): number {
+  const at = new Set(taken.map((p) => `${Math.round(p.x)},${Math.round(p.y)}`));
+  let offset = step;
+  while (Object.values(clip.positions).some((p) => at.has(`${Math.round(p.x + offset)},${Math.round(p.y + offset)}`))) offset += step;
+  return offset;
 }
 
 export function copySelection(wf: WF, ids: string[], layout: Layout): Clip | null {
