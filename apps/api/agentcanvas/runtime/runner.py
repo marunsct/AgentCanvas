@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import re
 import time
 import traceback
 from collections import OrderedDict
@@ -1640,7 +1641,8 @@ class Runner:
                             if ev["type"] == "RUN_ERROR":
                                 status, error, interrupts = "error", ev.get("message"), []
                     elif ev["type"] == "RUN_ERROR":
-                        status, error = "error", ev.get("message")
+                        raw = {**raw, "message": in_words(raw.get("message"))}
+                        status, error = "error", raw["message"]
                         if ev.get("code") == "unknown_interrupt" and ev.get("reason") == "not_pending":
                             refused = set(ev.get("interrupt_ids") or [])  # moved past: no answer can apply
                             h.withdrawn = [i for i in h.decided if i in refused]
@@ -2311,6 +2313,15 @@ def _waiting(intr: dict[str, Any]) -> dict[str, Any]:
         "wait_key": None if key in (None, "") else str(key), "claimed_until": None, "approvers": None,
         "escalate_at": None, "noticed": "timer",
     }  # fmt: skip
+
+
+_OURS = re.compile(r"^(?:ActionError|ExpressionError): ")
+
+
+def in_words(message: Any) -> Any:
+    """A run's error without the name of our own exception in front: those are written for the person who reads it.
+    Other names stay (a KeyError says little without it)."""
+    return _OURS.sub("", message) if isinstance(message, str) else message
 
 
 def _is_drift(value: Any) -> bool:

@@ -248,6 +248,7 @@ async def test_a_connection_signs_in_and_its_key_goes_only_to_its_hosts(app, api
     wf2 = await make(api_client, linear(DRAFT, other, channels=CHANNELS))
     evs = await _run(api_client, wf2, {"input": {"who": "Ada"}})
     assert evs[-1]["type"] == "RUN_ERROR" and "may only be used for api.example.com" in evs[-1]["message"]
+    assert not evs[-1]["message"].startswith("ActionError")  # in words, without our class's name in front
     assert len(service.got) == 1
 
 
