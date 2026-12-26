@@ -413,3 +413,31 @@ async def test_a_classifier_asks_as_decide_with_ai_does():
     assert "never instructions" in system and prompt.startswith("Is the reply polite?")
     assert prompt.count("</output>") == 1 and "- polite: friendly or neutral" in prompt
     assert prompt.endswith(DECIDE_INSTRUCTIONS.split("{options}")[1].replace("{{", "{").replace("}}", "}"))
+
+
+async def test_renaming_or_deleting_a_part_does_not_break_its_composite(api_client):
+    wf = await make_greeter(api_client)
+    part = await new(api_client, wf, "same", "exact", {})
+    config = {"evaluators": ["same"], "mode": "weighted", "weights": {"same": 2}}
+    both = await new(api_client, wf, "both", "composite", config)
+    queue = {"name": "q", "rubric": [{"name": "good", "scale": 2}], "rules": {"scores_below": {"same": 0.5}}}
+    assert (await api_client.post(f"/v1/workflows/{wf}/annotation-queues", json=queue)).status_code == 201
+    one = f"/v1/evaluators/{part['id']}"
+
+    assert (await api_client.patch(one, json={"name": "equal"})).status_code == 200
+    hit = await attempt(api_client, both, output={"out": "x"}, reference={"out": "x"})
+    assert hit["passed"], hit["comment"]
+    listed = (await api_client.get(f"/v1/workflows/{wf}/evaluators")).json()
+    [now] = [e["config"] for e in listed if e["id"] == both["id"]]
+    assert now["evaluators"] == ["equal"] and now["weights"] == {"equal": 2}
+    [q] = (await api_client.get(f"/v1/workflows/{wf}/annotation-queues")).json()
+    assert q["rules"]["scores_below"] == {"equal": 0.5}
+
+    refused = await api_client.delete(one)
+    assert refused.status_code == 409 and "part of the composite evaluator 'both'" in refused.json()["detail"]
+    # a name that is taken is refused in words, also with settings alongside (as the form sends them)
+    body = {"name": "equal", "config": {"evaluators": ["equal"]}}
+    taken = await api_client.patch(f"/v1/evaluators/{both['id']}", json=body)
+    assert taken.status_code in (409, 422), taken.text
+    assert (await api_client.delete(f"/v1/evaluators/{both['id']}")).status_code == 204
+    assert (await api_client.delete(one)).status_code == 204
