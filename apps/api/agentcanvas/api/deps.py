@@ -28,6 +28,7 @@ from agentcanvas.services import (
     mfa,
     networks,
     offboarding,
+    operator,
     org_settings,
     read_audit,
     roles,
@@ -138,9 +139,10 @@ async def current_user(
     API token (`act_…`, `services/tokens.py`) acts as its owner in its own organisation, and the request's database
     sessions see only the organisation it acts in (Postgres row-level security, `db/rls.py`).
 
-    An organisation being deleted refuses everyone (E-7), but for what its admins may still do then
-    (`WHILE_DELETING`). A refused sign-in that names an organisation (the one it acts in, or the `X-Org-Id` asked
-    for) is noted in that organisation's audit log (`sign_in_refused`, SEC-6a).
+    A closed organisation refuses everyone (E-7), but for what its admins may still do while it is being deleted
+    (`WHILE_DELETING`) and the operator API for the service's operators (`_operators`). A refused sign-in that names
+    an organisation (the one it acts in, or the `X-Org-Id` asked for) is noted in that organisation's audit log
+    (`sign_in_refused`, SEC-6a).
     """
     user: CurrentUser | None = None
     try:
@@ -155,7 +157,8 @@ async def current_user(
             route = getattr(request.scope.get("route"), "path", request.url.path).removeprefix("/v1")
             # what an admin may still do is only while it is being deleted, not when Matura or the operator closed it
             deleting = state.deleted_at is None and state.by_matura is None and state.by_operator is None
-            if not deleting or user.role != "admin" or (request.method, route) not in WHILE_DELETING:
+            admin = deleting and user.role == "admin" and (request.method, route) in WHILE_DELETING
+            if not admin and not _operators(request, user, route):
                 raise offboarding.refusal(state)
     except (Unauthorized, Forbidden) as exc:
         _note_refusal(request, user, org, exc)
@@ -163,6 +166,15 @@ async def current_user(
     if user.token_id and (per_minute := request.app.state.settings.api_token_rate_per_minute) > 0:
         await request.app.state.ratelimit.hit((f"token:{user.token_id}", per_minute))  # DEV-3: 429 when over
     return user
+
+
+def _operators(request: Request, user: CurrentUser, route: str) -> bool:
+    """Whether the request is an operator's of the service, on the operator API or asking who they are: that works
+    whatever became of the organisation they work in, or the one who suspends their own could never resume it. The
+    organisation's own data stays closed to them like to everyone else."""
+    if not (route.startswith("/operator/") or (request.method, route) == ("GET", "/me")):
+        return False
+    return operator.is_operator(request.app.state.settings, user)
 
 
 def _note_refusal(request: Request, user: CurrentUser | None, org: str | None, exc: Unauthorized | Forbidden) -> None:

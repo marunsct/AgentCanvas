@@ -3632,6 +3632,8 @@ export interface MeOut {
   memberships: { [key: string]: string };
   /** an operator of this service (AGENTCANVAS_OPERATOR_EMAILS): the operator console is theirs */
   operator?: boolean;
+  /** why this organisation refuses every other request (suspended, being deleted); only an operator, or an admin while it is being deleted, still gets this answer then. Null: it is open */
+  org_closed?: string | null;
   org_id: string;
   org_names?: { [key: string]: string };
   /** what you may do in the organisation (a project may give you more) */

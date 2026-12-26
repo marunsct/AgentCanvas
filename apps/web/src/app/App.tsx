@@ -8,7 +8,8 @@ import { AppShell, RouteBoundary } from "./AppShell";
 import { AuthGate } from "./AuthGate";
 import { HomePage } from "./HomePage";
 import { KnownWorkflow, NotFound } from "./KnownWorkflow";
-import { runOnly } from "../api/session";
+import { consoleOnly, ME, runOnly, useMe } from "../api/session";
+import { useT } from "../i18n";
 import { ShortcutKey } from "./ShortcutKey";
 
 // each page is its own chunk: the home page does not download the editor, CodeMirror or ELK
@@ -58,6 +59,19 @@ function InboxOrWaiting() {
   return runOnly() ? <Navigate to={`/waiting${search}`} replace /> : <InboxPage />;
 }
 
+function ConsoleOnly() {
+  const t = useT();
+  const why = useMe((s) => s.me.org_closed);
+  return (
+    <main>
+      <p className="notice" role="status" data-testid="console-only">{t("operator.consoleOnly", { why: why ?? "" })}</p>
+      <RouteBoundary label={t("shell.thisPage")}>
+        <Suspense fallback={<div className="page muted" role="status">{t("common.loading")}</div>}><Outlet /></Suspense>
+      </RouteBoundary>
+    </main>
+  );
+}
+
 /** What every signed-in page sits in: the "?" key, the page's error boundary and the loading fallback. */
 function Root() {
   return (
@@ -71,6 +85,22 @@ function Root() {
     </>
   );
 }
+
+const operatorPages = (
+  <Route path="/operator" element={<OperatorPage />}>
+    <Route index element={<TenantList />} />
+    <Route path="orgs/:id" element={<TenantDetail />} />
+    <Route path="usage" element={<UsageExport />} />
+  </Route>
+);
+
+/** For an operator whose own organisation is closed: the console with what is closed and why, no other page. */
+export const consoleRoutes = createRoutesFromElements(
+  <Route element={<ConsoleOnly />}>
+    {operatorPages}
+    <Route path="*" element={<Navigate to="/operator" replace />} />
+  </Route>,
+);
 
 // a data router: the Workspace asks before another page or Back drops unsaved code (useBlocker needs one)
 const routes = createRoutesFromElements(
@@ -98,11 +128,7 @@ const routes = createRoutesFromElements(
       <Route path="/workspace" element={<WorkspacePage />} />
       <Route path="/events" element={<EventsPage />} />
       <Route path="/guide/:page?" element={<GuidePage />} />
-      <Route path="/operator" element={<OperatorPage />}>
-        <Route index element={<TenantList />} />
-        <Route path="orgs/:id" element={<TenantDetail />} />
-        <Route path="usage" element={<UsageExport />} />
-      </Route>
+      {operatorPages}
       {/* the addresses these had before Settings existed */}
       <Route path="/setup" element={<Navigate to="/settings/models" replace />} />
       <Route path="/members" element={<Navigate to="/settings/members" replace />} />
@@ -115,7 +141,7 @@ const routes = createRoutesFromElements(
 
 /** Made once signed in (a share page never makes one): it starts following the address bar when created. */
 function Pages() {
-  const [router] = useState(() => createBrowserRouter(routes));
+  const [router] = useState(() => createBrowserRouter(consoleOnly(ME) ? consoleRoutes : routes));
   return <RouterProvider router={router} />;
 }
 

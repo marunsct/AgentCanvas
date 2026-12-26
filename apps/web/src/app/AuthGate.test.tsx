@@ -16,14 +16,14 @@ const json = (body: unknown, status = 200) =>
 
 let calls: string[];
 /** The API while the organisation is being deleted: only what an admin may still do answers (deps.py). */
-function deleting(role: Role, meRefused = false) {
+function deleting(role: Role, meRefused = false, me: object = {}) {
   let scheduled = true;
   calls = [];
   vi.stubGlobal("fetch", vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
     const what = `${init?.method ?? "GET"} ${String(url).replace("/api/v1", "").split("?")[0]}`;
     calls.push(what);
     if (what === "GET /me" && !meRefused) {
-      return json({ id: "usr_a", email: "", org_id: "org_a", role, memberships: { org_a: role }, org_names: { org_a: "Acme" } });
+      return json({ id: "usr_a", email: "", org_id: "org_a", role, memberships: { org_a: role }, org_names: { org_a: "Acme" }, ...me });
     }
     if (what === "DELETE /org/deletion") scheduled = false;
     if (what.endsWith(" /org/deletion")) return json({ scheduled, delete_after: scheduled ? "2027-01-02T10:00:00Z" : null });
@@ -65,5 +65,30 @@ describe("AuthGate while the organisation is being deleted", () => {
     await open();
     expect((await screen.findByRole("alert")).textContent).toContain("an admin can take the deletion back");
     expect(screen.queryByRole("button", { name: "Take the deletion back" })).toBeNull();
+  });
+
+  it("leads an admin who is also the service's operator to the operator console too", async () => {
+    deleting("admin", false, { operator: true, org_closed: "it will be deleted" });
+    await open();
+    expect((await screen.findByRole("link", { name: "Operator console" })).getAttribute("href")).toBe("/operator");
+    cleanup();
+    vi.resetModules();
+    window.location.pathname = "/operator/orgs/org_a";
+    await open();
+    expect(await screen.findByText("the app")).toBeTruthy(); // the console (App.tsx)
+  });
+});
+
+describe("AuthGate while an operator suspended the organisation", () => {
+  it("lets an operator who works in it through to the console, whatever their role", async () => {
+    for (const role of ["user", "builder", "admin"] as const) {
+      deleting(role, false, { operator: true, org_closed: "suspended by the operator of this service: a test" });
+      vi.stubGlobal("fetch", ((api) => async (url: RequestInfo | URL, init?: RequestInit) =>
+        String(url).includes("/me") ? api(url, init) : json({ status: 403, code: "organisation_suspended_by_operator", detail: "suspended" }, 403))(fetch));
+      vi.resetModules();
+      await open();
+      expect(await screen.findByText("the app")).toBeTruthy();
+      cleanup();
+    }
   });
 });

@@ -39,6 +39,12 @@ export async function loadMe(): Promise<Me> {
   return me;
 }
 
+/** Whether only the operator console is open to them: an operator (OPS-7a) of an organisation that is closed, by
+ * their own suspension or its deletion. The API refuses everything else. */
+export function consoleOnly(me: Me): boolean {
+  return Boolean(me.operator && me.org_closed);
+}
+
 /** The role that counts for what is in the current project: the project's, else the organisation's. */
 export function projectRole(me: Me): Role {
   return me.project_role ?? me.role;

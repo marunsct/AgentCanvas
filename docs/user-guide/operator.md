@@ -76,8 +76,14 @@ The organisation's admins read the operator's ceilings in `limits.operator` of `
 `POST /v1/operator/orgs/{org_id}/suspend {"reason": "..."}` refuses everything at once, as for an organisation being
 deleted: sign-ins, API tokens, deployment keys, share links and webhooks answer 403 with
 `organisation_suspended_by_operator` and the reason (so write it for the organisation's members to read), and
-schedules and events start no runs. Its runs in flight stop. Nothing is deleted, and its admins cannot lift it: only `POST .../resume` does. Runs stopped by the
-suspension stay stopped.
+schedules and events start no runs. Its runs in flight stop. Nothing is deleted, and its admins cannot lift it: only
+`POST .../resume` does. Runs stopped by the suspension stay stopped.
+
+If you suspend the organisation you work in yourself, the app closes for you too, except the operator console and the
+operator API (your sign-in and your operator token): resume it there. The same holds while your organisation is being
+deleted. So that somebody can always operate the service, deleting the only organisation its operators belong to, and
+removing or erasing the last operator who has signed in, are refused (409, `last_operator`): give an operator a seat in
+another organisation first. What an identity provider does over SCIM, and Matura, are not checked.
 
 This is not the organisation's own deletion (Settings > Organisation > Delete), which its admins can take back during
 the grace period; an organisation can be both.

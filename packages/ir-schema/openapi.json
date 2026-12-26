@@ -17580,6 +17580,18 @@
             "title": "Operator",
             "type": "boolean"
           },
+          "org_closed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why this organisation refuses every other request (suspended, being deleted); only an operator, or an admin while it is being deleted, still gets this answer then. Null: it is open",
+            "title": "Org Closed"
+          },
           "org_id": {
             "title": "Org Id",
             "type": "string"

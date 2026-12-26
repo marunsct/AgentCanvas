@@ -202,6 +202,57 @@ async def test_a_suspension_refuses_sign_in_and_runs_until_resumed(app, client):
     assert "operator_suspend_org" in actions and "operator_resume_org" in actions
 
 
+async def test_an_operator_who_suspends_their_own_organisation_can_resume_it(app, client):
+    """The console and the operator token work whatever became of the organisation the operator works in: the only
+    operator, a member of just this one, would otherwise have locked everybody out for good."""
+    made = await client.post("/v1/me/tokens", headers=OLIVIA,
+                             json={"name": "ops", "role": "user", "scopes": ["operator"]})  # fmt: skip
+    assert made.status_code == 201, made.text
+    ops = bearer(made.json()["token"])
+    for who in (OLIVIA, ops):
+        r = await client.post("/v1/operator/orgs/org_default/suspend", headers=OLIVIA, json={"reason": "a test"})
+        assert r.status_code == 200, r.text
+        assert (await client.get("/v1/operator/orgs", headers=who)).status_code == 200
+        assert (await client.get("/v1/operator/orgs/org_default", headers=who)).json()["status"] == "suspended"
+        me = (await client.get("/v1/me", headers=OLIVIA)).json()
+        assert me["operator"] is True and "suspended by the operator" in me["org_closed"]
+        # nothing else of the organisation opens, for them or for anyone, its admin included
+        for path in ("/v1/projects", "/v1/org/settings", "/v1/me/tokens"):
+            assert (await client.get(path, headers=OLIVIA)).status_code == 403, path
+        assert (await client.get("/v1/me", headers=ALICE)).status_code == 403
+        assert (await client.get("/v1/operator/orgs", headers=ALICE)).status_code == 403
+        r = await client.post("/v1/operator/orgs/org_default/resume", headers=who)
+        assert r.status_code == 204, r.text
+        assert (await client.get("/v1/me", headers=ALICE)).json()["org_closed"] is None
+
+
+async def test_the_service_keeps_an_operator_who_can_sign_in(app, client):
+    """Deleting the operators' only organisation, or taking the last operator out of it, would lock the operator API."""
+    olivia = (await client.get("/v1/me", headers=OLIVIA)).json()["id"]
+    name = (await client.get("/v1/me", headers=ALICE)).json()["org_names"]["org_default"]
+    bye = {"confirm": name, "reason": "over"}
+    tries = [
+        ("DELETE", "/v1/org", bye),
+        ("DELETE", f"/v1/org/members/{olivia}", None),
+        ("POST", f"/v1/org/members/{olivia}/erase", {"reason": "asked"}),
+    ]
+    for method, path, body in tries:
+        r = await client.request(method, path, headers=ALICE, json=body)
+        assert r.status_code == 409 and r.json()["code"] == "last_operator", (method, path, r.text)
+    assert (await client.get("/v1/operator/orgs", headers=OLIVIA)).status_code == 200
+    # an organisation without operators is deleted as before, and so is this one once an operator sits elsewhere
+    await tenant(client)
+    assert (
+        await client.request("DELETE", "/v1/org", headers=CAROL, json={"confirm": "Acme", "reason": "x"})
+    ).status_code == 202
+    other = (await client.post("/v1/operator/orgs", headers=OLIVIA, json={"name": "Ops"})).json()["id"]
+    async with app.state.db.sessionmaker() as s:
+        s.add(Membership(org_id=other, user_id=olivia, role="user", accepted=True))
+        await s.commit()
+    assert (await client.request("DELETE", "/v1/org", headers=ALICE, json=bye)).status_code == 202
+    assert (await client.get("/v1/operator/orgs", headers=OLIVIA)).status_code == 200
+
+
 async def _spend(app, client) -> None:
     """Runs of the default organisation with a cost, a deleted conversation's (spend_archive) and the Copilot's."""
     wf = (await client.post("/v1/projects/prj_default/workflows", headers=ALICE, json={"name": "G"})).json()

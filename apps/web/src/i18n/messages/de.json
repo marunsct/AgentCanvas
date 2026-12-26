@@ -1081,6 +1081,8 @@
  "oauth.turnOff": "Ausschalten",
  "oauth.turnOn": "Einschalten",
  "oauth.turnedOff": "Ausgeschaltet: Nur die Schlüssel funktionieren.",
+ "operator.consoleOnly": "Nur die Betreiberkonsole steht Ihnen offen: {why}. Der Rest der App öffnet sich wieder, sobald die Organisation wieder offen ist.",
+ "operator.suspendOwn": "Sie arbeiten selbst in dieser Organisation: Auch für Sie schließt sich alles in der App, außer dieser Betreiberkonsole, in der Sie sie wieder öffnen können.",
  "pack.author": "Autor",
  "pack.authorLabel": "Autor des Pakets",
  "pack.authorPlaceholder": "Sie oder Ihr Team",

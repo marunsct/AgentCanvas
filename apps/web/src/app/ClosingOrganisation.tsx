@@ -7,6 +7,7 @@ import { apiFetch } from "../api/client";
 import type { DeletionOut } from "../api/generated";
 import { shouldRetry } from "../api/retry";
 import { useMe } from "../api/session";
+import { useT } from "../i18n";
 import { LegalHolds, OrgData } from "../settings/OrgData";
 import { DialogHost } from "../ui/dialog";
 
@@ -23,6 +24,8 @@ export function ClosingOrganisation({ children }: { children?: React.ReactNode }
 
 function Closing({ children }: { children?: React.ReactNode }) {
   const name = useMe((s) => s.me.org_names?.[s.me.org_id]) ?? "This organisation";
+  const operator = useMe((s) => s.me.operator);
+  const t = useT();
   // the query the card below reads and changes
   const deletion = useQuery({ queryKey: ["org-deletion"], queryFn: () => apiFetch<DeletionOut>("/org/deletion") });
   const open = deletion.data?.scheduled === false; // taken back, here or by another admin
@@ -39,6 +42,7 @@ function Closing({ children }: { children?: React.ReactNode }) {
         <OrgData />
         <LegalHolds />
       </div>
+      {operator && <p><a href="/operator">{t("shell.operatorConsole")}</a></p>}
       {children}
     </main>
   );

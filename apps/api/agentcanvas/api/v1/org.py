@@ -40,6 +40,7 @@ from agentcanvas.services import (
     mfa,
     networks,
     offboarding,
+    operator,
     org_settings,
     project_access,
     roles,
@@ -154,6 +155,7 @@ async def remove_member(
 ) -> Response:
     refuse_token(user, "remove members")
     await _within(request, session, user, user_id, "remove a member with")
+    await operator.keep_one(session, request.app.state.settings, user.org_id, user_id)
     await MemberRepo(session).remove(user.org_id, user_id)
     return Response(status_code=204)
 
@@ -221,6 +223,7 @@ async def erase_member(
 
     refuse_token(user, "erase people")
     data_subjects.refuse_self(user.id, user_id)
+    await operator.keep_one(session, request.app.state.settings, user.org_id, user_id)
     counts = await data_subjects.erase_member(
         session, request.app.state.runner, user.org_id, user_id, conversations=body.conversations
     )
@@ -652,6 +655,7 @@ async def delete_organization(
         raise NotFound(f"organisation '{user.org_id}' not found")
     if body.confirm != org.name:
         raise InvalidInput(f"type the organisation's name exactly to confirm: '{org.name}'")
+    await operator.keep_one(session, settings, user.org_id)
     org = await offboarding.request_deletion(session, user.org_id, user.id, settings.org_deletion_grace_days)
     out = _deletion(org)
     from agentcanvas.services.kill_switch import stop_runs

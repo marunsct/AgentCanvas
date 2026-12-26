@@ -4921,6 +4921,10 @@ export type Locale3 = string;
  * an operator of this service (AGENTCANVAS_OPERATOR_EMAILS): the operator console is theirs
  */
 export type Operator = boolean;
+/**
+ * why this organisation refuses every other request (suspended, being deleted); only an operator, or an admin while it is being deleted, still gets this answer then. Null: it is open
+ */
+export type OrgClosed = string | null;
 export type OrgId1 = string;
 /**
  * what you may do in the organisation (a project may give you more)
@@ -17476,6 +17480,7 @@ export interface MeOut {
   locale?: Locale3;
   memberships: Memberships;
   operator?: Operator;
+  org_closed?: OrgClosed;
   org_id: OrgId1;
   org_names?: OrgNames;
   permissions?: Permissions;

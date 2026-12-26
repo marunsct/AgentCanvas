@@ -3647,6 +3647,8 @@ class MeOut(TypedDict):
     memberships: dict[str, str]
     #: an operator of this service (AGENTCANVAS_OPERATOR_EMAILS): the operator console is theirs
     operator: NotRequired[bool]
+    #: why this organisation refuses every other request (suspended, being deleted); only an operator, or an admin while it is being deleted, still gets this answer then. Null: it is open
+    org_closed: NotRequired[str | None]
     org_id: str
     org_names: NotRequired[dict[str, str]]
     #: what you may do in the organisation (a project may give you more)

@@ -1081,6 +1081,8 @@
  "oauth.turnOff": "Turn off",
  "oauth.turnOn": "Turn on",
  "oauth.turnedOff": "Turned off: only the keys work.",
+ "operator.consoleOnly": "Only the operator console is open to you: {why}. The rest of the app opens again when the organisation does.",
+ "operator.suspendOwn": "You work in this organisation yourself: everything in the app closes for you too, except this operator console, where you can resume it.",
  "pack.author": "Author",
  "pack.authorLabel": "pack author",
  "pack.authorPlaceholder": "you or your team",

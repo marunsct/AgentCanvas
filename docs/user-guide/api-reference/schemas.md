@@ -3663,6 +3663,7 @@ Limits of a local (stdio) app connector's sandbox: it lives for a run, or a conv
 | `locale` | string |  | the language the web app shows: the person's choice, else the organisation's default Default `"en"`. |
 | `memberships` | object of string | yes |  |
 | `operator` | boolean |  | an operator of this service (AGENTCANVAS_OPERATOR_EMAILS): the operator console is theirs Default `false`. |
+| `org_closed` | string or null |  | why this organisation refuses every other request (suspended, being deleted); only an operator, or an admin while it is being deleted, still gets this answer then. Null: it is open |
 | `org_id` | string | yes |  |
 | `org_names` | object of string |  |  |
 | `permissions` | array of string |  | what you may do in the organisation (a project may give you more) |
