@@ -13,5 +13,5 @@ export const APP_ICONS: Record<string, LucideIcon> = {
 
 export function AppIcon({ name, size = 18 }: { name: string; size?: number }) {
   const Icon = APP_ICONS[name] ?? AppWindow;
-  return <Icon size={size} strokeWidth={1.8} aria-hidden />;
+  return <Icon size={size} strokeWidth={1.8} aria-hidden style={{ flex: "none" }} />; // a long title beside it does not squeeze it
 }

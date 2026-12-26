@@ -79,11 +79,14 @@ export function CommandPalette({ onRun, onCopilot }: { onRun: () => void; onCopi
   }, [items, q, at, onCopilot]);
 
   useEffect(() => {
-    if (open) {
-      setQ("");
-      setCursor(0);
-      setTimeout(() => input.current?.focus(), 0);
-    }
+    if (!open) return;
+    const before = document.activeElement;
+    setQ("");
+    setCursor(0);
+    setTimeout(() => input.current?.focus(), 0);
+    return () => { // back to where the keyboard was, unless the command moved it
+      if (before instanceof HTMLElement && before.isConnected && (!document.activeElement || document.activeElement === document.body)) before.focus({ preventScroll: true });
+    };
   }, [open]);
 
   if (!open) return null;
@@ -95,13 +98,14 @@ export function CommandPalette({ onRun, onCopilot }: { onRun: () => void; onCopi
   };
   return (
     <div className="palette-overlay" onMouseDown={close}>
-      <div className="command-palette" role="dialog" aria-label="Command palette" onMouseDown={(e) => e.stopPropagation()}>
+      <div className="command-palette" role="dialog" aria-modal="true" aria-label="Command palette" onMouseDown={(e) => e.stopPropagation()}>
         <input ref={input} value={q} placeholder={at ? "Add a block here…" : "Type a command or block…"}
           aria-label="Search commands" role="combobox" aria-expanded aria-controls="palette-options"
           aria-activedescendant={shown[cursor] ? `palette-${shown[cursor].id}` : undefined}
           onChange={(e) => { setQ(e.target.value); setCursor(0); }}
           onKeyDown={(e) => {
             if (e.key === "Escape") close();
+            if (e.key === "Tab") e.preventDefault(); // the box is the only stop in here: Tab walked the page behind it
             if (e.key === "ArrowDown") { e.preventDefault(); setCursor((c) => Math.max(0, Math.min(c + 1, shown.length - 1))); }
             if (e.key === "ArrowUp") { e.preventDefault(); setCursor((c) => Math.max(c - 1, 0)); }
             if (e.key === "Enter" && !e.nativeEvent.isComposing) choose(shown[cursor]);

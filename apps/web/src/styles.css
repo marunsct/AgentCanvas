@@ -167,7 +167,7 @@ button {
 button:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--border-strong)); background: var(--panel-2); }
 button:active:not(:disabled) { transform: translateY(1px); }
 button:disabled { opacity: .5; cursor: not-allowed; }
-button.active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+button.active { border-color: var(--accent); background: var(--accent-soft); color: color-mix(in srgb, var(--accent) 80%, var(--text)); }
 button.primary {
   background: var(--gradient); color: var(--accent-fg); border-color: transparent; font-weight: 600;
   box-shadow: 0 1px 2px rgb(0 0 0 / 15%), 0 4px 14px color-mix(in srgb, var(--accent) 30%, transparent);
@@ -564,6 +564,7 @@ p a, small a, .small a, li > a:not([class]), td a:not([class]), td a[title] { te
 .value-editor { margin: 8px 0; }
 .value-editor textarea, .value-editor input:not([type="checkbox"]) { width: 100%; }
 @media (max-width: 600px) { .value-fields > div { grid-template-columns: 1fr; } }
+.interrupt-card .link.small { color: color-mix(in srgb, var(--accent) 75%, var(--text)); } /* readable on the amber */
 .interrupt-card .card-step { margin: 0 0 2px; font-weight: 600; }
 .json.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
 .stream { margin: 4px 0 12px; overflow-wrap: anywhere; }

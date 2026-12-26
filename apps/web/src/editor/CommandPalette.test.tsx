@@ -88,3 +88,17 @@ describe("the blocks the command palette offers", () => {
     expect(offered("subgraph").join()).not.toContain("Convert selection"); // Simple mode's More has no ⧉ Subgraph either
   });
 });
+
+describe("the command palette and the keyboard", () => {
+  it("keeps Tab inside and gives the focus back when it closes: Tab walked the page behind it", async () => {
+    const opener = document.body.appendChild(document.createElement("button"));
+    opener.focus();
+    open();
+    const box = screen.getByLabelText("Search commands");
+    await vi.waitFor(() => expect(document.activeElement).toBe(box));
+    expect(fireEvent.keyDown(box, { key: "Tab" })).toBe(false); // prevented
+    act(() => { fireEvent.keyDown(box, { key: "Escape" }); });
+    expect(document.activeElement).toBe(opener);
+    opener.remove();
+  });
+});
