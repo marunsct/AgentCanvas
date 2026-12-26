@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const posts: { path: string; body: unknown }[] = [];
@@ -9,6 +9,8 @@ let setup: { done: boolean; default_model: { model: string } | null } = { done: 
 let workflows: { id: string; name: string; version: number; updated_at: string }[] = [];
 let copilotSettings: { enabled: boolean; resolved: { model: string; origin: string } | null } = { enabled: true, resolved: null };
 let health: { status: string; detail: string; model?: string } | null = null;
+let refused: string | null = null; // what the server answers a POST with instead
+let opened: unknown = null; // the workflow GET /workflows/{id} answers with
 let hang = true; // POSTs never answer: the round trip that used to leave the buttons enabled
 const TEMPLATE = {
   id: "approval_workflow", name: "Approval workflow", description: "Drafts, then waits for a person.", node_count: 2,
@@ -16,17 +18,22 @@ const TEMPLATE = {
   steps: [{ name: "write draft", block: "Ask AI", pauses: false }, { name: "review", block: "Ask for approval", pauses: true }],
   needs: { models: ["anthropic:claude-sonnet-5-5"], tools: [], connectors: [], knowledge: [], approvals: 1, secrets: ["SLACK_TOKEN"] },
 };
+const DOCS = { ...TEMPLATE, id: "knowledge_qa", name: "Ask your documents", needs: { ...TEMPLATE.needs, knowledge: ["a knowledge base"], knowledge_bases: ["handbook"] } };
+let bases: { id: string; name: string }[] = [];
 vi.mock("../api/client", () => ({
   apiFetch: vi.fn(async (path: string, init?: { method?: string; json?: unknown }) => {
     if (init?.method === "POST") {
       posts.push({ path, body: init.json });
+      if (refused) throw new Error(refused);
       return hang ? new Promise(() => undefined) : { id: "wf_new" };
     }
+    if (path.startsWith("/workflows/")) return { ir: opened };
     if (path.includes("/copilot-settings")) return copilotSettings;
     if (path.includes("/model-health")) return health ?? { status: "ready", detail: "ok", model: "ollama:qwen3" };
     if (path.includes("/workflows")) return { items: workflows };
     if (path.includes("/setup")) return setup;
-    if (path === "/templates") return [TEMPLATE];
+    if (path === "/templates") return [TEMPLATE, DOCS];
+    if (path.endsWith("/knowledge")) return bases;
     return [];
   }),
 }));
@@ -44,14 +51,16 @@ beforeEach(() => {
   setup = { done: true, default_model: { model: "ollama:qwen3" } };
   workflows = [];
   hang = true;
+  refused = null;
   copilotSettings = { enabled: true, resolved: null };
   health = null;
 });
 afterEach(() => { cleanup(); posts.length = 0; askFor.mockReset(); });
 
-function renderHome() {
+const Address = () => <p data-testid="address">{useLocation().search}</p>;
+function renderHome(at = "/") {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(<QueryClientProvider client={qc}><MemoryRouter><HomePage /></MemoryRouter></QueryClientProvider>);
+  render(<QueryClientProvider client={qc}><MemoryRouter initialEntries={[at]}><HomePage /><Address /></MemoryRouter></QueryClientProvider>);
 }
 // every query answers at once (the mock): a few turns of the event loop and the page has them all
 const settle = () => act(async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 2)); });
@@ -65,6 +74,51 @@ describe("HomePage (W-4)", () => {
     expect(posts).toHaveLength(1);
   });
 
+  it("says why a workflow could not be made where it was asked for, not below the templates", async () => {
+    refused = "the name is too long";
+    renderHome();
+    await settle();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Create empty" })); });
+    await settle();
+    const why = screen.getByRole("alert");
+    expect(why.textContent).toBe("the name is too long");
+    expect(why.compareDocumentPosition(screen.getByTestId("template-gallery")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(screen.getByTestId("template-approval_workflow"));
+    await act(async () => { fireEvent.click(screen.getByTestId("use-template")); });
+    await settle();
+    expect(screen.getByTestId("template-preview").textContent).toContain("the name is too long"); // the preview is what is on screen
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+  });
+
+  it("opens a template's preview at its title: the button at its end takes the focus without scrolling to it", async () => {
+    renderHome();
+    await settle();
+    const focus = vi.spyOn(HTMLElement.prototype, "focus");
+    try {
+      fireEvent.click(screen.getByTestId("template-approval_workflow"));
+      expect(focus.mock.contexts).toEqual([screen.getByTestId("use-template")]);
+      expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
+    } finally { focus.mockRestore(); }
+  });
+
+  it("says that a template's knowledge base is missing before its first run fails for it", async () => {
+    renderHome();
+    await settle();
+    fireEvent.click(screen.getByTestId("template-knowledge_qa"));
+    await settle();
+    const note = screen.getByTestId("template-no-knowledge");
+    expect(note.textContent).toContain("no knowledge base named “handbook” yet");
+    expect(note.querySelector("a")?.getAttribute("href")).toBe("/knowledge");
+    cleanup();
+    bases = [{ id: "kb_1", name: "handbook" }];
+    renderHome();
+    await settle();
+    fireEvent.click(screen.getByTestId("template-knowledge_qa"));
+    await settle();
+    expect(screen.queryByTestId("template-no-knowledge")).toBeNull();
+    bases = [];
+  });
+
   it("starts one guided build on a double-click", async () => {
     renderHome();
     await settle();
@@ -72,6 +126,52 @@ describe("HomePage (W-4)", () => {
     await act(async () => { fireEvent.click(button); await new Promise((r) => setTimeout(r, 0)); });
     await act(async () => { fireEvent.click(button); }); // the second click of a double-click, a moment later
     expect(posts).toHaveLength(1);
+  });
+});
+
+describe("the list of workflows", () => {
+  it("keeps its page, search and order in the address, so Back comes back to them", async () => {
+    workflows = Array.from({ length: 30 }, (_, i) => ({ id: `wf_${i}`, name: `Flow ${String(i).padStart(2, "0")}`, version: 1, updated_at: "2026-12-01T00:00:00Z" }));
+    renderHome();
+    await settle();
+    expect(screen.getByTestId("address").textContent).toBe(""); // as it opens: nothing to keep
+    fireEvent.change(screen.getByLabelText("sort workflows"), { target: { value: "name" } });
+    fireEvent.click(screen.getByLabelText("next page"));
+    await settle();
+    expect(screen.getByTestId("address").textContent).toBe("?sort=name&page=2");
+    expect(screen.getByTestId("workflow-list").textContent).toContain("Flow 25");
+    cleanup();
+    renderHome("/?sort=name&page=2"); // Back from a workflow opened there
+    await settle();
+    expect(screen.getByTestId("workflow-list").textContent).toContain("Flow 29");
+    expect(screen.getByTestId("workflow-list").textContent).not.toContain("Flow 00");
+    expect(screen.getByTestId("address").textContent).toBe("?sort=name&page=2");
+    fireEvent.change(screen.getByLabelText("search workflows"), { target: { value: "Flow 07" } });
+    expect(screen.getByTestId("workflow-count").textContent).toBe("1 of 30 workflows");
+    await waitFor(() => expect(screen.getByTestId("address").textContent).toBe("?q=Flow+07&sort=name"));
+  });
+});
+
+describe("the guided build started again", () => {
+  const flow = (id: string, a: string, b: string) => ({ id, kind: "flow", source: { node: a }, target: { node: b } });
+  const DONE = { nodes: [{ id: "a", type: "core.llm", config: { prompt: "{{ state.tone }}" } }, { id: "r", type: "core.router" }, { id: "p", type: "core.approval" }],
+    edges: [flow("1", "START", "r"), flow("2", "r", "a"), flow("3", "a", "p"), flow("4", "p", "END")], resources: [], state: { channels: [{ name: "tone" }] } };
+  afterEach(() => { opened = null; localStorage.clear(); });
+
+  it("carries on in a workflow that is not finished, and gets a fresh one when it is", async () => {
+    hang = false;
+    workflows = [{ id: "wf_old", name: "My first workflow", version: 1, updated_at: "2026-12-01T00:00:00Z" }];
+    for (const [ir, made] of [[{ ...DONE, nodes: DONE.nodes.slice(0, 1) }, 0], [DONE, 1]] as const) {
+      opened = ir;
+      localStorage.clear();
+      renderHome();
+      await settle();
+      await act(async () => { fireEvent.click(screen.getByTestId("start-tour")); });
+      await settle();
+      expect(posts).toHaveLength(made);
+      expect(localStorage.getItem("agentcanvas.tour")).toBe(made ? "wf_new" : "wf_old");
+      cleanup();
+    }
   });
 });
 

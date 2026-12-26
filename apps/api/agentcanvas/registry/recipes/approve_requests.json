@@ -25,7 +25,7 @@
     "ir_version": "1.1",
     "id": "rcp_approve_requests",
     "name": "Request approvals",
-    "description": "A request from the form is checked for prompt injection and summed up against your rules; a person approves or declines it in the Inbox, the requester gets an e-mail with the decision and the request is added to the Requests table. Test runs only show the e-mail they would send.",
+    "description": "A request from the form is checked for prompt injection and summed up against your rules; a person approves or declines it in the Inbox, the requester gets an e-mail with the decision and the request is added to the Requests table. Dry runs and saved tests only show the e-mail they would send.",
     "state": {"channels": [
       {"name": "name", "io": "in", "description": "Who asks"},
       {"name": "email", "io": "in", "description": "Their e-mail address: the decision goes there"},
@@ -34,7 +34,7 @@
       {"name": "suspicious", "io": "private", "type": {"type": "boolean"}, "description": "True when the request tries to give the AI instructions"},
       {"name": "summary", "io": "out", "description": "The summary the approver reads"},
       {"name": "approved", "type": {"type": "boolean"}, "io": "out", "description": "The decision"},
-      {"name": "decision_sent", "io": "out", "description": "What the decision e-mail did (a test run only says what it would send)"},
+      {"name": "decision_sent", "io": "out", "description": "What the decision e-mail did (a dry run or a saved test only says what it would send)"},
       {"name": "logged", "io": "out"},
       {"name": "status", "io": "out"}
     ]},

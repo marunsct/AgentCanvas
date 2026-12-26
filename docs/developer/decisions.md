@@ -93,6 +93,19 @@ Reverse: `MAX_STEPS` and `WRAP_UP` in `copilot/service.py`.
 - **A path longer than the recursion limit** (W031) is a warning, not an error: branches may take a shorter way. Reverse:
   `path_fits_the_step_limit` in `rules/graph.py`.
 
+### E2E-10: home, wizards and the guide
+- **The connection form is a `role="form"` box, not a `<form>`**: a browser answers a form inside the wizard's form by
+  reloading the page. Reverse: `ConnectionForm`.
+- **The guided build uses a workflow of its own**, and a fresh one once the last is finished. Reverse: `tutor/`.
+- **Guide links the app cannot open** go to the public documentation site, which an offline server cannot reach. The guide's
+  groups are a copy of the `mkdocs.yml` order, compared by a test; `GET /guide/search` is the Copilot's guide search.
+  Reverse: `guide/`.
+- **The Playground's draft and settings** stay in the browser tab, per person, organisation and project. Reverse:
+  `playground/`.
+- **Imported drawings** are stretched up to three times and blocks on one spot are stacked. Reverse: `importers/`.
+- **The Gmail recipe** fills `thread_id` with an empty default in its template; the adapter still seeds defaults only for in
+  and inout fields. Reverse: `recipes/support_inbox.json`.
+
 ## 2026-12-24 (enterprise readiness)
 
 The work packages that answer the [enterprise review of 2026-12-23](enterprise-review-2026-12-23.md), built in their own

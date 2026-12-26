@@ -257,6 +257,22 @@ async def test_a_wizard_makes_a_workflow_that_validates_clean_and_runs_its_sampl
     assert ran.json()["passed"] == 1, ran.json()
 
 
+@pytest.mark.parametrize("source", ["gmail", "outlook", "zendesk"])
+async def test_the_sample_of_an_inbox_in_an_app_is_followed_to_the_reply(app, api_client, smtp_server, source):
+    """The sample gives an e-mail, so nothing is read from the mailbox: what reading it fills in is still empty when
+    the reply goes out."""
+    r = await api_client.post(f"{P}/recipes/support_inbox/apply", json={"answers": {"source": source}})
+    assert r.status_code == 201, r.text
+    demo = demo_resources(app)
+    demo.actions = app.state.actions.for_project("prj_default")
+    app.state.resources_factory = lambda thread_id, wf: demo
+    body = {"ids": [r.json()["test_id"]], "outcome": True}
+    ran = (await api_client.post(f"/v1/workflows/{r.json()['workflow_id']}/test-cases/run", json=body)).json()
+    outcome = ran["results"][0]["outcome"]
+    assert outcome["stopped"] is None, outcome
+    assert [s["kind"] for s in outcome["sends"]] == ["connector", "row"], outcome
+
+
 async def test_a_webhook_wizard_shows_its_secret_address_once(app, api_client):
     r = await api_client.post(f"{P}/recipes/form_submissions/apply", json={"answers": {"source": "webhook"}})
     assert r.status_code == 201, r.text
@@ -307,6 +323,10 @@ async def test_the_wizards_are_listed_with_what_they_make(api_client):
     inbox = listed[0]
     assert inbox["questions"][0]["kind"] == "choice" and inbox["questions"][1]["when"] == {"source": "imap"}
     assert any("switched off" in m for m in inbox["makes"])
+    sheet = next(q for x in listed for q in x["questions"] if q["id"] == "google_sheet")
+    link = "https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz012345/edit#gid=0"
+    assert re.search(sheet["addresses"]["spreadsheet_id"], link).group(1) == "1AbCdEfGhIjKlMnOpQrStUvWxYz012345"  # type: ignore[union-attr]
+    assert "sheet" not in sheet["addresses"]
     assert (await api_client.post(f"{P}/recipes/no_such/apply", json={})).status_code == 404
     assert json.dumps(listed).count("{{") == 0  # no template markers on the wizard's surface
 

@@ -65,7 +65,7 @@
        {"id": "n_send", "type": "connector.action", "name": "send_reply", "label": "Send the reply from Gmail",
         "config": {"connector": "gmail", "action": "send_email", "identity": "auto", "output": "sent",
                    "arguments": {"to": "{{ [state.sender] | tojson }}", "subject": "Re: {{ state.subject }}", "text": "{{ state.reply }}",
-                                 "thread_id": "{{ state.thread_id }}", "in_reply_to": "{{ state.message_id }}"}}}
+                                 "thread_id": "{{ state.thread_id | default(\"\") }}", "in_reply_to": "{{ state.message_id }}"}}}
      ],
      "edges": [
        {"id": "g2", "kind": "flow", "source": {"node": "n_new", "port": "route:read"}, "target": {"node": "n_fetch"}},

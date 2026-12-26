@@ -325,7 +325,7 @@ def _agentflow(b: Builder, nodes: list[dict[str, Any]], edges: list[dict[str, An
             if inputs.get("credential") or n["data"].get("credential"):
                 b.note(f"'{label}' signed in with a Flowise credential, which stayed behind: make a connection "
                        "(Settings > Mailboxes and webhooks) and choose it under Sign in with.")  # fmt: skip
-            b.note(f"'{label}' became an HTTP request step: a test run only shows what it would send.")
+            b.note(f"'{label}' became an HTTP request step: a dry run or a saved test only shows what it would send.")
         elif st.type == "connector.action":
             st.config["arguments"] = _mail(inputs, text)
             b.note(f"'{label}' uses Gmail: an admin switches it on and connects it in Settings > Connectors.")

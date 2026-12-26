@@ -4839,6 +4839,15 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /**
+   * Search Guide (`GET /v1/guide/search`).
+   *
+   * The sections that best match the words of `q`, best first (the search the Copilot uses).
+   */
+  searchGuide(options: CallOptions & { query: { q: string } }): Promise<S.GuideHit[]> {
+    return this.request("GET", "/v1/guide/search", { ...options });
+  }
+
+  /**
    * Search Knowledge (`POST /v1/knowledge/{kb_id}/search`).
    *
    * What a Search knowledge block with these settings would find in a run you start: of the documents synced with

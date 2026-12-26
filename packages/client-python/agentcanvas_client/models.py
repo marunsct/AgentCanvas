@@ -2878,6 +2878,14 @@ class Guardrail(TypedDict):
     name: str
 
 
+class GuideHit(TypedDict):
+    r"""A section of the guide found by a search."""
+
+    page: str
+    section: str
+    title: str
+
+
 class GuidePage(TypedDict):
     markdown: str
     page: str
@@ -5205,6 +5213,8 @@ class PushTriggerOut(TypedDict):
 
 
 class QuestionOut(TypedDict):
+    #: item: for a field that also takes the thing's web address, a pattern whose first group is the id
+    addresses: NotRequired[dict[str, str]]
     #: connection: the kinds that fit
     connection_kinds: NotRequired[list[str]]
     #: item: the app it is in
@@ -7373,7 +7383,7 @@ class TemplateInfo(TypedDict):
 
 
 class TemplateNeeds(TypedDict):
-    #: what its steps that act do, e.g. 'sends an e-mail (after a person approves)'; test runs only preview them
+    #: what its steps that act do, e.g. 'sends an e-mail (after a person approves)'; dry runs and saved tests only preview them
     actions: NotRequired[list[str]]
     #: steps that pause for a person: approvals, questions, tools
     approvals: NotRequired[int]
@@ -7385,6 +7395,8 @@ class TemplateNeeds(TypedDict):
     connectors: NotRequired[list[str]]
     #: 'a knowledge base', 'memory'
     knowledge: NotRequired[list[str]]
+    #: the knowledge bases it searches, by name: a run fails without them
+    knowledge_bases: NotRequired[list[str]]
     #: the chat models it comes with (provider:model)
     models: NotRequired[list[str]]
     #: project secrets it reads
@@ -8487,6 +8499,7 @@ __all__ = [
     "GuardTryIn",
     "GuardTryOut",
     "Guardrail",
+    "GuideHit",
     "GuidePage",
     "GuidePageRef",
     "HeaderRule",

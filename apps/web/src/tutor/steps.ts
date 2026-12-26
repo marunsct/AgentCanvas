@@ -34,6 +34,16 @@ function reachable(wf: WF, id: string): Set<string> {
 /** True when `id` lies on a connected flow path from START to END. */
 const onRunPath = (wf: WF, id: string) => reachable(wf, "START").has(id) && reachable(wf, id).has("END");
 
+/** True when a run also goes past `id`: the arrow it was put in place of is still there, so what follows it runs twice
+ * (the AI answered twice and approval was asked twice). Arrows from one dot run side by side; from another of the
+ * step's dots they are another path. */
+function bypassed(wf: WF, id: string): boolean {
+  const after = reachable(wf, id);
+  const flows = wf.edges.filter((e) => e.kind === "flow");
+  return flows.some((into) => into.target.node === id && flows.some((e) => e.target.node !== id && after.has(e.target.node)
+    && e.source.node === into.source.node && (e.source.port ?? "") === (into.source.port ?? "")));
+}
+
 export const STARTER_PROMPT = "Answer briefly: {{ state.question }}";
 /** The starter's model when the project has none (setup skipped, "Continue anyway"): the one the templates come with,
  * for a server with a key of its own. */
@@ -77,17 +87,20 @@ export const STEPS: TutorStep[] = [
     id: "route",
     title: "Choose a path",
     concept: "A “Choose a path” step sends each run down one of several paths by a rule, such as state.tone == \"formal\". Arrows from its outputs decide where each path goes.",
-    todo: "Drag “Choose a path” from the left onto the canvas. Connect ▶ Start to it (instead of to Ask AI), and its default output to Ask AI.",
-    done: (wf) => nodesOf(wf, "core.router").some((n) => onRunPath(wf, n.id)),
+    todo: "Drag “Choose a path” from the left onto the canvas. Connect ▶ Start to it, and its default output to Ask AI. Then click the old arrow from ▶ Start to Ask AI and press Delete: with both arrows, Ask AI would run twice.",
+    done: (wf) => nodesOf(wf, "core.router").some((n) => onRunPath(wf, n.id) && !bypassed(wf, n.id)),
   },
   {
     id: "approval",
     title: "Put a human in the loop",
     concept: "An “Ask for approval” step pauses the run until a person approves or rejects in the Run tab or the Inbox; the run then continues exactly where it stopped.",
-    todo: "Add an “Ask for approval” step between Ask AI and Finish (what the person reviews: answer), then run again (fill in tone in the Run tab, e.g. friendly) and approve it.",
-    done: (wf, run) => nodesOf(wf, "core.approval").some((n) => onRunPath(wf, n.id)) && run.interrupted,
+    todo: "Add a data field named approved, as you did with tone. Put an “Ask for approval” step between Ask AI and Finish (connect Ask AI to it and it to Finish, and delete the old arrow from Ask AI to Finish). In its settings choose answer under “What the person reviews” and approved under “Save the decision in”. Then run again (fill in tone in the Run tab, e.g. friendly) and approve it.",
+    done: (wf, run) => nodesOf(wf, "core.approval").some((n) => onRunPath(wf, n.id) && !bypassed(wf, n.id)) && run.interrupted,
   },
 ];
+
+/** Whether the workflow has everything the guided build adds to it: a guided build started again needs a fresh one. */
+export const built = (wf: WF): boolean => STEPS.every((s) => s.done(wf, { finished: true, interrupted: true }));
 
 /** Index of the first step that is not done yet (STEPS.length when the tour is complete). */
 export function currentStep(wf: WF, run: TutorRun): number {

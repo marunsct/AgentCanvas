@@ -39,7 +39,7 @@ export function WorkspacePage() {
   const [params, setParams] = useSearchParams();
   const selected = params.get("file");
   const workflow = useQuery({
-    queryKey: ["workflow-name", workflowId], enabled: Boolean(workflowId),
+    queryKey: ["workflow", workflowId], enabled: Boolean(workflowId),
     queryFn: () => apiFetch<{ name: string }>(`/workflows/${workflowId}`),
   });
   const files = useQuery({

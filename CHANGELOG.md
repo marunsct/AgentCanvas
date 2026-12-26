@@ -38,6 +38,20 @@ Every page, menu and option was used in the browser, with a scripted and with a 
 - Fixed: cut trajectory names, no gap between Trajectory and Delete, card numbers over port labels, mixed text of parallel
   steps, a blank page for a mangled approval link, an error on saving a file without ruff, a 404 on opening Publish.
 
+#### Home, wizards and the guide
+- Wizards: adding a connection no longer reloads the page and loses the answers; a pasted spreadsheet link is accepted;
+  Support inbox works with Gmail.
+- Texts say what only previews: dry runs, saved tests and experiments. A run from the Run panel is real.
+- Home: Back returns to the same page, search and order; template previews open at the top and warn when the knowledge base
+  they search is missing; errors show where they were caused. New project stays open and says why it failed.
+- Playground: instructions, model, tools and name are kept with the chat in the browser tab; a failed message goes back into
+  the box.
+- Guide in the app: search, grouped pages, working section links, and links to the documentation site.
+- Guided build: a leftover arrow no longer counts as done; restarting a finished one opens a fresh workflow.
+- Tab titles and the More button name the page shown; Language is also in Settings › Appearance.
+- Evaluation and workspace pages of an unknown workflow say "not found"; go-live times say UTC; imported blocks no longer
+  overlap; a gallery search with no match says so.
+
 #### Canvas and toolbar
 - Pasted or added blocks are selected alone, so Delete no longer removes the originals too, and a second paste no longer
   lands on the first. Cut, duplicate, select all, Shift/Ctrl-click selection and Ctrl+Y are new, and copied blocks can be

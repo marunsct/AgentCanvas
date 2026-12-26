@@ -2867,6 +2867,13 @@ export interface Guardrail {
   name: string;
 }
 
+/** A section of the guide found by a search. */
+export interface GuideHit {
+  page: string;
+  section: string;
+  title: string;
+}
+
 export interface GuidePage {
   markdown: string;
   page: string;
@@ -5183,6 +5190,8 @@ export interface PushTriggerOut {
 }
 
 export interface QuestionOut {
+  /** item: for a field that also takes the thing's web address, a pattern whose first group is the id */
+  addresses?: { [key: string]: string };
   /** connection: the kinds that fit */
   connection_kinds?: string[];
   /** item: the app it is in */
@@ -7341,7 +7350,7 @@ export interface TemplateInfo {
 }
 
 export interface TemplateNeeds {
-  /** what its steps that act do, e.g. 'sends an e-mail (after a person approves)'; test runs only preview them */
+  /** what its steps that act do, e.g. 'sends an e-mail (after a person approves)'; dry runs and saved tests only preview them */
   actions?: string[];
   /** steps that pause for a person: approvals, questions, tools */
   approvals?: number;
@@ -7353,6 +7362,8 @@ export interface TemplateNeeds {
   connectors?: string[];
   /** 'a knowledge base', 'memory' */
   knowledge?: string[];
+  /** the knowledge bases it searches, by name: a run fails without them */
+  knowledge_bases?: string[];
   /** the chat models it comes with (provider:model) */
   models?: string[];
   /** project secrets it reads */

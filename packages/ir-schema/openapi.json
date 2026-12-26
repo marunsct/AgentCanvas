@@ -13802,6 +13802,30 @@
         "title": "Guardrail",
         "type": "object"
       },
+      "GuideHit": {
+        "description": "A section of the guide found by a search.",
+        "properties": {
+          "page": {
+            "title": "Page",
+            "type": "string"
+          },
+          "section": {
+            "title": "Section",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "page",
+          "title",
+          "section"
+        ],
+        "title": "GuideHit",
+        "type": "object"
+      },
       "GuidePage": {
         "properties": {
           "markdown": {
@@ -25382,6 +25406,14 @@
       },
       "QuestionOut": {
         "properties": {
+          "addresses": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "item: for a field that also takes the thing's web address, a pattern whose first group is the id",
+            "title": "Addresses",
+            "type": "object"
+          },
           "connection_kinds": {
             "description": "connection: the kinds that fit",
             "items": {
@@ -36311,7 +36343,7 @@
       "TemplateNeeds": {
         "properties": {
           "actions": {
-            "description": "what its steps that act do, e.g. 'sends an e-mail (after a person approves)'; test runs only preview them",
+            "description": "what its steps that act do, e.g. 'sends an e-mail (after a person approves)'; dry runs and saved tests only preview them",
             "items": {
               "type": "string"
             },
@@ -36354,6 +36386,14 @@
               "type": "string"
             },
             "title": "Knowledge",
+            "type": "array"
+          },
+          "knowledge_bases": {
+            "description": "the knowledge bases it searches, by name: a run fails without them",
+            "items": {
+              "type": "string"
+            },
+            "title": "Knowledge Bases",
             "type": "array"
           },
           "models": {
@@ -55571,6 +55611,88 @@
           }
         ],
         "summary": "List Guide",
+        "tags": [
+          "guide"
+        ]
+      }
+    },
+    "/v1/guide/search": {
+      "get": {
+        "description": "The sections that best match the words of `q`, best first (the search the Copilot uses).",
+        "operationId": "search_guide_v1_guide_search_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/GuideHit"
+                  },
+                  "title": "Response Search Guide V1 Guide Search Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Search Guide",
         "tags": [
           "guide"
         ]

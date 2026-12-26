@@ -11,6 +11,7 @@ import { Markdown } from "../ui/Markdown";
 import { PageHeader } from "../ui/PageHeader";
 import { QueryStatus, errorText } from "../ui/QueryStatus";
 import { ago } from "../ui/time";
+import { usePageTitle } from "../ui/pageTitle";
 import { AppForm } from "./AppForm";
 import { AppIcon } from "./AppIcon";
 import { type AppEvent, type AppQuestion, answerApp, downloadResultFile, runApp, uploadAppFile } from "./apps";
@@ -69,7 +70,7 @@ export function AppPage() {
   const [chat, setChat] = useState<{ role: "you" | "app"; text: string }[]>([]);
   const abort = useRef<AbortController | null>(null);
   useEffect(() => () => abort.current?.abort(), []);
-  useEffect(() => { if (info.data) document.title = info.data.title; }, [info.data]);
+  usePageTitle(info.data?.title);
 
   const follow = async (start: (on: (e: AppEvent) => void, signal: AbortSignal) => Promise<void>, base: Outcome = START) => {
     abort.current?.abort();

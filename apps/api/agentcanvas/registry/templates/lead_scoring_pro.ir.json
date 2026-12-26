@@ -84,7 +84,7 @@
       {
         "name": "sent",
         "io": "out",
-        "description": "What Send the first email did (a test run only says what it would send)"
+        "description": "What Send the first email did (a dry run or a saved test only says what it would send)"
       },
       {
         "name": "next_step",
@@ -94,7 +94,7 @@
       {
         "name": "crm",
         "io": "out",
-        "description": "The CRM's answer (a test run only says what it would send)"
+        "description": "The CRM's answer (a dry run or a saved test only says what it would send)"
       }
     ]
   },

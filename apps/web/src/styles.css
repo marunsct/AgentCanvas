@@ -900,7 +900,7 @@ ul.cards, .wizard-questions { list-style: none; padding: 0; margin: 0; }
 .help-drawer dt { font-weight: 600; margin-top: 6px; }
 .help-drawer dd { margin: 0 0 0 12px; color: var(--muted); }
 .help-drawer ol, .help-drawer ul { padding-left: 20px; margin: 4px 0; }
-.help-drawer .help-close { margin-left: auto; }
+.help-drawer .help-close { margin-left: auto; width: auto; flex: none; }
 @media (max-width: 700px) {
   /* phones: the guide and the guided build dock at the bottom, inside the screen (the guide sat off screen, so its
      close button could not be reached and it opened again on every visit) */
@@ -1224,11 +1224,14 @@ button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background:
   color: var(--text); background: transparent; border: 0; box-shadow: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .nav-more > button { padding: 6px 10px; gap: 6px; font-weight: 500; }
-.nav-more.active > button { color: var(--accent); background: var(--accent-soft); }
+/* More names the page shown while that page's own link is not in the bar (as below, by the window's width) */
+.nav-more .nav-here { display: none; }
+.nav-more.here-more > button { color: var(--accent); background: var(--accent-soft); }
+.nav-more.here-more .nav-here { display: inline; }
+.nav-more.here-more .nav-plain { display: none; }
 .menu-list > a.active { color: var(--accent); font-weight: 600; }
 .menu-list > a:hover, .menu-list > button:hover { background: var(--accent-soft); color: var(--accent); text-decoration: none; }
 .menu-list > button.active { color: var(--accent); font-weight: 600; }
-.menu-list > button.active::after { content: "✓"; margin-left: auto; }
 .menu-list hr { border: 0; border-top: 1px solid var(--border); margin: 6px 0; }
 .menu-list select { margin: 0 4px 4px; width: auto; }
 .menu-list .theme-switch { margin: 0 6px 4px; align-self: flex-start; }
@@ -1261,9 +1264,14 @@ button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background:
 .rail-heading small { text-transform: none; letter-spacing: 0; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .settings-rail a { padding: 6px 10px; border-radius: var(--radius-sm); color: var(--text-2); font-size: 13.5px; }
 .settings-rail a:hover { background: var(--accent-soft); color: var(--accent); text-decoration: none; }
+.settings-rail a small { display: block; font-size: 11.5px; }
 .settings-rail a.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .settings-content { min-width: 0; display: flex; flex-direction: column; gap: 18px; }
 .settings-card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 18px 22px 20px; box-shadow: var(--shadow-sm); }
+@media (min-width: 761px) { /* the guide's list is longer than the window: it scrolls by itself, its search stays */
+  .guide-page .settings-rail { max-height: calc(100vh - var(--topbar-h) - 64px); overflow-y: auto; }
+  .guide-page .settings-rail > input { position: sticky; top: 0; flex: none; z-index: 1; }
+}
 .settings-card > h2 { margin: 0 0 4px; font-size: 17px; }
 .settings-card > h2 + p { margin-top: 0; }
 .settings-subcard { border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 8px 12px 10px; margin: 8px 0; display: grid; gap: 6px; }
@@ -1283,10 +1291,16 @@ button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background:
 @media (max-width: 1320px) {
   .app-bar .nav-link.nav-wide { display: none; }
   .menu-list > .in-more-wide { display: flex; }
+  .nav-more.here-wide > button { color: var(--accent); background: var(--accent-soft); }
+  .nav-more.here-wide .nav-here { display: inline; }
+  .nav-more.here-wide .nav-plain { display: none; }
 }
 @media (max-width: 1000px) {
   .app-bar .nav-link.nav-mid { display: none; }
   .menu-list > .in-more-mid { display: flex; }
+  .nav-more.here-mid > button { color: var(--accent); background: var(--accent-soft); }
+  .nav-more.here-mid .nav-here { display: inline; }
+  .nav-more.here-mid .nav-plain { display: none; }
 }
 @media (max-width: 480px) { .app-bar .brand { display: none; } } /* More has the first page */
 .settings-card form.row { flex-wrap: wrap; }
@@ -1516,6 +1530,9 @@ button.trajectory-toggle { width: 18px; padding: 0; flex-shrink: 0; }
 .model-gate p { margin: 0 0 8px; }
 .run-models { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 2px; }
 .dialog.template-preview { width: min(580px, 100%); max-height: 78vh; overflow: auto; }
+/* its buttons stay in sight below a long list of steps */
+.template-preview .dialog-actions { position: sticky; bottom: -16px; margin-bottom: -16px; padding: 10px 0 16px; background: var(--raised); align-items: center; }
+.template-preview .dialog-actions .error-text { margin: 0 auto 0 0; }
 .dialog.registry-browser { width: min(640px, 100%); max-height: 78vh; overflow: auto; }
 .registry-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .registry-item { border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
@@ -1533,6 +1550,7 @@ button.trajectory-toggle { width: 18px; padding: 0; flex-shrink: 0; }
 .publish-done p { margin: 0 0 4px; }
 .next-steps { margin: 0; padding-left: 18px; }
 .next-steps li { margin: 2px 0; }
+.next-steps button.link { display: inline; width: auto; color: var(--accent); } /* a link in a sentence, not a line of its own */
 /* HELP-10: the schedule's and a new test case's input form */
 .schedule-input, .new-test-case { display: grid; gap: 6px; margin: 6px 0; }
 .new-test-case > summary { cursor: pointer; }

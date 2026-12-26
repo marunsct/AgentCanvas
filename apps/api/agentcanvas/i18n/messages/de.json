@@ -140,7 +140,6 @@
  "golive.connections.serverMail": "E-Mails gehen über den Mailserver dieses Servers.",
  "golive.connections.title": "Die Verbindungen funktionieren",
  "golive.connections.untested": "Noch nicht getestet: {names}. Der Test meldet sich an, ohne etwas zu senden.",
- "golive.dayTime": "%d.%m. %H:%M UTC",
  "golive.fix.addTrigger": "Auslöser hinzufügen",
  "golive.fix.alert": "Benachrichtigung einrichten",
  "golive.fix.alertMe": "Fehler an {email} senden",

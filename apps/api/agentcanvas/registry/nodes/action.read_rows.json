@@ -5,7 +5,7 @@
   "category": "Actions",
   "icon": "table",
   "color": "#0F766E",
-  "description": "Reads the newest rows of a table of this project (see Tables) as a step of the flow, for example yesterday's numbers for a report. It changes nothing, so test runs read the table too.",
+  "description": "Reads the newest rows of a table of this project (see Tables) as a step of the flow, for example yesterday's numbers for a report. It changes nothing, so dry runs and saved tests read the table too.",
   "outputs": [
     {
       "name": "next",

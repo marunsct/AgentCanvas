@@ -13,6 +13,8 @@ interface Ask {
   notice?: boolean; // something to read, nothing to decide: no Cancel
   danger?: boolean; // the confirming button reads as destructive
   input?: { value?: string; label?: string; placeholder?: string; required?: boolean };
+  /** what to do with the text: the dialog stays open until it is done, and says why when it was refused */
+  save?: (text: string) => Promise<unknown>;
 }
 interface Open extends Ask { id: number; resolve: (v: string | boolean | null) => void }
 interface Toast { id: number; text: string; kind: "ok" | "info" }
@@ -39,7 +41,8 @@ export async function noticeDialog(a: Pick<Ask, "title" | "body" | "confirm">): 
   await ask({ ...a, notice: true });
 }
 
-/** The text entered, or null when cancelled. An `input.required` dialog cannot be confirmed empty. */
+/** The text entered, or null when cancelled. An `input.required` dialog cannot be confirmed empty; with `save` it closes
+ * only once the text was taken. */
 export async function promptDialog(a: Ask & { input: NonNullable<Ask["input"]> }): Promise<string | null> {
   const v = await ask(a);
   return typeof v === "string" ? v : null;
@@ -69,6 +72,8 @@ export function DialogHost() {
 
 function DialogView({ d }: { d: Open }) {
   const [value, setValue] = useState(d.input?.value ?? "");
+  const [saving, setSaving] = useState(false);
+  const [refused, setRefused] = useState("");
   const box = useRef<HTMLFormElement>(null);
   const before = useRef<Element | null>(null);
   const cancel = () => d.resolve(d.input ? null : false);
@@ -90,11 +95,23 @@ function DialogView({ d }: { d: Open }) {
     if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   };
-  const blocked = Boolean(d.input?.required && !value.trim());
+  const blocked = saving || Boolean(d.input?.required && !value.trim());
+  const confirm = async () => {
+    if (!d.input || !d.save) return d.resolve(d.input ? value : true);
+    setSaving(true);
+    setRefused("");
+    try {
+      await d.save(value);
+      d.resolve(value);
+    } catch (e) {
+      setRefused((e as Error).message);
+      setSaving(false);
+    }
+  };
   return (
     <div className="dialog-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget && !d.notice) cancel(); }}>
       <form ref={box} className="dialog" role="dialog" aria-modal="true" aria-labelledby={`dlg-${d.id}`} onKeyDown={onKey}
-        data-testid="dialog" onSubmit={(e) => { e.preventDefault(); if (!blocked) d.resolve(d.input ? value : true); }}>
+        data-testid="dialog" onSubmit={(e) => { e.preventDefault(); if (!blocked) void confirm(); }}>
         <h2 id={`dlg-${d.id}`}>{d.title}</h2>
         {d.body && <div className="dialog-body">{d.body}</div>}
         {d.input && (
@@ -104,6 +121,7 @@ function DialogView({ d }: { d: Open }) {
               onChange={(e) => setValue(e.target.value)} />
           </label>
         )}
+        {refused && <p className="error-text small" role="alert">{refused}</p>}
         <div className="dialog-actions">
           {!d.notice && <button type="button" className="cancel" onClick={cancel}>{d.cancel ?? t("common.cancel")}</button>}
           <button type="submit" className={`confirm ${d.danger ? "danger-solid" : "primary"}`} disabled={blocked}>{d.confirm ?? t("common.ok")}</button>

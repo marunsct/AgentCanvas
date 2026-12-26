@@ -16,16 +16,30 @@ import { ErrorWithHelp } from "../run/RunError";
 interface ToolCall { name: string; args: Record<string, unknown>; result: string }
 interface Turn { role: "user" | "assistant"; content: string; tools?: ToolCall[] }
 
+/** What is kept of the page: the conversation and what it was held with. */
+interface Kept {
+  turns: Turn[]; draft: string; model: string; system: string; tools: string[]; name: string; temperature: number | null;
+}
+const NEW: Kept = { turns: [], draft: "", model: "", system: "You are a helpful assistant.", tools: [], name: "My assistant", temperature: null };
+
+/** The conversation without a last message nothing answered (it failed, was stopped, or the page was left): that one
+ * goes back into the box, or sending it again would put it in the conversation twice. Pure. */
+export function unanswered<T extends { turns: Turn[]; draft: string }>(kept: T): T {
+  const last = kept.turns.at(-1);
+  return last?.role === "user" ? { ...kept, turns: kept.turns.slice(0, -1), draft: kept.draft || last.content } : kept;
+}
+
 // the conversation is kept while the app is open in this tab (moving to another page and back keeps it), for the
 // person, organisation and project it was held in: after signing in again as someone else, or in another
 // organisation, it is not shown, nor sent to that organisation's model with the next message
 const KEY = "agentcanvas.playground";
 const keyFor = (me: Me) => `${KEY}:${me.org_id}:${me.id}:${PROJECT_ID}`;
-function remembered(key: string): Turn[] {
+function remembered(key: string): Kept {
   try {
     for (const k of Object.keys(sessionStorage)) if ((k === KEY || k.startsWith(`${KEY}:`)) && k !== key) sessionStorage.removeItem(k);
-    return JSON.parse(sessionStorage.getItem(key) ?? "[]") as Turn[];
-  } catch { return []; }
+    const kept = JSON.parse(sessionStorage.getItem(key) ?? "{}") as Partial<Kept> | Turn[];
+    return unanswered({ ...NEW, ...(Array.isArray(kept) ? { turns: kept } : kept) }); // a list: the conversation alone, as it was kept at first
+  } catch { return NEW; }
 }
 
 export function PlaygroundPage() {
@@ -34,27 +48,48 @@ export function PlaygroundPage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const defaultModel = setup.data?.default_model?.model ?? "";
-  const [model, setModel] = useState("");  // "" = the project's default model
-  const health = useModelHealth(model || null, Boolean(model || defaultModel)); // can it answer, before chatting
-  const [system, setSystem] = useState("You are a helpful assistant.");
   const key = keyFor(useMe((st) => st.me));
-  const [turns, setTurns] = useState<Turn[]>(() => remembered(key));
+  const [start] = useState(() => remembered(key));
+  const [model, setModel] = useState(start.model);  // "" = the project's default model
+  const health = useModelHealth(model || null, Boolean(model || defaultModel)); // can it answer, before chatting
+  const [system, setSystem] = useState(start.system);
+  const [turns, setTurns] = useState<Turn[]>(start.turns);
+  const [draft, setDraft] = useState(start.draft);
+  const [name, setName] = useState(start.name);
+  const [temperature, setTemperature] = useState<number | null>(start.temperature); // null = the model's (or project's) own
+  const [tools, setTools] = useState<string[]>(start.tools); // import paths of the workspace tools the model may call
   const [keptAs, setKeptAs] = useState(key);
-  if (keptAs !== key) { setKeptAs(key); setTurns(remembered(key)); } // the session changed under the page
+  if (keptAs !== key) { // the session changed under the page
+    const own = remembered(key);
+    setKeptAs(key);
+    setTurns(own.turns);
+    setDraft(own.draft);
+    setModel(own.model);
+    setSystem(own.system);
+    setName(own.name);
+    setTemperature(own.temperature);
+    setTools(own.tools);
+  }
   const [live, setLive] = useState("");
   const [liveTools, setLiveTools] = useState<ToolCall[]>([]);
-  const [tools, setTools] = useState<string[]>([]); // import paths of the workspace tools the model may call
   const catalog = useWorkspaceCatalog();
   const stream = useRef<AbortController | null>(null);
   useEffect(() => () => stream.current?.abort(), []); // leaving the page: the model stopped being asked for nothing
-  useEffect(() => { try { sessionStorage.setItem(keptAs, JSON.stringify(turns)); } catch { /* not kept */ } }, [keptAs, turns]);
-  const [draft, setDraft] = useState("");
-  const [name, setName] = useState("My assistant");
-  const [temperature, setTemperature] = useState<number | null>(null); // null = the model's (or project's) own
+  useEffect(() => {
+    const kept: Kept = { turns, draft, model, system, tools, name, temperature };
+    try { sessionStorage.setItem(keptAs, JSON.stringify(kept)); } catch { /* not kept */ }
+  }, [keptAs, turns, draft, model, system, tools, name, temperature]);
   const chosen = model || undefined;
   const sampling = takesTemperature(models.data, model || defaultModel);
   const temp = sampling && temperature !== null ? temperature : undefined; // sent only when the model takes one
   const conversation = useRef(0); // bumped by Clear: a reply to an earlier conversation is dropped
+
+  // a message nothing answered goes back into the box, to be changed or sent again
+  const takeBack = (messages: Turn[], mine: number) => {
+    if (mine !== conversation.current) return;
+    setTurns(messages.slice(0, -1));
+    setDraft((d) => d || messages[messages.length - 1].content);
+  };
 
   const send = useMutation({
     // the answer streams in as it is written; Stop keeps what came so far
@@ -62,7 +97,7 @@ export function PlaygroundPage() {
       const ctl = (stream.current = new AbortController());
       let reply = "";
       const calls: ToolCall[] = [];
-      let failure: string | null = null;
+      let failure: Error | null = null;
       try {
         await postStream(`/projects/${PROJECT_ID}/playground/chat/stream`, { messages: messages.map(({ role, content }) => ({ role, content })), system_prompt: system, model: chosen, temperature: temp, tools }, (raw) => {
           const e = raw as unknown as { type: string; text?: string; reply?: string; message?: string } & Partial<ToolCall>;
@@ -71,10 +106,10 @@ export function PlaygroundPage() {
             if (mine === conversation.current) setLiveTools([...calls]);
           }
           if (e.type === "delta" && e.text) { reply += e.text; if (mine === conversation.current) setLive(reply); }
-          if (e.type === "error") failure = e.message ?? "the model call failed";
+          if (e.type === "error") failure = new Error(e.message ?? "the model call failed");
         }, ctl.signal);
       } catch (err) {
-        if (!ctl.signal.aborted) throw err;
+        if (!ctl.signal.aborted) failure = err as Error;
       } finally {
         setLive("");
         setLiveTools([]);
@@ -83,8 +118,8 @@ export function PlaygroundPage() {
       if ((reply || calls.length) && mine === conversation.current) {
         const content = reply + (ctl.signal.aborted ? " …(stopped)" : "");
         setTurns((t) => [...t, { role: "assistant", content, ...(calls.length ? { tools: calls } : {}) }]);
-      }
-      if (failure) throw new Error(failure);
+      } else if (failure || ctl.signal.aborted) takeBack(messages, mine);
+      if (failure) throw failure as Error;
     },
   });
   const make = useMutation({

@@ -86,9 +86,14 @@ export function PackGallery({ projectId }: { projectId: string }) {
         <>
           <h4>Your organisation&apos;s packs</h4>
           {own.length ? <ul className="cards gallery-cards">{own.map(card)}</ul>
-            : <p className="muted small" data-testid="gallery-own-empty">None yet. {admin
-              ? "Add a workflow from its Publish drawer (Share as a pack)."
-              : "Admins add workflows the organisation shares."}</p>}
+            : !(gallery.data.items ?? []).some((i) => i.source === "organisation")
+              && <p className="muted small" data-testid="gallery-own-empty">None yet. {admin
+                ? "Add a workflow from its Publish drawer (Share as a pack)."
+                : "Admins add workflows the organisation shares."}</p>}
+          {query.trim() && items.length === 0 && (gallery.data.items ?? []).length > 0 && (
+            <div className="empty-state" data-testid="gallery-no-match">No pack matches “{query.trim()}”.{" "}
+              <button type="button" className="link" onClick={() => setQuery("")}>Show all packs</button></div>
+          )}
           {included.length > 0 && (
             <>
               <h4>{t("packs.included")}</h4>

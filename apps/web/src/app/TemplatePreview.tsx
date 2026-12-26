@@ -1,8 +1,11 @@
 /** A template before it becomes a workflow: what it does, its steps in run order, and what it needs (a model, tools,
  * app connectors, knowledge, people who approve, secrets) — then "Use this template". */
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
-import type { ModelHealth } from "../api/generated";
+import { apiFetch } from "../api/client";
+import type { KnowledgeBaseOut, ModelHealth } from "../api/generated";
+import { PROJECT_ID } from "../api/queries";
 import type { TemplateInfo } from "../api/types";
 import { categoryOf } from "./gallery";
 import { ModelGate } from "./ModelGate";
@@ -23,7 +26,7 @@ export function needsLines(t: Pick<TemplateInfo, "needs" | "kit" | "sample_input
   if (n.knowledge?.includes("memory")) out.push({ label: "Memory", text: "remembers facts per user between runs", to: "/memory" });
   if (n.approvals) out.push({ label: "People", text: `${n.approvals} step${n.approvals === 1 ? "" : "s"} wait for a person to approve or answer (Run tab or Inbox)` });
   if (n.secrets?.length) out.push({ label: "Secrets", text: n.secrets.join(", "), to: "/settings/secrets" });
-  if (n.actions?.length) out.push({ label: "Does", text: `${sentence(n.actions)} — test runs only show what it would do` });
+  if (n.actions?.length) out.push({ label: "Does", text: `${sentence(n.actions)} — dry runs and saved tests only show what it would do` });
   if (n.connections?.length) out.push({ label: "Set up first", text: n.connections.join("; "), to: "/settings/action-connections" });
   if (n.apps?.length) out.push({ label: "Business apps", text: `${n.apps.join(", ")} — switched on and connected in Settings › Connectors`, to: "/settings/connectors" });
   if (n.setup?.length) out.push({ label: "Also", text: n.setup.join("; ") });
@@ -50,15 +53,17 @@ export function setupNote(t: Pick<TemplateInfo, "needs">): string | null {
 
 const providers = (models: string[]) => [...new Set(models.map((m) => m.split(":")[0]))].join(" and ");
 
-export function TemplatePreview({ template: t, defaultModel, ready, health, busy, onUse, onClose }: {
-  template: TemplateInfo; defaultModel: string | null; ready: boolean | undefined; health?: ModelHealth; busy: boolean;
+export function TemplatePreview({ template: t, defaultModel, ready, health, busy, error, onUse, onClose }: {
+  template: TemplateInfo; defaultModel: string | null; ready: boolean | undefined; health?: ModelHealth; busy: boolean; error?: Error | null;
   onUse: () => void; onClose: () => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [anyway, setAnyway] = useState(false);
   useEffect(() => {
     const before = document.activeElement;
-    box.current?.querySelector<HTMLElement>("button.primary, a.primary, button")?.focus();
+    // the button is at the end: going to it must not scroll a long preview's title and steps out of sight
+    const find = (what: string) => box.current?.querySelector<HTMLElement>(what);
+    (find("button.primary, a.primary") ?? find("button"))?.focus({ preventScroll: true });
     return () => { if (before instanceof HTMLElement) before.focus(); };
   }, []);
   const onKey = (e: React.KeyboardEvent) => {
@@ -70,6 +75,13 @@ export function TemplatePreview({ template: t, defaultModel, ready, health, busy
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   };
   const steps = t.steps ?? [];
+  // a knowledge base it searches that the project does not have: its first run fails, so it is said here, not there
+  const bases = t.needs?.knowledge_bases ?? [];
+  const kbs = useQuery({
+    queryKey: ["knowledge", PROJECT_ID], enabled: bases.length > 0,
+    queryFn: () => apiFetch<KnowledgeBaseOut[]>(`/projects/${PROJECT_ID}/knowledge`),
+  });
+  const lacking = kbs.data ? bases.filter((b) => !kbs.data.some((k) => k.name === b)) : [];
   const lines = needsLines(t, defaultModel);
   const gated = ready === false && !anyway && (t.needs?.models?.length ?? 0) > 0;
   return (
@@ -101,10 +113,17 @@ export function TemplatePreview({ template: t, defaultModel, ready, health, busy
             </dl>
           </>
         )}
+        {lacking.length > 0 && (
+          <p className="warn-text small" role="note" data-testid="template-no-knowledge">
+            This project has no knowledge base named “{lacking.join("”, “")}” yet, and a run stops without it. Make one, or load
+            the sample, on the <Link to="/knowledge">Knowledge page</Link>; or choose another in the search step.
+          </p>
+        )}
         {gated
           ? <ModelGate what="This template" health={health} onAnyway={() => setAnyway(true)} anyway="Use it anyway" onCancel={onClose} />
           : (
             <div className="dialog-actions">
+              {error && <p className="error-text small" role="alert">{error.message}</p>}
               <button type="button" className="cancel" onClick={onClose}>Cancel</button>
               <button type="button" className="primary" disabled={busy} onClick={onUse} data-testid="use-template">Use this template</button>
             </div>

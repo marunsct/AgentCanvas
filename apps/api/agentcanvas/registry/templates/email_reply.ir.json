@@ -2,7 +2,7 @@
   "ir_version": "1.1",
   "id": "tpl_email_reply",
   "name": "Email reply with approval",
-  "description": "Drafts a reply to an email in the tone you choose; a person approves or edits it, then it is sent to the customer. Test runs only show the e-mail they would send.",
+  "description": "Drafts a reply to an email in the tone you choose; a person approves or edits it, then it is sent to the customer. Dry runs and saved tests only show the e-mail they would send.",
   "state": {
     "channels": [
       {
@@ -39,7 +39,7 @@
       {
         "name": "sent",
         "io": "out",
-        "description": "What Send reply did (a test run only says what it would send)"
+        "description": "What Send reply did (a dry run or a saved test only says what it would send)"
       },
       {
         "name": "status",

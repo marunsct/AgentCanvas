@@ -28,6 +28,13 @@ vi.mock("../run/sse", () => ({
 
 afterEach(() => { cleanup(); sent.length = 0; sessionStorage.clear(); });
 
+it("names the tab after the app, and gives the name back when it is left", async () => {
+  page();
+  await waitFor(() => expect(document.title).toBe("Greeter · AgentCanvas"));
+  cleanup();
+  expect(document.title).toBe("AgentCanvas");
+});
+
 function page() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(

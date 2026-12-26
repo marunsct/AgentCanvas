@@ -16,14 +16,14 @@ on: LangGraph, the OpenAI Agents SDK, CrewAI, Google ADK, Pydantic AI, Agno, the
 LlamaIndex and Mastra. Everything on this page holds on each of them. (Only the Echo demo engine sends nothing and
 lists them as not supported.) A **Do something in an app** step (a business app such as Slack, GitHub or
 Airtable: [Business apps on the canvas](agents-and-connectors.md#business-apps-on-the-canvas)) that changes something
-follows the same rules below: test runs preview it, a retried run does not repeat it, it counts towards the run's
-limit and it is in the audit log. One that only reads (for example *List issues*) runs as before. App steps run on
+follows the same rules below: dry runs and saved tests preview it, a retried run does not repeat it, it counts
+towards the run's limit and it is in the audit log. One that only reads (for example *List issues*) runs as before. App steps run on
 LangGraph only.
 
 These are steps of the flow, not tools an AI agent may decide to call. If you want an agent to choose when to call a
 web service, give it the **Web API** tool instead ([Block reference](widgets.md)).
 
-## Test runs never send
+## What only previews, and what sends
 
 A step that acts only says what it **would** do in:
 
@@ -34,9 +34,9 @@ A step that acts only says what it **would** do in:
 
 The step writes what it would have sent to its output field, with `"status": "preview"` and a sentence such as
 *Would send an e-mail to ada@example.com: "About your order"*, and the timeline shows it the same way. Nothing leaves
-the server, so you can try a flow that e-mails customers or posts to Slack safely. Runs from the editor's **Run**
-button, the API, schedules, webhooks and the chat page are live: they send. The Run tab says so and names the
-steps that act, next to its **Dry run** box.
+the server, so you can try a flow that e-mails customers or posts to Slack safely. **Every other run is live and
+sends:** runs from the editor's **Run** button (unless **Dry run** is ticked), the API, schedules, webhooks and the chat page.
+The Run tab says so and names the steps that act, next to its **Dry run** box.
 
 ## Sent once, even when a run is retried
 
@@ -121,7 +121,7 @@ example Airtable's) is a **Do something in an app** step, with the same preview 
 
 **Read rows** (`action.read_rows`) is the way back: it gives the newest rows of one of the project's tables to the steps
 after it, for example yesterday's numbers for a report. Pick the table and how many rows (50 unless you say otherwise, at
-most 500); they come oldest first, each with when it was added. It changes nothing, so a test run reads the table too,
+most 500); they come oldest first, each with when it was added. It changes nothing, so a dry run reads the table too,
 and it does not count as an action. A table that does not exist stops the run and says so.
 
 **Tables** (in the top bar) lists the project's tables: what Add row steps wrote, newest rows first, with when each
@@ -189,7 +189,7 @@ when the address is right), or checks that a Teams or other webhook's address ca
 last test went.
 
 A step names its connection by name. A step that names a connection the project does not have yet shows the warning
-**W132**: test runs still preview it (and say the connection is missing), a real run would fail, and publishing is
+**W132**: dry runs and saved tests still preview it (and say the connection is missing), a live run would fail, and publishing is
 refused (**E131**) until you add a connection with that name. Templates use this: one that posts to Slack names the
 connection it needs, and its card says so. A connection of the wrong kind (an e-mail connection on a Post message
 step) is always **E131**.

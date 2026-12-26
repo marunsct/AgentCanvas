@@ -45,7 +45,7 @@
       {
         "name": "sent",
         "io": "out",
-        "description": "What Send the follow-up did (a test run only says what it would send)"
+        "description": "What Send the follow-up did (a dry run or a saved test only says what it would send)"
       }
     ]
   },

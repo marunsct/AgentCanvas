@@ -3327,7 +3327,7 @@ export type Id61 = string;
 export type Licence1 = string;
 export type Name56 = string;
 /**
- * what its steps that act do, e.g. 'sends an e-mail (after a person approves)'; test runs only preview them
+ * what its steps that act do, e.g. 'sends an e-mail (after a person approves)'; dry runs and saved tests only preview them
  */
 export type Actions2 = string[];
 /**
@@ -3350,6 +3350,10 @@ export type Connectors1 = string[];
  * 'a knowledge base', 'memory'
  */
 export type Knowledge2 = string[];
+/**
+ * the knowledge bases it searches, by name: a run fails without them
+ */
+export type KnowledgeBases = string[];
 /**
  * the chat models it comes with (provider:model)
  */
@@ -4119,11 +4123,14 @@ export type Text6 = string;
 export type Detail5 = string;
 export type Label23 = string;
 export type Name61 = string;
-export type Markdown = string;
 export type Page1 = string;
+export type Section = string;
 export type Title16 = string;
+export type Markdown = string;
 export type Page2 = string;
 export type Title17 = string;
+export type Page3 = string;
+export type Title18 = string;
 /**
  * hostnames, or `*.example.com`; no scheme, port or path
  *
@@ -4213,7 +4220,7 @@ export type Serious = boolean;
 export type Severity2 = string;
 export type Source16 = string;
 export type Status20 = string;
-export type Title18 = string;
+export type Title19 = string;
 /**
  * the AI system (deployment) it is about
  */
@@ -4228,7 +4235,7 @@ export type OccurredAt1 = string | null;
  */
 export type Serious1 = boolean;
 export type Severity3 = "low" | "medium" | "high" | "critical";
-export type Title19 = string;
+export type Title20 = string;
 export type Actions4 = string;
 export type AuthorityRef = string | null;
 export type ClosedAt = string | null;
@@ -4253,7 +4260,7 @@ export type Severity4 = "low" | "medium" | "high" | "critical";
 export type Source17 = "manual" | "rollback" | "eval_alert" | "guard_spike";
 export type SourceRef = string | null;
 export type Status21 = "draft" | "open" | "closed" | "dismissed";
-export type Title20 = string;
+export type Title21 = string;
 export type UpdatedAt12 = string;
 export type UpdatedBy = string | null;
 export type WorkflowId14 = string | null;
@@ -4277,7 +4284,7 @@ export type RootCause1 = string | null;
 export type Serious3 = boolean | null;
 export type Severity5 = ("low" | "medium" | "high" | "critical") | null;
 export type Status22 = ("draft" | "open" | "closed" | "dismissed") | null;
-export type Title21 = string | null;
+export type Title22 = string | null;
 export type NodeId2 = string;
 /**
  * the bulk run it belongs to, when it is a row of one
@@ -6286,7 +6293,7 @@ export type SessionIdleMinutes = number | null;
  */
 export type SessionMaxHours = number | null;
 export type Field6 = string;
-export type Title22 = string;
+export type Title23 = string;
 export type Detail8 = string | null;
 /**
  * it can be opened, by asking again with `folder`
@@ -8529,7 +8536,7 @@ export type Detail10 = string;
  * off (not switched on), missing (not connected), reconnect, choose (this project may use none of them, or must name one) or gone
  */
 export type Problem3 = string;
-export type Title23 = string;
+export type Title24 = string;
 /**
  * the apps it uses that an admin has yet to set up: the job waits for them
  */
@@ -8549,7 +8556,7 @@ export type Notes9 = string[];
 export type Outcome5 = string;
 export type Questions1 = QuestionOut[];
 export type Share1 = string | null;
-export type Title24 = string;
+export type Title25 = string;
 /**
  * the people and groups its outputs affect (applicants, patients, …)
  */
@@ -8800,7 +8807,7 @@ export type OwnDomain = boolean;
  */
 export type Publisher1 = string;
 export type Repository = string | null;
-export type Title25 = string;
+export type Title26 = string;
 /**
  * the streamable HTTP address the App connector block connects to
  */
@@ -9492,7 +9499,7 @@ export type Steps5 = SummaryStep[];
 /**
  * the app's or the workflow's name
  */
-export type Title26 = string;
+export type Title27 = string;
 export type ContentType = string | null;
 export type ListeningUntil = string | null;
 export type ReceivedAt = string | null;
@@ -9685,7 +9692,7 @@ export type ChunkId = string;
 export type Cite = number;
 export type DocId = string | null;
 export type Heading1 = string | null;
-export type Page3 = number | null;
+export type Page4 = number | null;
 /**
  * a reranking service's relevance score, when it gave one
  */
@@ -9693,7 +9700,7 @@ export type RerankScore = number | null;
 export type Score5 = number;
 export type Source24 = string | null;
 export type Text15 = string;
-export type Title27 = string | null;
+export type Title28 = string | null;
 export type Results2 = SearchResult[];
 /**
  * read the value from a secret manager instead: vault://<mount>/<path>#<field>, azurekv://<vault>/<name>, awssm://<region>/<name>[#<key>] or gcpsm://<project>/<secret>[#<key>], as far as the server allows (AGENTCANVAS_SECRET_REFS); it is read once when saved
@@ -10077,7 +10084,7 @@ export type Mode19 = "chat" | "form";
  */
 export type SubmitLabel4 = string;
 export type Suggestions = string[];
-export type Title28 = string;
+export type Title29 = string;
 /**
  * offer a microphone button and reading answers aloud (the browser's own speech services)
  */
@@ -10103,7 +10110,7 @@ export type Inputs1 = string[];
  */
 export type Path13 = string | null;
 export type Suggestions1 = string[];
-export type Title29 = string;
+export type Title30 = string;
 /**
  * none until the settings are first saved (switching sharing on makes it)
  */
@@ -10187,7 +10194,7 @@ export type Suggestions2 =
   | [string, string, string, string, string]
   | [string, string, string, string, string, string]
   | null;
-export type Title30 = string | null;
+export type Title31 = string | null;
 /**
  * the chat page offers a microphone button and reading answers aloud, where the browser can
  */
@@ -10754,7 +10761,7 @@ export type Failed6 = number;
 export type Passed3 = number;
 export type Results3 = CaseResult[];
 export type Text17 = string;
-export type Title31 = string;
+export type Title32 = string;
 export type CostUsd15 = number;
 export type CreatedAt73 = string;
 /**
@@ -10776,7 +10783,7 @@ export type Runs18 = number;
  */
 export type Source26 = string;
 export type Status45 = string;
-export type Title32 = string | null;
+export type Title33 = string | null;
 export type Tokens5 = number;
 export type UpdatedAt29 = string;
 export type WorkflowId32 = string;
@@ -11123,7 +11130,7 @@ export type NeedsEnvironment = boolean;
 export type Why3 = string | null;
 export type Connector6 = string;
 export type Description58 = string;
-export type Title33 = string;
+export type Title34 = string;
 export type Trigger1 = string;
 /**
  * runs that asked it
@@ -11259,7 +11266,7 @@ export type Step8 = string | null;
 /**
  * the workflow's name
  */
-export type Title34 = string;
+export type Title35 = string;
 export type Items16 = WaitingItem[];
 /**
  * where the next page starts (none: this is the last)
@@ -11802,6 +11809,7 @@ export interface ApiSchemas {
   GuardTryIn?: GuardTryIn;
   GuardTryOut?: GuardTryOut;
   Guardrail?: Guardrail;
+  GuideHit?: GuideHit;
   GuidePage?: GuidePage;
   GuidePageRef?: GuidePageRef;
   HeaderRule?: HeaderRule;
@@ -16079,6 +16087,7 @@ export interface TemplateNeeds {
   connections?: Connections1;
   connectors?: Connectors1;
   knowledge?: Knowledge2;
+  knowledge_bases?: KnowledgeBases;
   models?: Models1;
   secrets?: Secrets;
   setup?: Setup1;
@@ -16515,21 +16524,32 @@ export interface Guardrail {
   name: Name61;
 }
 /**
+ * A section of the guide found by a search.
+ *
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "GuideHit".
+ */
+export interface GuideHit {
+  page: Page1;
+  section: Section;
+  title: Title16;
+}
+/**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
  * via the `definition` "GuidePage".
  */
 export interface GuidePage {
   markdown: Markdown;
-  page: Page1;
-  title: Title16;
+  page: Page2;
+  title: Title17;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
  * via the `definition` "GuidePageRef".
  */
 export interface GuidePageRef {
-  page: Page2;
-  title: Title17;
+  page: Page3;
+  title: Title18;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -16689,7 +16709,7 @@ export interface IncidentBrief {
   severity: Severity2;
   source: Source16;
   status: Status20;
-  title: Title18;
+  title: Title19;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -16701,7 +16721,7 @@ export interface IncidentIn {
   occurred_at?: OccurredAt1;
   serious?: Serious1;
   severity?: Severity3;
-  title: Title19;
+  title: Title20;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -16726,7 +16746,7 @@ export interface IncidentOut {
   source: Source17;
   source_ref: SourceRef;
   status: Status21;
-  title: Title20;
+  title: Title21;
   updated_at: UpdatedAt12;
   updated_by: UpdatedBy;
   workflow_id: WorkflowId14;
@@ -16755,7 +16775,7 @@ export interface IncidentPatch {
   serious?: Serious3;
   severity?: Severity5;
   status?: Status22;
-  title?: Title21;
+  title?: Title22;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -18045,7 +18065,7 @@ export interface OperatorQuotas {
  */
 export interface OptionNeed {
   field: Field6;
-  title: Title22;
+  title: Title23;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -19192,6 +19212,7 @@ export interface PushTriggerOut {
  * via the `definition` "QuestionOut".
  */
 export interface QuestionOut {
+  addresses?: Addresses;
   connection_kinds?: ConnectionKinds;
   connector?: Connector1;
   default?: Default2;
@@ -19209,6 +19230,12 @@ export interface QuestionOut {
   placeholder?: Placeholder;
   required?: Required4;
   when?: When;
+}
+/**
+ * item: for a field that also takes the thing's web address, a pattern whose first group is the id
+ */
+export interface Addresses {
+  [k: string]: string;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -19340,7 +19367,7 @@ export interface WaitingApp {
   connector: Connector3;
   detail: Detail10;
   problem: Problem3;
-  title: Title23;
+  title: Title24;
 }
 /**
  * A wizard as the gallery shows it: what it does, its questions, and what applying it makes.
@@ -19357,7 +19384,7 @@ export interface RecipeOut {
   outcome: Outcome5;
   questions: Questions1;
   share: Share1;
-  title: Title24;
+  title: Title25;
 }
 /**
  * What the person responsible writes down; every field may stay empty.
@@ -19481,7 +19508,7 @@ export interface RegistryServer {
   own_domain: OwnDomain;
   publisher: Publisher1;
   repository?: Repository;
-  title: Title25;
+  title: Title26;
   url: Url9;
   version: Version26;
   website?: Website1;
@@ -20216,7 +20243,7 @@ export interface RunSummaryOut {
   started_at: StartedAt6;
   status: Status38;
   steps?: Steps5;
-  title: Title26;
+  title: Title27;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -20452,12 +20479,12 @@ export interface SearchResult {
   cite: Cite;
   doc_id: DocId;
   heading: Heading1;
-  page: Page3;
+  page: Page4;
   rerank_score?: RerankScore;
   score: Score5;
   source: Source24;
   text: Text15;
-  title: Title27;
+  title: Title28;
 }
 /**
  * A value, or a reference to read it from; or neither, to change only the rotation reminder of a secret that is
@@ -20720,7 +20747,7 @@ export interface ShareInfo {
   mode?: Mode19;
   submit_label?: SubmitLabel4;
   suggestions: Suggestions;
-  title: Title28;
+  title: Title29;
   voice?: Voice;
 }
 /**
@@ -20738,7 +20765,7 @@ export interface ShareOut {
   inputs: Inputs1;
   path: Path13;
   suggestions: Suggestions1;
-  title: Title29;
+  title: Title30;
   token: Token4;
   updated_at?: UpdatedAt25;
   voice?: Voice1;
@@ -20775,7 +20802,7 @@ export interface ShareSettingsIn {
   greeting?: Greeting2;
   input_field?: InputField4;
   suggestions?: Suggestions2;
-  title?: Title30;
+  title?: Title31;
   voice?: Voice2;
 }
 /**
@@ -21334,6 +21361,7 @@ export interface TemplateNeeds1 {
   connections?: Connections1;
   connectors?: Connectors1;
   knowledge?: Knowledge2;
+  knowledge_bases?: KnowledgeBases;
   models?: Models1;
   secrets?: Secrets;
   setup?: Setup1;
@@ -21433,7 +21461,7 @@ export interface TestRunOut {
  */
 export interface TextIn {
   text: Text17;
-  title: Title31;
+  title: Title32;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -21452,7 +21480,7 @@ export interface ThreadOut {
   runs?: Runs18;
   source?: Source26;
   status: Status45;
-  title: Title32;
+  title: Title33;
   tokens?: Tokens5;
   updated_at: UpdatedAt29;
   workflow_id: WorkflowId32;
@@ -21720,7 +21748,7 @@ export interface TriggerSampleOut {
   input_schema: InputSchema;
   picking?: Picking1;
   sample: Sample5;
-  title: Title33;
+  title: Title34;
   trigger: Trigger1;
 }
 /**
@@ -21890,7 +21918,7 @@ export interface WaitingItem {
   payload: Payload2;
   preview: Preview2;
   step: Step8;
-  title: Title34;
+  title: Title35;
 }
 /**
  * what is asked, as the Inbox shows it

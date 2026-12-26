@@ -11,6 +11,7 @@ const models = [
 ];
 const sent: Record<string, unknown>[] = [];
 vi.mock("../api/client", () => ({
+  ApiError: class extends Error {},
   apiFetch: vi.fn(async (path: string) => {
     if (path === "/models") return models;
     if (path.includes("/workspace/catalog")) {
@@ -103,6 +104,36 @@ describe("PlaygroundPage stream", () => {
 });
 
 describe("PlaygroundPage conversation kept in the tab", () => {
+  it("comes with the instructions, model, tools, temperature, name and draft it was held with", async () => {
+    renderPage();
+    await say("hello");
+    fireEvent.change(screen.getByLabelText("Instructions"), { target: { value: "Answer in rhyme." } });
+    fireEvent.change(screen.getByLabelText("Workflow name"), { target: { value: "Poet" } });
+    fireEvent.change(screen.getByLabelText("Temperature"), { target: { value: "0.3" } });
+    fireEvent.click(await screen.findByLabelText(/weather/));
+    fireEvent.change(screen.getByLabelText("Your message"), { target: { value: "half a thou" } });
+    cleanup(); // moved to another page, and back
+    renderPage();
+    expect((screen.getByLabelText("Instructions") as HTMLTextAreaElement).value).toBe("Answer in rhyme.");
+    expect((screen.getByLabelText("Workflow name") as HTMLInputElement).value).toBe("Poet");
+    expect(screen.getByTestId("pg-temperature-value").textContent).toBe("0.3");
+    expect((await screen.findByLabelText<HTMLInputElement>(/weather/)).checked).toBe(true);
+    expect((screen.getByLabelText("Your message") as HTMLInputElement).value).toBe("half a thou");
+    expect(screen.getByText("hi")).toBeTruthy();
+  });
+
+  it("gives a message back that failed, so that sending it again sends it once", async () => {
+    const { postStream } = await import("../run/sse");
+    vi.mocked(postStream).mockImplementationOnce(async (_p, _b, on) => on({ type: "error", message: "the model is overloaded" } as never));
+    renderPage();
+    await say("one");
+    expect((await screen.findByRole("alert")).textContent).toContain("the model is overloaded");
+    expect((screen.getByLabelText("Your message") as HTMLInputElement).value).toBe("one");
+    expect(screen.getByTestId("pg-log").textContent).not.toContain("one");
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send" })); });
+    expect(sent.at(-1)!.messages).toEqual([{ role: "user", content: "one" }]);
+  });
+
   it("is shown again to the same person, never to another person or in another organisation", async () => {
     const { useMe } = await import("../api/session");
     const before = useMe.getState().me;

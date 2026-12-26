@@ -27,7 +27,7 @@ text goes out.
   with no connection sends through the server's mail server, which an operator sets up.
 - **It opens without errors.** A step whose connection does not exist yet shows a warning (**W132**), not an error,
   so you can open and try the template first. Publishing waits until the connection is there.
-- **Test runs only preview.** ▶ Run on the demo model, a test case and a dry run never send: each step that acts
+- **Dry runs and saved tests only preview.** ▶ Run with **Dry run** ticked and a test case never send: each step that acts
   shows what it would have sent ("Would post a message to 'Status channel': …"). No key or account is needed.
 - **Rows stay in your project.** An Add row step that writes to a table of this project needs no approval: the row
   never leaves the project. The table is made with its first row.
@@ -111,7 +111,7 @@ shown instead of the packs that come with the server; there is no public AgentCa
 
 | Template | What it does | Level |
 |---|---|---|
-| **Email reply with approval** | Drafts a reply to an email in the tone you choose; a person approves or edits it, then it is sent to the customer. Test runs only show the e-mail they would send. | beginner |
+| **Email reply with approval** | Drafts a reply to an email in the tone you choose; a person approves or edits it, then it is sent to the customer. Dry runs and saved tests only show the e-mail they would send. | beginner |
 | **Customer FAQ bot** | A support chatbot that answers only from the FAQ in its instructions and hands anything else to a person. Replace the sample FAQ with your own. | beginner |
 | **Feedback sentiment triage** | Reads a piece of customer feedback, labels its sentiment and routes it: negative feedback gets a careful drafted reply, positive feedback a thank-you. Each one is added to the Feedback table (Tables page). | beginner |
 | **Support triage** | Classify a ticket's urgency; urgent tickets are escalated and wait for a manager, the rest get a drafted reply. | intermediate |

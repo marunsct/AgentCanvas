@@ -13,8 +13,9 @@ type Block =
 const cells = (line: string) => line.trim().replace(/^\|/, "").replace(/\|$/, "").split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, "|"));
 const RULE = /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/;
 
-/** "Getting started!" -> "getting-started": a heading's anchor, the way MkDocs makes it. */
-export const slug = (text: string) => text.toLowerCase().replace(/[`*_[\]()]/g, "").replace(/[^\w\s-]/g, "").trim().replace(/\s+/g, "-");
+/** "Getting started!" -> "getting-started": a heading's anchor, the way MkDocs makes it (an underscore inside a word
+ * stays, as in a setting's name; one that makes italics does not). */
+export const slug = (text: string) => text.toLowerCase().replace(/(?<!\w)_([^_]+)_(?!\w)/g, "$1").replace(/[^\w\s-]/g, "").trim().replace(/[-\s]+/g, "-");
 
 export function parseBlocks(src: string): Block[] {
   const lines = src.replace(/\r\n?/g, "\n").split("\n");
@@ -102,16 +103,22 @@ export function Inline({ text }: { text: string }) {
     if (m.index > last) parts.push(text.slice(last, m.index));
     const t = m[0];
     if (m[1]) parts.push(<code key={key++}>{t.slice(1, -1)}</code>);
-    else if (m[2]) parts.push(<strong key={key++}>{t.slice(2, -2)}</strong>);
-    else if (m[3] && t.startsWith("!")) parts.push(<em key={key++}>{/^!\[([^\]]+)\]/.exec(t)![1]}</em>); // an image: its description
+    else if (m[2]) parts.push(<strong key={key++}><Inline text={t.slice(2, -2)} /></strong>); // a link in bold is a link
+    else if (m[3] && t.startsWith("!")) { // an image: its description, which opens the picture where `link` knows it
+      const [, what, src] = /^!\[([^\]]+)\]\(([^)\s]+)\)$/.exec(t)!;
+      const at = rewrite?.(src);
+      parts.push(at && at !== src && linkKind(at)
+        ? <a key={key++} href={at} target="_blank" rel="noopener noreferrer"><em>{what}</em></a>
+        : <em key={key++}>{what}</em>);
+    }
     else if (m[3]) {
       const [, label, raw] = /^\[([^\]]+)\]\(([^)\s]+)\)$/.exec(t)!;
       const href = rewrite ? rewrite(raw) : raw;
       const kind = linkKind(href);
       parts.push(kind
-        ? <a key={key++} href={href} target={kind === "internal" ? undefined : "_blank"} rel="noopener noreferrer">{label}</a>
-        : label);
-    } else parts.push(<em key={key++}>{t.slice(1, -1)}</em>);
+        ? <a key={key++} href={href} target={kind === "internal" ? undefined : "_blank"} rel="noopener noreferrer"><Inline text={label} /></a>
+        : <Inline key={key++} text={label} />);
+    } else parts.push(<em key={key++}><Inline text={t.slice(1, -1)} /></em>);
     last = m.index + t.length;
   }
   if (last < text.length) parts.push(text.slice(last));

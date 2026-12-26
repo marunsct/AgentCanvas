@@ -2870,6 +2870,16 @@ What a built-in provider looks for; the others take their settings from their co
 | `reasons` | array of string | yes |  |
 | `text` | string | yes | the text as it would go on (with what was found hidden, when it redacts) |
 
+## GuideHit { #guidehit }
+
+A section of the guide found by a search.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `page` | string | yes |  |
+| `section` | string | yes |  |
+| `title` | string | yes |  |
+
 ## GuidePage { #guidepage }
 
 | Field | Type | Required | Description |
@@ -5077,6 +5087,7 @@ A model provider: the `provider:` prefix of a model id, its integration and wher
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `addresses` | object of string |  | item: for a field that also takes the thing's web address, a pattern whose first group is the id |
 | `connection_kinds` | array of string |  | connection: the kinds that fit |
 | `connector` | string or null |  | item: the app it is in |
 | `default` | string or null |  |  |
@@ -7165,12 +7176,13 @@ Instructions from the system.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `actions` | array of string |  | what its steps that act do, e.g. 'sends an e-mail (after a person approves)'; test runs only preview them |
+| `actions` | array of string |  | what its steps that act do, e.g. 'sends an e-mail (after a person approves)'; dry runs and saved tests only preview them |
 | `approvals` | integer |  | steps that pause for a person: approvals, questions, tools Default `0`. |
 | `apps` | array of string |  | business apps to switch on and connect (Settings &gt; Connectors) |
 | `connections` | array of string |  | connections to add in Settings &gt; Mailboxes and webhooks first, e.g. "'Team channel': a Slack, Teams or webhook connection" |
 | `connectors` | array of string |  | app connectors (MCP servers) it connects to |
 | `knowledge` | array of string |  | 'a knowledge base', 'memory' |
+| `knowledge_bases` | array of string |  | the knowledge bases it searches, by name: a run fails without them |
 | `models` | array of string |  | the chat models it comes with (provider:model) |
 | `secrets` | array of string |  | project secrets it reads |
 | `setup` | array of string |  | anything else to set up, from the gallery metadata |

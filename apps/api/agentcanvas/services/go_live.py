@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -318,11 +318,7 @@ def _sample(say: Say, runs: list[Run]) -> GoLiveCheck:
     if not runs:
         return say.check("sample_run", "todo", "never", run_it)
     last = runs[0]
-    at = last.started_at
-    if isinstance(at, datetime):  # in UTC, and saying so: the server does not know where the reader is
-        when = (at if at.tzinfo else at.replace(tzinfo=UTC)).astimezone(UTC).strftime(say("dayTime"))
-    else:
-        when = say("recently")
+    when = i18n.when(last.started_at, say.locale) if isinstance(last.started_at, datetime) else say("recently")
     if last.status in GOOD_RUN:
         return say.check("sample_run", "ok", "paused" if last.status == "interrupted" else "ok", when=when)
     error = re.sub(r"\s+", " ", last.error or last.status)[:200]

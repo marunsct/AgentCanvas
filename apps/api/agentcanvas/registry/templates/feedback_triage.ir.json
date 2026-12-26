@@ -22,7 +22,7 @@
       {
         "name": "logged",
         "io": "out",
-        "description": "The row added to the Feedback table (a test run only says what it would add)"
+        "description": "The row added to the Feedback table (a dry run or a saved test only says what it would add)"
       }
     ]
   },

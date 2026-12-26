@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import re
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from pydantic import BaseModel
 
 from agentcanvas.copilot import docs
@@ -22,6 +22,12 @@ class GuidePageRef(BaseModel):
 
 class GuidePage(GuidePageRef):
     markdown: str
+
+
+class GuideHit(GuidePageRef):
+    """A section of the guide found by a search."""
+
+    section: str
 
 
 def _pages() -> dict[str, str]:
@@ -41,6 +47,14 @@ async def list_guide() -> list[GuidePageRef]:
     pages = _pages()
     order = sorted(pages, key=lambda p: (p != "index", _title(p, pages[p]).lower()))
     return [GuidePageRef(page=p, title=_title(p, pages[p])) for p in order]
+
+
+@router.get("/search", response_model=list[GuideHit])
+async def search_guide(q: str = Query(min_length=1, max_length=200)) -> list[GuideHit]:
+    """The sections that best match the words of `q`, best first (the search the Copilot uses)."""
+    pages = _pages()
+    found = dict.fromkeys((h["page"].removesuffix(".md"), h["section"]) for h in docs.search(q, limit=12))
+    return [GuideHit(page=p, title=_title(p, pages[p]), section=s) for p, s in found if p in pages]
 
 
 @router.get("/{page}", response_model=GuidePage)
