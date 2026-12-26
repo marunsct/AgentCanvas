@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, expect, it, vi } from "vitest";
 
 const posts: string[] = [];
-let triggers: { id: string; kind: string; deployment_id: string | null }[] = [];
+let triggers: { id: string; kind: string; deployment_id: string | null; enabled?: boolean }[] = [];
 const patches: [string, unknown][] = [];
 let breaking: { severity: string; message: string }[] = []; // what the draft changes for callers of the live version
 let held = true; // the environment's rule holds a publish for approval
@@ -127,6 +127,19 @@ it("after a publish, offers to let what still runs the draft run the published v
   await act(async () => { fireEvent.click(screen.getByTestId("publish-bind")); });
   expect(patches).toEqual([["/triggers/t_form", { environment: "prod" }]]); // the schedule keeps its own
   expect((await screen.findByTestId("publish-bound")).textContent).toContain("prod v1.1.0");
+});
+
+it("unpublishing says which triggers stop with it", async () => {
+  triggers = [{ id: "t_form", kind: "form", deployment_id: "d1", enabled: true }, { id: "t_off", kind: "cron", deployment_id: "d1", enabled: false }, { id: "t_draft", kind: "cron", deployment_id: null, enabled: true }];
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter><PublishSection wfId="wf_1" /></MemoryRouter>
+    </QueryClientProvider>,
+  );
+  answer.mockResolvedValueOnce(false);
+  await act(async () => { fireEvent.click(await screen.findByRole("button", { name: "Unpublish" })); });
+  const [asked] = answer.mock.calls[0] as unknown as [{ body: string }];
+  expect(asked.body).toContain("its share link and app are switched off. One trigger that runs it starts nothing");
 });
 
 it("the curl example sends the workflow's sample input", () => {

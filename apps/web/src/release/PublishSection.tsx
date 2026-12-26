@@ -114,7 +114,9 @@ export function PublishSection({ wfId }: { wfId: string }) {
     }
   };
   const unpublish = async (d: DeploymentOut) => {
-    if (!(await confirmDialog({ title: t("publish.unpublish.title", { environment: d.environment }), body: t("publish.unpublish.body"), confirm: t("publish.unpublish.button"), danger: true }))) return;
+    // what starts runs of it, if that can be read: each stops with it
+    const runs = await apiFetch<TriggerOut[]>(`/workflows/${wfId}/triggers`).then((all) => all.filter((x) => x.deployment_id === d.id && x.enabled), () => []);
+    if (!(await confirmDialog({ title: t("publish.unpublish.title", { environment: d.environment }), body: t("publish.unpublish.body", { n: runs.length }), confirm: t("publish.unpublish.button"), danger: true }))) return;
     setActionError(null);
     try {
       await apiFetch(`/deployments/${d.id}`, { method: "DELETE" });

@@ -1123,7 +1123,7 @@
  "publish.tab.triggers": "Triggers & schedules",
  "publish.title": "Publish",
  "publish.to": "Publish to {environment}",
- "publish.unpublish.body": "Calls with its key will be refused.",
+ "publish.unpublish.body": "Calls with its keys are refused, and its share link and app are switched off.{n, plural, =0 {} one { One trigger that runs it starts nothing until you publish here again.} other { # triggers that run it start nothing until you publish here again.}}",
  "publish.unpublish.button": "Unpublish",
  "publish.unpublish.failed": "Could not unpublish: {why}",
  "publish.unpublish.title": "Unpublish {environment}?",

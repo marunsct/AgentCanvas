@@ -1123,7 +1123,7 @@
  "publish.tab.triggers": "Auslöser & Zeitpläne",
  "publish.title": "Veröffentlichen",
  "publish.to": "In {environment} veröffentlichen",
- "publish.unpublish.body": "Aufrufe mit dem zugehörigen Schlüssel werden abgelehnt.",
+ "publish.unpublish.body": "Aufrufe mit ihren Schlüsseln werden abgelehnt, Freigabelink und App werden abgeschaltet.{n, plural, =0 {} one { Ein Auslöser, der sie ausführt, startet nichts mehr, bis Sie hier wieder veröffentlichen.} other { # Auslöser, die sie ausführen, starten nichts mehr, bis Sie hier wieder veröffentlichen.}}",
  "publish.unpublish.button": "Zurücknehmen",
  "publish.unpublish.failed": "Konnte nicht zurückgenommen werden: {why}",
  "publish.unpublish.title": "Veröffentlichung in {environment} zurücknehmen?",
