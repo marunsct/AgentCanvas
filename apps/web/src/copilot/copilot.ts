@@ -191,6 +191,17 @@ export function stopCopilotStream(): void {
   copilotStream = null;
 }
 
+/** Do something to the open workflow's conversations; what it is refused for is said in the panel. */
+async function told(what: string, act: (workflowId: string) => Promise<void>): Promise<void> {
+  const { workflowId } = useCopilot.getState();
+  if (!workflowId) return;
+  try {
+    await act(workflowId);
+  } catch (e) {
+    if (useCopilot.getState().workflowId === workflowId) useCopilot.setState({ error: `Could not ${what}: ${errorText(e)}`, resend: false });
+  }
+}
+
 export const useCopilot = create<CopilotState>((set, get) => ({
   workflowId: null,
   conversation: null,
@@ -378,28 +389,22 @@ export const useCopilot = create<CopilotState>((set, get) => ({
     }
   },
 
-  openThread: async (id) => {
-    const { workflowId } = get();
-    if (!workflowId) return;
+  openThread: (id) => told("open the conversation", async (workflowId) => {
     await apiFetch(`/workflows/${workflowId}/copilot/threads/${id}/open`, { method: "POST" });
     // the yes to real models was for the conversation it was given in
     set({ ghost: null, selection: null, error: null, cost: null, realRuns: false, asking: null });
     await get().load(workflowId);
-  },
+  }),
 
-  deleteThread: async (id) => {
-    const { workflowId } = get();
-    if (!workflowId) return;
+  deleteThread: (id) => told("delete the conversation", async (workflowId) => {
     await apiFetch(`/workflows/${workflowId}/copilot/threads/${id}`, { method: "DELETE" });
     if (get().conversation?.id === id) set({ realRuns: false, asking: null });
     await get().load(workflowId);
-  },
+  }),
 
-  newChat: async () => {
-    const { workflowId } = get();
-    if (!workflowId) return;
+  newChat: () => told("start a new chat", async (workflowId) => {
     await apiFetch(`/workflows/${workflowId}/copilot`, { method: "DELETE" });
     set({ ghost: null, error: null, cost: null, realRuns: false, asking: null });
     await get().load(workflowId);
-  },
+  }),
 }));

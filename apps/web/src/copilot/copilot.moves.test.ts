@@ -155,6 +155,18 @@ describe("the permission to test on real models", () => {
   });
 });
 
+describe("conversations", () => {
+  it.each([
+    ["DELETE /workflows/wf_a/copilot", () => useCopilot.getState().newChat(), "Could not start a new chat: no longer there"],
+    ["POST /workflows/wf_a/copilot/threads/c2/open", () => useCopilot.getState().openThread("c2"), "Could not open the conversation: no longer there"],
+    ["DELETE /workflows/wf_a/copilot/threads/c2", () => useCopilot.getState().deleteThread("c2"), "Could not delete the conversation: no longer there"],
+  ])("say why nothing happened: %s", async (path, act, said) => {
+    answers[path] = refuse(404, "no longer there");
+    await act();
+    expect(useCopilot.getState()).toMatchObject({ error: said, resend: false, conversation: { id: "c" } });
+  });
+});
+
 describe("an answer as it streams", () => {
   const answer = (events: object[], then?: () => Promise<void>) =>
     vi.mocked(postStream).mockImplementation(async (_p, _b, onEvent) => {
