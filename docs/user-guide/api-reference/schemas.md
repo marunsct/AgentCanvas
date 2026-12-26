@@ -2863,6 +2863,16 @@ What a built-in provider looks for; the others take their settings from their co
 | `reasons` | array of string | yes |  |
 | `text` | string | yes | the text as it would go on (with what was found hidden, when it redacts) |
 
+## GuideHit { #guidehit }
+
+A section of the guide found by a search.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `page` | string | yes |  |
+| `section` | string | yes |  |
+| `title` | string | yes |  |
+
 ## GuidePage { #guidepage }
 
 | Field | Type | Required | Description |

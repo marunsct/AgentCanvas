@@ -2870,6 +2870,14 @@ class Guardrail(TypedDict):
     name: str
 
 
+class GuideHit(TypedDict):
+    r"""A section of the guide found by a search."""
+
+    page: str
+    section: str
+    title: str
+
+
 class GuidePage(TypedDict):
     markdown: str
     page: str
@@ -8480,6 +8488,7 @@ __all__ = [
     "GuardTryIn",
     "GuardTryOut",
     "Guardrail",
+    "GuideHit",
     "GuidePage",
     "GuidePageRef",
     "HeaderRule",

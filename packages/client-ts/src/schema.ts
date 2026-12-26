@@ -2859,6 +2859,13 @@ export interface Guardrail {
   name: string;
 }
 
+/** A section of the guide found by a search. */
+export interface GuideHit {
+  page: string;
+  section: string;
+  title: string;
+}
+
 export interface GuidePage {
   markdown: string;
   page: string;

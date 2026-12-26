@@ -1207,6 +1207,7 @@ button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background:
 .rail-heading small { text-transform: none; letter-spacing: 0; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .settings-rail a { padding: 6px 10px; border-radius: var(--radius-sm); color: var(--text-2); font-size: 13.5px; }
 .settings-rail a:hover { background: var(--accent-soft); color: var(--accent); text-decoration: none; }
+.settings-rail a small { display: block; font-size: 11.5px; }
 .settings-rail a.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .settings-content { min-width: 0; display: flex; flex-direction: column; gap: 18px; }
 .settings-card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 18px 22px 20px; box-shadow: var(--shadow-sm); }

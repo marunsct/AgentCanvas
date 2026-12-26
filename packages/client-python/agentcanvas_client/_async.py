@@ -3880,6 +3880,13 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("GET", "/v1/deployments/{dep_id}/scored-runs", path={"dep_id": dep_id}, query={"limit": limit}, timeout=timeout)
 
+    async def search_guide(self, *, q: str, timeout: float | None = None) -> list[m.GuideHit]:
+        r"""Search Guide (`GET /v1/guide/search`).
+
+        The sections that best match the words of `q`, best first (the search the Copilot uses).
+        """
+        return await self._request("GET", "/v1/guide/search", query={"q": q}, timeout=timeout)
+
     async def search_knowledge(self, kb_id: str, body: m.SearchIn, *, timeout: float | None = None) -> m.SearchOut:
         r"""Search Knowledge (`POST /v1/knowledge/{kb_id}/search`).
 
