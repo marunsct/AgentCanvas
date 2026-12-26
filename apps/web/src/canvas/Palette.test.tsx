@@ -28,7 +28,9 @@ const apps = [
 ];
 vi.mock("../settings/businessConnectors", () => ({ useBusinessConnectors: () => ({ data: { enabled: true, connectors: apps } }) }));
 
+const { MemoryRouter } = await import("react-router");
 const { Palette } = await import("./Palette");
+const { useUi } = await import("../editor/ui");
 const { addElement } = await import("./Canvas");
 
 afterEach(() => { cleanup(); fixtures.catalog = undefined; fixtures.nodeTypes = []; });
@@ -100,5 +102,31 @@ describe("the organisation library (DEV-9b)", () => {
     expect(screen.getAllByText("Organisation library")).toHaveLength(1); // one section, not one per kind
     fireEvent.doubleClick(screen.getByTestId("palette-lib-tidy"));
     expect(addElement).toHaveBeenCalledWith("core.script", undefined, { name: "tidy", config: { import_path: "org.scripts.tidy:run" } });
+  });
+});
+
+describe("a search that finds no block (T2-I6)", () => {
+  const search = (text: string) => {
+    fireEvent.change(screen.getByLabelText("Search blocks"), { target: { value: text } });
+    return screen.queryByTestId("palette-nothing")?.textContent;
+  };
+  const block = (type: string, label: string) => ({ type, kind: "runtime", label, category: "Flow control", description: "", outputs: [], inputs: [], config_schema: {} });
+  afterEach(() => useUi.setState({ simple: false }));
+
+  it("says so and where apps are switched on, instead of an empty column", () => {
+    fixtures.nodeTypes = [block("core.map", "Repeat for each item"), block("core.subgraph", "Group of steps")];
+    render(<MemoryRouter><Palette /></MemoryRouter>);
+    expect(search("repeat")).toBeUndefined();
+    expect(search("slack")).toBeUndefined(); // an app that is switched on
+    expect(search("gmail")).toMatch(/No block matches “gmail”.*Settings › Connectors/);
+    expect(screen.getByRole("link", { name: "Settings › Connectors" }).getAttribute("href")).toBe("/settings/connectors");
+    expect(search("group of")).toMatch(/select them on the canvas and pick ⧉ Subgraph/); // T2-5: not a block to add
+  });
+
+  it("names the blocks Simple mode hides", () => {
+    fixtures.nodeTypes = [block("core.map", "Repeat for each item")];
+    useUi.setState({ simple: true });
+    render(<MemoryRouter><Palette /></MemoryRouter>);
+    expect(search("repeat")).toMatch(/One block is hidden in Simple mode/);
   });
 });
