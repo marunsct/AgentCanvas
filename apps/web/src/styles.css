@@ -520,8 +520,11 @@ p a, small a, .small a, li > a:not([class]), td a:not([class]), td a[title] { te
 .rjsf .control-label, .rjsf label { color: var(--muted); font-size: 12px; }
 .rjsf .field-description { color: var(--muted); font-size: 11px; margin: 2px 0; }
 .rjsf .error-detail { color: var(--err); font-size: 12px; padding-left: 16px; margin: 2px 0; }
-.rjsf .array-item { display: flex; gap: 6px; align-items: flex-start; border-top: 1px dashed var(--border); padding-top: 6px; }
-.rjsf .array-item > div:first-child { flex: 1; }
+/* a list's items one below the other: RJSF names the list `row`, which is a flex row here (side by side, a few pixels each) */
+.rjsf .array-item-list { display: block; }
+.rjsf .rjsf-array-item { flex-wrap: wrap; gap: 4px 8px; border-top: 1px dashed var(--border); padding: 6px 0; }
+.rjsf .rjsf-array-item > div:first-child { flex: 1 1 180px; min-width: 0; }
+.rjsf .rjsf-array-item > .array-item-toolbox { margin-left: auto; }
 .rjsf .btn { font-size: 12px; padding: 2px 8px; }
 
 /* ---------- run, problems, code ---------- */
