@@ -10,7 +10,7 @@ import { DecisionCard } from "./DecisionCard";
 import { ChooseItem, TogetherBar, useTogether } from "./Together";
 import { WhoDecides } from "./WhoDecides";
 import { NoticeOffer } from "../settings/YourNotices";
-import { QueryStatus } from "../ui/QueryStatus";
+import { errorText, QueryStatus } from "../ui/QueryStatus";
 import { PageHeader } from "../ui/PageHeader";
 import { toast } from "../ui/dialog";
 import { ago, exact } from "../ui/time";
@@ -75,7 +75,7 @@ export function InboxPage() {
       toast(t("inbox.decided"));
       setTimeout(() => void qc.invalidateQueries({ queryKey: ["inbox"] }), 300);
     } catch (e) {
-      setErrors((all) => ({ ...all, [id]: (e as Error).message }));
+      setErrors((all) => ({ ...all, [id]: errorText(e) }));
     } finally {
       mark(id, false);
     }
@@ -87,7 +87,7 @@ export function InboxPage() {
       drop(item.id);
       toast(t("inbox.stopped"));
     } catch (e) {
-      setErrors((all) => ({ ...all, [item.id]: (e as Error).message }));
+      setErrors((all) => ({ ...all, [item.id]: errorText(e) }));
     } finally {
       mark(item.id, false);
     }

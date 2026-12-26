@@ -25,6 +25,7 @@ vi.mock("../api/client", () => ({
     const id = /\/inbox\/(\w+)\/decision/.exec(path)?.[1] ?? "";
     decisions.push(id);
     if (id === "b") throw new Error("already decided by someone else");
+    if (id === "offline") throw new TypeError("Failed to fetch");
     return {};
   }),
 }));
@@ -48,6 +49,15 @@ describe("Inbox", () => {
     const alert = await within(screen.getByTestId("inbox-item")).findByRole("alert");
     expect(alert.textContent).toContain("already decided by someone else");
     expect((within(screen.getByTestId("inbox-item")).getByRole("button", { name: "Approve" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("says in words that a decision could not be sent", async () => {
+    listed = [item("offline")];
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, refetchInterval: false } } });
+    render(<QueryClientProvider client={qc}><MemoryRouter><InboxPage /></MemoryRouter></QueryClientProvider>);
+    fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("the API cannot be reached");
+    listed = null;
   });
 
   it("says who decides an item and keeps the buttons off for someone it does not name", async () => {

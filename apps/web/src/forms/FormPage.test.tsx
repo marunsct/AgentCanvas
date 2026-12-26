@@ -52,6 +52,23 @@ describe("a form's public page (HELP-4)", () => {
     expect(new Headers(post.init?.headers).get("authorization")).toBeNull();
   });
 
+  it("says in words that the form could not be sent and keeps the answers, until they are sent", async () => {
+    const { useInputDrafts } = await import("../run/InputForm");
+    const online = fetch;
+    render(<FormPage />);
+    fireEvent.change(await screen.findByLabelText(/Your name/), { target: { value: "Ada" } });
+    fireEvent.change(screen.getByLabelText(/How many/), { target: { value: "3" } });
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("Failed to fetch"); }));
+    fireEvent.click(screen.getByRole("button", { name: "Send it" }));
+    expect(await screen.findByText(/Could not reach the service/)).toBeTruthy();
+    expect((screen.getByLabelText(/Your name/) as HTMLInputElement).value).toBe("Ada");
+    expect(Object.keys(useInputDrafts.getState().byWf["form:fm_tok123"])).toEqual(["who", "count"]);
+    vi.stubGlobal("fetch", online);
+    fireEvent.click(screen.getByRole("button", { name: "Send it" }));
+    await screen.findByTestId("form-done");
+    expect(useInputDrafts.getState().byWf["form:fm_tok123"]).toEqual({}); // a shared computer
+  });
+
   it("asks for a short answer in one line, an address as one, and a longer text in a box", async () => {
     const field = (name: string, input: string | null) => ({ name, label: name, type: { type: "string" }, input });
     const asks = { ...info, fields: [field("name", "line"), field("email", "email"), field("request", null)] };
@@ -90,10 +107,5 @@ describe("a form's public page (HELP-4)", () => {
   it("refuses a file larger than an upload may be", async () => {
     const big = { name: "huge.bin", size: 11 * 1024 * 1024 } as File;
     await expect(fileValue(big)).rejects.toThrow("larger than 10 MB");
-  });
-
-  it("forgets what was typed once it is sent", async () => {
-    const { useInputDrafts } = await import("../run/InputForm");
-    expect(Object.keys(useInputDrafts.getState().byWf["form:fm_tok123"] ?? {})).toEqual([]); // cleared by the send above
   });
 });

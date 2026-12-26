@@ -40,6 +40,7 @@ Every page, menu and option was used in the browser, with a scripted and with a 
 - Answers to "Ask a person" are sent as typed ("0042" stays "0042"), Enter sends, and empty answers are not sent. Each
   approval names its step, and "See the run" opens the decision.
 - Chat follows new messages and is offered only for workflows that take messages.
+- The Inbox, approval links and forms say in words when the server cannot be reached, instead of "Failed to fetch".
 - Runs and Inbox filters survive a reload; Timeline and Explain show the trajectory on frameworks without history.
 - Fixed: cut trajectory names, no gap between Trajectory and Delete, card numbers over port labels, mixed text of parallel
   steps, a blank page for a mangled approval link, an error on saving a file without ruff, a 404 on opening Publish.

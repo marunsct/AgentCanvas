@@ -8,7 +8,8 @@ import { apiFetch } from "../api/client";
 import { setLocale } from "../i18n";
 import { WaitingPage } from "./WaitingPage";
 
-vi.mock("../api/client", () => ({ apiFetch: vi.fn() }));
+vi.mock("../api/client", () => ({
+  ApiError: class extends Error {}, apiFetch: vi.fn() }));
 const api = vi.mocked(apiFetch);
 const item = (id: string, over = {}) => ({
   id, kind: "approval", title: "Refunds", step: "Approve refund", payload: { value: `refund ${id}` },

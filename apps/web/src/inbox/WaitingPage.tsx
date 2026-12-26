@@ -12,7 +12,7 @@ import { rich, useT } from "../i18n";
 import { toast } from "../ui/dialog";
 import { EmptyState } from "../ui/EmptyState";
 import { PageHeader } from "../ui/PageHeader";
-import { QueryStatus } from "../ui/QueryStatus";
+import { errorText, QueryStatus } from "../ui/QueryStatus";
 import { ago, exact } from "../ui/time";
 import { DecisionCard } from "./DecisionCard";
 
@@ -47,7 +47,7 @@ export function WaitingPage() {
       qc.setQueryData<WaitingItem[]>(["waiting"], (all) => all?.filter((i) => i.id !== id));
       toast(t("inbox.decided"));
     } catch (e) {
-      setErrors((all) => ({ ...all, [id]: (e as Error).message }));
+      setErrors((all) => ({ ...all, [id]: errorText(e) }));
     } finally {
       mark(id, false);
     }

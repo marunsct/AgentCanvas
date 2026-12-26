@@ -3,7 +3,7 @@
  * webhook), or one the organisation does not let decide by itself, leads to the item in the Inbox, behind sign-in. */
 import { useEffect, useState } from "react";
 import { decideByLink, inspectLink, itemOf, type LinkInfo, tokenFromHash } from "./approvalLink";
-import { msg, rich, setPageLocale, useT } from "../i18n";
+import { msg, rich, setPageLocale, t as say, useT } from "../i18n";
 import { exact } from "../ui/time";
 
 const VERB = { approve: msg("approve.approve"), deny: msg("approve.deny") } as Record<string, string>;
@@ -24,7 +24,7 @@ export function ApprovalLinkPage() {
   useEffect(() => {
     if (!token) return;
     // the organisation's language, or the reader's (HELP-12)
-    inspectLink(token).then(async (i) => { await setPageLocale(i.locale); setInfo(i); }, (e: Error) => setError(e.message));
+    inspectLink(token).then(async (i) => { await setPageLocale(i.locale); setInfo(i); }, (e: Error) => setError(e instanceof TypeError ? say("common.unreachable") : e.message));
   }, [token]);
   const item = info?.interrupt_id ?? itemOf(token);
   const inbox = item ? `/inbox?item=${encodeURIComponent(item)}` : "/inbox";
@@ -35,7 +35,7 @@ export function ApprovalLinkPage() {
       const out = await decideByLink(token, reason.trim() || undefined);
       setDone(out.action === "approve" ? t("approve.approved") : t("approve.denied"));
     } catch (e) {
-      setError((e as Error).message);
+      setError(e instanceof TypeError ? t("common.unreachable") : (e as Error).message);
     } finally {
       setBusy(false);
     }

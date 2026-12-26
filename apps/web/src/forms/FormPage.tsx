@@ -50,7 +50,7 @@ function FormView({ token, info }: { token: string; info: FormInfo }) {
       setDone(await sendForm(token, values, website));
       useInputDrafts.getState().replace(wf.id, {}); // sent: what was typed is not kept in the tab (a shared computer)
     } catch (err) {
-      setError((err as Error).message);
+      setError(err instanceof TypeError ? t("common.unreachable") : (err as Error).message);
     } finally {
       setSending(false);
     }

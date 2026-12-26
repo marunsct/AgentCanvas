@@ -47,6 +47,22 @@ describe("the page an Approve or Deny link opens", () => {
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
   });
 
+  it("says in words that the server could not be reached, and can be tried again", async () => {
+    fetchMock.mockImplementation((url: string) =>
+      url.endsWith("/inspect") ? answer(200, pending) : Promise.reject(new TypeError("Failed to fetch")));
+    render(<ApprovalLinkPage />);
+    await screen.findByText("Approve this?");
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Approve" })); });
+    expect(screen.getByText(/Could not reach the service/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("says so too when it cannot even read the link", async () => {
+    fetchMock.mockImplementation(() => Promise.reject(new TypeError("Failed to fetch")));
+    render(<ApprovalLinkPage />);
+    expect(await screen.findByText(/Could not reach the service/)).toBeTruthy();
+  });
+
   it("asks a reason when denying a tool call", async () => {
     fetchMock.mockImplementation((url: string) =>
       url.endsWith("/inspect") ? answer(200, { ...pending, action: "deny" }) : answer(202, { run_id: "run_1", action: "deny" }));
