@@ -273,28 +273,37 @@ async def test_an_event_is_checked_in_time(api_client):
 
 async def test_an_mcp_servers_own_schema_checks_its_answer_in_time():
     """The MCP client checks a tool's answer with the schema the same server sent. When this fails after an update of
-    `mcp`, its private `_output_schema_validator` has gone: find what checks the answer now."""
-    import mcp_types as types
-    from mcp import ClientSession
+    `mcp`, the private method `guard_mcp_client` replaces has gone: find what checks the answer now."""
+    from fastmcp import FastMCP
 
-    schema_check.guard_mcp_client()
-    session = ClientSession.__new__(ClientSession)
-    session._tool_output_validators = {}
-    old_draft = {
+    from agentcanvas.adapters.langchain.nodes import mcp_tools
+
+    server = FastMCP("srv")
+    old = {
         "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
         "properties": {"a": {"items": [{"type": "integer"}]}},
     }
-    session._tool_output_schemas = {"slow": {"properties": {"a": {"pattern": SLOW}}}, "old": old_draft}
 
-    async def check(tool: str, answer: dict) -> None:
-        await session.validate_tool_result(tool, types.CallToolResult(content=[], structured_content=answer))
+    @server.tool(output_schema={"type": "object", "properties": {"a": {"type": "string", "pattern": SLOW}}})
+    def slow(a: str) -> dict:
+        return {"a": a}
 
-    await check("slow", {"a": "fine"})
-    with pytest.raises(RuntimeError, match="does not match"):
-        await check("slow", {"a": TEXT})
-    await check("old", {"a": [1, "any"]})  # draft 7: `items` is one schema for each place
-    with pytest.raises(RuntimeError, match="not of type 'integer'"):
-        await check("old", {"a": ["1"]})
+    @server.tool(output_schema=old)
+    def draft7(a: list) -> dict:
+        return {"a": a}
+
+    async def says(tool: str, a) -> str:
+        found = {t.name: t for t in await mcp_tools(server)}
+        try:
+            return str(await found[tool].ainvoke({"a": a}))
+        except Exception as exc:  # noqa: BLE001 - what the run sees
+            return f"{type(exc).__name__}: {exc}"
+
+    assert "fine" in await says("slow", "fine")
+    assert "does not match" in await says("slow", TEXT)
+    assert "any" in await says("draft7", [1, "any"])  # draft 7: `items` is one schema for each place
+    assert "is not of type 'integer'" in await says("draft7", ["1"])
 
 
 def test_a_workflow_with_a_schema_that_cannot_be_checked_has_an_error():
