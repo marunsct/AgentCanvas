@@ -1608,6 +1608,7 @@ export interface DeveloperMessage {
 export interface Diagnostic {
   code: string;
   edge_id?: string | null;
+  field?: string | null;
   hint?: string | null;
   message: string;
   node_id?: string | null;

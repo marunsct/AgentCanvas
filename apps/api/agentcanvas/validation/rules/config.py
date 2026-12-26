@@ -31,7 +31,7 @@ def _schema_key(schema: dict) -> str:
 
 
 def _label(schema: dict, at: list) -> str:
-    """The setting at a config path as the inspector names it: "Rules 2 › Condition" for `cases[1].when`."""
+    """The setting at a config path as the inspector names it: "Rules 2, Condition" for `cases[1].when`."""
     parts: list[str] = []
     for p in at:
         if isinstance(p, int):
@@ -41,7 +41,7 @@ def _label(schema: dict, at: list) -> str:
             below = schema.get("properties", {}).get(p, schema.get("additionalProperties"))
             parts.append((isinstance(below, dict) and below.get("title")) or str(p))
         schema = below if isinstance(below, dict) else {}
-    return " › ".join(parts)
+    return ", ".join(parts)
 
 
 @rule

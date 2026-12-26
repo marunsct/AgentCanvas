@@ -101,7 +101,7 @@ Built something in Langflow, Flowise or n8n before? [Import it](switching.md).
 | *needs a ChatModel connected to its 'model' port* | The AI step has no AI model. | Click its **model** square and choose **AI model**. |
 | *no path from START to END* | A run could never finish. | Connect Start to your first step and your last step to Finish. |
 | *has no outgoing flow edge* | A dead end: nothing comes after this step. | Click its right-hand dot and choose the next step, or Finish. |
-| *…which is not a data field of this workflow* | A step uses a data field that does not exist. | Click empty canvas and add the field with **+ Data field**, using the exact name. |
+| *…which is not a data field of this workflow* | A step uses a data field that does not exist. | Click **Add the data field** under the problem, or pick another field in the step's settings. |
 | *template error* | Inserted data is not closed: a `{{` without its `}}`. | Delete the broken part and put the field in again with **Insert data**. |
 | The run says the API key is wrong | The AI provider refused your key. | Re-enter it in **Settings › Models**, or replace the secret in **Settings › Secrets**. |
 | The run says connection refused | The AI model's server could not be reached. | If you use Ollama or LM Studio, make sure it is running. |

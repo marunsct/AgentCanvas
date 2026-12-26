@@ -7648,6 +7648,17 @@
             ],
             "title": "Edge Id"
           },
+          "field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field"
+          },
           "hint": {
             "anyOf": [
               {

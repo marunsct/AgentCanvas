@@ -263,7 +263,7 @@ def deep_agents(ctx: ValidationContext) -> Iterator[Diagnostic]:
                 "E071",
                 f"'{el.name}' is shared per user but the workflow has no context field with source 'user'",
                 node_id=el.id,
-                hint="add user_id with the button under this problem (a context field with source 'user')",
+                hint="add a context field (e.g. user_id) with source 'user': the editor has a button for it",
             )
     for n in ctx.wf.nodes:
         if n.type != "agent.deep":

@@ -1626,6 +1626,7 @@ Instructions from the application developer.
 |---|---|---|---|
 | `code` | string | yes |  |
 | `edge_id` | string or null |  |  |
+| `field` | string or null |  |  |
 | `hint` | string or null |  |  |
 | `message` | string | yes |  |
 | `node_id` | string or null |  |  |

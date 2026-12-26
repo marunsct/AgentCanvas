@@ -1611,6 +1611,7 @@ class DeveloperMessage(TypedDict):
 class Diagnostic(TypedDict):
     code: str
     edge_id: NotRequired[str | None]
+    field: NotRequired[str | None]
     hint: NotRequired[str | None]
     message: str
     node_id: NotRequired[str | None]

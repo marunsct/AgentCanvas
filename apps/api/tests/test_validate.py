@@ -91,9 +91,16 @@ def test_a_missing_setting_is_named_as_the_inspector_names_it(triage):
     said = {d.path: d.message for d in validate(triage) if d.code == "E004"}
     assert said == {
         "config.output": "'classify' needs “Save the reply in”",
-        "config.cases[1].route": "'route_urgency' needs “Rules 2 › Path name”",
-        "config.cases[2].route": "'route_urgency' needs “Rules 3 › Path name”",
+        "config.cases[1].route": "'route_urgency' needs “Rules 2, Path name”",
+        "config.cases[2].route": "'route_urgency' needs “Rules 3, Path name”",
     }
+
+
+def test_a_missing_data_field_is_said_once_and_named(triage):
+    """A new Add row or Send email block, whose result field does not exist yet, gave two E021 each."""
+    triage.require_node("n_cls").config.update(output="verdict", prompt="{{ state.tickets }}")
+    said = [(d.code, d.path, d.field) for d in validate(triage) if d.code in ("E021", "E023") and d.node_id == "n_cls"]
+    assert said == [("E021", "config.output", "verdict"), ("E023", None, "tickets")]
 
 
 def test_flow_edge_on_resource_is_refused(triage):

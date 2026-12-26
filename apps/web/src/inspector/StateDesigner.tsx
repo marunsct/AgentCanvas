@@ -12,6 +12,8 @@ const REDUCERS = ["replace", "append", "add_messages", "sum", "merge"] as const;
 const IO = ["inout", "in", "out", "private"] as const;
 const NAME = /^[a-z][a-z0-9_]{0,62}$/;
 const NO_CHANNELS: Channel[] = [];
+/** The conversation of a chat workflow: what an AI agent reads and adds to. */
+export const CHAT_FIELD: Channel = { name: "messages", type: { type: "array" }, reducer: "add_messages", storage: "delta" };
 
 type Json = Record<string, unknown>;
 const isObject = (v: unknown): v is Json => Boolean(v) && typeof v === "object" && !Array.isArray(v);
@@ -147,7 +149,7 @@ export function StateDesigner() {
       <div className="row gap">
         <button type="button" onClick={() => add({ name: fresh() })}>+ Data field</button>
         <button type="button" title="messages with add_messages (chat workflows)"
-          onClick={() => add({ name: "messages", type: { type: "array" }, reducer: "add_messages", storage: "delta" })}>
+          onClick={() => add(CHAT_FIELD)}>
           + Chat preset
         </button>
       </div>
