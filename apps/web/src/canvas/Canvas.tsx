@@ -52,6 +52,8 @@ export function positionsToSave(changes: NodeChange[]): { moved: Record<string, 
   return Object.keys(moved).length ? { moved, persist } : null;
 }
 
+const positionsOf = (ns: Node[]) => Object.fromEntries(ns.map((n) => [n.id, { x: n.position.x, y: n.position.y }]));
+
 export function Canvas() {
   const wf = useEditor((s) => s.wf);
   const layout = useEditor((s) => s.layout);
@@ -92,6 +94,7 @@ export function Canvas() {
     [wf, drill, ghost],
   );
   const readOnly = drill.length > 0 || Boolean(ghost);
+  const before = useRef(EMPTY); // where the blocks are but for the drag under way: what undoing a move goes back to
   useEffect(() => {
     if (readOnly && !view) useEditor.getState().setDrill([]); // the subgraph was removed or inlined
   }, [readOnly, view]);
@@ -105,6 +108,7 @@ export function Canvas() {
     [view, readOnly, drill, ghost, layout, manifests, diagnostics, selected, breakpoints, pins, diff, blast],
   );
   const derived = useMemo(() => withRun(base, { status, highlight, output, metrics }), [base, status, highlight, output, metrics]);
+  before.current = derived;
   const [nodes, setNodes] = useState<Node<CanvasData>[]>(derived.nodes);
   const [edges, setEdges] = useState<Edge[]>(derived.edges);
   const lastHint = useRef<string | null>(null);
@@ -217,8 +221,9 @@ export function Canvas() {
   // "Tidy up" (ELK) needs React Flow's measured sizes, so the canvas registers it
   useEffect(() => {
     useEditor.getState().setTidy(async () => {
+      const from = positionsOf(rf.getNodes());
       const positions = await tidyLayout(rf.getNodes(), rf.getEdges());
-      useEditor.getState().setPositions(positions, true);
+      useEditor.getState().setPositions(positions, true, from);
       requestAnimationFrame(() => void rf.fitView({ padding: 0.15, maxZoom: 1, duration: 300 }));
     });
     return () => useEditor.getState().setTidy(null);
@@ -256,7 +261,7 @@ export function Canvas() {
       if (c.type === "select" && c.selected) select(c.id === "START" || c.id === "END" ? null : c.id);
     }
     const save = positionsToSave(changes);
-    if (save) setPositions(save.moved, save.persist);
+    if (save) setPositions(save.moved, save.persist, positionsOf(before.current.nodes));
   }, [select, setPositions]);
 
   const onEdgesChange = useCallback((changes: EdgeChange[]) => setEdges((es) => applyEdgeChanges(changes, es)), []);
