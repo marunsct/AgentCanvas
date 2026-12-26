@@ -21,11 +21,20 @@ from pydantic import ValidationError
 from agentcanvas import designs
 from agentcanvas.copilot import docs, rules, skillbook
 from agentcanvas.copilot.apps import TRIGGER_ERRORS, AppsAccess
+from agentcanvas.copilot.mend import mended
 from agentcanvas.copilot.pack import block_summary
 from agentcanvas.copilot.runs import RunAccess, RunFinder
 from agentcanvas.errors import InvalidInput, NotFound
 from agentcanvas.ir.commands import Command, CommandError, CommandList, UpdateResource, apply_batch, parse_commands
-from agentcanvas.ir.models import CachePolicySpec, NodePolicies, RetryPolicySpec, TimeoutPolicySpec, Workflow
+from agentcanvas.ir.models import (
+    CachePolicySpec,
+    Node,
+    NodePolicies,
+    Resource,
+    RetryPolicySpec,
+    TimeoutPolicySpec,
+    Workflow,
+)
 from agentcanvas.registry import Registry
 from agentcanvas.registry import adapters as adapter_manifests
 from agentcanvas.services.knowledge import used_knowledge_bases
@@ -265,12 +274,32 @@ def carry_pending(ctx: ToolContext, proposals: list[dict[str, Any]]) -> None:
     }  # fmt: skip
 
 
+def _inside(raw: list[Any]) -> list[Any]:
+    """`raw` with a new block's fields inside the block: a bracket closed too early leaves `policies` beside it, and
+    some models leave the `node` around them out."""
+    out = []
+    for cmd in raw:
+        spec = {"AddNode": ("node", Node), "AddResource": ("resource", Resource)}.get(
+            str(cmd.get("op")) if isinstance(cmd, dict) else ""
+        )
+        if spec:
+            key, model = spec
+            beside = {k: v for k, v in cmd.items() if k != key and k in model.model_fields}
+            block = cmd.get(key, {})
+            if beside and isinstance(block, dict) and not beside.keys() & block.keys():
+                out.append({k: v for k, v in cmd.items() if k not in beside} | {key: {**block, **beside}})
+                continue
+        out.append(cmd)
+    return out
+
+
 async def propose_changes(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     raw = args.get("commands")
     if not isinstance(raw, list) or not raw:
         return {"ok": False, "error": "send a non-empty list of commands"}
     if len(ctx.proposal.commands) + len(raw) > MAX_COMMANDS:
         return {"ok": False, "error": f"a proposal holds at most {MAX_COMMANDS} commands; propose less at once"}
+    raw = _inside(raw)
     if ctx.project_model:  # a new block that follows the project's model keeps a copy of that model, not of a guess
         raw = with_default_model(raw, ctx.project_model, only_following=True)
     try:
@@ -1218,10 +1247,14 @@ TOOLS: dict[str, Tool] = {
 READ_ONLY = [name for name, t in TOOLS.items() if not t.writes]
 
 
-def _unquoted(tool: Tool, args: dict[str, Any]) -> tuple[dict[str, Any], str | None]:
+def _size(value: list[Any] | dict[str, Any]) -> str:
+    return f"{len(value)} items" if isinstance(value, list) else f"an object with {', '.join(map(str, value))}"[:200]
+
+
+def _unquoted(tool: Tool, args: dict[str, Any], note: list[str]) -> tuple[dict[str, Any], str | None]:
     """`args` with every list or object the model sent as a string of JSON read (local models often do: a long list
     of commands in quotes was refused as "empty", and the model sent it the same way again), or what is wrong with
-    such a string."""
+    such a string. Miscounted brackets are put right, and `note` says so: the same slip came back at every try."""
     out = dict(args)
     for key, spec in tool.parameters.get("properties", {}).items():
         kind = {"array": list, "object": dict}.get(spec.get("type"))
@@ -1230,7 +1263,13 @@ def _unquoted(tool: Tool, args: dict[str, Any]) -> tuple[dict[str, Any], str | N
             continue
         try:
             value = json.loads(given)
-        except json.JSONDecodeError as exc:  # with the text at the fault: told only its position, a model sent it again
+        except json.JSONDecodeError as exc:
+            value = mended(given)
+            if isinstance(value, kind):
+                out[key] = value
+                note.append(f"`{key}` had a bracket too few or too many; it was read as {_size(value)}: check it")
+                continue
+            # with the text at the fault: told only its position, a model sent it again
             at = f"{given[max(0, exc.pos - 60) : exc.pos]}<HERE>{given[exc.pos : exc.pos + 30]}"
             return out, (
                 f"`{key}` is not valid JSON ({exc.msg} at <HERE>, often a missing or extra closing bracket before it): "
@@ -1253,11 +1292,13 @@ async def run_tool(ctx: ToolContext, name: str, args: dict[str, Any], allowed: l
                 "the person can ask you to test more",
             }
         ctx.test_runs += 1
-    args, wrong = _unquoted(tool, args if isinstance(args, dict) else {})
+    read_as: list[str] = []
+    args, wrong = _unquoted(tool, args if isinstance(args, dict) else {}, read_as)
     if wrong:
         return {"ok": False, "error": wrong}
     try:
-        return await tool.run(ctx, args)
+        result = await tool.run(ctx, args)
+        return {**result, "read_as": "; ".join(read_as)} if read_as else result
     except Exception as exc:  # noqa: BLE001 - a tool bug must not end the conversation; the model sees it
         return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
 

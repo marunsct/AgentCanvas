@@ -21,6 +21,7 @@ from typing import Any, Literal
 
 from agentcanvas import designs
 from agentcanvas.copilot.asked import results_not_questions
+from agentcanvas.copilot.mend import Shown, written_calls
 from agentcanvas.copilot.pack import Pack
 from agentcanvas.copilot.settings import ResolvedModel, local_address
 from agentcanvas.copilot.tools import (
@@ -147,6 +148,12 @@ def framework_note(framework: str) -> str:
             "Agents SDK from the Export box; it lists what does not carry over before the download."
         )
     return note
+
+
+def sentences(parts: list[str]) -> str:
+    """The summaries of a turn's changes as one text for the person."""
+    said = [p.strip().rstrip(";") for p in parts if p.strip()]
+    return " ".join(p if p[-1] in ".!?" else f"{p}." for p in said) if len(said) > 1 else "".join(said)
 
 
 def _now() -> str:
@@ -479,11 +486,19 @@ class CopilotTurn:
                 if step == MAX_STEPS - WRAP_UP:
                     messages.append({"role": "user", "content": NUDGE_END})
                 reply: dict[str, Any] = {}
+                shown = Shown()
                 async for item in self._streamed(self._call(messages, tools)):
-                    if isinstance(item, str):
-                        yield {"type": "text_delta", "text": item}
-                    else:
+                    if not isinstance(item, str):
                         reply = item
+                    elif piece := shown.add(item):
+                        yield {"type": "text_delta", "text": piece}
+                if held := shown.rest():
+                    yield {"type": "text_delta", "text": held}
+                if not reply["tool_calls"] and not reply.get("invalid_tool_calls"):
+                    # a local model may write its calls into the answer: people saw the markup, and nothing was done
+                    clean, written = written_calls(reply["content"])
+                    calls = [{**c, "id": f"written_{step}_{i}"} for i, c in enumerate(written)]
+                    reply = {**reply, "content": clean, "tool_calls": calls}
                 if reply["content"].strip():
                     said.append(reply["content"].strip())
                     yield {"type": "text", "text": reply["content"].strip()}
@@ -640,7 +655,7 @@ class CopilotTurn:
         diags = await self.ctx.validate(self.ctx.workflow)
         stored = {
             "id": new_id("prop"),
-            "summary": "; ".join(self.ctx.proposal.summary) or "Changes to the workflow",
+            "summary": sentences(self.ctx.proposal.summary) or "Changes to the workflow",
             "commands": self.ctx.proposal.commands,
             "tests": self.ctx.proposal.tests,
             "notes": self.ctx.proposal.notes,
