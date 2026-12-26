@@ -107,4 +107,13 @@ describe("Settings › Prompts", () => {
   it("colours diff lines by kind", () => {
     expect(["+++ b", "--- a", "@@ -1 +1 @@", "+x", "-y", " z"].map(lineKind)).toEqual(["head", "head", "head", "add", "del", "same"]);
   });
+
+  it("says why a label was not removed", async () => {
+    renderIt();
+    fireEvent.click(await screen.findByRole("button", { name: "open greet" }));
+    const remove = await screen.findByRole("button", { name: "remove label production" });
+    apiFetch.mockRejectedValueOnce(new Error("no longer there"));
+    fireEvent.click(remove);
+    expect((await screen.findByRole("alert")).textContent).toBe("Could not remove the label: no longer there");
+  });
 });

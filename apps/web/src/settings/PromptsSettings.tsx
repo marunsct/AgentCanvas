@@ -197,6 +197,7 @@ function PromptPanel({ name, canBuild, onGone, onEdited }: {
               )}</li>
             ))}
           </ul>
+          {unlabel.error && <p className="error-text small" role="alert">Could not remove the label: {(unlabel.error as Error).message}</p>}
           {canBuild && (
             <form className="row gap wrap" aria-label="point a label" onSubmit={(e) => {
               e.preventDefault();
