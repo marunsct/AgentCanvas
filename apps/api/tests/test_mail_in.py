@@ -140,6 +140,17 @@ def test_automatic_mail_is_recognised(headers, sender, why):
     assert (mail.automatic is None) if why is None else (why in (mail.automatic or ""))
 
 
+@pytest.mark.parametrize("name", ['x" <boss@example.com>, "y', "back\\", 'Ada "The Countess" L.', "a, b <c@d.org>", ""])
+def test_a_name_never_reads_as_an_address(name):
+    """Postmark gives a sender's name apart from the address. Anyone chooses their own name: one with a quote in it
+    was read as the sender, past the trigger's list of senders."""
+    who = {"Email": "eve@example.org", "Name": name}
+    mail = mail_in.from_postmark({"FromFull": who, "ToFull": [who, {"Email": "in@x.org", "Name": None}]}, b"")
+    assert (mail.sender, mail.sender_name) == ("eve@example.org", name)
+    assert mail.to == ["eve@example.org", "in@x.org"]
+    assert not mail_in.sender_allowed(mail.sender, ["example.com"])
+
+
 def test_senders_allow_list_takes_addresses_and_domains():
     allowed = ["boss@partner.org", "example.com"]
     assert mail_in.sender_allowed("ada@example.com", allowed) and mail_in.sender_allowed("x@eu.example.com", allowed)

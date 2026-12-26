@@ -372,6 +372,13 @@ def _content(part: Any) -> str:
         return data.decode("utf-8", errors="replace") if isinstance(data, bytes) else ""
 
 
+def _mailbox(given: dict[str, Any]) -> str:
+    """`"Name" <address>` of a name and address given apart, the name quoted: one with a `"` or a `<` in it must not
+    read as another address."""
+    name = str(given.get("Name") or "").replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{name}" <{given.get("Email") or ""}>'
+
+
 def from_postmark(body: Any, raw: bytes) -> Mail:
     """Postmark's inbound webhook: JSON with the message's parts (Postmark has already cut the quoted reply)."""
     if not isinstance(body, dict):
@@ -383,11 +390,11 @@ def from_postmark(body: Any, raw: bytes) -> Mail:
     def joined(key: str, plain: str) -> str:
         found = body.get(key)
         if isinstance(found, list):
-            return ", ".join(f'"{x.get("Name", "")}" <{x.get("Email", "")}>' for x in found if isinstance(x, dict))
+            return ", ".join(_mailbox(x) for x in found if isinstance(x, dict))
         return str(body.get(plain) or "")
 
     known = {
-        "from": f'"{full.get("Name", "")}" <{full.get("Email")}>' if full.get("Email") else str(body.get("From") or ""),
+        "from": _mailbox(full) if full.get("Email") else str(body.get("From") or ""),
         "to": joined("ToFull", "To"), "cc": joined("CcFull", "Cc"), "reply-to": str(body.get("ReplyTo") or ""),
         "subject": str(body.get("Subject") or ""), "date": str(body.get("Date") or ""),
     }  # fmt: skip
