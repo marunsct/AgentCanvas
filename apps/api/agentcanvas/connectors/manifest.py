@@ -449,6 +449,11 @@ class Picker(_Strict):
     title: str = Field(description="what is picked, as people say it: a channel")
     action: str = Field(pattern=NAME, description="what lists them: a read action, or one of the connector's `lists`")
     value: str = Field(pattern=ITEM_PATH)
+    fill: str | None = Field(
+        None,
+        description="what is written in the field, a template over `value` (a sheet's name quoted, for a field that "
+        "also takes a range); left out: the value itself",
+    )
     label: str = Field(pattern=ITEM_PATH)
     detail: str | None = Field(None, pattern=ITEM_PATH, description="more words, to tell two of the same name apart")
     args: dict[str, Any] = Field(default_factory=dict, description="arguments the list is always asked with")
@@ -478,6 +483,11 @@ class Picker(_Strict):
         if v is not None and re.compile(v).groups < 1:
             raise ValueError("address has a group: the id")
         return v
+
+    @field_validator("fill")
+    @classmethod
+    def _fill(cls, v: str | None) -> str | None:
+        return v if v is None else _template(v)
 
     @field_validator("args")
     @classmethod

@@ -131,6 +131,8 @@ step, app trigger and wizard forms show a list beside it. Typing the id stays po
 - A picker's `action` is one of the read actions, or one of `lists`: read calls only pickers use, never offered to
   agents or steps. A list asks for as few scopes as it can: one the actions do not have yet makes people sign in again.
 - `value` and `label` (and `detail`, a word more) are paths in an item; `*` stands for whichever key has something.
+- `fill` is what is written in the field, a template over `value`, when the value alone would mean something else
+  there: a sheet's name in quotes for a field that takes a range (`Q4` is a cell).
 - `search` names the list's argument for typed words; without one, the first pages are read and searched here.
 - `needs` are fields to fill in first (each has a picker of its own); `uses` are sent when they are filled in. `sets`
   fills in other fields from the chosen item (a repository's owner). `only` keeps the items with these values.

@@ -62,7 +62,8 @@ Actions that change something ask a person first by default.
 - A spreadsheet's id is the long part of its address, between `/d/` and `/edit`; pasting the address works too.
 - Ranges are in A1 notation: `Sheet1!A1:D20`, or a sheet's name for all of it. A sheet name with spaces is fine in
   **Read rows as records** and **New row in a sheet**, which take the name alone; in a range, quote it as Google
-  does (`'Q4 leads'!A1:D20`).
+  does (`'Q4 leads'!A1:D20`). Quote a name that looks like a cell too: `Q4` is a cell of the first sheet, `'Q4'`
+  the sheet of that name. **Choose…** under *range* writes the quotes for you.
 - **Add a row** and **Update cells** enter values as a person typing them would: `=SUM(A1:A3)` is a formula and
   `24/12/2026` a date in the spreadsheet's locale.
 - **Read rows as records** and **New row in a sheet** use the sheet's first row as column names: each row comes as

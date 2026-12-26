@@ -911,6 +911,19 @@
           "title": "Value",
           "type": "string"
         },
+        "fill": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "what is written in the field, a template over `value` (a sheet's name quoted, for a field that also takes a range); left out: the value itself",
+          "title": "Fill"
+        },
         "label": {
           "pattern": "^([A-Za-z0-9_\\-]+|\\*)(\\.([A-Za-z0-9_\\-]+|\\*))*$",
           "title": "Label",
