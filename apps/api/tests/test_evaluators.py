@@ -87,6 +87,7 @@ async def test_configs_are_validated(api_client):
         ("regex", {"channel": "out", "pattern": "("}, "invalid pattern"),
         ("regex", {"pattern": "x"}, "channel"),
         ("json_schema", {"channel": "out", "schema": {"type": "nope"}}, "invalid schema"),
+        ("json_schema", {"channel": "out", "schema": {}}, "the schema is empty"),
         ("llm_judge", {"model": "nobody:nothing", "rubric": "polite?"}, "not a catalog model"),
         ("llm_judge", {"model": HAIKU, "rubric": ""}, "rubric"),
         ("code", {"function": "os:system"}, "scripts.<module>:<function>"),

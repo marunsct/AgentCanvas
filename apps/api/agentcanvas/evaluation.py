@@ -227,6 +227,8 @@ def check_config(kind: str, config: dict[str, Any]) -> dict[str, Any]:
         except re.error as exc:
             raise InvalidInput(f"regex evaluator: invalid pattern: {exc}") from None
     elif isinstance(parsed, JsonSchemaConfig):
+        if not parsed.schema_:
+            raise InvalidInput("json_schema evaluator: the schema is empty, so every value would pass: add a field")
         try:
             Draft202012Validator.check_schema(parsed.schema_)
         except SchemaError as exc:
