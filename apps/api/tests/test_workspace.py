@@ -118,6 +118,22 @@ async def test_a_save_based_on_an_older_copy_of_a_file_is_refused(api_client):
     assert (await api_client.put(url, json={"content": "A = 6\n"}, headers={"If-Match": base})).status_code == 409
 
 
+async def test_making_a_new_file_never_replaces_one_that_is_there(api_client):
+    """New file with the path of a file that exists wrote starter code over it (`If-None-Match: *` refuses that)."""
+    url, new = f"{P}/files/tools/crm.py", {"If-None-Match": "*"}
+    made = await api_client.put(url, json={"content": "A = 1\n"}, headers=new)
+    assert made.status_code == 200, made.text
+    # the same file however its path is written
+    for path in ("tools/crm.py", "/tools/crm.py", "tools//crm.py"):
+        again = await api_client.put(f"{P}/files/{path}", json={"content": "starter"}, headers=new)
+        assert again.status_code == 409 and "already exists" in again.json()["detail"], again.text
+        assert again.json()["path"] == "tools/crm.py" and again.json()["version"] == made.json()["version"]
+    assert (await api_client.get(url)).json()["content"] == "A = 1\n"
+    other = await api_client.put(url, json={"content": "x"}, headers={"If-None-Match": '"abc"'})
+    assert other.status_code == 422  # not quietly taken as an unconditional save
+    assert (await api_client.put(url, json={"content": "A = 2\n"})).status_code == 200  # without it: as before
+
+
 def script_workflow(import_path: str = "scripts.shout:run") -> dict:
     return {
         "name": "script wf",

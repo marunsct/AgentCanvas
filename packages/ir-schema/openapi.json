@@ -73414,7 +73414,7 @@
         ]
       },
       "put": {
-        "description": "Save a file. With If-Match, a file changed (or deleted) since that version is refused with 409 and its current\n`version`, rather than silently undoing the other change; without it the save is unconditional.",
+        "description": "Save a file. With If-Match, a file changed (or deleted) since that version is refused with 409 and its current\n`version`, rather than silently undoing the other change. With `If-None-Match: *` the file must be new: one that\nis there already is refused with 409, its `path` and `version`. Without either the save is unconditional.",
         "operationId": "save_file_v1_projects__project_id__files__path__put",
         "parameters": [
           {
@@ -73451,6 +73451,24 @@
               ],
               "description": "the `version` the edit started from",
               "title": "If-Match"
+            }
+          },
+          {
+            "description": "`*`: only make a new file",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`*`: only make a new file",
+              "title": "If-None-Match"
             }
           },
           {

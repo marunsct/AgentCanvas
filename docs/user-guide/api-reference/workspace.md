@@ -79,7 +79,8 @@ Read File
 ## `PUT /v1/projects/{project_id}/files/{path}` { #save_file }
 
 Save a file. With If-Match, a file changed (or deleted) since that version is refused with 409 and its current
-`version`, rather than silently undoing the other change; without it the save is unconditional.
+`version`, rather than silently undoing the other change. With `If-None-Match: *` the file must be new: one that
+is there already is refused with 409, its `path` and `version`. Without either the save is unconditional.
 
 - **Sign-in:** permission `code.edit` (built-in roles from builder up)
 - **Clients:** Python `save_file`, TypeScript `saveFile`
@@ -89,6 +90,7 @@ Save a file. With If-Match, a file changed (or deleted) since that version is re
 | `project_id` | path | string | yes |  |
 | `path` | path | string | yes |  |
 | `If-Match` | header | string or null |  | the `version` the edit started from |
+| `If-None-Match` | header | string or null |  | `*`: only make a new file |
 
 **Body** (`application/json`, required): [`FileSave`](schemas.md#filesave)
 

@@ -12,7 +12,7 @@ Each project has a **workspace**: a git repository of Python code used by its wo
 | `nodes/` | Custom widgets declared with `@canvas_node(...)` | New widgets in the palette, in the category you choose |
 | `events/` | Event handlers declared with `@on("type")`; JSON schemas in `events/schemas/` | The **Events** page |
 
-Click a file to edit it (with lint markers), **New file** to add one. Changes are kept only when you press **Save**
+Click a file to edit it (with lint markers), **New file** to add one (the path of a file that exists opens it as it is). Changes are kept only when you press **Save**
 (or Ctrl/Cmd+S): leaving a file with unsaved changes (opening another file, going to another page, **Back to
 workflow**, the browser's Back, or closing the tab) asks first. Every save is a git commit, and a workflow
 **version** keeps the workspace files it was made with. Drafts and test runs in the editor use the files as they are
@@ -24,8 +24,8 @@ Git pull updates it), the editor shows the new version as long as you have not t
 your text stays and the page says the file changed: **Load the new version** replaces your text (Undo brings it
 back), and **Keep mine** lets the next **Save** replace the new version. A save never silently overwrites a newer
 copy. Over the API, send the `version` from `GET /v1/projects/{id}/files/{path}` as `If-Match` on the `PUT`: a file
-changed or deleted since then is refused with 409 and its current `version`. A `PUT` without `If-Match` saves
-unconditionally.
+changed or deleted since then is refused with 409 and its current `version`. To make a new file and never replace one,
+send `If-None-Match: *`: a file that is there already is refused with 409. A `PUT` with neither saves unconditionally.
 
 ## Each workflow's own code, and shared code
 

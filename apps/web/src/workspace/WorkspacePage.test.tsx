@@ -43,6 +43,9 @@ beforeEach(() => {
     if (path.endsWith("/files")) return Object.keys(server).map((p) => ({ path: p, size: 1, modified: 0 }));
     const file = decodeURIComponent(path.split("/files/")[1] ?? "");
     if (init?.method === "PUT") {
+      if (init.headers?.["If-None-Match"] === "*" && file in server) {
+        throw new ApiError(409, { detail: `'${file}' already exists`, path: file });
+      }
       const base = init.headers?.["If-Match"]?.replaceAll('"', "");
       if (base !== undefined && base !== ver(server[file])) {
         throw new ApiError(409, { detail: `'${file}' was changed by someone else since you opened it`, version: ver(server[file]) });
@@ -167,6 +170,32 @@ describe("WorkspacePage", () => {
     await ready();
     expect(screen.queryByTestId("library-read-only")).toBeNull();
     expect(screen.getByTestId("publish-to-library")).toBeTruthy();
+  });
+
+  const newFile = (path: string) => {
+    fireEvent.change(screen.getByLabelText("new file path"), { target: { value: path } });
+    fireEvent.click(screen.getByRole("button", { name: "New file" }));
+  };
+
+  it("opens the file that is there instead of writing starter code over it", async () => {
+    server["tools/crm.py"] = "KEEP = 1\n";
+    renderPage();
+    await ready();
+    newFile(" /tools//crm.py ");
+    await waitFor(() => expect(router.state.location.search).toBe("?file=tools%2Fcrm.py"));
+    await waitFor(() => expect(text()).toBe("KEEP = 1\n"));
+    expect(server["tools/crm.py"]).toBe("KEEP = 1\n");
+    expect(screen.getByTestId("toasts").textContent).toContain("tools/crm.py exists already");
+    newFile("tools/new_one.py"); // a new one still gets its starter code
+    await waitFor(() => expect(text()).toContain("def new_one("));
+  });
+
+  it("says what is wrong with a path that leaves the workspace", async () => {
+    renderPage();
+    await ready();
+    newFile("../evil.py");
+    expect((await screen.findByText(/has no \. or \.\. in it/)).getAttribute("role")).toBe("alert");
+    expect(apiFetch.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(false);
   });
 
   it("leaves without asking when nothing is unsaved", async () => {

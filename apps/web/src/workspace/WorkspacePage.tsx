@@ -111,9 +111,20 @@ export function WorkspacePage() {
     save.reset();
   };
   const create = useMutation({
-    mutationFn: ({ path, content = "" }: { path: string; content?: string }) =>
-      apiFetch(`${base()}/files/${enc(path)}`, { method: "PUT", json: { content } }),
-    onSuccess: (_, { path }) => {
+    mutationFn: async ({ path, content = "" }: { path: string; content?: string }) => {
+      if (path.split("/").some((part) => part === "." || part === "..")) { // the browser drops them from the address
+        throw new Error("A path starts at the workspace's root and has no . or .. in it, e.g. scripts/new_step.py");
+      }
+      try { // only ever a new file: starter code must not replace the code that is there
+        await apiFetch<SavedFile>(`${base()}/files/${enc(path)}`, { method: "PUT", json: { content }, headers: { "If-None-Match": "*" } });
+        return { path, made: true };
+      } catch (e) {
+        if (!(e instanceof ApiError) || e.status !== 409) throw e;
+        return { path: typeof e.problem.path === "string" ? e.problem.path : path, made: false };
+      }
+    },
+    onSuccess: ({ path, made }) => {
+      if (!made) toast(`${path} exists already: opened as it is`, "info");
       setNewPath("");
       void qc.invalidateQueries({ queryKey: ["files", PROJECT_ID] });
       void qc.invalidateQueries({ queryKey: ["workspace-catalog"] });
@@ -178,7 +189,10 @@ export function WorkspacePage() {
       save.mutate({ path: selected, content: draft, version: origin.version });
     }
   };
-  const newFile = async (path: string) => { if (await leave()) create.mutate({ path, content: starter(path) }); };
+  const newFile = async (typed: string) => {
+    const path = typed.trim().split("/").filter(Boolean).join("/");
+    if (path && await leave()) create.mutate({ path, content: starter(path) });
+  };
   const prefix = folder ? `${folder}/` : "";
   // the organisation library's pinned copy (DEV-9b): read here, changed only by pinning another version
   const readOnly = Boolean(selected?.startsWith(LIBRARY_DIR));
@@ -190,9 +204,9 @@ export function WorkspacePage() {
         description={workflowId ? "This workflow's own code (scripts, tools, custom blocks), next to the project's shared code." : "The project's code: scripts, tools, custom blocks and event handlers that workflows use."} />
       <div className="workspace-layout">
         <aside aria-label="workspace files">
-          <form className="row gap new-file" onSubmit={(e) => { e.preventDefault(); if (newPath.trim()) void newFile(newPath.trim()); }}>
+          <form className="row gap new-file" onSubmit={(e) => { e.preventDefault(); void newFile(newPath); }}>
             <input placeholder={`${prefix}scripts/new_step.py`} value={newPath} onChange={(e) => setNewPath(e.target.value)} aria-label="new file path" />
-            <button type="submit">New file</button>
+            <button type="submit" disabled={create.isPending}>New file</button>
           </form>
           <div className="row gap wrap" role="group" aria-label="start a new file">
             {(["scripts", "tools", "nodes"] as const).map((k) => (
@@ -200,7 +214,7 @@ export function WorkspacePage() {
                 title={`Start a ${KIND_LABEL[k].toLowerCase()} in ${prefix || "the shared "}${k}/`}>+ {KIND_LABEL[k]}</button>
             ))}
           </div>
-          {create.error && <p className="error-text small">{(create.error as Error).message}</p>}
+          {create.error && <p className="error-text small" role="alert">{(create.error as Error).message}</p>}
           <QueryStatus q={files} what="workspace files" />
           {folder && (
             <>
