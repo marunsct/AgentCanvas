@@ -45,6 +45,8 @@ MAX_TEXT = 10_000_000  # characters a template may output, or build into one str
 MAX_ITEMS = 1_000_000  # items a template may build into one list
 MAX_INT_BITS = 100_000  # an integer a template computes (about 30,000 digits)
 MAX_JSON_INDENT = 100
+MAX_PRECISION = 400  # digits `round` may keep or drop: a float has no more
+MAX_SCAN = 20_000_000_000  # steps of the filters whose work grows with the square of the text (about a second)
 
 _deadline: contextvars.ContextVar[float | None] = contextvars.ContextVar("template_deadline", default=None)
 
@@ -60,7 +62,24 @@ def _tick() -> None:
 
 
 def _limit(value: Any) -> int:
-    return MAX_TEXT if isinstance(value, str) else MAX_ITEMS
+    return MAX_TEXT if isinstance(value, str | bytes) else MAX_ITEMS
+
+
+def _text_size(value: Any, sizes: dict[int, int] | None = None) -> int:
+    """About how long `str(value)` is, without building it: a list that holds one long text many times is small in
+    memory and enormous as text. Each object is looked at once."""
+    if isinstance(value, str | bytes | bytearray):
+        return len(value)
+    if isinstance(value, int):
+        return value.bit_length() // 3 + 1
+    if not isinstance(value, dict | list | tuple | set | frozenset):
+        return 1
+    sizes = {} if sizes is None else sizes
+    if id(value) not in sizes:
+        sizes[id(value)] = 0  # inside itself, a list is written as [...]
+        parts = [*value.keys(), *value.values()] if isinstance(value, dict) else value
+        sizes[id(value)] = 2 * len(value) + sum(_text_size(v, sizes) for v in parts)
+    return sizes[id(value)]
 
 
 def _refuse_size(size: int, limit: int) -> None:
@@ -72,17 +91,26 @@ def _is_int(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
-_PERCENT_SPEC = re.compile(r"%(?:\([^)]*\))?[-#0 +]*(\*|\d+)?(?:\.(\*|\d+))?")
+_PERCENT_SPEC = re.compile(r"%(?:\(([^)]*)\))?[-#0 +]*(\*|\d+)?(?:\.(\*|\d+))?")
 
 
-def _check_percent(fmt: str, args: Any) -> None:
-    """`fmt % args`: widths and precisions, written or given by `*`, stay within MAX_TEXT."""
-    star = False
+def _check_percent(fmt: str | bytes, args: Any) -> None:
+    """`fmt % args`: widths and precisions, written or given by `*`, and the values put in stay within MAX_TEXT."""
+    if isinstance(fmt, bytes):
+        fmt = fmt.decode("latin-1")
+        args = {k.decode("latin-1") if isinstance(k, bytes) else k: v for k, v in args.items()} if isinstance(
+            args, dict) else args  # fmt: skip
+    star, size = False, len(fmt) + (0 if isinstance(args, dict) else _text_size(args))
     for m in _PERCENT_SPEC.finditer(fmt):
-        for part in m.groups():
+        name, *parts = m.groups()
+        if name is not None and isinstance(args, dict):  # a named value can be put in many times
+            size += _text_size(args.get(name))
+            _refuse_size(size, MAX_TEXT)
+        for part in parts:
             star = star or part == "*"
             if part and part != "*":
                 _refuse_size(int(part), MAX_TEXT)
+    _refuse_size(size, MAX_TEXT)
     if star:
         for v in args if isinstance(args, tuple) else (args,):
             if _is_int(v):
@@ -90,11 +118,26 @@ def _check_percent(fmt: str, args: Any) -> None:
 
 
 def _check_format(fmt: str, args: Any, kwargs: Any) -> None:
-    """`fmt.format(...)`: widths in the format specs (and nested ones given as arguments) stay within MAX_TEXT."""
+    """`fmt.format(...)`: widths in the format specs (and nested ones given as arguments) and the values put in stay
+    within MAX_TEXT."""
     try:
-        specs = [spec or "" for _, _, spec, _ in string.Formatter().parse(fmt)]
+        fields = [(name, spec or "") for _, name, spec, _ in string.Formatter().parse(fmt)]
     except ValueError:
         return  # formatting raises the error itself
+    specs = [spec for _, spec in fields]
+    named = kwargs if isinstance(kwargs, dict) else {}
+    size, nth = len(fmt), 0
+    for name, _ in fields:
+        if name is None:
+            continue  # text after the last field
+        first = re.split(r"[.\[]", name, maxsplit=1)[0]
+        if not first:
+            first, nth = str(nth), nth + 1
+        if first.isdecimal():
+            size += _text_size(args[int(first)]) if len(first) < 10 and int(first) < len(args) else 0
+        else:
+            size += _text_size(named.get(first))
+        _refuse_size(size, MAX_TEXT)
     for spec in specs:
         for digits in re.findall(r"\d+", spec):
             _refuse_size(int(digits), MAX_TEXT)
@@ -104,28 +147,42 @@ def _check_format(fmt: str, args: Any, kwargs: Any) -> None:
                 _refuse_size(v, MAX_TEXT)
 
 
-def _check_replace(s: str, old: Any, new: Any, count: Any = -1) -> None:
-    if isinstance(old, str) and isinstance(new, str):
+def _check_replace(s: Any, old: Any, new: Any, count: Any = -1) -> None:
+    kind = bytes if isinstance(s, bytes) else str
+    if isinstance(old, kind) and isinstance(new, kind):
         found = s.count(old) if old else len(s) + 1
         if _is_int(count) and count >= 0:
             found = min(found, count)
         _refuse_size(len(s) + found * max(0, len(new) - len(old)), MAX_TEXT)
 
 
-def _check_str_call(name: str, s: str, args: tuple[Any, ...], kwargs: dict[str, Any]) -> tuple[Any, ...]:
-    """A call of a string method that can build a big string: refused when its result would be too big."""
+def _check_str_call(name: str, s: str | bytes, args: tuple[Any, ...], kwargs: dict[str, Any]) -> tuple[Any, ...]:
+    """A call of a method of a text (or its bytes) that can build a big one: refused when its result would be."""
     given = [*args, *kwargs.values()]
     if name in ("center", "ljust", "rjust", "zfill") and given and _is_int(given[0]):
         _refuse_size(given[0], MAX_TEXT)
     elif name == "expandtabs" and given and _is_int(given[0]):
-        _refuse_size(len(s) + s.count("\t") * max(0, given[0]), MAX_TEXT)
+        tabs = s.count(b"\t") if isinstance(s, bytes) else s.count("\t")
+        _refuse_size(len(s) + tabs * max(0, given[0]), MAX_TEXT)
     elif name == "replace" and len(args) >= 2:
         _check_replace(s, *args[:3])
     elif name == "join" and len(args) == 1:
         items = list(args[0])
-        _refuse_size(sum(len(x) if isinstance(x, str) else 0 for x in items) + len(s) * len(items), MAX_TEXT)
+        _refuse_size(sum(len(x) if isinstance(x, str | bytes) else 0 for x in items) + len(s) * len(items), MAX_TEXT)
         return (items,)
+    elif name == "translate" and len(args) == 1 and isinstance(args[0], dict):
+        longest = max((len(v) for v in args[0].values() if isinstance(v, str)), default=1)
+        _refuse_size(len(s) * max(1, longest), MAX_TEXT)
     return args
+
+
+def _check_int_call(name: str, args: tuple[Any, ...], kwargs: dict[str, Any]) -> None:
+    """`to_bytes` of any length, and `from_bytes` of a number longer than one a template may compute."""
+    for v in [*args, *kwargs.values()]:
+        if name == "to_bytes" and _is_int(v):
+            _refuse_size(v, MAX_INT_BITS // 8)
+        elif name == "from_bytes" and isinstance(v, bytes | bytearray | list | tuple):
+            _refuse_size(len(v), MAX_INT_BITS // 8)
 
 
 def _filter(check: Callable[..., Any]) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
@@ -168,9 +225,9 @@ def _join_check(*args: Any, **kwargs: Any) -> tuple[Any, ...] | None:
         return None
     sep = own[1] if len(own) > 1 else kwargs.get("d", "")
     items = list(own[0]) if not isinstance(own[0], str | dict) else own[0]
-    if isinstance(items, list):
-        known = sum(len(x) for x in items if isinstance(x, str))
-        _refuse_size(known + len(str(sep)) * len(items), MAX_TEXT)
+    sizes: dict[int, int] = {}
+    known = len(items) if isinstance(items, str) else sum(_text_size(x, sizes) for x in items)
+    _refuse_size(known + _text_size(sep) * len(items), MAX_TEXT)
     return (*args[: len(args) - len(own)], items, *own[1:])
 
 
@@ -203,11 +260,47 @@ def _tojson_check(*args: Any, **kwargs: Any) -> None:
         _refuse_size(own[0], MAX_JSON_INDENT)
 
 
+def _round_check(*args: Any, **kwargs: Any) -> None:
+    for v in [*_skip_context(args)[1:], *kwargs.values()]:
+        if _is_int(v):  # `10 ** precision` is computed for "ceil" and "floor"
+            _refuse_size(abs(v), MAX_PRECISION)
+
+
+def _int_check(*args: Any, **kwargs: Any) -> None:
+    own = _skip_context(args)
+    base = own[2] if len(own) > 2 else kwargs.get("base", 10)
+    if own and isinstance(own[0], str) and base != 10:  # Python itself refuses a long number in base 10
+        _refuse_size(len(own[0]), MAX_INT_BITS // 4)
+
+
+def _wordwrap_check(*args: Any, **kwargs: Any) -> None:
+    own = _skip_context(args)
+    if own and isinstance(own[0], str):  # each run of spaces is read again from each of its places
+        _refuse_size(sum((m.end() - m.start()) ** 2 for m in re.finditer(r"[^\S\n]+", own[0])), MAX_SCAN)
+
+
+def _striptags_check(*args: Any, **kwargs: Any) -> None:
+    text = str(_skip_context(args)[0])
+    _refuse_size(text.count("<") * len(text), MAX_SCAN)  # the text is copied once for each tag
+
+
 _FILTER_CHECKS: dict[str, Callable[..., Any]] = {
     "center": _width_check, "batch": _width_check, "slice": _width_check, "indent": _indent_check,
     "join": _join_check, "replace": _replace_check, "format": _format_check, "sum": _sum_check,
-    "tojson": _tojson_check,
+    "tojson": _tojson_check, "round": _round_check, "int": _int_check, "wordwrap": _wordwrap_check,
+    "striptags": _striptags_check,
 }  # fmt: skip
+# Filters that write their value as text first, whatever it is.
+_TEXT_FILTERS = (
+    "capitalize", "center", "e", "escape", "forceescape", "format", "indent", "lower", "pprint", "replace", "safe",
+    "string", "striptags", "title", "tojson", "trim", "truncate", "upper", "urlencode", "urlize", "wordcount",
+    "wordwrap", "xmlattr",
+)  # fmt: skip
+
+
+def _text_check(*args: Any, **kwargs: Any) -> None:
+    for v in _skip_context(args)[:1]:
+        _refuse_size(_text_size(v), MAX_TEXT)
 
 
 class _Steps(NodeTransformer):
@@ -231,16 +324,17 @@ def _steps(iterable: Any) -> Any:
 
 
 def _concat(parts: list[Any]) -> str:
-    texts = [str(p) for p in parts]
-    _refuse_size(sum(map(len, texts)), MAX_TEXT)
-    return "".join(texts)
+    _refuse_size(_text_size(parts), MAX_TEXT)
+    return "".join(str(p) for p in parts)
 
 
 def _finalize(value: Any) -> Any:
     _tick()
-    if isinstance(value, str):
-        _refuse_size(len(value), MAX_TEXT)
+    _refuse_size(_text_size(value), MAX_TEXT)
     return value
+
+
+_SEQUENCES = str | bytes | list | tuple
 
 
 class BoundedEnvironment(SandboxedEnvironment):
@@ -253,6 +347,8 @@ class BoundedEnvironment(SandboxedEnvironment):
         self.globals.pop("lipsum", None)  # placeholder text of any length: nothing a workflow needs
         for name, check in _FILTER_CHECKS.items():
             self.filters[name] = _filter(check)(self.filters[name])
+        for name in _TEXT_FILTERS:  # outside the check above: it may write the value itself
+            self.filters[name] = _filter(_text_check)(self.filters[name])
         self.filters["_ac_steps"] = _steps
         self.filters["_ac_concat"] = _concat
 
@@ -263,23 +359,25 @@ class BoundedEnvironment(SandboxedEnvironment):
         _tick()
         if operator == "*":
             for seq, n in ((left, right), (right, left)):
-                if isinstance(seq, str | list | tuple) and _is_int(n):
+                if isinstance(seq, str | bytes | list | tuple) and _is_int(n):
                     _refuse_size(len(seq) * n, _limit(seq))
             if _is_int(left) and _is_int(right):
                 _refuse_size(left.bit_length() + right.bit_length(), MAX_INT_BITS)
         elif operator == "**" and _is_int(left) and _is_int(right) and right > 0 and abs(left) > 1:
             _refuse_size(right * left.bit_length(), MAX_INT_BITS)
-        elif operator == "+" and isinstance(left, str | list | tuple) and isinstance(right, str | list | tuple):
+        elif operator == "+" and isinstance(left, _SEQUENCES) and isinstance(right, _SEQUENCES):
             _refuse_size(len(left) + len(right), _limit(left))
-        elif operator == "%" and isinstance(left, str):
+        elif operator == "%" and isinstance(left, str | bytes):
             _check_percent(left, right)
         return super().call_binop(context, operator, left, right)
 
     def call(__self, __context: Any, __obj: Any, *args: Any, **kwargs: Any) -> Any:
         _tick()
         owner = getattr(__obj, "__self__", None)
-        if isinstance(owner, str):
+        if isinstance(owner, str | bytes):
             args = _check_str_call(getattr(__obj, "__name__", ""), owner, args, kwargs)
+        elif isinstance(owner, int) or owner is int:  # `from_bytes` belongs to the type
+            _check_int_call(getattr(__obj, "__name__", ""), args, kwargs)
         elif isinstance(owner, list) and getattr(__obj, "__name__", "") == "extend" and args:
             items = list(args[0])
             _refuse_size(len(owner) + len(items), MAX_ITEMS)
