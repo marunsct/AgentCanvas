@@ -134,6 +134,29 @@ def test_csv_references_keep_the_type_of_the_output_they_are_compared_with():
     assert second.reference == {"answer": "null", "tags": [], "loose": "1e5"}  # a null count is no reference
 
 
+def test_files_from_windows_and_texts_with_line_separators_are_read():
+    """A byte order mark (Excel, Notepad) made the first column's name another name and the first line no JSON; a
+    text with U+2028 in it (pasted from a web page) was cut in two."""
+    import pytest
+
+    from agentcanvas.errors import InvalidInput
+    from agentcanvas.ir.models import Workflow
+    from agentcanvas.services import manifest
+    from agentcanvas.services.datasets import parse_csv, parse_jsonl
+
+    wf = Workflow.model_validate({"id": "wf_csv", "name": "csv", "state": {"channels": [{"name": "q"}]}})
+    fields = parse_csv("q\nx\n", wf, None)[0].input
+    assert fields == {"q": "x"} and parse_csv("\ufeffq\r\nx\r\n", wf, None)[0].input == fields
+    text = "one\u2028two\u2029three\x85four"
+    line = json.dumps({"input": {"q": text}}, ensure_ascii=False)
+    assert [e.input["q"] for e in parse_jsonl(f"\ufeff{line}\r\n\n{line}")] == [text, text]
+    files = {"workflows/w/datasets.yaml": "Smoke: {file: datasets/smoke.jsonl}\n",
+             "workflows/w/datasets/smoke.jsonl": line + "\n", "workflows/w/workflow.ir.json": "{}"}  # fmt: skip
+    assert manifest.DatasetKind().read(files, {})["w/Smoke"]["examples"][0]["input"] == {"q": text}
+    with pytest.raises(InvalidInput, match="line 2"):
+        parse_jsonl(f"{line}\n" + "[" * 200_000)  # nested deeper than JSON is read: a wrong line, not a crash
+
+
 async def test_import_and_export(api_client):
     wf = await make_greeter(api_client)
     base = f"/v1/datasets/{(await new_dataset(api_client, wf))['id']}"

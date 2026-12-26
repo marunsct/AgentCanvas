@@ -147,7 +147,7 @@ class _Html(html.parser.HTMLParser):
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if "head" in self._open and (tag == "body" or tag not in self.HEAD_CONTENT):
             self._close("head")
-        if tag == "title":
+        if tag == "title" and "svg" not in self._open:  # a picture's title is its tooltip
             self._in_title = True
             return
         if tag not in self.VOID:
@@ -157,7 +157,7 @@ class _Html(html.parser.HTMLParser):
             self.parts.append("\n\n" + ("#" * int(tag[1]) + " " if tag[0] == "h" and tag[1:].isdigit() else ""))
 
     def handle_endtag(self, tag: str) -> None:
-        if tag == "title":
+        if tag == "title" and self._in_title:
             self._in_title = False
             return
         if tag in self.BLOCK and not self._skip:
@@ -246,7 +246,7 @@ def extract(name: str, data: bytes) -> tuple[str, str]:
             for para in d.paragraphs:
                 style = (para.style.name if para.style is not None else "") or ""
                 level = style.removeprefix("Heading ").strip()
-                prefix = "#" * int(level) + " " if style.startswith("Heading ") and level.isdigit() else ""
+                prefix = "#" * int(level) + " " if style.startswith("Heading ") and level in set("123456789") else ""
                 lines.append(prefix + para.text)
             for table in d.tables:
                 for row in table.rows:
@@ -258,7 +258,7 @@ def extract(name: str, data: bytes) -> tuple[str, str]:
         raise InvalidInput(f"'{name}' could not be read: {exc}") from None
     if b"\x00" in data[:8192]:
         raise InvalidInput(f"'{name}' looks like a binary file, not text")
-    text = data.decode("utf-8", errors="replace")
+    text = data.decode("utf-8-sig", errors="replace")  # Windows editors start a file with a byte order mark
     if suffix in (".html", ".htm"):
         title, body = html_text(text)
         return (title or stem), body
@@ -366,6 +366,15 @@ def sitemap_urls(xml: bytes) -> tuple[str, list[str]]:
     return kind, locs
 
 
+def _host(url: str) -> str | None:
+    """The host of an http(s) address; None for anything else, one that cannot be read included."""
+    try:
+        parts = urlsplit(url)
+        return parts.hostname if parts.scheme in ("http", "https") and parts.port != 0 else None
+    except ValueError:  # "http://[x", a port out of range
+        return None
+
+
 async def fetch_sitemap(url: str, transport: Any = None) -> list[str]:
     """The page addresses of a sitemap, or of the sitemaps a sitemap index lists (one level), in order and without
     repeats: only http(s) addresses on the sitemap's own host, at most `MAX_SITEMAP_PAGES`. The sitemap is fetched
@@ -375,7 +384,7 @@ async def fetch_sitemap(url: str, transport: Any = None) -> list[str]:
     kind, locs = sitemap_urls(body)
     if kind == "sitemapindex":
         pages: list[str] = []
-        for child in [u for u in locs if urlsplit(u).hostname == host][:MAX_SITEMAPS_PER_INDEX]:
+        for child in [u for u in locs if _host(u) == host][:MAX_SITEMAPS_PER_INDEX]:
             _, _, _, data = await _get(child, transport)
             sub_kind, sub = sitemap_urls(data)
             if sub_kind == "urlset":
@@ -383,8 +392,7 @@ async def fetch_sitemap(url: str, transport: Any = None) -> list[str]:
         locs = pages
     seen: dict[str, None] = {}
     for u in locs:
-        parts = urlsplit(u)
-        if parts.scheme in ("http", "https") and parts.hostname == host:
+        if _host(u) == host:
             seen.setdefault(u, None)
     return list(seen)[:MAX_SITEMAP_PAGES]
 

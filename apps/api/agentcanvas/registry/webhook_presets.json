@@ -127,6 +127,7 @@
       "signature_header": ["X-Twilio-Email-Event-Webhook-Signature"],
       "timestamp_header": "X-Twilio-Email-Event-Webhook-Timestamp",
       "payload": "{timestamp}{body}",
+      "tolerance_s": 86400,
       "dedup_window_s": 86400,
       "secret": "vendor",
       "secret_label": "Verification key (public key)",

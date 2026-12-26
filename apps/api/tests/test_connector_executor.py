@@ -71,6 +71,15 @@ async def test_an_argument_cannot_leave_its_path_segment_and_the_key_is_sent():
     assert seen[0].url.host == "demo.acme.test" and seen[0].headers["authorization"] == "Bearer k1"
 
 
+@pytest.mark.parametrize("sent", ["..", "."])
+async def test_an_argument_of_dots_alone_is_refused(sent):
+    """Dots need no quoting, so `..` went into the address as it was, and `things/..` is another address: with a
+    delete, another thing."""
+    async with calls(lambda r: pytest.fail(f"sent to {r.url}")) as c:
+        with pytest.raises(InvalidInput, match="cannot be part of its address"):
+            await c.action(manifest().action("get"), {"id": sent})
+
+
 async def test_a_body_keeps_types_and_leaves_out_what_was_not_given():
     seen = []
 

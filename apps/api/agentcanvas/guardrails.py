@@ -311,10 +311,11 @@ def replacement(value: str, kind: str, strategy: str) -> str:
 
 
 def redact(text: str, matches: Sequence[PiiMatch], strategy: str = "redact") -> str:
-    out = text
-    for m in sorted(matches, key=lambda m: m.start, reverse=True):
-        out = out[: m.start] + replacement(text[m.start : m.end], m.kind, strategy) + out[m.end :]
-    return out
+    out, at = [], 0
+    for m in sorted(matches, key=lambda m: m.start):
+        out += [text[at : m.start], replacement(text[m.start : m.end], m.kind, strategy)]
+        at = m.end
+    return "".join([*out, text[at:]])
 
 
 def _plural(name: str, n: int) -> str:

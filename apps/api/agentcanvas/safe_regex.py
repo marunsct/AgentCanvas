@@ -20,7 +20,7 @@ from typing import Any
 TIMEOUT_S = 2.0
 MAX_TEXT = 100_000  # characters searched by `search` (longer text is cut), and per window by `spans`
 OVERLAP = 10_000  # characters each `spans` window shares with the next: matches up to this long are found whole
-MAX_MATCHES = 1_000  # spans returned by `spans`
+MAX_MATCHES = 100_000  # spans returned by `spans`: past that many, the rest of the text counts as one more
 POLL_S = 0.25  # how often a waiting search checks that its pool is still there
 
 _state: dict[str, Pool] = {}
@@ -34,17 +34,19 @@ def _search(pattern: str, text: str) -> bool:
 def _spans(pattern: str, text: str) -> list[tuple[int, int]]:
     """Every match in the whole text, searched in overlapping windows of MAX_TEXT characters: the cost of a
     pattern that is slow on long input stays bounded per window, and nothing after the first window is missed
-    (redaction must see all of the text). A match starting in a window's overlap is left to the next window."""
+    (redaction must see all of the text). A match starting in a window's overlap is left to the next window. The
+    windows are places in the one text, not cut out of it, so `^` and lookbehinds see what comes before."""
+    compiled = re.compile(pattern)
     found: list[tuple[int, int]] = []
     step = MAX_TEXT - OVERLAP
     start = 0
     while True:
         last = start + MAX_TEXT >= len(text)
-        for m in re.finditer(pattern, text[start : start + MAX_TEXT]):
-            if m.end() > m.start() and (last or m.start() < step):
-                found.append((start + m.start(), start + m.end()))
+        for m in compiled.finditer(text, start, start + MAX_TEXT):
+            if m.end() > m.start() and (last or m.start() < start + step):
+                found.append(m.span())
                 if len(found) >= MAX_MATCHES:
-                    return found
+                    return [*found, (m.end(), len(text))]
         if last:
             return found
         start += step
@@ -92,6 +94,7 @@ async def search(pattern: str, text: str, timeout: float | None = None) -> bool:
 
 
 async def spans(pattern: str, text: str, timeout: float | None = None) -> list[tuple[int, int]]:
-    """The (start, end) of each non-empty match of `pattern` in `text` (at most MAX_MATCHES), all of the text
-    searched; TimeoutError when the search takes longer than `timeout` seconds."""
+    """The (start, end) of each non-empty match of `pattern` in `text`, all of the text searched (after MAX_MATCHES
+    the rest is one more span: nothing is left out unseen); TimeoutError when the search takes longer than `timeout`
+    seconds."""
     return await _run(_spans, (pattern, text), timeout)

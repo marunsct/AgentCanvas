@@ -9,6 +9,7 @@ larger than `MAX_JSON`), a conversation's field as one message, and a file field
 from __future__ import annotations
 
 import json
+import math
 import re
 from typing import Any
 
@@ -19,6 +20,7 @@ from agentcanvas.ir.models import Channel, Workflow
 EMAIL = re.compile(r"[^\s@,;<>]{1,200}@[^\s@,;<>]{1,200}")
 MAX_TEXT = 20_000  # characters of one text field
 MAX_JSON = 100_000  # characters of one list or object, as JSON
+MAX_WHOLE = 2**63  # a larger one cannot be kept in a run's state
 MAX_FILES = 5  # files of one file field
 
 
@@ -155,6 +157,9 @@ def submission(form_fields: list[dict[str, Any]], values: Any) -> dict[str, Any]
             whole = isinstance(value, int) or (isinstance(value, float) and value.is_integer())
             if isinstance(value, bool) or not isinstance(value, (int, float)) or (kind == "integer" and not whole):
                 raise InvalidInput(f"'{label}' takes {'a whole number' if kind == 'integer' else 'a number'}")
+            kept_whole = isinstance(value, int) or kind == "integer"
+            if abs(value) >= MAX_WHOLE if kept_whole else not math.isfinite(value):
+                raise InvalidInput(f"'{label}' takes a smaller number")
             if kind == "integer":
                 out[name] = int(value)
                 continue

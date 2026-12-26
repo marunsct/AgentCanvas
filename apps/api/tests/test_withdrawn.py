@@ -4,14 +4,14 @@ where every answer used to be refused as an unknown interrupt and the item went 
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from test_retention import age
 from test_strict_resume import SIGNERS, events, make, parallel, paused, waiting
 
 from agentcanvas.db.models import InterruptTask, Thread
 from agentcanvas.ir.models import Workflow
-from agentcanvas.services.approvers import WITHDRAWN
+from agentcanvas.services.approvers import WITHDRAWN, withdraw
 
 
 async def statuses(app, thread: str) -> dict[str, str]:
@@ -129,3 +129,15 @@ async def test_a_withdrawn_question_does_not_keep_its_conversation(app, api_clie
     await api.post("/v1/threads/th_kept/state", json={"values": {"who": "y"}, "as_node": "n_a"})
     await age(app, "th_kept", 400)
     assert "th_kept" in await app.state.retention.tick(datetime.now(UTC))
+
+
+async def test_a_question_asked_since_the_state_was_read_is_not_withdrawn(app, api_client):
+    """A run that started meanwhile has just asked it: the state that was read cannot hold it yet."""
+    asked = await paused(api_client, await make(api_client, parallel()), "th_since")
+    async with app.state.db.sessionmaker() as s:
+        rows = [await s.get(InterruptTask, i) for i in asked.values()]
+        first, now = min(r.created_at for r in rows), datetime.now(UTC)
+        assert await withdraw(s, "th_since", [], now, asked_before=first - timedelta(seconds=1)) == []
+        assert await withdraw(s, "th_since", [asked["n_a"]], now, asked_before=now) == [asked["n_b"]]
+        await s.commit()
+    assert await statuses(app, "th_since") == {asked["n_a"]: "pending", asked["n_b"]: "withdrawn"}

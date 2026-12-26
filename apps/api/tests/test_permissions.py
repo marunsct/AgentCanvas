@@ -148,3 +148,31 @@ def test_guard_events_need_the_audit_permission_and_guard_changes_the_policy_one
     assert permissions.required("DELETE", "/v1/org/guards/{guard_id}") == "policies.manage"
     assert permissions.required("GET", "/v1/org/guards") == "workspace.read"
     assert "audit.read" in permissions.builtin("admin") and "audit.read" not in permissions.builtin("builder")
+
+
+def test_a_token_does_what_its_scopes_and_its_owner_both_may():
+    builder = permissions.builtin("builder")
+    assert permissions.narrowed(builder, None) == builder
+    assert permissions.narrowed(builder, []) == frozenset()
+    assert permissions.narrowed(builder, ["audit.read", "workspace.read"]) == {"workspace.read"}  # no auditor's right
+
+
+def test_a_scoped_token_acts_as_the_highest_role_its_scopes_hold_whole():
+    everything = sorted(permissions.builtin("admin"))
+    assert permissions.within("admin", None) == "admin" and permissions.within("no_role", []) == "no_role"
+    for role in ("admin", "builder", "viewer"):  # all a role has, and it is that role still
+        assert permissions.within(role, everything) == role
+        assert permissions.within("admin", permissions.builtin(role)) == role
+    assert permissions.within("admin", [p for p in everything if p != "org.settings"]) == "builder"
+    assert permissions.within("admin", ["org.settings"]) == "viewer"  # one right of an admin's makes no admin
+    assert permissions.within("user", everything) == "user"  # and no scopes lift the least role
+
+
+def test_a_custom_role_never_holds_what_only_admins_do():
+    assert permissions.builtin("no_role") == frozenset()
+    for only in permissions.ADMIN_ONLY:
+        assert permissions.check_definition("builder", [only], []) == [f"only the admin role has {only}"]
+        assert permissions.check_definition("admin", [only], []) == []
+    assert permissions.check_definition("root", ["fly"], ["swim"]) == [
+        f"'root' is not a built-in role ({', '.join(ROLES)})", "unknown permissions: fly, swim",
+    ]  # fmt: skip

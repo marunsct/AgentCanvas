@@ -3,6 +3,9 @@ caller of a published workflow answers only when the step allows it."""
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+
+import pytest
 from test_events import P as EVENTS
 from test_events import delivered, finished, linear, make_wf
 from test_protocols import _publish, rpc
@@ -15,7 +18,8 @@ from test_versions import HIGH_CASE, edit_node, new_triage
 from agentcanvas.api.deps import current_user
 from agentcanvas.db.models import AppUser, InterruptTask, Membership, ScimGroup, ScimGroupMember
 from agentcanvas.ir.models import Workflow
-from agentcanvas.services.approvers import node_approvers
+from agentcanvas.services import approvers
+from agentcanvas.services.approvers import Approvers, node_approvers
 
 APPROVE = {"value": {"decisions": [{"type": "approve"}]}}
 
@@ -251,3 +255,61 @@ def test_a_setting_that_names_nobody_raises_nothing():
            "approvers": blank}}  # fmt: skip
     found = {(d.code, d.node_id) for d in validate(_wf("v", [ask, agent], ["out", "ok"]), default_registry())}
     assert not {c for c, _ in found} & {"W027", "I011", "E037"}, found
+
+
+LEE = approvers.Member("usr_ada", "reviewer", "ada@example.com", {"finance"})
+
+
+@pytest.mark.parametrize(
+    ("setting", "may"),
+    [
+        ({}, True),  # nobody named: whoever answers the Inbox
+        ({"roles": ["reviewer"]}, True),
+        ({"roles": ["admin"]}, False),
+        ({"people": [" Ada@Example.com "]}, True),
+        ({"people": ["ada@example.org", "ida@example.com"]}, False),
+        ({"groups": ["FINANCE"]}, True),
+        ({"groups": ["Finance EU"], "people": [""]}, False),
+        ({"roles": ["admin"], "groups": ["Finance"]}, True),  # one of them is enough
+    ],
+)
+def test_who_may_decide(setting, may):
+    policy = Approvers.of(setting)
+    assert (approvers.refusal(policy, None, LEE, "usr_bo") is None) is may
+    # handed to their role: they may, whatever the step named; never a run of their own where the step says so
+    assert approvers.refusal(policy, "reviewer", LEE, "usr_bo") is None
+    own = Approvers.of({**setting, "not_initiator": True})
+    assert approvers.refusal(own, "reviewer", LEE, "usr_ada") is not None
+    assert (approvers.refusal(own, None, LEE, "usr_bo") is None) is may
+
+
+def test_nobody_without_an_address_matches_an_empty_one():
+    nameless = approvers.Member("usr_x", "reviewer")
+    assert approvers.refusal(Approvers.of({"people": [""]}), None, nameless, None) is not None
+
+
+@pytest.mark.parametrize(
+    ("setting", "refused"),
+    [
+        ({}, False),
+        ({"not_initiator": True}, True),  # the caller may be who started it
+        ({"roles": ["admin"]}, True),
+        ({"roles": ["admin"], "caller": True}, False),
+        ({"escalate_to": "admin", "escalate_after_hours": 2}, False),  # says when, not who
+    ],
+)
+def test_when_the_caller_of_a_published_workflow_may_answer(setting, refused):
+    assert (approvers.caller_refusal(Approvers.of(setting)) is not None) is refused
+
+
+def test_who_may_decide_at_all_and_when_it_escalates():
+    people, anyone = Approvers.of({"people": ["ada@example.com"]}), Approvers()
+    assert approvers.entitled(anyone, "reviewer", ["inbox.decide"])
+    assert not approvers.entitled(people, "viewer", ["workspace.read", "apps.use"])
+    assert approvers.entitled(people, "user", ["apps.use"]) and not approvers.entitled(anyone, "user", ["apps.use"])
+    assert not approvers.entitled(people, "user", [])
+
+    now = datetime(2027, 3, 28, tzinfo=UTC)
+    assert approvers.escalate_at({"escalate_to": "admin", "escalate_after_hours": 4}, now) == now + timedelta(hours=4)
+    for never in ({"escalate_to": "admin"}, {"escalate_after_hours": 4}, {}, None, "admin", {"roles": 3}):
+        assert approvers.escalate_at(never, now) is None

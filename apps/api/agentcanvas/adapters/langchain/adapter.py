@@ -16,7 +16,7 @@ from typing import Any, Literal
 
 from langchain_core.runnables import RunnableConfig
 from langgraph._internal._constants import CONFIG_KEY_STRICT_RESUME  # no public name yet (1.2.20)
-from langgraph.errors import GraphRecursionError, UnknownInterruptError
+from langgraph.errors import GraphRecursionError, InvalidUpdateError, UnknownInterruptError
 from langgraph.types import Command
 
 from agentcanvas.adapters.langchain import nodes as ac
@@ -26,6 +26,7 @@ from agentcanvas.adapters.langchain.events import UsageTracker, jsonable, nested
 from agentcanvas.adapters.langchain.interpreter import build_from_plan, prepare
 from agentcanvas.adapters.langchain.persistence import MemoryEmbedding, Persistence, copy_thread, open_persistence
 from agentcanvas.adapters.langchain.plan import lower
+from agentcanvas.errors import InvalidInput
 from agentcanvas.ir.canonical import ir_hash
 from agentcanvas.ir.contract import output_names
 from agentcanvas.ir.models import Workflow
@@ -488,7 +489,10 @@ class LangChainAdapter:
         graph = await self._read_graph(wf, resources)
         node = wf.node(as_node) if as_node else None
         node_name = node.name if node else as_node  # accept canvas id or node name
-        new_cfg = await graph.aupdate_state(self._config(wf, thread_id, checkpoint_id), values, as_node=node_name)
+        try:
+            new_cfg = await graph.aupdate_state(self._config(wf, thread_id, checkpoint_id), values, as_node=node_name)
+        except InvalidUpdateError as exc:  # no such step, or it must be named, or a value the state does not take
+            raise InvalidInput(f"the state cannot be changed: {exc}") from None
         return new_cfg["configurable"]["checkpoint_id"]
 
     async def copy_thread(

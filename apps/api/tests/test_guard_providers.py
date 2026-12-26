@@ -121,6 +121,19 @@ async def test_presidio_finds_names_and_the_text_is_hidden_here():
         guards.provider("presidio", connection=c, transport=t, public_only=True)
 
 
+async def test_what_presidios_findings_cover_together_is_hidden():
+    """Two recognisers find the same address, each its own part of it: the part only one covers was left readable."""
+    text = "Send it to 12 Elm Street Springfield, ask ada@example.com"
+    found = [("PERSON", "Elm Street Springfield"), ("LOCATION", "12 Elm Street"), ("URL", "example.com"),
+             ("EMAIL_ADDRESS", "ada@example.com")]  # fmt: skip
+    said = [{"entity_type": k, "start": text.index(t), "end": text.index(t) + len(t)} for k, t in found]
+    c = conn("presidio", endpoint="https://presidio.example.com")
+    for answer in (said, said[::-1]):
+        t = transport(lambda _, answer=answer: httpx.Response(200, json=answer))
+        v = await guards.provider("presidio", connection=c, transport=t).check(text, "input")
+        assert v.redacted == "Send it to [REDACTED_LOCATION], ask [REDACTED_EMAIL_ADDRESS]"
+
+
 async def test_bedrock_masks_or_blocks_and_signs_its_request():
     answers = iter(
         [
@@ -278,6 +291,26 @@ async def test_a_webhook_of_your_own_and_what_happens_when_a_service_fails():
     assert stuck.outcome == "error" and stuck.blocked
 
 
+@pytest.mark.parametrize(
+    ("provider", "config", "answer"),
+    [
+        ("azure", {"endpoint": "https://example.com"}, {"categoriesAnalysis": [{"category": "Hate", "severity": "a"}]}),
+        ("azure", {"endpoint": "https://example.com", "check": "prompt_shield"}, {"userPromptAnalysis": ["yes"]}),
+        ("bedrock", {"region": "eu-west-1", "guardrail_id": "g"}, {"action": "GUARDRAIL_INTERVENED", "outputs": 1}),
+        ("webhook", {"url": "https://w.example.com"}, {"flagged": True, "categories": 5}),
+        ("webhook", {"url": "https://w.example.com"}, ["flagged"]),
+    ],
+)  # fmt: skip
+async def test_an_answer_of_another_shape_is_no_answer(provider, config, answer):
+    """The guard then fails open or closed as it is set, instead of failing the run whatever it is set to."""
+    secret = {"key": "k", "api_key": "k"}
+    made = guards.provider(provider, connection=conn(provider, secret=secret, **config),
+                         transport=transport(lambda _: httpx.Response(200, json=answer)))  # fmt: skip
+    closed = await guards.decide(made, "x", "input")
+    assert closed.outcome == "error" and closed.blocked and closed.error
+    assert not (await guards.decide(made, "x", "input", fail_open=True)).blocked
+
+
 def test_connection_settings_are_checked():
     ok = guards.check_connection("presidio", {"endpoint": "https://presidio.example.com", "entities": ["PERSON"]})
     assert ok["entities"] == ["PERSON"]
@@ -289,6 +322,23 @@ def test_connection_settings_are_checked():
         ("azure", {"endpoint": "https://x.example.com", "severity": 9}, "0 to 7"),
         ("webhook", {"url": "https://x.example.com", "colour": "red"}, "no setting colour"),
         ("nope", {}, "unknown guard provider"),
+        ("azure", {"endpoint": "https://x.example.com", "severity": "high"}, "0 to 7"),
+        ("azure", {"endpoint": "https://x.example.com", "categories": 5}, "some of"),
+        ("azure", {"endpoint": "https://x.example.com", "check": "all"}, "harm or prompt_shield"),
+        ("azure", {"endpoint": "http://x.example.com"}, "https"),
+        ("azure", {}, "valid address"),
+        ("bedrock", {"region": "eu-west-1"}, "names no guardrail"),
+        ("bedrock", {"region": "eu-west-1", "guardrail_id": "a b"}, "guardrail id"),
+        ("bedrock", {"region": "eu-west-1", "guardrail_id": "x", "guardrail_version": "v1"}, "DRAFT or a number"),
+        ("presidio", {"endpoint": "https://[x"}, "this connection has no valid address"),
+        ("presidio", {"endpoint": "https://x.example.com:99999"}, "valid address"),
+        ("presidio", {"endpoint": "https://ada:pw@x.example.com"}, "user name"),
+        ("presidio", {"endpoint": "https://x.example.com", "score_threshold": 1.1}, "from 0 to 1"),
+        ("presidio", {"endpoint": "https://x.example.com", "strategy": "drop"}, "redact, mask or hash"),
+        ("presidio", {"endpoint": "https://x.example.com", "language": "english"}, "two-letter"),
+        ("webhook", {"url": "https://x.example.com", "timeout_s": True}, "time limit"),
+        ("webhook", {"url": "https://x.example.com", "timeout_s": float("nan")}, "time limit"),
+        ("webhook", {"url": "https://x.example.com", "allow_private_network": "yes"}, "true or false"),
     ]:
         with pytest.raises(guards.ConnectionInvalid, match=why):
             guards.check_connection(kind, bad, public_only=True)

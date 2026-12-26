@@ -554,11 +554,10 @@ def _header_value(raw: str | None) -> str | None:
     """A mirrored header's value, decoding the `=?base64?…?=` form clients use for names that are not plain ASCII."""
     if raw is not None and raw.startswith("=?base64?") and raw.endswith("?="):
         import base64
-        import binascii
 
         try:
             return base64.b64decode(raw[9:-2], validate=True).decode()
-        except (binascii.Error, UnicodeDecodeError):
+        except ValueError:  # not base64, not UTF-8, or not even ASCII
             return None
     return raw
 

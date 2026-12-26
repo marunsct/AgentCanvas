@@ -140,6 +140,26 @@ def test_automatic_mail_is_recognised(headers, sender, why):
     assert (mail.automatic is None) if why is None else (why in (mail.automatic or ""))
 
 
+def test_html_mail_without_a_closing_head_keeps_its_text():
+    """</head> is optional in HTML, and programs that send mail leave it out: the run got an empty message."""
+    head = "<html><head><title>Order</title><meta charset=utf-8><style>p{}</style>"
+    for html in (head + "<body><p>Where is it?</p></body></html>", head + "<p>Where is it?", "<p>Where is it?</head>",
+                 head + "</head><body>Where is it?"):  # fmt: skip
+        assert mail_in.html_to_text(html) == "Where is it?", html
+    assert mail_in.html_to_text("<head><title>only a head</title>") == ""
+
+
+@pytest.mark.parametrize("name", ['x" <boss@example.com>, "y', "back\\", 'Ada "The Countess" L.', "a, b <c@d.org>", ""])
+def test_a_name_never_reads_as_an_address(name):
+    """Postmark gives a sender's name apart from the address. Anyone chooses their own name: one with a quote in it
+    was read as the sender, past the trigger's list of senders."""
+    who = {"Email": "eve@example.org", "Name": name}
+    mail = mail_in.from_postmark({"FromFull": who, "ToFull": [who, {"Email": "in@x.org", "Name": None}]}, b"")
+    assert (mail.sender, mail.sender_name) == ("eve@example.org", name)
+    assert mail.to == ["eve@example.org", "in@x.org"]
+    assert not mail_in.sender_allowed(mail.sender, ["example.com"])
+
+
 def test_senders_allow_list_takes_addresses_and_domains():
     allowed = ["boss@partner.org", "example.com"]
     assert mail_in.sender_allowed("ada@example.com", allowed) and mail_in.sender_allowed("x@eu.example.com", allowed)

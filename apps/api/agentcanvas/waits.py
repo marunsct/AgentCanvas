@@ -12,6 +12,7 @@ woke it, `timed_out` when an event wait's timeout ran out first; `skipped` when 
 
 from __future__ import annotations
 
+import math
 import re
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -58,6 +59,8 @@ def parse_duration(value: Any) -> timedelta:
         if not text:
             raise WaitError(f"no duration given ({EXAMPLES})")
         seconds = _seconds(text)
+    if math.isnan(seconds):
+        raise WaitError(f"'{value}' is not a duration ({EXAMPLES})")
     if seconds < 0:
         raise WaitError(f"a duration cannot be negative ('{value}')")
     try:
@@ -92,7 +95,7 @@ def _seconds(text: str) -> float:
 def zone(name: str | None) -> ZoneInfo:
     try:
         return ZoneInfo(name or "UTC")
-    except (ZoneInfoNotFoundError, ValueError) as exc:
+    except (ZoneInfoNotFoundError, ValueError, OSError) as exc:  # OSError: longer than a file name
         raise WaitError(f"'{name}' is not a time zone (use a name like Europe/Berlin)") from exc
 
 
@@ -114,7 +117,10 @@ def parse_time(value: Any, timezone: str | None = None) -> datetime:
             at = datetime(d.year, d.month, d.day)
     if at.tzinfo is None:
         at = at.replace(tzinfo=zone(timezone))
-    return at.astimezone(UTC)
+    try:
+        return at.astimezone(UTC)
+    except OverflowError as exc:  # the first or last day of the calendar, in UTC outside it
+        raise WaitError(f"'{value}' is not a time a Wait step can wait for") from exc
 
 
 def due_at(
@@ -127,14 +133,15 @@ def due_at(
     timezone: str | None = None,
 ) -> datetime:
     """When a step with these (rendered) settings is due: an event wait's timeout runs out then."""
+    if mode not in MODES:
+        raise WaitError(f"'{mode}' is not a way to wait (use for, until or event)")
     if mode == "until":
         at = parse_time(until, timezone)
-    elif mode == "event":
-        at = now + parse_duration(timeout)
-    elif mode == "for":
-        at = now + parse_duration(duration)
     else:
-        raise WaitError(f"'{mode}' is not a way to wait (use for, until or event)")
+        lasts = parse_duration(timeout if mode == "event" else duration)
+        if lasts > MAX_WAIT:  # said before it is added: thousands of years on, there is no date
+            raise WaitError(f"a Wait step may wait up to {MAX_WAIT.days} days, not {lasts.days:,}")
+        at = now + lasts
     if at - now > MAX_WAIT:
         raise WaitError(f"a Wait step may wait up to {MAX_WAIT.days} days, not until {at.isoformat()}")
     return at

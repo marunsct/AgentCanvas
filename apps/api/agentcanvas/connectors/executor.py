@@ -87,7 +87,7 @@ def pick(value: Any, path: str | None) -> Any:
     for part in path.split("."):
         if isinstance(value, dict):
             value = value.get(part)
-        elif isinstance(value, list) and part.isdigit() and int(part) < len(value):
+        elif isinstance(value, list) and part.isdecimal() and int(part) < len(value):
             value = value[int(part)]
         else:
             return None
@@ -328,6 +328,8 @@ class Calls:
                 url = render(req.url, quoted)
             else:
                 url = render(self.manifest.base_url, names).rstrip("/") + render(req.path or "/", quoted)
+            if any(part in (".", "..") for part in url.partition("?")[0].split("/")):  # quoting leaves dots as they are
+                raise InvalidInput("connector request: '.' and '..' cannot be part of its address")
             q = {k: v for k, v in fill(req.query, names).items() if v is not None and v != ""}
         else:
             q = {}  # a next-page address carries its own query

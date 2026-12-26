@@ -41,6 +41,30 @@ RECURSION = "{% macro f(n) %}{% if n %}{{ f(n-1) }}{{ f(n-1) }}{% endif %}{% end
         "{{ {'a': 1}|tojson(indent=10**9) }}",
         "{{ ('x' * 1000000)|replace('', 'y' * 100) }}",
         "{% set x = [1] %}{% for i in range(60) %}{{ x.extend(x) }}{% endfor %}",
+        # numbers: `10 ** precision` is computed for "ceil" and "floor"
+        "{{ 5|round(-30000000) }}",
+        "{{ 5|round(30000000, 'ceil') }}",
+        "{{ 5|round(precision=3000000000, method='floor') }}",
+        "{{ (1).to_bytes(300000000, 'big')|length }}",
+        "{{ ('f' * 9000000)|int(0, 16) }}",
+        # the bytes of a text are as big as the text
+        "{{ ('a'.encode() * 300000000)|length }}",
+        "{{ 'a'.encode().ljust(300000000)|length }}",
+        "{{ ('%300000000d'.encode() % 3)|length }}",
+        # filters whose work grows with the square of the text
+        "{{ (' ' * 3000000 ~ 'a ')|wordwrap(5) }}",
+        "{{ ('<>' * 400000)|striptags }}",
+        # one text put in many times: small in memory, enormous as text
+        "{{ ('a' * 10000).translate({97: 'b' * 30000})|length }}",
+        "{{ ('{0}' * 1000).format('a' * 1000000)|length }}",
+        "{{ ('%(a)s' * 1000 % {'a': 'b' * 1000000})|length }}",
+        "{{ ('a' * 3000)|join('b' * 5000)|length }}",
+        "{{ (['a' * 1000000] * 300)|tojson|length }}",
+        "{{ (['a' * 1000000] * 300)|pprint|length }}",
+        "{{ (['a' * 1000000] * 300)|string|length }}",
+        "{{ ('' ~ ['a' * 1000000] * 300)|length }}",
+        "{{ ['a' * 1000000] * 300 }}",
+        "{% set n = namespace(x=[1]) %}{% for i in range(60) %}{% set n.x = [n.x, n.x] %}{% endfor %}{{ n.x }}",
     ],
 )
 def test_templates_cannot_run_for_long_or_build_huge_values(template):
@@ -64,6 +88,13 @@ def test_bounded_templates_still_render_ordinary_ones():
         ("{{ 'a-b'|replace('-', '+') }} {{ 'x'|center(3) }} {{ [1, 2, 3]|batch(2)|list }}", "a+b  x  [[1, 2], [3]]"),
         ("{% for k, v in {'a': 1}.items() %}{{ k }}={{ v }}{% endfor %}{{ 'a\\nb'|indent(2, true) }}", "a=1  a\n  b"),
         ("{{ 'x' * 100000 }}", "x" * 100000),
+        ("{{ 2.567|round(2) }} {{ 1234|round(-2, 'floor') }} {{ 2.5|round|int }}", "2.57 1200.0 2"),
+        ("{{ 'ff'|int(0, 16) }} {{ '12'|int }} {{ ('9' * 50000)|int(7) }}", "255 12 7"),
+        ("{{ 'a b c'|wordwrap(3) }} {{ '<p>a <b>b</b></p>'|striptags }}", "a b\nc a b"),
+        ("{{ '%(a)s-%(a)s' % {'a': 1} }} {{ '{}{}{x[y]}'.format(1, 2, x={'y': 3}) }}", "1-1 123"),
+        ("{{ 'abc'.translate({98: 'BB', 99: none}) }} {{ ('b' ~ 1).encode().decode() }}", "aBB b1"),
+        ("{{ [1, 'a', {'b': (2,)}] }} {{ [1, 'a']|tojson }}", "[1, 'a', {'b': (2,)}] [1, \"a\"]"),
+        ("{{ ('word ' * 100000)|wordwrap(5)|length }}", "499999"),
     ]:
         assert render_template(template, state) == out
 

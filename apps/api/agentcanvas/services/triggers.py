@@ -233,7 +233,7 @@ def zone(name: str | None) -> ZoneInfo:
     """A schedule's time zone; ValueError for a name that is not an IANA time zone."""
     try:
         return ZoneInfo(name or "UTC")
-    except (ValueError, ZoneInfoNotFoundError):
+    except (ValueError, ZoneInfoNotFoundError, OSError):  # OSError: longer than a file name
         raise ValueError(f"'{name}' is not a time zone: use an IANA name such as Europe/Berlin or UTC") from None
 
 
@@ -912,7 +912,7 @@ class TriggerService:
             raise refused
         try:
             age = abs((now if now is not None else datetime.now(UTC).timestamp()) - int(timestamp))
-        except ValueError:
+        except (ValueError, OverflowError):  # not a number, or hundreds of digits
             raise refused from None
         if trig.config.get("auth", "agentcanvas") != "agentcanvas" or not trig.config.get("secret"):
             raise refused
@@ -970,10 +970,11 @@ class TriggerService:
     @staticmethod
     def _dedup(trig: Trigger, p: webhook_auth.Preset | None, d: Delivery, own_id: str | None) -> tuple[str, int]:
         """What makes a redelivery the same delivery, and how long it is remembered: the app's delivery id (a
-        header, or one its scheme or its body carries), else the body's hash (a secret address: an
-        `Idempotency-Key` header when the sender sends one)."""
+        header, or one its scheme or its body carries), else an `Idempotency-Key` header when the sender sends one,
+        else the body's hash. The app's own id comes first: no signature covers the header, so a copy of a signed
+        delivery sent with a new one would count as another delivery."""
         window = p.dedup_window_s if p is not None else 2 * TOLERANCE_S
-        sent = d.header(*p.dedup_header) if p is not None and p.dedup_header else d.header("Idempotency-Key")
+        sent = d.header(*p.dedup_header) if p is not None and p.dedup_header else None
         if sent:
             return "id:" + sent.strip()[:200], max(window, 86400)
         if own_id:
@@ -985,6 +986,8 @@ class TriggerService:
                 found = None
             if isinstance(found, (str, int)) and str(found):
                 return f"id:{found}"[:203], max(window, 86400)
+        if (key := d.header("Idempotency-Key")) and not (p is not None and p.dedup_header):
+            return "id:" + key.strip()[:200], max(window, 86400)
         return "sha256:" + hashlib.sha256(d.body).hexdigest(), window
 
     async def _decrypt(self, trig: Trigger, stored: str) -> str:
