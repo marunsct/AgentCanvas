@@ -182,6 +182,26 @@ async def test_an_environment_that_takes_versions_from_staging_refuses_the_draft
     assert (await api_client.post(f"/v1/workflows/{wf}/publish", json={"environment": "prod"})).status_code == 200
 
 
+async def test_only_what_staging_served_itself_goes_on_to_prod(api_client):
+    """That staging serves some version says nothing about the others: one it never had is refused, one it served
+    before the present one is not."""
+    wf = await make_greeter(api_client)
+    await _rule(api_client, "prod", must_come_from="staging")
+
+    async def promote(version: str) -> int:
+        body = {"version": version, "to_environment": "prod"}
+        return (await api_client.post(f"/v1/workflows/{wf}/promote", json=body)).status_code
+
+    served = []
+    for greeting in ("One", "Two"):
+        await set_greeting(api_client, wf, greeting)
+        served.append((await _publish(api_client, wf, "staging"))["deployment"]["version_id"])
+    await set_greeting(api_client, wf, "Three")
+    never = (await _publish(api_client, wf, "dev"))["deployment"]["version_id"]
+    assert await promote(never) == 403
+    assert await promote(served[0]) == 200 and await promote(served[1]) == 200
+
+
 async def test_a_rule_names_only_the_organisations_environments(api_client):
     assert (await api_client.put("/v1/org/settings", json={"environments": ["dev", "prod"]})).status_code == 200
     r = await api_client.put("/v1/org/environments/staging/rule", json={"required_approvals": 1})
