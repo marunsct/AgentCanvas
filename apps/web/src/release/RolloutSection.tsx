@@ -35,16 +35,19 @@ export function RolloutSection({ deployment, wfId }: { deployment: DeploymentOut
   const t = useT();
   const qc = useQueryClient();
   const key = ["rollout", deployment.id];
-  const current = useQuery({
-    queryKey: key, queryFn: () => latest(deployment.id),
-    refetchInterval: (q) => (q.state.data && ROLLING.includes(q.state.data.status) ? POLL_MS : false),
-  });
   const history = useInfiniteQuery({
     queryKey: ["rollouts", deployment.id],
     queryFn: ({ pageParam }) => apiFetch<RolloutPage>(`/deployments/${deployment.id}/rollouts?limit=10${pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : ""}`),
     initialPageParam: "",
     getNextPageParam: (last) => last.next_cursor ?? undefined,
   });
+  // asked only when there is one: without, the server answers 404, which the browser logs as an error
+  const had = (history.data?.pages[0]?.items.length ?? 0) > 0;
+  const current = useQuery({
+    queryKey: key, queryFn: () => latest(deployment.id), enabled: had,
+    refetchInterval: (q) => (q.state.data && ROLLING.includes(q.state.data.status) ? POLL_MS : false),
+  });
+  const failed = (history.error ?? current.error) as Error | null;
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: key });
     void qc.invalidateQueries({ queryKey: ["rollouts", deployment.id] });
@@ -63,8 +66,8 @@ export function RolloutSection({ deployment, wfId }: { deployment: DeploymentOut
           canary: <b>{t("rollout.introCanary")}</b>, shadow: <b>{t("rollout.introShadow")}</b>,
         })}
       </p>
-      {current.error && <p className="error-text" role="alert">{(current.error as Error).message}</p>}
-      {current.isPending ? <p className="muted" role="status">{t("common.loading")}</p>
+      {failed && <p className="error-text" role="alert">{failed.message}</p>}
+      {history.isPending || (had && current.isPending) ? <p className="muted" role="status">{t("common.loading")}</p>
         : ro && rolling ? <Current ro={ro} onChange={refresh} />
           : can("builder") && <StartForm deployment={deployment} wfId={wfId} onStarted={refresh} />}
       {past.length > 0 && (
