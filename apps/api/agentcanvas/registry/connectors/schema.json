@@ -675,6 +675,32 @@
       "title": "Output",
       "type": "object"
     },
+    "Own": {
+      "additionalProperties": false,
+      "description": "How to tell what this connection wrote itself, so a workflow that answers where it listens does not start itself\nagain and again: `path` of the answer to `request` is who the connection writes as, and an item with that value at\n`field` is not an event. Asked once a poll, only when an item has a value there.",
+      "properties": {
+        "request": {
+          "$ref": "#/$defs/Request"
+        },
+        "path": {
+          "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+          "title": "Path",
+          "type": "string"
+        },
+        "field": {
+          "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+          "title": "Field",
+          "type": "string"
+        }
+      },
+      "required": [
+        "request",
+        "path",
+        "field"
+      ],
+      "title": "Own",
+      "type": "object"
+    },
     "Paginate": {
       "additionalProperties": false,
       "description": "How to get the next page: a cursor from the answer (`cursor`), the whole address of the next page in the answer\n(`next_url`), the `Link: rel=\"next\"` header (`link`), a page number (`page`) or an offset (`offset`). At most\n`max_pages` pages are read in one call; the result says when that stopped it.",
@@ -1264,6 +1290,18 @@
           "description": "items whose field (a dotted path) has this value are not events (Google Calendar's cancelled events, which a 'changed since' list includes)",
           "title": "Exclude",
           "type": "object"
+        },
+        "own": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Own"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "how to leave out what this connection wrote itself (Slack's bot_id)"
         },
         "scopes": {
           "items": {

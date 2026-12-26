@@ -142,7 +142,7 @@
     {
       "name": "new_row",
       "title": "New row in a sheet",
-      "description": "A row is added at the end of a sheet whose first row names its columns. Rows inserted above others, or rows filled in later, are not seen as new.",
+      "description": "A row is added at the end of a sheet whose first row names its columns. Rows inserted above others, or rows filled in later, are not seen as new. One a workflow adds counts too: a workflow this starts must not add another in the same place.",
       "scopes": ["https://www.googleapis.com/auth/spreadsheets"],
       "input_schema": {
         "type": "object",

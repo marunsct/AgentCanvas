@@ -293,7 +293,7 @@
       "scopes": [
         "api"
       ],
-      "description": "A record of an object is created (a lead, a case, an opportunity…), optionally only one a SOQL condition matches.",
+      "description": "A record of an object is created (a lead, a case, an opportunity…), optionally only one a SOQL condition matches. One a workflow creates counts too: a workflow this starts must not create another in the same place.",
       "input_schema": {
         "type": "object",
         "properties": {

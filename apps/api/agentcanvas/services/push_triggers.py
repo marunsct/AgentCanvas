@@ -84,6 +84,9 @@ def _slack_message(body: dict[str, Any], headers: dict[str, str], params: dict[s
         return "a change to an earlier message"
     if event.get("thread_ts") not in (None, event.get("ts")) and subtype != "thread_broadcast":
         return "a reply in a thread"  # the channel's history, which is what is polled, does not hold them either
+    by = event.get("app_id") or _dict(event.get("bot_profile")).get("app_id")
+    if by and by == body.get("api_app_id"):
+        return "a message the app posted itself"  # the polled trigger leaves them out too (its `own`)
     return event
 
 

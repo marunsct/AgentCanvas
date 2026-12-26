@@ -286,7 +286,7 @@
     {
       "name": "new_issue",
       "title": "New issue in a repository",
-      "description": "An issue (or pull request) opened in a repository.",
+      "description": "An issue (or pull request) opened in a repository. One a workflow creates counts too: a workflow this starts must not create another in the same place.",
       "scopes": ["repo"],
       "input_schema": {
         "type": "object",

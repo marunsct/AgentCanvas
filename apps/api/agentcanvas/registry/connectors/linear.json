@@ -157,7 +157,7 @@
     {
       "name": "new_issue",
       "title": "New issue in a team",
-      "description": "An issue created in a team (its id, from List teams).",
+      "description": "An issue created in a team (its id, from List teams). One a workflow creates counts too: a workflow this starts must not create another in the same place.",
       "scopes": ["read"],
       "input_schema": {
         "type": "object",

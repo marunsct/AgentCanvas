@@ -17,7 +17,7 @@ Triggers (checked on a schedule, for workflows that start when something happens
 
 | Trigger | What starts it |
 |---|---|
-| **New row in a sheet** (`new_row`) | A row is added at the end of a sheet whose first row names its columns. Rows inserted above others, or rows filled in later, are not seen as new. |
+| **New row in a sheet** (`new_row`) | A row is added at the end of a sheet whose first row names its columns. Rows inserted above others, or rows filled in later, are not seen as new. One a workflow adds counts too: a workflow this starts must not add another in the same place. |
 
 Scopes it asks for when someone connects:
 

@@ -110,6 +110,10 @@ event, and each item id starts at most one run.
 - `cursor.start_now: true` keeps the time of the first poll as the cursor when it found nothing, for providers that can
   only be asked "what changed since" (Asana's `modified_since: {{ cursor or now }}`).
 - `exclude` leaves out items whose field has a value (`{"status": "cancelled"}`).
+- `own` leaves out what the connection wrote itself, where the app marks it (Slack's `bot_id`): the `request` that
+  tells who the connection writes as, the `path` of that in its answer, and the item's `field` to compare. Without it a
+  workflow that answers where it listens starts itself again and again. Where the app cannot tell the connection from
+  the person behind it, say in the description that its own items count too.
 - `sample` is one item as the provider sends it: people map its fields to the workflow's input before any real one
   arrived.
 - Do not ship a trigger whose cursor is coarser than the provider's events (Notion rounds times to the minute): it

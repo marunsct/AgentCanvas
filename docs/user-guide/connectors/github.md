@@ -22,7 +22,7 @@ Triggers (checked on a schedule, for workflows that start when something happens
 
 | Trigger | What starts it |
 |---|---|
-| **New issue in a repository** (`new_issue`) | An issue (or pull request) opened in a repository. |
+| **New issue in a repository** (`new_issue`) | An issue (or pull request) opened in a repository. One a workflow creates counts too: a workflow this starts must not create another in the same place. |
 
 Scopes it asks for when someone connects:
 

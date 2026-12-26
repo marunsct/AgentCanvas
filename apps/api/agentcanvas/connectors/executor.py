@@ -579,10 +579,13 @@ class Calls:
         at_cursor: list[str] = []  # what is at the cursor now, for a place kept without ids
         given: Any = None
         last, pages = True, 0
+        left_out: list[tuple[Any, str]] = []  # (cursor, id) of what this connection wrote itself: read, not an event
+        mine: list[Any] = []
 
-        def take(page: Page) -> bool:
+        async def take(page: Page) -> bool:
             """Keep a page's new items; whether an item from before the cursor was among them."""
             older = False
+            own = trigger.own
             for item in page.items:
                 key, ident = pick(item, trigger.cursor.field), pick(item, trigger.id_path)
                 if ident is None or key is None:
@@ -598,6 +601,13 @@ class Calls:
                     continue
                 if any(pick(item, path) == value for path, value in trigger.exclude.items()):
                     continue
+                if own is not None and (by := pick(item, own.field)) is not None:
+                    if not mine:
+                        answer = self.parse(await self.send(self.build(own.request, names), retry_503=True))
+                        mine.append(pick(answer, own.path))
+                    if by in mine:
+                        left_out.append((key, ident))
+                        continue
                 rows[ident] = {"id": ident, "cursor": key, "data": item}
             return older
 
@@ -607,13 +617,13 @@ class Calls:
             found = pick(body, trigger.items_path)
             if not isinstance(found, list):
                 raise ConnectorError(f"{self.manifest.title}'s answer has no list of items where expected")
-            take(Page(found, body, True))
+            await take(Page(found, body, True))
             given = pick(body, trigger.next_cursor_path) if trigger.next_cursor_path else None
         else:
             order = trigger.order if cursor is not None else None
             async for page in self._pages(trigger.request, trigger.paginate, names, trigger.items_path,
                                           kind="trigger", name=trigger.name):  # fmt: skip
-                older = take(page)
+                older = await take(page)
                 last, pages = page.last, pages + 1
                 given = pick(page.body, trigger.next_cursor_path) if trigger.next_cursor_path else None
                 if order == "newest_first" and older:
@@ -622,12 +632,14 @@ class Calls:
                 if order == "oldest_first" and len(rows) > max_items:
                     break  # enough for this poll: the next one goes on from here
         new = sorted(rows.values(), key=lambda r: _order(r["cursor"]))
+        newest = max((c for c, _ in left_out), key=_order, default=None)
         if first:  # start after everything there is now
-            ends = [r["cursor"] for r in new] + ([given] if given not in (None, "") else [])
+            ends = [r["cursor"] for r in new] + [c for c in (given, newest) if c not in (None, "")]
             if not ends and trigger.cursor.start_now:  # nothing yet: from the time of this first poll
                 ends = [names["now"]]
             end = max(ends, key=_order) if ends else None
-            there = [r["id"] for r in new if _order(r["cursor"]) == _order(end)]
+            read = [(r["cursor"], r["id"]) for r in new] + left_out
+            there = [ident for at, ident in read if _order(at) == _order(end)]
             return Polled(new[:max_items], end, there)
         out = Polled(new[:max_items], cursor, list(dict.fromkeys([*(seen or []), *at_cursor])), start=cursor,
                      before=list(dict.fromkeys([*(seen or []), *at_cursor])), rows=new,
@@ -638,6 +650,10 @@ class Calls:
             if out.cursor is None or _order(given) > _order(out.cursor):  # the app's own "start here next time"
                 out.seen = [r["id"] for r in new if _order(r["cursor"]) == _order(given)]
             out.cursor = given
+        if complete and newest is not None and (out.cursor is None or _order(newest) >= _order(out.cursor)):
+            if out.cursor is None or _order(newest) > _order(out.cursor):  # its own writes are not read again
+                out.cursor, out.seen = newest, []
+            out.seen = [*out.seen, *(ident for at, ident in left_out if _order(at) == _order(newest))]
         if not last and not (trigger.order == "oldest_first" and cursor is not None and new):
             out.note = f"{self.manifest.title} had more new items than one check reads ({pages} pages): " + (
                 "nothing new was found in them" if not new else "the oldest of them were not read"

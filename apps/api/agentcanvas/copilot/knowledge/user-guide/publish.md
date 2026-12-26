@@ -839,6 +839,10 @@ Under **Publish › Triggers & schedules**:
     answered with an error, too many requests, the app switched off by an admin) are shown on the trigger and the
     next read tries again.
 
+  A workflow may write to the app that starts it. In Slack, what the app itself posted starts nothing. In the other apps
+  a new item counts whoever made it: a workflow that a new issue starts, and that opens an issue in the same
+  repository, starts itself again and again.
+
   A workflow with an AI step that an e-mail, form or app trigger starts reads text anyone can write. The trigger
   warns until the workflow checks its input with **Check for prompt injection** before the AI step reads it.
 
@@ -862,7 +866,8 @@ read, a delivery that comes twice is refused, and **Listen for a test delivery**
 - It needs no service connection, but the app must be switched on in **Settings › Connectors**. When an admin
   switches it off, calls are refused.
 - An event the app fails to deliver is not looked for later. Where you cannot miss any, check every minute.
-- Slack: edited and deleted messages and replies in a thread start nothing, as when the channel is read.
+- Slack: edited and deleted messages, replies in a thread and what the app itself posted start nothing, as when the
+  channel is read.
 
 Through the API it is a webhook trigger with a `source`; `GET /v1/webhook-push-triggers` lists what can be instant:
 

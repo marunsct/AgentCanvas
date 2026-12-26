@@ -22,7 +22,7 @@ Triggers (checked on a schedule, for workflows that start when something happens
 
 | Trigger | What starts it |
 |---|---|
-| **New e-mail** (`new_email`) | A message arrives with a label (the inbox by default). It gives the message's id: read it with Read an e-mail. |
+| **New e-mail** (`new_email`) | A message arrives with a label (the inbox by default). It gives the message's id: read it with Read an e-mail. One a workflow sends to this mailbox itself counts too. |
 
 Scopes it asks for when someone connects:
 

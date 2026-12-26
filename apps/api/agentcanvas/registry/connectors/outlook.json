@@ -343,7 +343,7 @@
       "scopes": [
         "Mail.Read"
       ],
-      "description": "An e-mail arrives in a folder of the mailbox (the inbox by default).",
+      "description": "An e-mail arrives in a folder of the mailbox (the inbox by default). One a workflow sends to this mailbox itself counts too.",
       "input_schema": {
         "type": "object",
         "properties": {

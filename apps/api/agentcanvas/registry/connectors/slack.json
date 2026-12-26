@@ -135,7 +135,7 @@
     {
       "name": "new_message",
       "title": "New message in a channel",
-      "description": "A message posted in a channel the app is in.",
+      "description": "A message posted in a channel the app is in. What the app itself posts there does not count, so a workflow may answer in the same channel.",
       "scopes": ["channels:history"],
       "input_schema": {
         "type": "object",
@@ -153,6 +153,7 @@
       "cursor": {"field": "ts", "param": "oldest"},
       "paginate": {"style": "cursor", "cursor_path": "response_metadata.next_cursor", "cursor_param": "cursor", "max_pages": 10},
       "order": "newest_first",
+      "own": {"request": {"method": "GET", "path": "/auth.test"}, "path": "bot_id", "field": "bot_id"},
       "sample": {"type": "message", "user": "U0123456789", "text": "Hello", "ts": "1766570400.000100"}
     }
   ],

@@ -292,6 +292,16 @@ class Cursor(_Strict):
     )
 
 
+class Own(_Strict):
+    """How to tell what this connection wrote itself, so a workflow that answers where it listens does not start itself
+    again and again: `path` of the answer to `request` is who the connection writes as, and an item with that value at
+    `field` is not an event. Asked once a poll, only when an item has a value there."""
+
+    request: Request
+    path: str = Field(pattern=PATH)
+    field: str = Field(pattern=PATH)
+
+
 class Trigger(_Strict):
     """Polled: each poll asks for what changed after `cursor` (the largest `cursor.field` seen so far). A provider
     that says where to start next time (Gmail's `historyId`) names it with `next_cursor_path`: it is kept when every
@@ -321,6 +331,7 @@ class Trigger(_Strict):
         description="items whose field (a dotted path) has this value are not events (Google Calendar's cancelled "
         "events, which a 'changed since' list includes)",
     )
+    own: Own | None = Field(None, description="how to leave out what this connection wrote itself (Slack's bot_id)")
     scopes: list[str] = Field(default_factory=list)
 
     @field_validator("exclude")

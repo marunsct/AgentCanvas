@@ -130,7 +130,7 @@ async def test_slack_messages_of_the_channel_once_the_address_is_checked(app, cc
     assert r.status_code == 200 and r.json() == {"challenge": "c3"}
 
     def message(event_id: str, **event) -> dict:
-        return {"type": "event_callback", "event_id": event_id,
+        return {"type": "event_callback", "event_id": event_id, "api_app_id": "A_ME",
                 "event": {"type": "message", "channel": "C1", "user": "U1", "text": "hi", "ts": "10.1",
                           **event}}  # fmt: skip
 
@@ -140,9 +140,13 @@ async def test_slack_messages_of_the_channel_once_the_address_is_checked(app, cc
         ({"channel": "C2"}, "another channel"), ({"subtype": "message_changed"}, "earlier message"),
         ({"subtype": "message_deleted"}, "earlier message"), ({"thread_ts": "9.1"}, "thread"),
         ({"type": "reaction_added"}, "not a message"),
+        ({"bot_id": "B1", "app_id": "A_ME"}, "posted itself"),  # or a workflow that answers would start itself
+        ({"bot_id": "B1", "bot_profile": {"app_id": "A_ME"}}, "posted itself"),
     )):  # fmt: skip
         r = await send(cclient, trig, secret, message(f"n{i}", **event))
         assert r.status_code == 202 and why in r.json()["ignored"], r.text
+    r = await send(cclient, trig, secret, message("e2", bot_id="B2", app_id="A_OTHER"))  # another app's message counts
+    assert await finished(app, api=cclient, run_ids=[r.json()["run_id"]]) == ["Hello hi"]
 
 
 async def test_stripe_and_zendesk_give_the_items_their_polled_triggers_give(app, cclient, wf):  # noqa: F811
