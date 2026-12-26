@@ -25,6 +25,10 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const addError = (e: unknown) => (e instanceof ApiError && e.status === 0
   ? `${e.message} The server may still be reading it: the list refreshes, and adding it again is safe (the same text is never added twice).`
   : errorText(e));
+/** An upload adds every file or none: with several, say that the others were left out too. */
+const uploadError = (e: unknown, files: number) => (files > 1 && !(e instanceof ApiError && e.status === 0)
+  ? `${addError(e)}. None of the ${files} files were added: leave that one out and upload the others again.`
+  : addError(e));
 
 export function KnowledgePage() {
   const qc = useQueryClient();
@@ -36,15 +40,15 @@ export function KnowledgePage() {
     queryFn: () => apiFetch<KnowledgeBaseOut[]>(`/projects/${PROJECT_ID}/knowledge`),
   });
   const refresh = () => void qc.invalidateQueries({ queryKey: ["knowledge"] });
-  const create = useMutation({
-    mutationFn: (body: Record<string, unknown>) =>
-      apiFetch<KnowledgeBaseOut>(`/projects/${PROJECT_ID}/knowledge`, { method: "POST", json: body }),
-    onSuccess: (kb) => { setSelected(kb.id); setName(""); refresh(); },
   const deleted = (id: string) => { // only the list is read again: what is open belongs to what is gone (404s)
     qc.setQueryData<KnowledgeBaseOut[]>(["knowledge", PROJECT_ID], (old) => old?.filter((k) => k.id !== id));
     setSelected(null);
     void qc.invalidateQueries({ queryKey: ["knowledge", PROJECT_ID], exact: true });
   };
+  const create = useMutation({
+    mutationFn: (body: Record<string, unknown>) =>
+      apiFetch<KnowledgeBaseOut>(`/projects/${PROJECT_ID}/knowledge`, { method: "POST", json: body }),
+    onSuccess: (kb) => { setSelected(kb.id); setName(""); refresh(); },
   });
   const current = kbs.data?.find((k) => k.id === selected) ?? kbs.data?.[0] ?? null;
   const hasSample = kbs.data?.some((k) => k.name === "handbook");
@@ -111,25 +115,26 @@ function KnowledgeBase({ kb, builder, onChange, onDeleted }: {
   const [sitemap, setSitemap] = useState("");
   const [refused, setRefused] = useState<string[]>([]);
   const [adding, setAdding] = useState(kb.documents === 0);
-  const done = () => { onChange(); void qc.invalidateQueries({ queryKey: ["knowledge", "docs", kb.id] }); };
+  const reload = () => { onChange(); void qc.invalidateQueries({ queryKey: ["knowledge", "docs", kb.id] }); };
+  const done = () => { setRefused([]); reload(); }; // files refused earlier are old news once something else went through
   const upload = useMutation({
     mutationFn: (files: File[]) => {
       const form = new FormData();
       files.forEach((f) => form.append("files", f));
       return apiFetch<DocumentOut[]>(`${base}/documents`, { method: "POST", body: form, timeoutMs: SLOW_REQUEST_TIMEOUT_MS });
     },
-    onSuccess: done,
-    onError: done, // a timed-out upload may have gone in after all: show what the server has
+    onSuccess: reload, // the files of this very pick that were refused stay listed
+    onError: reload, // a timed-out upload may have gone in after all: show what the server has
   });
   const addUrl = useMutation({
     mutationFn: () => apiFetch<DocumentOut>(`${base}/documents/url`, { method: "POST", json: { url }, timeoutMs: SLOW_REQUEST_TIMEOUT_MS }),
     onSuccess: () => { setUrl(""); done(); },
-    onError: done,
+    onError: reload,
   });
   const addSitemap = useMutation({
     mutationFn: () => apiFetch<RecrawlResult>(`${base}/documents/sitemap`, { method: "POST", json: { url: sitemap }, timeoutMs: SLOW_REQUEST_TIMEOUT_MS }),
     onSuccess: () => { setSitemap(""); done(); },
-    onError: done,
+    onError: reload,
   });
   const addText = useMutation({
     mutationFn: () => apiFetch<DocumentOut>(`${base}/documents/text`, { method: "POST", json: { title, text } }),
@@ -187,7 +192,11 @@ function KnowledgeBase({ kb, builder, onChange, onDeleted }: {
           {builder && <button type="button" onClick={() => reindex.mutate()} disabled={reindex.isPending}>{reindex.isPending ? "Reindexing…" : "Reindex"}</button>}
         </div>
       )}
-      {failure != null && <p className="error-box" role="alert">{addError(failure)}</p>}
+      {failure != null && (
+        <p className="error-box" role="alert">
+          {failure === upload.error ? uploadError(failure, upload.variables?.length ?? 0) : addError(failure)}
+        </p>
+      )}
       {refused.length > 0 && <p className="error-box" role="alert">Not uploaded: {refused.join("; ")}</p>}
 
       <SearchTester base={base} />
