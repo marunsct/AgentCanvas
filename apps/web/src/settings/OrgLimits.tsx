@@ -95,17 +95,17 @@ export function OrgLimits() {
   const qc = useQueryClient();
   const admin = useCanOrg("admin");
   const q = useQuery({ queryKey: ["org-settings"], queryFn: () => apiFetch<OrgSettingsOut>("/org/settings") });
-  const [draft, setDraft] = useState<Own>({});
-  useEffect(() => { if (q.data) setDraft({ ...(q.data.limits.own as Own) }); }, [q.data]);
+  const [edits, setEdits] = useState<Own>({}); // only what was changed here: another card saving keeps them
   const save = useMutation({
     mutationFn: (limits: Own) => apiFetch<OrgSettingsOut>("/org/settings", { method: "PUT", json: { limits } }),
-    onSuccess: (out) => { qc.setQueryData(["org-settings"], out); toast("Saved the organisation's limits"); },
+    onSuccess: (out) => { qc.setQueryData(["org-settings"], out); setEdits({}); toast("Saved the organisation's limits"); },
   });
   if (!q.data) return null;
   const { server, effective, own } = q.data.limits as unknown as { server: Own; effective: Own; own: Own };
+  const draft: Own = { ...own, ...edits };
   const same = (a: Value | undefined, b: Value | undefined) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
   const changed = Object.fromEntries(ROWS.filter(({ key }) => !same(draft[key], own[key])).map(({ key }) => [key, draft[key] ?? null]));
-  const set = (key: string, v: Value) => setDraft({ ...draft, [key]: v });
+  const set = (key: string, v: Value) => setEdits({ ...edits, [key]: v });
   return (
     <section className="settings-card" aria-label="Organisation limits">
       <h2>Limits and policies</h2>

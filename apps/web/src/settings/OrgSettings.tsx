@@ -1,7 +1,7 @@
 /** Settings › Organisation › General: the organisation's name, how long its conversations are kept and where it
  * publishes (the limits it may set for itself are OrgLimits). Admins change; everyone else reads. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { apiFetch } from "../api/client";
 import type { OrgSettingsOut } from "../api/generated";
 import { useCanOrg } from "../api/session";
@@ -13,23 +13,26 @@ import { SsoGroups } from "./SsoGroups";
 
 const days = (n: number) => (n === 0 ? "kept forever" : `${n} days`);
 
+interface Fields { name: string; mode: "server" | "days" | "forever"; n: number; envs: string[] }
+
+/** The card's fields as they are stored. */
+function fields(d: OrgSettingsOut | undefined): Fields {
+  const r = d?.retention_days;
+  return {
+    name: d?.name ?? "", mode: r == null ? "server" : r === 0 ? "forever" : "days",
+    n: r || d?.effective_retention_days || 90, envs: d?.offered_environments ?? [],
+  };
+}
+
 export function OrgSettings() {
   const qc = useQueryClient();
   const admin = useCanOrg("admin");
   const q = useQuery({ queryKey: ["org-settings"], queryFn: () => apiFetch<OrgSettingsOut>("/org/settings") });
-  const [name, setName] = useState("");
-  const [mode, setMode] = useState<"server" | "days" | "forever">("server");
-  const [n, setN] = useState(90);
-  const [envs, setEnvs] = useState<string[]>([]);
+  // only what was changed here: another card of the page saving refetches these settings, and must not undo it
+  const [edits, setEdits] = useState<Partial<Fields>>({});
   const [newEnv, setNewEnv] = useState("");
-  useEffect(() => {
-    if (!q.data) return;
-    setName(q.data.name);
-    const r = q.data.retention_days;
-    setMode(r == null ? "server" : r === 0 ? "forever" : "days");
-    setN(r || q.data.effective_retention_days || 90);
-    setEnvs(q.data.offered_environments);
-  }, [q.data]);
+  const { name, mode, n, envs } = { ...fields(q.data), ...edits };
+  const edit = (patch: Partial<Fields>) => setEdits({ ...edits, ...patch });
   const save = useMutation({
     mutationFn: () => apiFetch<OrgSettingsOut>("/org/settings", {
       method: "PUT",
@@ -40,7 +43,7 @@ export function OrgSettings() {
         ...(JSON.stringify(envs) !== JSON.stringify(q.data?.offered_environments) ? { environments: envs } : {}),
       },
     }),
-    onSuccess: (out) => { qc.setQueryData(["org-settings"], out); toast("Saved the organisation settings"); },
+    onSuccess: (out) => { qc.setQueryData(["org-settings"], out); setEdits({}); toast("Saved the organisation settings"); },
   });
   if (!q.data) return <section className="settings-card"><h2>General</h2><QueryStatus q={q} what="the organisation settings" /></section>;
   const d = q.data;
@@ -49,19 +52,19 @@ export function OrgSettings() {
       <h2>General</h2>
       <label>Name
         <input aria-label="organisation name" value={name} maxLength={100} disabled={!admin || !d.name_editable}
-          onChange={(e) => setName(e.target.value)} />
+          onChange={(e) => edit({ name: e.target.value })} />
       </label>
       {!d.name_editable && <p className="muted small">The organisation is named in Matura.</p>}
 
       <h3>Conversations</h3>
       <p className="muted small">How long a conversation (its messages, checkpoints and runs) is kept after its last activity.</p>
       <div className="radio-list" role="radiogroup" aria-label="conversation retention">
-        <label className="row"><input type="radio" name="retention" checked={mode === "server"} disabled={!admin} onChange={() => setMode("server")} />
+        <label className="row"><input type="radio" name="retention" checked={mode === "server"} disabled={!admin} onChange={() => edit({ mode: "server" })} />
           The server's default{d.retention_days == null ? ` (${days(d.effective_retention_days)})` : ""}</label>
-        <label className="row"><input type="radio" name="retention" checked={mode === "days"} disabled={!admin} onChange={() => setMode("days")} />
+        <label className="row"><input type="radio" name="retention" checked={mode === "days"} disabled={!admin} onChange={() => edit({ mode: "days" })} />
           <input type="number" min={1} max={3650} value={n} aria-label="retention days" disabled={!admin || mode !== "days"}
-            style={{ width: 90 }} onChange={(e) => setN(Number(e.target.value))} /> days</label>
-        <label className="row"><input type="radio" name="retention" checked={mode === "forever"} disabled={!admin} onChange={() => setMode("forever")} />
+            style={{ width: 90 }} onChange={(e) => edit({ n: Number(e.target.value) })} /> days</label>
+        <label className="row"><input type="radio" name="retention" checked={mode === "forever"} disabled={!admin} onChange={() => edit({ mode: "forever" })} />
           Forever</label>
       </div>
 
@@ -70,7 +73,7 @@ export function OrgSettings() {
       <ul className="chip-list" aria-label="environments">
         {envs.map((e) => (
           <li key={e}><code>{e}</code>{admin && envs.length > 1 && (
-            <button type="button" className="link small" aria-label={`remove ${e}`} onClick={() => setEnvs(envs.filter((x) => x !== e))}>×</button>
+            <button type="button" className="link small" aria-label={`remove ${e}`} onClick={() => edit({ envs: envs.filter((x) => x !== e) })}>×</button>
           )}</li>
         ))}
       </ul>
@@ -79,7 +82,7 @@ export function OrgSettings() {
           <input aria-label="new environment" placeholder="e.g. qa" value={newEnv} pattern="[a-z][a-z0-9-]{0,30}" style={{ width: 160 }}
             onChange={(e) => setNewEnv(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))} />
           <button type="button" disabled={!/^[a-z][a-z0-9-]{0,30}$/.test(newEnv) || envs.includes(newEnv)}
-            onClick={() => { setEnvs([...envs, newEnv]); setNewEnv(""); }}>Add</button>
+            onClick={() => { edit({ envs: [...envs, newEnv] }); setNewEnv(""); }}>Add</button>
         </div>
       )}
 
