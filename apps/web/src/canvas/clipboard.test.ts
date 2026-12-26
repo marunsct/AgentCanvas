@@ -29,6 +29,14 @@ describe("copy/paste", () => {
     expect(arrows.every((e) => ids.includes(e.source.node) && ids.includes(e.target.node))).toBe(true); // was undefined: the server refused the whole paste
   });
 
+  it("copies add-ons alone, and nothing where no block is picked", () => {
+    expect(copySelection(triage(), ["r_smart"], {})?.resources.map((r) => r.id)).toEqual(["r_smart"]);
+    expect(copySelection(triage(), ["START", "e1"], {})).toBeNull();
+    localStorage.setItem("agentcanvas.clipboard", '{"positions":{}}'); // of another version of the app
+    expect(loadClip()).toBeNull();
+    localStorage.clear();
+  });
+
   it("moves a second paste on, rather than on top of the first (T2-6)", () => {
     const clip = copySelection(triage(), ["n_ag"], { n_ag: { x: 10, y: 20 } })!;
     expect(freeOffset(clip, [{ x: 10, y: 20 }])).toBe(40);

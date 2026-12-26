@@ -77,6 +77,12 @@ describe("what a refusal says to a visitor", () => {
     expect((await refused(new Response("<html>", { status: 502 })))?.message).toBe("Something went wrong. Please try again.");
   });
 
+  it("of the conversation kept, or of closing it, is not passed over", async () => {
+    fetchMock.mockImplementation(async () => json({}, 404));
+    await expect(loadConversation("sh_x")).rejects.toMatchObject({ status: 404 });
+    await expect(closeConversation("sh_x")).rejects.toMatchObject({ status: 404 });
+  });
+
   it("names the time a limit for the day ends", async () => {
     expect((await refused(json({}, 429, { "retry-after": "7200" })))?.message).toMatch(/for today/);
     expect((await refused(json({}, 429, { "retry-after": "30" })))?.message).toMatch(/wait a minute/);

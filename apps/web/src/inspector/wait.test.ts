@@ -15,6 +15,9 @@ describe("Wait block settings", () => {
     expect(describeDuration("2h 30m")).toEqual({ text: "waits 2 hours 30 minutes", ok: true });
     expect(describeDuration("{{ state.delay }}")).toEqual({ text: "set when the run gets here", ok: true });
     expect(describeDuration("400d").ok).toBe(false);
+    expect(describeDuration("366d").ok).toBe(true); // the longest one
+    expect(describeDuration("P").text).toContain("ISO 8601");
+    expect(describeTime("{{ state.at }}")).toEqual({ text: "set when the run gets here", ok: true });
     expect(describeDuration("soon").ok).toBe(false);
     expect(describeTime("2020-01-01T00:00Z").text).toContain("already past");
     expect(describeTime("2999-01-01T09:00", "Europe/Berlin")).toEqual({ text: "in Europe/Berlin", ok: true });
@@ -30,6 +33,7 @@ describe("Wait block settings", () => {
   it("shows only the settings of the way it waits", () => {
     expect(waitUi({})).toMatchObject({ until: { "ui:widget": "hidden" }, event: { "ui:widget": "hidden" } });
     expect(waitUi({})).not.toHaveProperty("duration");
+    expect(waitUi({ mode: "a mode of a later version" })).toEqual(waitUi({}));
     const event = waitUi({ mode: "event" });
     expect(event).toMatchObject({ duration: { "ui:widget": "hidden" }, until: { "ui:widget": "hidden" } });
     expect(event).not.toHaveProperty("timeout");

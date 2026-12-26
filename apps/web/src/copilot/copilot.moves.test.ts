@@ -82,7 +82,59 @@ describe("leaving a workflow while the Copilot's proposal is being accepted", ()
   });
 });
 
+describe("another workflow opened while the Copilot is asked something", () => {
+  it("does not get the conversation that answers late", async () => {
+    let late!: () => void;
+    answers["GET /workflows/wf_a/copilot"] = () => new Promise((r) => { late = () => r(talk(proposal)); });
+    const loading = useCopilot.getState().load("wf_a");
+    await vi.waitFor(() => expect(late).toBeDefined());
+    await moveTo("wf_b");
+    late();
+    await loading;
+    expect(useCopilot.getState()).toMatchObject({ workflowId: "wf_b", ghost: null, conversation: { pending: null } });
+    await useCopilot.getState().load("wf_a"); // asked for by something of the page left behind
+    expect(useCopilot.getState().workflowId).toBe("wf_b");
+  });
+
+  it("does not get the message that waited for the edits to be saved", async () => {
+    const flush = useEditor.getState().flush;
+    let saved!: () => void;
+    useEditor.setState({ flush: () => new Promise<void>((r) => { saved = r; }) });
+    try {
+      const sending = useCopilot.getState().send("make it", "build");
+      await moveTo("wf_b");
+      saved();
+      await sending;
+    } finally { useEditor.setState({ flush }); }
+    expect(postStream).not.toHaveBeenCalled();
+    expect(useCopilot.getState()).toMatchObject({ busy: false, conversation: { messages: [] } });
+  });
+
+  it("keeps its own proposal when the other one's is accepted", async () => {
+    answers["GET /workflows/wf_a/copilot"] = () => talk(proposal);
+    answers["GET /workflows/wf_b/copilot"] = () => talk({ ...proposal, id: "p2" });
+    await useCopilot.getState().load("wf_a");
+    let done!: () => void;
+    answers["POST /workflows/wf_a/copilot/proposals/p1/accept"] = () => new Promise((r) => { done = () => r({ workflow: null }); });
+    const accepting = useCopilot.getState().accept();
+    await vi.waitFor(() => expect(done).toBeDefined());
+    await moveTo("wf_b");
+    done();
+    await accepting;
+    expect(useCopilot.getState()).toMatchObject({ workflowId: "wf_b", conversation: { pending: { id: "p2" } }, deciding: false });
+    expect(useCopilot.getState().selection).not.toBeNull();
+  });
+});
+
 describe("the permission to test on real models", () => {
+  it("outlives the deletion of another conversation, not of its own", async () => {
+    useCopilot.setState({ realRuns: true });
+    await useCopilot.getState().deleteThread("c_other");
+    expect(useCopilot.getState().realRuns).toBe(true);
+    await useCopilot.getState().deleteThread("c");
+    expect(useCopilot.getState().realRuns).toBe(false);
+  });
+
   it("is for the conversation it was given in, not for the next one opened", async () => {
     useCopilot.setState({ realRuns: true, asking: ["openai:gpt"] });
     await useCopilot.getState().openThread("c2");
@@ -209,7 +261,7 @@ describe("what is kept of a proposal", () => {
     useEditor.setState({ flush: async () => { throw new Error("offline"); } });
     try { await useCopilot.getState().accept(); } finally { useEditor.setState({ flush }); }
     expect(asked.some((r) => r.path.endsWith("/accept"))).toBe(false);
-    expect(useCopilot.getState()).toMatchObject({ error: "Could not accept: offline", deciding: false });
+    expect(useCopilot.getState()).toMatchObject({ error: "Could not accept: offline", deciding: false, resend: false }); // no "Try again" that sends a message
   });
 });
 

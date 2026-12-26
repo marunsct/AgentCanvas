@@ -42,6 +42,7 @@ describe("reading a schedule as the server does", () => {
     for (const bad of ["61 * * * *", "*/0 * * * *", "5-1 * * * *", "0 9 * * MON-FRY", "@sometimes"]) expect(typeof parseCron(bad)).toBe("string");
     for (const bad of ["*/5/3 * * * *", "*/1e1 * * * *", "0 9 1-5-9 * *", "0 9 - * *", "-5 * * * *"]) expect(typeof parseCron(bad), bad).toBe("string"); // shown as a valid schedule until Save
     expect(typeof parseCron("0 0 1 jan,Jul *")).toBe("object");
+    expect(parseCron("0 0 1 jan-mar,DEC sun")).toEqual(parseCron("0 0 1 1-3,12 0"));
   });
 
   it("lists the next runs in the schedule's time zone", () => {
