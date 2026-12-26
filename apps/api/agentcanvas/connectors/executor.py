@@ -53,11 +53,13 @@ AFTER_SENDING = (httpx.ReadTimeout, httpx.WriteTimeout, httpx.ReadError, httpx.W
 
 
 class ConnectorError(UpstreamError):
-    """The provider refused or failed a call (its status is kept for the caller), or answered something unusable."""
+    """The provider refused or failed a call (its status is kept for the caller), or answered something unusable.
+    `sent`: False when the provider did nothing (it refused the call, or never got it), None when it is not known."""
 
-    def __init__(self, detail: str, provider_status: int | None = None):
+    def __init__(self, detail: str, provider_status: int | None = None, *, sent: bool | None = None):
         super().__init__(detail)
         self.provider_status = provider_status
+        self.sent = sent
 
 
 class RateLimited(TooManyRequests):
@@ -469,10 +471,21 @@ class Calls:
                 body = None
             return Answer(r.status_code, r.headers, bytes(content), body)
 
+    def _refused(self, ans: Answer) -> bool | None:
+        """`ConnectorError.sent` of an error in an answer that says 200: refused, so nothing was done, unless its code
+        says otherwise or part of the work came back beside it (GraphQL's `data`)."""
+        done = pick(ans.json, "data")
+        part = any(v is not None for v in done.values()) if isinstance(done, dict) else False
+        return (
+            None
+            if part or pick(ans.json, self.manifest.error_code_path or "-") in self.manifest.error_unsure
+            else False
+        )
+
     def _no_answer(self, host: str, exc: Exception, *, write: bool) -> ConnectorError:
         """The failure of a call nothing came back for: never reached the app, or sent and not answered."""
         if not isinstance(exc, AFTER_SENDING):
-            return ConnectorError(f"cannot reach {host}: {type(exc).__name__}: {str(exc)[:200]}")
+            return ConnectorError(f"cannot reach {host}: {type(exc).__name__}: {str(exc)[:200]}", sent=False)
         said = "gave no answer in time" if isinstance(exc, httpx.TimeoutException) else "broke off before it answered"
         doubt = f": it may have been done, so look in {self.manifest.title} before you try again" if write else ""
         return ConnectorError(f"{host} {said} ({type(exc).__name__}){doubt}")
@@ -483,13 +496,17 @@ class Calls:
             raise ConnectorError(f"{title} answered {ans.status} (a redirect, which is not followed)", ans.status)
         if ans.status >= 400:
             text = ans.content[:300].decode("utf-8", errors="replace") if ans.json is None else ""
-            raise ConnectorError(f"{title} answered {ans.status}{_detail(ans.json, text)}", ans.status)
+            nothing = ans.status < 500 and ans.status != 408  # refused: it did nothing
+            raise ConnectorError(f"{title} answered {ans.status}{_detail(ans.json, text)}", ans.status,
+                                 sent=False if nothing else None)  # fmt: skip
         if self.manifest.error_path and pick(ans.json, self.manifest.error_path):  # GraphQL: 200 with `errors`
             found = pick(ans.json, self.manifest.error_path)
-            raise ConnectorError(f"{title} refused the call{_detail({'errors': found}, '')}", ans.status)
+            raise ConnectorError(f"{title} refused the call{_detail({'errors': found}, '')}", ans.status,
+                                 sent=self._refused(ans))  # fmt: skip
         if self.manifest.error_ok_path and pick(ans.json, self.manifest.error_ok_path) is False:
             why = pick(ans.json, self.manifest.error_message_path) if self.manifest.error_message_path else None
-            raise ConnectorError(f"{title} refused the call{': ' + str(why)[:300] if why else ''}", ans.status)
+            raise ConnectorError(f"{title} refused the call{': ' + str(why)[:300] if why else ''}", ans.status,
+                                 sent=self._refused(ans))  # fmt: skip
         if ans.json is None and ans.content and _is_text(ans.headers.get("content-type", "")):
             return ans.content.decode("utf-8", errors="replace")  # an exported document, a CSV: its text
         return ans.json
@@ -504,9 +521,14 @@ class Calls:
     async def action(self, act: Action, args: dict[str, Any], max_items: int | None = None) -> dict[str, Any]:
         names = self.names(args=args)
         if act.lookup is not None:
-            found = self.parse(await self.send(self.build(act.lookup, names), retry_503=True))
+            try:
+                found = self.parse(await self.send(self.build(act.lookup, names), retry_503=True))
+            except ConnectorError as exc:
+                exc.sent = False  # it only read what the action needs to know: the action itself was not asked for
+                raise
             if not isinstance(found, dict):
-                raise ConnectorError(f"{self.manifest.title} did not say what '{act.title}' needs to know first")
+                raise ConnectorError(f"{self.manifest.title} did not say what '{act.title}' needs to know first",
+                                     sent=False)  # fmt: skip
             names["found"] = found
         if act.paginate is None:  # a 503 may have done a write: only a read is sent again
             spec = self.build(act.request, names, action=act.name)

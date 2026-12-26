@@ -45,10 +45,11 @@ does not send the same e-mail, message, row or request twice. Each send is recor
 conversation, the step and the point in the run it was made from:
 
 - If the send **may have reached** the other side (the mail server took the message, or the web service never
-  answered after the request was sent), running the step again does not send it again. Its output then says
+  answered after the request was sent, or failed with a 5xx error), running the step again does not send it again. Its output then says
   `"status": "duplicate"` and *Not sent again*.
-- If the send **certainly did not leave** (the server could not be reached, or it refused the request outright with
-  401, 403, 404, 422 or 429), the record is removed, so continuing the run tries again.
+- If the send **certainly did not leave** (the server could not be reached, or it refused the request outright: with
+  401, 403, 404, 422 or 429, or with an error inside its answer, as Slack and Linear do), the record is removed, so
+  continuing the run tries again.
 
 A new run, even with the same input, is a new send.
 

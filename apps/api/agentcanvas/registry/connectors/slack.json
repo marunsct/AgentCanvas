@@ -20,6 +20,8 @@
   "allowed_hosts": ["slack.com"],
   "error_ok_path": "ok",
   "error_message_path": "error",
+  "error_code_path": "error",
+  "error_unsure": ["fatal_error", "internal_error", "service_unavailable"],
   "test": "who_am_i",
   "actions": [
     {

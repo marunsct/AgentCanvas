@@ -1453,6 +1453,28 @@
       "description": "a non-empty value here means the call failed, whatever the status (GraphQL's errors)",
       "title": "Error Path"
     },
+    "error_code_path": {
+      "anyOf": [
+        {
+          "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "where such an answer says which error it is, as a code (Slack's error)",
+      "title": "Error Code Path"
+    },
+    "error_unsure": {
+      "description": "codes of failures that may come after the work was done, in part or whole (Slack's fatal_error); a write refused with any other code did nothing, so it may be tried again",
+      "items": {
+        "type": "string"
+      },
+      "title": "Error Unsure",
+      "type": "array"
+    },
     "actions": {
       "items": {
         "$ref": "#/$defs/Action"

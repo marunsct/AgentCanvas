@@ -530,6 +530,14 @@ class Manifest(_Strict):
         pattern=PATH,
         description="a non-empty value here means the call failed, whatever the status (GraphQL's errors)",
     )
+    error_code_path: str | None = Field(
+        None, pattern=PATH, description="where such an answer says which error it is, as a code (Slack's error)"
+    )
+    error_unsure: list[str] = Field(
+        default_factory=list,
+        description="codes of failures that may come after the work was done, in part or whole (Slack's fatal_error); "
+        "a write refused with any other code did nothing, so it may be tried again",
+    )
     actions: list[Action] = Field(min_length=1)
     triggers: list[Trigger] = Field(default_factory=list)
     lists: list[Action] = Field(

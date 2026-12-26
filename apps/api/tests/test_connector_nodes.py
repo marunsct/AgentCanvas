@@ -243,3 +243,23 @@ def test_a_step_that_only_reads_from_its_app_does_not_count_as_one_that_acts():
     read = {"connector": "slack", "action": "list_channels", "arguments": {}, "output": "posted"}
     assert [n.name for n in blast_radius(step_wf(SLACK_POST)).nodes] == ["post"]
     assert blast_radius(step_wf(read)).nodes == []
+
+
+async def test_a_step_the_app_refused_is_tried_again_when_the_run_goes_on(app, cclient, monkeypatch):  # noqa: F811
+    """Slack refuses with 200 and "ok": false. The refusal was kept as a send that may have happened, so continuing
+    the run posted nothing and reported success."""
+    fake = provider_for(monkeypatch, "slack")
+    await enable(cclient, "slack")
+    await connect(cclient, fake, "slack")
+    post = {"method": "POST", "url": "https://slack.com/api/chat.postMessage"}
+    refused = {"request": post, "response": {"json": {"ok": False, "error": "not_in_channel"}}}
+    posted = {"request": post, "response": {"json": {"ok": True, "channel": "C1", "ts": "1.2"}}}
+    fake.script = [refused, posted]
+    from test_connector_oauth import user_id
+
+    graph = await abuild_graph(step_wf(SLACK_POST), Resources(), checkpointer=InMemorySaver())
+    with connectors.acting_as(ORG, await user_id(app, "alice-sub")):
+        with pytest.raises(RuntimeError, match="not_in_channel"):
+            await graph.ainvoke({"summary": "Release is out"}, cfg("again"))
+        out = await graph.ainvoke(None, cfg("again"))
+    assert out["posted"] == {"channel": "C1", "ts": "1.2"} and fake.script == []

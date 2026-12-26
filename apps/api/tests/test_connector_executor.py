@@ -13,7 +13,7 @@ from connector_kit import no_waiting, place  # noqa: F401 - fixture
 
 from agentcanvas.connectors import executor, hooks
 from agentcanvas.connectors.executor import Calls, ConnectorError, Credential, RateLimited, check_args
-from agentcanvas.connectors.manifest import parse
+from agentcanvas.connectors.manifest import builtin, parse
 from agentcanvas.errors import InvalidInput
 
 
@@ -482,3 +482,23 @@ async def test_an_app_that_was_never_reached_says_so():
     async with calls(handler) as c:
         with pytest.raises(ConnectorError, match=r"^cannot reach demo\.acme\.test: ConnectTimeout: too slow$"):
             await c.action(manifest().action("make"), {"name": "a"})
+
+
+@pytest.mark.parametrize(("cid", "action", "args", "status", "body", "sent"), [
+    ("slack", "post_message", {"channel": "C1", "text": "x"}, 200, {"ok": False, "error": "channel_not_found"}, False),
+    ("slack", "post_message", {"channel": "C1", "text": "x"}, 200, {"ok": False, "error": "fatal_error"}, None),
+    ("linear", "add_comment", {"issue": "ENG-1", "body": "x"}, 200,
+     {"data": None, "errors": [{"message": "no", "extensions": {"type": "invalid input"}}]}, False),
+    ("linear", "add_comment", {"issue": "ENG-1", "body": "x"}, 200,
+     {"data": None, "errors": [{"message": "no", "extensions": {"type": "internal error"}}]}, None),
+    ("linear", "add_comment", {"issue": "ENG-1", "body": "x"}, 200,
+     {"data": {"commentCreate": {"success": True}}, "errors": [{"message": "no"}]}, None),
+    ("github", "create_issue", {"owner": "a", "repo": "b", "title": "x"}, 422, {"message": "no"}, False),
+    ("github", "create_issue", {"owner": "a", "repo": "b", "title": "x"}, 502, {"message": "no"}, None),
+])  # fmt: skip
+async def test_a_refused_write_says_that_nothing_was_done(cid, action, args, status, body, sent):
+    m = builtin()[cid]
+    async with calls(lambda r: json_answer(body, status), m) as c:
+        with pytest.raises(ConnectorError) as err:
+            await c.action(m.action(action), args)
+    assert err.value.sent is sent

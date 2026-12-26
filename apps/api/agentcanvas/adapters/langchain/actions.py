@@ -505,7 +505,7 @@ async def perform(kind: str, config: dict[str, Any], state: Any, ctx: ActionCont
         return {
             "ok": True,
             "status": "duplicate",
-            "summary": f"Not sent again: an earlier attempt of this step already did ({prepared.summary})",
+            "summary": f"Not sent again: an earlier attempt of this step already did, or may have ({prepared.summary})",
         }
     try:
         detail = await prov.send(prepared, connection, ctx)
@@ -1175,6 +1175,8 @@ MAX_MESSAGE_CHARS = 25_000  # a Teams card is at most 28 KB
 MAX_DETAILS = 25
 SLACK_CHANNEL = re.compile(r"^[#@]?[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
 SLACK_TS = re.compile(r"^\d{1,12}\.\d{1,9}$")
+# after these Slack may have posted the message all the same
+SLACK_UNSURE = ("fatal_error", "internal_error", "service_unavailable")
 SLACK_ERRORS = {
     "not_in_channel": "the bot is not in that channel: invite it first (in Slack: /invite @your-bot)",
     "channel_not_found": "Slack has no channel by that name that the bot can see: check it, or use its ID (C0…)",
@@ -1314,7 +1316,7 @@ class MessageAction(ActionProvider):
                 raise ActionError("Slack's answer was not JSON; the message may have been posted", sent=None) from None
             if not got.get("ok"):
                 why = str(got.get("error") or "unknown_error")
-                raise ActionError(f"Slack: {SLACK_ERRORS.get(why, why)}", sent=False)
+                raise ActionError(f"Slack: {SLACK_ERRORS.get(why, why)}", sent=None if why in SLACK_UNSURE else False)
             return {"channel": got.get("channel"), "ts": got.get("ts")}
         if connection.kind == "teams_webhook":
             url = str(connection.secret.get("url") or "")
