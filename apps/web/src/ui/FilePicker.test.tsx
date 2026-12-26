@@ -14,9 +14,9 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-function Harness({ upload, accept }: { upload: (f: File) => Promise<FileRef>; accept?: string }) {
+function Harness({ upload, accept, multiple }: { upload: (f: File) => Promise<FileRef>; accept?: string; multiple?: boolean }) {
   const [value, setValue] = useState<FileRef[]>([]);
-  return <FilePicker label="photo" accept={accept} value={value} upload={upload} onChange={setValue} />;
+  return <FilePicker label="photo" accept={accept} multiple={multiple} value={value} upload={upload} onChange={setValue} />;
 }
 
 describe("refuse", () => {
@@ -75,5 +75,25 @@ describe("FilePicker", () => {
     render(<Harness upload={async () => { throw new Error("'a.exe': this kind of file is not accepted"); }} />);
     fireEvent.change(screen.getByLabelText("photo file"), { target: { files: [png("a.exe")] } });
     await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/not accepted/));
+  });
+
+  it("keeps every file when one is dropped, or removed, while another is still being sent", async () => {
+    const sending = new Map<string, () => void>();
+    const upload = (f: File) => new Promise<FileRef>((r) => { sending.set(f.name, () => r(ref({ id: f.name, name: f.name, media_type: "text/plain" }))); });
+    render(<Harness upload={upload} multiple />);
+    const drop = (...names: string[]) => fireEvent.drop(screen.getByTestId("file-photo"), { dataTransfer: { files: names.map((n) => png(n)) } });
+    drop("a.txt", "b.txt");
+    drop("c.txt");
+    sending.get("c.txt")!();
+    await screen.findByText("c.txt");
+    sending.get("a.txt")!();
+    await screen.findByText("a.txt");
+    expect(screen.queryByText("c.txt")).toBeTruthy(); // the slower drop took it away
+    fireEvent.click(screen.getByLabelText("remove a.txt"));
+    await waitFor(() => expect(sending.has("b.txt")).toBe(true));
+    sending.get("b.txt")!();
+    await screen.findByText("b.txt");
+    expect(screen.queryByText("a.txt")).toBeNull(); // and brought a removed one back
+    expect(screen.queryByText("c.txt")).toBeTruthy();
   });
 });
