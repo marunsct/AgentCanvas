@@ -601,6 +601,7 @@ def knowledge_embedder(
         else:
             params[k] = v
     model_id, params = chat_model_args(model, params, secrets)
+    params.pop("stream_usage", None)  # a chat model's: an embeddings client sends what it does not know to the server
     if model.partition(":")[0] in OPENAI_COMPATIBLE:  # LM Studio and the like take text, not OpenAI's token ids
         params.setdefault("check_embedding_ctx_length", False)
     if public_only:
