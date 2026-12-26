@@ -1601,7 +1601,7 @@ def middleware(
     if type_ == "mw.todo":
         return TodoListMiddleware()
     if type_ == "mw.tool_selector":
-        return LLMToolSelectorMiddleware(model=models[0] if models else None, **_set(c, "max_tools", "always_include"))
+        return tool_selector(models[0] if models else None, **_set(c, "max_tools", "always_include"))
     if type_ == "mw.rubric":
         if not models:
             raise ValueError("a rubric needs a wired grader model")
@@ -1610,6 +1610,45 @@ def middleware(
             instructions=c.get("grader_instructions") or None,
         )  # fmt: skip
     raise ValueError(f"unknown middleware type '{type_}'")
+
+
+def tool_selector(model: BaseChatModel | None, **options: Any) -> Any:
+    """LangChain's tool selector, for every model that can call tools.
+
+    It asks for its choice as a typed answer (`response_format`), which some OpenAI-compatible servers refuse although
+    they call tools: the choice is then asked for as a tool call. Choosing only saves tokens, so an answer that is no
+    choice leaves the agent all its tools instead of failing its step, and a tool that does not exist is passed over.
+    """
+    from langchain_core.exceptions import ModelInvalidRequestError
+
+    class _Typed:
+        def __init__(self, model: BaseChatModel) -> None:
+            self.model = model
+
+        def with_structured_output(self, schema: dict[str, Any]) -> Any:
+            by_call = self.model.with_structured_output(schema, method="function_calling")
+            return self.model.with_structured_output(schema).with_fallbacks(
+                [by_call], exceptions_to_handle=(ModelInvalidRequestError,)
+            )
+
+    class ToolSelector(LLMToolSelectorMiddleware):
+        def _prepare_selection_request(self, request: Any) -> Any:
+            prepared = super()._prepare_selection_request(request)
+            if prepared is not None:
+                prepared.model = _Typed(prepared.model)  # type: ignore[assignment]
+            return prepared
+
+        def _process_selection_response(
+            self, response: Any, available_tools: Any, valid_tool_names: list[str], request: Any, **kw: Any
+        ) -> Any:
+            known = [name for name in response["tools"] if name in valid_tool_names]
+            if response["tools"] and not known:
+                known, kw = valid_tool_names, {"apply_max_tools": False}
+            return super()._process_selection_response(
+                {"tools": known}, available_tools, valid_tool_names, request, **kw
+            )
+
+    return ToolSelector(model=model, on_parsing_failure="all", **options)
 
 
 GRADER_STEP_LIMIT = 25  # a grader that never returns a verdict ends that grading round instead of looping
