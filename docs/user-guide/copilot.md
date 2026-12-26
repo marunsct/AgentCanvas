@@ -55,7 +55,7 @@ Ask "write tests for this and run them", or let the Copilot do it after building
 criteria. It turns the criteria into test cases (input plus the expected status, field values or steps), tries the
 workflow with them, and fixes what fails. Test runs use the workflow *as it would be with the proposal* and are
 **dry runs**: tools that send or write to outside systems are stubbed. A test run that would call real models asks
-you first, once per conversation. A test run never runs what you have not accepted yet: new or changed code, and
+you first, once per conversation; a local model costs nothing, so it does not ask. A test run never runs what you have not accepted yet: new or changed code, and
 anything that talks to a new address (an app connector's URL, a model's base URL). Accept that change first, then
 the Copilot can test it. When no model key is set it can script the model's replies instead of calling a model.
 Proposed tests are saved as the workflow's

@@ -10,6 +10,24 @@ Merging, deleting branches and anything outward-facing stay with you: work is de
 - No version bump or tag (yours to decide); `CHANGELOG.md` "Unreleased" and `HARDENING.md` are kept current.
 - Prefer checks that grow with the product (driven by the OpenAPI document or the template list) over lists to maintain.
 
+## 2026-12-26 (end-to-end browser test)
+
+Judgment calls made while fixing what the browser test found, on `claude/e2e-pass`.
+
+### E2E-1: the Copilot tests on a local model without asking
+Its test runs ask for permission because they use the project's keys and cost money. A model on the project's own local
+address does neither, so it no longer asks. Cloud models, and any address the project did not set itself, still ask.
+Reverse: `unaccepted_risks` and the permission check in `copilot/tools.py`.
+
+### E2E-2: a paused Copilot test run is withdrawn
+Its question was in the Inbox of everyone who may answer, about a run nobody started. The run is withdrawn when the test
+ends and the Copilot reads what it paused on. Reverse: `withdraw_questions` in `copilot/runs.py`.
+
+### E2E-3: 24 steps for a Copilot turn, and a word before the last three
+A local model sends one block per call and ran out of 16 with a finished proposal and no answer. More steps can cost more
+on a cloud model; the conversation's token limit still holds. The Deep Agents engine has the 24 steps but not the word.
+Reverse: `MAX_STEPS` and `WRAP_UP` in `copilot/service.py`.
+
 ## 2026-12-24 (enterprise readiness)
 
 The work packages that answer the [enterprise review of 2026-12-23](enterprise-review-2026-12-23.md), built in their own

@@ -7,6 +7,22 @@ All notable changes to AgentCanvas. Versions follow [semver](https://semver.org)
 The product pass ([PLAN.md](docs/developer/history/product-plan-2026-10.md): one app shell, Settings, the Copilot), the hardening passes and the deep
 review of 2026-10-29 ([HARDENING.md](docs/developer/hardening.md)); no version has been tagged for them yet.
 
+### End-to-end browser test of 2026-12-26
+
+Every page, menu and option was used in the browser, with a scripted and with a real local model; these are the fixes.
+
+#### Copilot, start and sign-in
+- The Copilot's proposal, its permission question and its errors are part of the conversation and scroll with it; on a
+  laptop they left it a few lines.
+- Blocks the Copilot adds carry the project's own model, and it is told about that model first; it no longer writes about
+  a Claude model the project does not use.
+- A Copilot test run on a local model needs no permission: it costs nothing. Cloud models still ask first.
+- A Copilot test run that pauses for a person leaves nothing in the Inbox.
+- A long build gets 24 steps instead of 16, and is told to finish before it is cut off.
+- A list of changes that a local model sends in quotes is read instead of refused as empty; refusals say the right format.
+- The "Set up a model first" notice comes into view when it opens below what is on screen.
+- A session that ends while the sign-in server is down says so, with Sign in again, and keeps the page.
+
 ### Product review of 2026-12-23
 
 Fixes from the seven-angle review ([product-review-2026-12-23.md](docs/developer/product-review-2026-12-23.md)).
