@@ -1122,6 +1122,8 @@
  "picker.typeInstead": "You can still type the id.",
  "picker.up": "← Back",
  "picker.yours": "This is what your own account sees. The organisation's connection must see it too.",
+ "playground.mayNotBuild": "Your role in this project cannot make workflows.",
+ "playground.mayNotRun": "Your role in this project cannot try models.",
  "policies.block": "Block from now on",
  "policies.blockingNone": "Blocking would refuse no run now ({checked, plural, one {# draft or live deployment} other {# drafts and live deployments}} checked).",
  "policies.blockingRefuses": "Blocking would now refuse runs of {n, plural, one {# draft or live deployment} other {# drafts and live deployments}}:",

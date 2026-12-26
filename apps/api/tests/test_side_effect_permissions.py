@@ -44,3 +44,16 @@ async def test_the_key_saved_with_the_projects_model_needs_the_permission_for_se
     await without("run.start")
     saved = await api_client.put(f"{P}/setup", json=body)
     assert saved.status_code == 200 and saved.json()["key_set"] is True, saved.text
+
+
+async def test_a_workflow_made_in_the_playground_needs_the_permission_to_build(app, api_client, without):
+    await without("workflow.edit")
+    body = {"name": "Mine", "system_prompt": "Help.", "model": "openai:gpt-4.1"}
+    refused = await api_client.post(f"{P}/playground/workflow", json=body)
+    assert refused.status_code == 403 and "workflow.edit" in refused.json()["detail"], refused.text
+    assert (await api_client.get(f"{P}/workflows")).json()["items"] == []
+    chat = await api_client.post(f"{P}/playground/chat", json={"messages": [{"role": "user", "content": "hi"}]})
+    assert chat.status_code != 403  # trying a model is still theirs
+    await without("run.start")
+    assert (await api_client.post(f"{P}/playground/workflow", json=body)).status_code == 201
+    assert (await api_client.post(f"{P}/playground/chat", json={"messages": []})).status_code == 403

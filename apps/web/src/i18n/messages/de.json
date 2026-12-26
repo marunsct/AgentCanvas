@@ -1122,6 +1122,8 @@
  "picker.typeInstead": "Sie können die ID weiterhin eintippen.",
  "picker.up": "← Zurück",
  "picker.yours": "Das sieht Ihr eigenes Konto. Auch die Verbindung der Organisation muss es sehen können.",
+ "playground.mayNotBuild": "Ihre Rolle in diesem Projekt darf keine Workflows anlegen.",
+ "playground.mayNotRun": "Ihre Rolle in diesem Projekt darf keine Modelle ausprobieren.",
  "policies.block": "Ab jetzt blockieren",
  "policies.blockingNone": "Blockieren würde derzeit keinen Lauf ablehnen ({checked, plural, one {# Entwurf oder aktives Deployment} other {# Entwürfe und aktive Deployments}} geprüft).",
  "policies.blockingRefuses": "Blockieren würde derzeit Läufe von {n, plural, one {# Entwurf oder aktivem Deployment} other {# Entwürfen und aktiven Deployments}} ablehnen:",

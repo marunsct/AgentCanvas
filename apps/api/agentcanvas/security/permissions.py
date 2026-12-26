@@ -312,6 +312,8 @@ ROUTES: dict[tuple[str, str], str | None] = {
     # a new version of the organisation's block library, from a project's code (DEV-9b)
     ("POST", "/projects/{project_id}/library/versions"): "library.publish",
     ("DELETE", "/workflows/{wf_id}/presence/{session_id}"): "workspace.read",
+    # makes a workflow: trying a model in the playground does not give that
+    ("POST", "/projects/{project_id}/playground/workflow"): "workflow.edit",
     # each person's own app sign-ins (the endpoints check whose they are)
     ("POST", "/connections/authorize"): None,
     ("POST", "/connections/callback"): None,
