@@ -4,7 +4,7 @@ what was done and when a serious one was reported to the authority. Incidents ar
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -164,6 +164,13 @@ async def get_incident(
     return _out(await _row(session, user.org_id, incident_id))
 
 
+def _not_yet(when: datetime) -> bool:
+    """Whether that day has not begun anywhere: the web app sends the day (noon UTC), and it begins 14 hours before
+    UTC's in the easternmost time zone."""
+    at = when.replace(tzinfo=UTC) if when.tzinfo is None else when.astimezone(UTC)
+    return at.date() > (datetime.now(UTC) + timedelta(hours=14)).date()
+
+
 @router.patch("/incidents/{incident_id}", response_model=IncidentOut)
 async def update_incident(
     incident_id: str,
@@ -174,6 +181,8 @@ async def update_incident(
 ) -> IncidentOut:
     """Open or dismiss a draft, close an incident (or open it again), and record what was found and done. A serious
     incident is closed only once it was reported (`reported_at`)."""
+    if body.reported_at is not None and _not_yet(body.reported_at):
+        raise InvalidInput("the day it was reported to the authority is in the future")
     row = await _row(session, user.org_id, incident_id)
     before = row.status
     changed = sorted(body.model_fields_set)

@@ -86,3 +86,18 @@ it("does not close a serious incident before it was reported, and is read-only b
   expect(screen.queryByRole("form", { name: "new incident" })).toBeNull();
   expect(nextStatuses("closed")).toEqual(["closed", "open"]);
 });
+
+it("says when there is nothing to list, and offers no report date to come", async () => {
+  items = [];
+  show();
+  expect(await screen.findByText("No incident is recorded.")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("status filter"), { target: { value: "closed" } });
+  expect(await screen.findByText("No incident is closed.")).toBeTruthy();
+  cleanup();
+  items = [draft];
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+  const date = screen.getByLabelText("reported on") as HTMLInputElement;
+  fireEvent.change(date, { target: { value: "2099-01-01" } });
+  expect(date.checkValidity()).toBe(false);
+});

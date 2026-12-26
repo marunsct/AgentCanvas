@@ -24,6 +24,12 @@ export function nextStatuses(s: Status): Status[] {
 const when = (v: string | null | undefined) => (v ? new Date(v).toLocaleString() : "");
 const dayOf = (v: string | null | undefined) => (v ? v.slice(0, 10) : "");
 
+/** Today where the person is, as a date field takes it. */
+const today = () => {
+  const d = new Date();
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+};
+
 export function OrgIncidents() {
   const admin = useCanOrg("admin");
   const [status, setStatus] = useState<"" | Status>("");
@@ -50,7 +56,8 @@ export function OrgIncidents() {
           {(["draft", "open", "closed", "dismissed"] as Status[]).map((s) => <option key={s} value={s}>{s}</option>)}
         </select>
       </label>
-      <QueryStatus q={q} what="incidents" empty={<p className="empty-state">No incident is recorded.</p>} />
+      <QueryStatus q={q} what="incidents" />
+      {q.data && items.length === 0 && <p className="empty-state">{status ? `No incident is ${status}.` : "No incident is recorded."}</p>}
       {items.length > 0 && (
         <table className="table small" data-testid="incidents">
           <thead><tr><th>Occurred</th><th>Incident</th><th>Status</th><th>Severity</th><th>Raised by</th><th /></tr></thead>
@@ -145,7 +152,7 @@ function IncidentForm({ incident, admin, onDone }: { incident: IncidentOut; admi
           <textarea aria-label="actions" value={form.actions} maxLength={10000} onChange={(e) => set({ actions: e.target.value })} /></label>
         <div className="row gap wrap">
           <label className="stack"><span>Reported to the authority on</span>
-            <input aria-label="reported on" type="date" value={form.reported_at} onChange={(e) => set({ reported_at: e.target.value })} /></label>
+            <input aria-label="reported on" type="date" max={today()} value={form.reported_at} onChange={(e) => set({ reported_at: e.target.value })} /></label>
           <label className="stack"><span>Their reference</span>
             <input aria-label="authority reference" maxLength={200} value={form.authority_ref} onChange={(e) => set({ authority_ref: e.target.value })} /></label>
         </div>
