@@ -85,6 +85,8 @@ def period_end(period: str, now: datetime | None = None) -> datetime:
 class SpendCapStop(Exception):
     """A run in flight stopped: its organisation or project reached a spending cap."""
 
+    ends_run = True  # also when it comes up inside a tool an agent called (`nodes.ends_run`)
+
 
 class ProjectCaps(BaseModel):
     """A project's spending caps in USD; null: none (the organisation's still apply)."""

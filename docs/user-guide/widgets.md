@@ -161,6 +161,11 @@ it. So connect **Retry AI calls** before **Backup models** (each attempt can the
 "When retries are exhausted" to error; otherwise the retry answers the failure itself and the backup models are
 never tried (warning W017).
 
+**When a tool fails.** An exception in a tool's code is that call's answer: the agent reads `<tool> failed: …` and can
+correct its arguments, try something else or say what went wrong. **Retry tools** tries again first; set its "When
+retries are exhausted" to error to end the run instead. A budget or spending cap that is reached, a safety rule that
+cannot be checked, and an address or secret that is refused always end the run, also inside a tool.
+
 | Block | What it does |
 |---|---|
 | **Protect personal data** (`mw.pii`) | Finds personal data in messages and blocks, redacts, masks or hashes it. |

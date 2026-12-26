@@ -389,6 +389,27 @@ def has_provider_key(provider: str, params: dict[str, Any], secrets: dict[str, s
 class MissingKey(ValueError):
     """A keyed provider's model with no key anywhere (W033 says so before a run)."""
 
+    ends_run = True
+
+
+class SecretsRefused(PermissionError):
+    """The organisation's encryption key keeps the project's secrets unreadable (BYOK)."""
+
+    ends_run = True
+
+
+def ends_run(exc: BaseException | None) -> bool:
+    """Whether an exception ends the run wherever it comes up, also inside a tool: a pause, or one of our own rules (a
+    budget or spending cap, a guard that cannot be asked, an address or secret refused), whose classes carry
+    `ends_run = True`. Anything else a tool raises is that tool's error, for the agent to read."""
+    seen: set[int] = set()
+    while exc is not None and id(exc) not in seen:  # a client library may wrap ours in one of its own
+        if isinstance(exc, GraphBubbleUp) or getattr(exc, "ends_run", False) is True:
+            return True
+        seen.add(id(exc))
+        exc = exc.__cause__
+    return False
+
 
 def missing_key_message(model: str, key: str) -> str:
     """The error for a model whose provider's key is nowhere (run errors' help matches its wording)."""
@@ -976,8 +997,8 @@ class Resources:
             key = value["$secret"]
             if key not in self._secrets:
                 if self.secrets_refused():
-                    raise PermissionError(f"secret '{key}' cannot be read: the organisation's encryption key is not "
-                                          "available (has the server's access to it been revoked?)")  # fmt: skip
+                    raise SecretsRefused(f"secret '{key}' cannot be read: the organisation's encryption key is not "
+                                         "available (has the server's access to it been revoked?)")  # fmt: skip
                 raise KeyError(f"secret '{key}' is not set for this project{self._where()}")
             return self._secrets[key]
         if isinstance(value, dict) and isinstance(value.get("$var"), str) and len(value) == 1:
@@ -1086,9 +1107,9 @@ def guarded_tool(t: Any, guards: Any) -> Any:
     async def run(*args: Any, **kwargs: Any) -> Any:
         try:
             out = await inner(*args, **kwargs)
-        except GraphBubbleUp:
-            raise
         except Exception as exc:
+            if ends_run(exc):
+                raise
             text, blocked = await guards.tool_result(str(exc))
             if not blocked and text == str(exc):
                 raise
@@ -1776,7 +1797,7 @@ def middleware(
     if type_ == "mw.model_retry":
         return ModelRetryMiddleware(**_set(c, *_RETRY_KEYS))
     if type_ == "mw.tool_retry":
-        return ToolRetryMiddleware(**_set(c, *_RETRY_KEYS, "tools"))
+        return ToolRetryMiddleware(retry_on=lambda exc: not ends_run(exc), **_set(c, *_RETRY_KEYS, "tools"))
     if type_ == "mw.model_fallback":
         if not models:
             raise ValueError("model fallback needs at least one wired model")
@@ -2076,14 +2097,13 @@ def deep_agent_node(
     """A Deep Agent (create_deep_agent) as a subgraph node; reads/writes the parent's `messages`. `tool_guard`
     (`tool_guard_middleware`) sees what tools give it and each of its subagents, the general one it makes itself too."""
     from deepagents import FilesystemPermission, create_deep_agent
+    from deepagents.middleware.subagents import GENERAL_PURPOSE_SUBAGENT as GENERAL
 
-    if tool_guard is not None:
-        from deepagents.middleware.subagents import GENERAL_PURPOSE_SUBAGENT as GENERAL
-
-        middleware = [tool_guard, *middleware]
-        if not any(s.get("name") == GENERAL["name"] for s in subagents):  # as create_deep_agent adds it, guarded
-            subagents = [GENERAL, *subagents]
-        subagents = [{**s, "middleware": [tool_guard, *s.get("middleware", [])]} for s in subagents]
+    first = [tool_guard] if tool_guard is not None else []
+    middleware = with_tool_errors([*first, *middleware])
+    if not any(s.get("name") == GENERAL["name"] for s in subagents):  # as create_deep_agent adds it, with ours
+        subagents = [GENERAL, *subagents]
+    subagents = [{**s, "middleware": with_tool_errors([*first, *s.get("middleware", [])])} for s in subagents]
     stack = [TodoListMiddleware(), *middleware] if planning else list(middleware)
     return create_deep_agent(
         model=model,
@@ -2157,6 +2177,35 @@ def files_middleware(names: Sequence[str], read_file: filecontent.FileReader | N
             )
 
     return Files()
+
+
+TOOL_ERROR_CHARS = 2000  # of a tool's own error, as the agent reads it
+
+
+def with_tool_errors(middleware: Sequence[AgentMiddleware]) -> list[AgentMiddleware]:
+    """An agent's middleware, and one that hands a tool's exception to the agent as that call's answer, as every other
+    framework does: the agent can correct its arguments or say what went wrong, and one failed call does not end the
+    run. It sits outside the others, so "Retry tools" tries again first (and still ends the run where it is set to),
+    and inside the organisation's guards, which check the error too. What `ends_run` still does; so does a subagent
+    that failed as a whole (its model cannot be reached, say)."""
+    from langchain_core.messages import ToolMessage
+
+    stop = [m for m in middleware if isinstance(m, ToolRetryMiddleware) and m.on_failure == "error"]
+
+    class ToolErrors(AgentMiddleware):
+        async def awrap_tool_call(self, request: Any, handler: Any) -> Any:
+            name = request.tool_call["name"]
+            try:
+                return await handler(request)
+            except Exception as exc:
+                if ends_run(exc) or name == "task" or any(m._should_retry_tool(name) for m in stop):
+                    raise
+                text = f"{name} failed: {type(exc).__name__}: {exc}"[:TOOL_ERROR_CHARS]
+                return ToolMessage(content=text, tool_call_id=request.tool_call["id"], name=name, status="error")
+
+    out = list(middleware)
+    guards_first = 1 if out and out[0].name == "ToolResults" else 0
+    return [*out[:guards_first], ToolErrors(), *out[guards_first:]]
 
 
 def tool_guard_middleware(guards: Any) -> AgentMiddleware:
@@ -2262,7 +2311,7 @@ def agent_node(
     the tool-approval middleware last. The file fields in `files` (G-5) are shown to the model with the newest
     person message.
     """
-    stack = list(middleware)
+    stack = with_tool_errors(middleware)
     if files:
         stack.insert(0, files_middleware(files, read_file))
     if approve_tools:

@@ -232,6 +232,8 @@ def _result_columns(h: RunHandle, interrupts: list[dict[str, Any]]) -> dict[str,
 class BudgetExceeded(Exception):
     """A run went over its workflow budget (FR-X-15)."""
 
+    ends_run = True  # also when it comes up inside a tool an agent called (`nodes.ends_run`)
+
 
 def rubric_scores(h: Any) -> list[RunScore]:
     """The run's rubric grading rounds (FR-EVAL-08 `ac.rubric` end events) as run scores, so the thread's timeline
