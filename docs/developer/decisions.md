@@ -41,6 +41,17 @@ Reverse: `MAX_STEPS` and `WRAP_UP` in `copilot/service.py`.
   approval"; one the server does not know still counts as a write. Reverse: `validation/blast.py`.
 - **A run that goes on or waits** is remembered per browser tab. Reverse: `reattach` in `session.ts`.
 
+### E2E-5: block settings
+- **Memory shared per user** (E071) gets a one-click fix, not an editor for context fields: the smallest change that makes
+  it work. A `user_id` that callers fill in is never reused (the new field is `user_id_2`), since a caller could name
+  anyone. Reverse: the E071 branch in `inspector/DiagnosticFix.tsx`.
+- **Renaming a field that is hidden from traces** hides the new name and keeps the old one hidden, which may also be a key
+  inside a tool's answer. Reverse: `renameStateRefs`.
+- **The inspector checks the saved settings** and adds the server's E004, instead of the form library's live validation,
+  which says nothing when a block opens. Reverse: `liveValidate` in `ConfigForm.tsx`.
+- **`Diagnostic` has a new optional `field`** (the missing data field, E021 and E023), so that the editor does not parse
+  messages. Additive. Reverse: remove it, then `make schema` and `pnpm gen`.
+
 ## 2026-12-24 (enterprise readiness)
 
 The work packages that answer the [enterprise review of 2026-12-23](enterprise-review-2026-12-23.md), built in their own

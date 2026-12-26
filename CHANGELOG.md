@@ -38,6 +38,19 @@ Every page, menu and option was used in the browser, with a scripted and with a 
 - Fixed: cut trajectory names, no gap between Trajectory and Delete, card numbers over port labels, mixed text of parallel
   steps, a blank page for a mangled approval link, an error on saving a file without ruff, a 404 on opening Publish.
 
+#### Block settings
+- Lists in a block's settings (rules, choices, tools) stand one below the other again, and the Submit button that did
+  nothing is gone.
+- What a block still needs is marked in red as soon as it is opened, and problems name settings as the inspector does.
+- Numbers that cannot be used say why under the field; the recursion limit can be cleared and retyped.
+- A block's label and the workflow's description are saved while typing.
+- Renaming a data field offers to update every place that uses it.
+- "Add the data field …" and "Add user_id" solve those problems in one click; memory shared per user now works from the
+  editor alone.
+- A new app connector without an address asks for its Server URL.
+- The Code tab says when the server failed, instead of blaming the workflow.
+- The Data fields panel shows types and in/out in full.
+
 ### Product review of 2026-12-23
 
 Fixes from the seven-angle review ([product-review-2026-12-23.md](docs/developer/product-review-2026-12-23.md)).
