@@ -205,6 +205,10 @@ class ApiEndUserIn(TypedDict):
 
 
 class ApiResult(TypedDict):
+    #: for a paused run whose pause was answered since: the id of the run that went on from it (the newest, when it paused again), which GET answers too
+    continued_as: NotRequired[str | None]
+    #: how the run named in `continued_as` is
+    continued_status: NotRequired[Literal["success", "interrupted", "error", "cancelled", "running"] | None]
     error: NotRequired[str | None]
     #: marks the output as AI-generated (AI Act Art. 50)
     generated_by: NotRequired['GeneratedBy']
@@ -6796,6 +6800,16 @@ class Skipped(TypedDict):
     ref: str
 
 
+class SkippedMail(TypedDict):
+    at: str
+    detail: str
+    #: the address in its From line (empty: it was too large to read)
+    sender: str
+    subject: str
+    #: automatic: an auto-reply, a bounce or a mailing list; sender: not one the trigger takes mail from; too_large: not read; held: new runs were on hold; refused: the run could not start (`detail`)
+    why: Literal["automatic", "sender", "too_large", "held", "refused"]
+
+
 class SlackIn(TypedDict):
     #: approvals may be decided with Slack's buttons
     approvals: NotRequired[bool | None]
@@ -7730,6 +7744,8 @@ class TriggerCreated(TypedDict):
     secret_set: NotRequired[bool]
     #: a secret address (auth=token): the path to POST, once
     secret_url: NotRequired[str | None]
+    #: e-mail: the last e-mails that did not start a run and why, newest first (at most 10, for a week), for builders only
+    skipped_mail: NotRequired['list[SkippedMail]']
     #: webhooks and e-mail a mail service posts: where to POST (a secret address shows its token only when made: `secret_url`)
     url: NotRequired[str | None]
     #: what would stop this trigger's runs from working
@@ -7742,7 +7758,7 @@ class TriggerFormField(TypedDict):
     #: a line under the field, for the person who fills it in
     description: NotRequired[str | None]
     file: NotRequired[bool]
-    #: text fields: line, email or text (a longer text, also when none is set)
+    #: text fields: line, email, date or text (a longer text, also when none is set)
     input: NotRequired[str | None]
     #: what people see; the field's name when none is set
     label: NotRequired[str | None]
@@ -7801,6 +7817,8 @@ class TriggerOut(TypedDict):
     sample_at: NotRequired[str | None]
     #: webhooks: it has what it checks deliveries with
     secret_set: NotRequired[bool]
+    #: e-mail: the last e-mails that did not start a run and why, newest first (at most 10, for a week), for builders only
+    skipped_mail: NotRequired['list[SkippedMail]']
     #: webhooks and e-mail a mail service posts: where to POST (a secret address shows its token only when made: `secret_url`)
     url: NotRequired[str | None]
     #: what would stop this trigger's runs from working
@@ -8832,6 +8850,7 @@ __all__ = [
     "Simulation",
     "SitemapIn",
     "Skipped",
+    "SkippedMail",
     "SlackIn",
     "SlackOut",
     "SourceIn",

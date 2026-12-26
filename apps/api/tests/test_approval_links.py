@@ -166,6 +166,25 @@ async def test_a_link_decides_only_for_its_recipient_and_with_their_rights(app, 
     assert await _status(app, item["id"]) == ("pending", None)
 
 
+async def test_someone_invited_who_has_not_signed_in_is_not_asked_and_cannot_decide(app, triage_api, smtp):  # noqa: F811
+    api = triage_api
+    r = await api.put("/v1/org/members", json={"email": "ina@example.com", "role": "admin"})
+    assert r.status_code == 200 and r.json()["invited"], r.text
+    await _configure(api, email=True, actions=True)
+    await _member(app, "usr_lee", "lee@example.com", "reviewer")
+    await edit_node(api, api.wf_id, "n_ag", approvers={"people": ["lee@example.com", "ina@example.com"]})
+    item = await _waiting(api, api.wf_id, "th_invited")
+    wire = Wire(app.state.notifier)
+    await app.state.notifier.tick(datetime.now(UTC))
+    told = {to for mail in wire.mails for to in mail[0]}
+    assert "lee@example.com" in told and "ina@example.com" not in told
+    later = datetime.now(UTC) + timedelta(hours=1)
+    link = approval_links.issue(app.state.settings.secret_key, item["id"], "approve", r.json()["user_id"], later)
+    r = await api.post("/v1/approval-links/decision", json={"token": link})
+    assert r.status_code == 403 and "has not signed in yet" in r.json()["detail"]
+    assert await _status(app, item["id"]) == ("pending", None)
+
+
 async def test_an_expired_or_foreign_link_decides_nothing(app, triage_api, smtp):  # noqa: F811
     api = triage_api
     item, _, _ = await _emailed(app, api, "th_expired")

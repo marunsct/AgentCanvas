@@ -73,6 +73,7 @@
  "deciders.ownRun": "your organisation does not let you approve or answer a run you started",
  "deciders.role": "your role cannot decide",
  "deciders.roles": "{roles} {n, plural, one {role} other {roles}}",
+ "deciders.starterUnknown": "AgentCanvas could not find out who started this run, and that person may not decide it: start it again",
  "draftRule.and": "{a}; {b}",
  "draftRule.approval": "{environment} has a release rule: releases there need approval",
  "draftRule.gate": "{environment} has a release gate in this project",

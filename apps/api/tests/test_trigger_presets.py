@@ -10,12 +10,15 @@ import hmac
 import json
 import logging
 import time
+from datetime import UTC, datetime, timedelta
 from urllib.parse import urlencode
 
 import pytest
+from sqlalchemy import select
 from test_publish import make_greeter
 from test_ratelimit import limits  # noqa: F401 - fixture
 
+from agentcanvas.db.models import EventDedup
 from agentcanvas.services import webhook_auth as wa
 from agentcanvas.services.triggers import map_input, sample_of
 
@@ -370,7 +373,7 @@ async def test_a_github_preset_delivery_runs_once_per_delivery_id(app, api_clien
     ok = await _done(app, await api_client.post(trig["url"], content=body, headers=headers))
     assert (await api_client.get(f"/v1/threads/{ok['thread_id']}")).json()["values"]["out"] == "Hello octocat"
     again = await api_client.post(trig["url"], content=body, headers=headers)  # GitHub's redelivery: same id
-    assert again.status_code == 409
+    assert again.status_code == 200 and again.json() == {"run_id": None, "thread_id": None, "duplicate": True}
 
 
 async def test_an_app_that_gives_its_own_secret_is_refused_until_it_is_set(app, api_client):
@@ -388,7 +391,12 @@ async def test_an_app_that_gives_its_own_secret_is_refused_until_it_is_set(app, 
     await _done(app, await api_client.post(trig["url"], content=body, headers=headers))
     v1b = hmac.new(b"whsec_from_stripe", f"{t + 1}.".encode() + body, hashlib.sha256).hexdigest()
     retry = {**headers, "Stripe-Signature": f"t={t + 1},v1={v1b}"}  # Stripe's retry: signed again, same event id
-    assert (await api_client.post(trig["url"], content=body, headers=retry)).status_code == 409
+    again = await api_client.post(trig["url"], content=body, headers=retry)
+    assert again.status_code == 200 and again.json() == {
+        "run_id": None,
+        "thread_id": None,
+        "duplicate": True,
+    }  # a refusal would be sent again
 
 
 async def test_a_copy_of_a_signed_delivery_is_the_same_delivery_whatever_header_it_adds(app, api_client):
@@ -401,7 +409,49 @@ async def test_a_copy_of_a_signed_delivery_is_the_same_delivery_whatever_header_
     headers = {"content-type": "application/json", "Stripe-Signature": f"t={t},v1={v1}"}
     await _done(app, await api_client.post(trig["url"], content=body, headers=headers))
     copy = await api_client.post(trig["url"], content=body, headers={**headers, "Idempotency-Key": "another"})
-    assert copy.status_code == 409
+    assert copy.status_code == 200 and copy.json() == {"run_id": None, "thread_id": None, "duplicate": True}
+
+
+def test_presets_remember_a_delivery_longer_than_any_app_sends_it_again():
+    presets = wa.presets()
+    assert {p.id for p in presets.values() if p.dedup_window_s < 4 * 86400} == {"generic"}  # Stripe: three days
+    assert {p.id for p in presets.values() if p.repeats == "conflict"} == {"generic"}
+    assert {p.id for p in presets.values() if p.received_status == 200} == {"mailgun", "postmark"}
+
+
+async def test_a_delivery_sent_again_days_later_is_still_the_same(app, api_client):
+    """Stripe tries for three days; one remembered by a server from before (for a day, under another name) counts."""
+    wf = await make_greeter(api_client)
+    trig = await _hook(api_client, wf, {"auth": "preset", "preset": "stripe"}, secret="whsec_from_stripe")
+
+    async def deliver(event: str):
+        body, t = json.dumps({"id": event, "who": "Stripe"}).encode(), int(time.time())
+        v1 = hmac.new(b"whsec_from_stripe", f"{t}.".encode() + body, hashlib.sha256).hexdigest()
+        headers = {"content-type": "application/json", "Stripe-Signature": f"t={t},v1={v1}"}
+        return await api_client.post(trig["url"], content=body, headers=headers)
+
+    await _done(app, await deliver("evt_old"))
+    async with app.state.db.sessionmaker() as s:
+        [claim] = (await s.scalars(select(EventDedup))).all()
+        claim.created_at = datetime.now(UTC) - timedelta(days=3)
+        old = EventDedup(id="dd_old", project_id=claim.project_id, handler=f"webhook:{trig['id']}:86400s",
+                         value="id:evt_before", event_id="", created_at=datetime.now(UTC))  # fmt: skip
+        s.add(old)
+        await s.commit()
+    assert (await deliver("evt_old")).json()["duplicate"] and (await deliver("evt_before")).json()["duplicate"]
+    await _done(app, await deliver("evt_new"))
+
+
+async def test_postmark_takes_only_200_for_received(app, api_client):
+    wf = await make_greeter(api_client)
+    trig = await _hook(api_client, wf, {"auth": "preset", "preset": "postmark",
+                                        "input_mapping": {"who": "{{ body.Name }}"}})  # fmt: skip
+    creds = base64.b64encode(f"agentcanvas:{trig['secret']}".encode()).decode()
+    headers = {"content-type": "application/json", "authorization": f"Basic {creds}"}
+    first = await api_client.post(trig["url"], content=b'{"Name": "Ada"}', headers=headers)
+    again = await api_client.post(trig["url"], content=b'{"Name": "Ada"}', headers=headers)
+    assert first.status_code == again.status_code == 200, first.text
+    assert first.json()["run_id"] and again.json() == {"run_id": None, "thread_id": None, "duplicate": True}
 
 
 async def test_a_delivery_that_is_not_ours_is_refused_alike_whatever_it_holds(api_client):

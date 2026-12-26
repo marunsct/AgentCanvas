@@ -39,7 +39,7 @@ class TriggerFormField(BaseModel):
     description: str | None = Field(None, description="a line under the field, for the person who fills it in")
     type: dict[str, Any] = Field(description="the field's JSON Schema (`title`: its label)")
     input: str | None = Field(
-        None, description="text fields: line, email or text (a longer text, also when none is set)"
+        None, description="text fields: line, email, date or text (a longer text, also when none is set)"
     )
     required: bool = Field(False, description="it must be filled in: a form sent without it is refused")
     reducer: str = Field("replace", description="add_messages: a conversation's field, sent as one message")

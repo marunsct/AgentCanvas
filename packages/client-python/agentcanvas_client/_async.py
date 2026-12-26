@@ -244,8 +244,9 @@ class AsyncOperations(AsyncBase):
         r"""Api Run Get (`GET /v1/deployments/{dep_id}/runs/{run_id}`).
 
         A run of this deployment: `running` while it works (or waits for a run slot), then its output, the pauses it
-        waits for, or its error. Any server answers; a run another deployment made (or, signed in, another person) is not
-        found.
+        waits for, or its error. A paused run stays `interrupted`; once its pause is answered, `continued_as` names the
+        run that went on: read that one for the final output. Any server answers; a run another deployment made (or,
+        signed in, another person) is not found.
         """
         return await self._request("GET", "/v1/deployments/{dep_id}/runs/{run_id}", path={"dep_id": dep_id, "run_id": run_id}, timeout=timeout)
 
@@ -1660,9 +1661,9 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("GET", "/v1/workflows/{wf_id}/go-live", path={"wf_id": wf_id}, timeout=timeout)
 
-    async def get_group(self, group_id: str, *, timeout: float | None = None) -> Any:
+    async def get_group(self, group_id: str, *, excludedattributes: str | None = None, timeout: float | None = None) -> Any:
         r"""Get Group (`GET /scim/v2/Groups/{group_id}`)."""
-        return await self._request("GET", "/scim/v2/Groups/{group_id}", path={"group_id": group_id}, timeout=timeout)
+        return await self._request("GET", "/scim/v2/Groups/{group_id}", path={"group_id": group_id}, query={"excludedAttributes": excludedattributes}, timeout=timeout)
 
     async def get_incident(self, incident_id: str, *, timeout: float | None = None) -> m.IncidentOut:
         r"""Get Incident (`GET /v1/org/incidents/{incident_id}`)."""
@@ -4592,7 +4593,9 @@ class AsyncOperations(AsyncBase):
         r"""Webhook (`POST /v1/hooks/{trigger_id}`).
 
         Start a run from a webhook delivery signed by AgentCanvas's signature or by the sending app's own (401 on a
-        bad, stale or missing signature, before anything else happens; 409 for a delivery already received).
+        bad, stale or missing signature, before anything else happens). A delivery already received starts nothing: 409,
+        or, for an app that takes that for a failure and sends it again, 200 with `duplicate: true`. Mailgun and Postmark
+        take only 200 for received, so that is what they get instead of 202.
         """
         return await self._request("POST", "/v1/hooks/{trigger_id}", path={"trigger_id": trigger_id}, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 

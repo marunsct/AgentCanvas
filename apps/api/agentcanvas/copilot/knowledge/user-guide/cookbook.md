@@ -122,8 +122,9 @@ api.api_run_start("dep_…", {"input": {"report": "Q4"}, "callback_url": "https:
 
 AgentCanvas then `POST`s the run's result to that address when the run ends, signed like
 [event webhooks](#react-to-what-happens-event-webhooks): check it with the same `verify_webhook`, with the
-callback secret. `X-AgentCanvas-Delivery` is the run's id, the same on every retry
-([Be called back when a run ends](publish.md#be-called-back-when-a-run-ends)).
+callback secret. `X-AgentCanvas-Delivery` is the run's id, the same on every retry. A run that waits for a person
+calls back `interrupted` first and, once they decided, a second time with the outcome and `first_run_id`, the run you
+started ([Be called back when a run ends](publish.md#be-called-back-when-a-run-ends)).
 
 ## Answer a pause from your application
 

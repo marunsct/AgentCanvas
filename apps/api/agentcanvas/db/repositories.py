@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy import ColumnElement, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
@@ -234,6 +234,12 @@ def pending_subject(email: str) -> str:
     return f"pending:{email.strip().lower()}"
 
 
+def has_signed_in() -> ColumnElement[bool]:
+    """Whether an `AppUser` is a person who has signed in, not an invitation: until then nobody has shown that the
+    address is theirs, so nothing waits for them and nothing is decided in their name."""
+    return ~AppUser.oidc_subject.startswith("pending:")
+
+
 class MemberRepo:
     """Members of an organisation and their roles (M7-T3)."""
 
@@ -363,7 +369,7 @@ class MemberRepo:
             .join(AppUser, AppUser.id == Membership.user_id)
             .where(Membership.org_id == org_id, Membership.role == "admin", Membership.accepted.is_(True))
             .where(Membership.suspended.is_(False))
-            .where(~AppUser.oidc_subject.startswith("pending:"))
+            .where(has_signed_in())
         )
         if not await self.s.scalar(q):
             await self.s.rollback()

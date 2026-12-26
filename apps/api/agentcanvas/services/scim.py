@@ -141,6 +141,12 @@ def operations(body: dict[str, Any]) -> list[dict[str, Any]]:
     return ops
 
 
+def _lists(emails: Any, address: str) -> bool:
+    """Whether a user's `emails` hold this address."""
+    values = [e.get("value") for e in emails if isinstance(e, dict)] if isinstance(emails, list) else []
+    return any(isinstance(v, str) and v.strip().lower() == address.lower() for v in values)
+
+
 class ScimService:
     def __init__(self, s: AsyncSession, org_id: str):
         self.s, self.org_id = s, org_id
@@ -320,7 +326,15 @@ class ScimService:
         await self._audit("scim_create_user", f"user_id={user.id}", email=email, active=not m.suspended)
         return await self.get_user(user.id)
 
-    async def _apply_user_attrs(self, u: AppUser, m: Membership, attrs: dict[str, Any], *, replace: bool) -> None:
+    async def _apply_user_attrs(
+        self, u: AppUser, m: Membership, attrs: dict[str, Any], *, replace: bool
+    ) -> ScimError | None:
+        """Apply what may be. Returns the refusal of a new address that may not, for the caller to raise once the
+        rest is applied: a directory sends whether someone is still active in the same request."""
+        refused: ScimError | None = None
+        address = attrs.get("username")
+        email = address.strip().lower() if isinstance(address, str) and EMAIL.match(address.strip()) else u.email
+        moved = email != (u.email or "").lower()
         if "active" in attrs or replace:
             suspended = not _truthy(attrs.get("active", True))
             if suspended != m.suspended:
@@ -334,10 +348,8 @@ class ScimService:
             m.scim_external_id = str(ext)[:200] if ext else None
         if u.oidc_subject.startswith("pending:"):  # not signed in yet: the directory's name and address stand
             shared = await self._shared(u)
-            email = attrs.get("username")
-            moved = isinstance(email, str) and EMAIL.match(email.strip()) and email.strip().lower() != u.email
             if moved and shared:  # the row is another organisation's invitation too: never re-address it
-                raise ScimError(
+                refused = ScimError(
                     409,
                     f"{u.email} is also invited by another organisation, so its address cannot change here; "
                     "delete this user and create one with the new address",
@@ -347,17 +359,28 @@ class ScimService:
                 (name := self._name({"displayName": attrs.get("displayname"), "name": attrs.get("name")})) or replace
             ):
                 u.display_name = name
-            if moved and isinstance(email, str):
-                u.email, u.oidc_subject = email.strip().lower(), pending_subject(email)
+            if moved and not shared:
+                u.email, u.oidc_subject = email, pending_subject(email)
+        elif moved and u.email and not _lists(attrs.get("emails"), u.email):
+            # their sign-in says what their address is; the directory of one organisation may not move an account
+            refused = ScimError(
+                409,
+                f"{u.email} has signed in, and their address follows their sign-in: it changes here when they next "
+                "sign in with the new one. Everything else in this request was applied",
+                "mutability",
+            )
         await self.s.commit()
+        return refused
 
     async def replace_user(self, user_id: str, body: dict[str, Any]) -> dict[str, Any]:
         u, m = await self._member(user_id)
-        await self._apply_user_attrs(u, m, {k.lower(): v for k, v in body.items()}, replace=True)
+        if refused := await self._apply_user_attrs(u, m, {k.lower(): v for k, v in body.items()}, replace=True):
+            raise refused
         return await self.get_user(user_id)
 
     async def patch_user(self, user_id: str, ops: list[dict[str, Any]]) -> dict[str, Any]:
         u, m = await self._member(user_id)
+        refused: ScimError | None = None
         for op in ops:
             path, value = op["path"], op["value"]
             if path:
@@ -369,7 +392,9 @@ class ScimService:
                 value = {_attr(k): v for k, v in value.items()}
             else:
                 raise ScimError(400, "an operation without a path needs an object value", "invalidSyntax")
-            await self._apply_user_attrs(u, m, value, replace=False)
+            refused = await self._apply_user_attrs(u, m, value, replace=False) or refused
+        if refused:
+            raise refused
         return await self.get_user(user_id)
 
     async def delete_user(self, user_id: str) -> None:
@@ -405,8 +430,8 @@ class ScimService:
             raise ScimError(404, f"Group {group_id} not found")
         return g
 
-    async def get_group(self, group_id: str) -> dict[str, Any]:
-        return await self._group(await self._require_group(group_id))
+    async def get_group(self, group_id: str, with_members: bool = True) -> dict[str, Any]:
+        return await self._group(await self._require_group(group_id), with_members)
 
     async def _member_ids(self, group_id: str) -> set[str]:
         return set(await self.s.scalars(select(ScimGroupMember.user_id).where(ScimGroupMember.group_id == group_id)))

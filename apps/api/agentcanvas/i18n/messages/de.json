@@ -73,6 +73,7 @@
  "deciders.ownRun": "Ihre Organisation lässt Sie einen selbst gestarteten Lauf nicht genehmigen oder beantworten",
  "deciders.role": "Ihre Rolle kann nicht entscheiden",
  "deciders.roles": "{n, plural, one {Rolle} other {Rollen}} {roles}",
+ "deciders.starterUnknown": "AgentCanvas konnte nicht feststellen, wer diesen Lauf gestartet hat, und diese Person darf nicht entscheiden: Starten Sie ihn noch einmal",
  "draftRule.and": "{a}; {b}",
  "draftRule.approval": "für {environment} gilt eine Freigaberegel: Veröffentlichungen dort müssen genehmigt werden",
  "draftRule.gate": "für {environment} gibt es in diesem Projekt eine Freigabeprüfung",

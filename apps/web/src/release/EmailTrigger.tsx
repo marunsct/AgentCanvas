@@ -5,8 +5,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../api/client";
-import type { SampleOut, TriggerCreated, TriggerOut } from "../api/generated";
+import type { SampleOut, SkippedMail, TriggerCreated, TriggerOut } from "../api/generated";
 import { msg, rich, useT } from "../i18n";
+import { formatDateTime } from "../i18n/format";
 import type { WF } from "../ir/model";
 import { useActionConnections } from "../inspector/ActionFields";
 import { type InputField, inputFields } from "../run/inputForm";
@@ -170,6 +171,33 @@ export function NewEmailTrigger({ onCreate, wf }: {
 }
 
 /** An e-mail trigger in the list: where mail goes (to copy), which mail it takes, a test e-mail, and the pickers. */
+const SKIPPED: Record<string, string> = {
+  automatic: msg("emailTrigger.skipped.automatic"),
+  sender: msg("emailTrigger.skipped.sender"),
+  too_large: msg("emailTrigger.skipped.too_large"),
+  held: msg("emailTrigger.skipped.held"),
+  refused: msg("emailTrigger.skipped.refused"),
+};
+
+/** The last e-mails that did not start a run, and why: where a mail went that nobody saw a run for. */
+function SkippedMails({ mails }: { mails: SkippedMail[] }) {
+  const t = useT();
+  if (mails.length === 0) return null;
+  return (
+    <details data-testid="email-skipped">
+      <summary>{t("emailTrigger.skipped", { n: mails.length })}</summary>
+      <ul>
+        {mails.map((m, i) => (
+          <li key={`${m.at}-${i}`}>
+            {formatDateTime(m.at)}{m.sender && <> · {m.sender} · “{m.subject || t("emailTrigger.noSubject")}”</>}
+            {": "}{t(SKIPPED[m.why] ?? "", { why: m.detail })}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 export function EmailRow({ t: trigger, act, onShown, wf }: {
   t: TriggerOut; act: (call: () => Promise<unknown>) => Promise<void>; onShown: (t: TriggerCreated) => void; wf?: WF | null;
 }) {
@@ -239,6 +267,7 @@ export function EmailRow({ t: trigger, act, onShown, wf }: {
           </button>
         )}
       </div>
+      <SkippedMails mails={trigger.skipped_mail ?? []} />
       {listening && !caught && <p className="muted" aria-live="polite">{t("emailTrigger.waiting")}</p>}
       {caught && (
         <p className="muted" data-testid="email-sample">

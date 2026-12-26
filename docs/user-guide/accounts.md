@@ -166,7 +166,8 @@ never does more than the role it was made with, in any project.
 ![Members page](img/members.png)
 
 Admins open **Settings › Members**, enter an email, pick a role and click **Invite**. The invitation takes effect at the person's
-first sign-in with that (verified) email. Admins can change roles or remove people. An organisation can never be left without an admin who
+first sign-in with that (verified) email. AgentCanvas sends them no e-mail: the page shows the address to pass on. Until then they are asked for no approval, by e-mail or in a chat, and no approval link
+decides in their name. Admins can change roles or remove people. An organisation can never be left without an admin who
 has signed in.
 
 Removing someone keeps their account (name and email) and what they made. To **erase** a person instead (a request
@@ -338,6 +339,7 @@ What the provider can do:
 |---|---|
 | Assign a user to the app | Adds the person (matched by email, `userName`) as a member with the `viewer` role. Someone who already belongs to another organisation still has to accept, as with an invitation. |
 | Deactivate a user (`active: false`) | Suspends the membership: no access and their API tokens stop, but nothing is deleted. Reactivating restores it. |
+| Change a user's address (`userName`) | Someone invited who has not signed in yet gets the new address. For someone who has, it is refused (`409`), and the rest of the change is applied: their address follows their sign-in, and changes here when they next sign in with the new one. |
 | Remove a user | Removes the membership (the account stays: they may belong to other organisations). |
 | Push a group with members | Members get the role the group's **name** has in the groups table (see above); a person in several groups gets the strongest, and `viewer` when none gives one. |
 | Remove a group | Its members lose the role it gave. |

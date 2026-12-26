@@ -39,7 +39,7 @@ from agentcanvas.errors import InvalidInput, NotFound
 from agentcanvas.ir.contract import contract, output_names
 from agentcanvas.ir.files import file_refs, is_file_schema
 from agentcanvas.ir.models import Workflow
-from agentcanvas.services.forms import left_empty
+from agentcanvas.services.forms import check_answer, left_empty
 from agentcanvas.services.share import AttachShape, attach_shape, text_inputs, visitor_hash
 
 Mode = Literal["form", "chat"]
@@ -175,14 +175,18 @@ def form_shape(wf: Workflow) -> FormShape:
 
 def form_input(wf: Workflow, given: dict[str, Any]) -> dict[str, Any]:
     """A form's input as the run takes it: only fields of the workflow's input contract (a file input is filled from
-    the attached files instead), at most `MAX_INPUT_BYTES` of JSON. A field left empty that a block reads is
-    sent as empty."""
+    the attached files instead), at most `MAX_INPUT_BYTES` of JSON. An answer that is none of a
+    field's choices, or no real date, is refused. A field left empty that a block reads is sent as empty."""
     if len(json.dumps(given, default=str)) > MAX_INPUT_BYTES:
         raise InvalidInput(i18n.said("app.inputTooLarge", n=MAX_INPUT_BYTES // 1024))
     allowed = {f.name for f in form_shape(wf).fields}
     unknown = sorted(set(given) - allowed)
     if unknown:
         raise InvalidInput(i18n.said("app.noInput", names=", ".join(repr(u) for u in unknown)))
+    types = {c.name: c.type for c in wf.state.channels}
+    for name, value in given.items():
+        if value not in (None, "", []):  # left empty
+            check_answer(name, types.get(name) or {}, value)
     needed = read_from_input(wf) & allowed  # what no block fills: a block that reads one left empty would fail the run
     return left_empty([c for c in wf.state.channels if c.name in needed], given)
 

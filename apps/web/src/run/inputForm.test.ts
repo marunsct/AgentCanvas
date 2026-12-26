@@ -50,6 +50,32 @@ describe("run input form", () => {
     expect(fromDraft({ name: "x", kind: "object", primary: true }, "")).toEqual({ value: {} });
   });
 
+  it("offers a data field's choices, and takes no other", () => {
+    const of = (type: object, extra: object = {}) => inputFields(normalize({ id: "w", name: "w", state: { channels: [{ name: "x", type, io: "in", ...extra }] } } as never))[0];
+    const size = of({ type: "string", enum: ["S", "M"] });
+    expect(size.options).toEqual(["S", "M"]);
+    expect(fromDraft(size, "M")).toEqual({ value: "M" });
+    expect(fromDraft(size, "")).toEqual({ value: "" }); // left empty
+    expect(fromDraft(size, "Other").error).toBe("one of: S, M");
+    expect(fromDraft(of({ type: "integer", enum: [1, 2] }), "2")).toEqual({ value: 2 });
+    expect(fromDraft(of({ enum: [1, "b"] }), "1")).toEqual({ value: 1 });
+    const several = of({ type: "array", items: { type: "string", enum: ["a", "b"] } });
+    expect(fromDraft(several, "a\nb")).toEqual({ value: ["a", "b"] });
+    expect(fromDraft(several, "a\nc").error).toBe("one of: a, b");
+  });
+
+  it("takes a date only when it exists", () => {
+    const of = (type: object) => inputFields(normalize({ id: "w", name: "w", state: { channels: [{ name: "x", type, io: "in" }] } } as never))[0];
+    const day = of({ type: "string", format: "date" });
+    expect(fromDraft(day, "2028-02-29")).toEqual({ value: "2028-02-29" });
+    expect(fromDraft(day, "")).toEqual({ value: "" });
+    for (const bad of ["2027-02-31", "31.12.2027", "2027-13-01"]) expect(fromDraft(day, bad).error, bad).toContain("a date that exists");
+    expect(of({ type: "string", "x-input": "date" }).input).toBe("date"); // a form that asks for a date
+    const at = of({ type: "string", format: "date-time" });
+    expect(fromDraft(at, "2027-02-28T14:30")).toEqual({ value: "2027-02-28T14:30" });
+    expect(fromDraft(at, "2027-02-31T14:30").error).toContain("a date and time that exist");
+  });
+
   it("starts from the workflow's sample input (a template's), not empty fields", () => {
     const wf = brief({ sample_input: { question: "Which energy grows fastest?", topics: ["solar", "wind"], lead: { name: "Ada" } } });
     const fields = inputFields(wf);

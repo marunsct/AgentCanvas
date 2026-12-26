@@ -40,8 +40,9 @@ import threading
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from email.message import EmailMessage
-from email.utils import formataddr, make_msgid
+from email.utils import format_datetime, formataddr, make_msgid
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
@@ -55,7 +56,8 @@ MAX_SHOWN = 2000  # characters of a value shown in a preview, an event or the au
 MAX_RECIPIENTS = 50
 MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024  # all the attachments of one e-mail together
 SMTP_TIMEOUT_S = 20.0
-EMAIL = re.compile(r"^[^@\s,;<>\"]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
+# letters of any alphabet in the domain (müller.example), or how the internet writes them (xn--mller-kva.example)
+EMAIL = re.compile(r"^[^@\s,;<>\"]+@[\w.-]+\.([^\W\d_]{2,}|[xX][nN]--[A-Za-z0-9-]+)$")
 # a value that is exactly one field ({{ state.items }}): sent as the field's value (a list stays a list in JSON)
 WHOLE_FIELD = re.compile(r"^\s*\{\{\s*state\.([A-Za-z_][A-Za-z0-9_]*)((?:\.[A-Za-z_][A-Za-z0-9_]*)*)\s*\}\}\s*$")
 
@@ -853,14 +855,57 @@ def addresses(value: Any) -> list[str]:
     return out
 
 
-def check_addresses(found: list[str], who: str) -> None:
+def ascii_domain(domain: str) -> str:
+    """A domain as mail servers and DNS take it: `müller.example` is `xn--mller-kva.example`. ValueError when it is
+    none."""
+    if domain.isascii():
+        return domain
+    import idna  # httpx brings it
+
+    return idna.encode(domain, uts46=True).decode()
+
+
+def ascii_address(address: str) -> str:
+    """An e-mail address with its domain as `ascii_domain` writes it (ValueError)."""
+    name, _, domain = address.rpartition("@")
+    return f"{name}@{ascii_domain(domain)}"
+
+
+def checked_addresses(found: list[str], who: str) -> list[str]:
+    """The addresses as they are sent to, and shown to whoever approves: a domain that only looks like another one
+    is told apart."""
+    out = []
     for a in found:
-        if not EMAIL.match(a) or "\n" in a or "\r" in a:
-            raise ActionError(f"'{who}': '{a[:100]}' is not an e-mail address")
+        try:
+            if not EMAIL.match(a) or "\n" in a or "\r" in a:
+                raise ValueError
+            out.append(ascii_address(a))
+        except ValueError:
+            raise ActionError(f"'{who}': '{a[:100]}' is not an e-mail address") from None
+    return out
 
 
 def domain_allowed(address: str, domains: Sequence[str]) -> bool:
-    return not domains or _host_allowed(address.rsplit("@", 1)[-1], domains)
+    if not domains:
+        return True
+    allowed = []
+    for d in domains:
+        try:
+            allowed.append(ascii_domain(d.strip()))
+        except ValueError:  # not a domain: it allows nothing
+            continue
+    try:
+        return _host_allowed(ascii_domain(address.rsplit("@", 1)[-1]), allowed)
+    except ValueError:
+        return False
+
+
+def stamp(msg: EmailMessage, sender: str) -> str:
+    """Give an e-mail the date and the id every message carries (mail servers count one without as junk, and people's
+    programs sort it wrong). Returns the id."""
+    message_id = make_msgid(domain=sender.rsplit("@", 1)[-1].strip("> ") or None)
+    msg["Date"], msg["Message-ID"] = format_datetime(datetime.now(UTC)), message_id
+    return message_id
 
 
 class EmailAction(ActionProvider):
@@ -873,12 +918,10 @@ class EmailAction(ActionProvider):
         bcc = addresses(value_of(config.get("bcc"), state))
         if not to:
             raise ActionError(f"'{ctx.name}': nobody to send to (the To setting is empty)")
-        for found in (to, cc, bcc):
-            check_addresses(found, ctx.name)
+        to, cc, bcc = (checked_addresses(found, ctx.name) for found in (to, cc, bcc))
         if len(to) + len(cc) + len(bcc) > MAX_RECIPIENTS:
             raise ActionError(f"'{ctx.name}': more than {MAX_RECIPIENTS} recipients")
-        reply_to = addresses(value_of(config.get("reply_to"), state))
-        check_addresses(reply_to, ctx.name)
+        reply_to = checked_addresses(addresses(value_of(config.get("reply_to"), state)), ctx.name)
         subject = " ".join(text_of(config.get("subject") or "", state).split())[:300]
         body = text_of(config.get("body") or "", state)
         thread = text_of(config.get("reply_to_message") or "", state).strip()
@@ -958,6 +1001,8 @@ class EmailAction(ActionProvider):
         sender = str(server.get("from") or "")
         if not EMAIL.match(addresses(sender)[0] if sender else ""):
             raise ActionError("the mail server's From address is not set")
+        if not sender.isascii():
+            sender = checked_addresses(addresses(sender), ctx.name)[0]
         msg = EmailMessage()
         msg["From"] = formataddr((p["from_name"], sender)) if p["from_name"] else sender
         msg["To"] = ", ".join(p["to"])
@@ -966,8 +1011,7 @@ class EmailAction(ActionProvider):
         if p["reply_to"]:
             msg["Reply-To"] = ", ".join(p["reply_to"])
         msg["Subject"] = p["subject"]
-        message_id = make_msgid(domain=sender.rsplit("@", 1)[-1].strip(">") or None)
-        msg["Message-ID"] = message_id
+        message_id = stamp(msg, sender)
         if p["thread"]:
             msg["In-Reply-To"] = p["thread"]
             msg["References"] = p["thread"]
@@ -1070,6 +1114,10 @@ async def deliver_smtp(server: dict[str, Any], msg: EmailMessage, recipients: li
             raise ActionError(f"the mail server refused every recipient ({len(exc.recipients)})", sent=False) from None
         except (smtplib.SMTPAuthenticationError, smtplib.SMTPSenderRefused) as exc:
             raise ActionError(f"the mail server refused the message: {exc.smtp_code}", sent=False) from None
+        except smtplib.SMTPNotSupportedError:
+            raise ActionError(
+                "the mail server takes no address with letters such as ü before the @", sent=False
+            ) from None
         except (OSError, smtplib.SMTPException) as exc:
             took = time.monotonic() - started
             raise ActionError(

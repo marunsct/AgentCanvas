@@ -275,17 +275,17 @@ LEE = approvers.Member("usr_ada", "reviewer", "ada@example.com", {"finance"})
 )
 def test_who_may_decide(setting, may):
     policy = Approvers.of(setting)
-    assert (approvers.refusal(policy, None, LEE, "usr_bo") is None) is may
+    assert (approvers.refusal(policy, None, LEE, {"usr_bo"}) is None) is may
     # handed to their role: they may, whatever the step named; never a run of their own where the step says so
-    assert approvers.refusal(policy, "reviewer", LEE, "usr_bo") is None
+    assert approvers.refusal(policy, "reviewer", LEE, {"usr_bo"}) is None
     own = Approvers.of({**setting, "not_initiator": True})
-    assert approvers.refusal(own, "reviewer", LEE, "usr_ada") is not None
-    assert (approvers.refusal(own, None, LEE, "usr_bo") is None) is may
+    assert approvers.refusal(own, "reviewer", LEE, {"usr_ada"}) is not None
+    assert (approvers.refusal(own, None, LEE, {"usr_bo"}) is None) is may
 
 
 def test_nobody_without_an_address_matches_an_empty_one():
     nameless = approvers.Member("usr_x", "reviewer")
-    assert approvers.refusal(Approvers.of({"people": [""]}), None, nameless, None) is not None
+    assert approvers.refusal(Approvers.of({"people": [""]}), None, nameless, ()) is not None
 
 
 @pytest.mark.parametrize(

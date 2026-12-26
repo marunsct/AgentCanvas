@@ -287,8 +287,9 @@ export class AgentCanvasClient extends BaseClient {
    * Api Run Get (`GET /v1/deployments/{dep_id}/runs/{run_id}`).
    *
    * A run of this deployment: `running` while it works (or waits for a run slot), then its output, the pauses it
-   * waits for, or its error. Any server answers; a run another deployment made (or, signed in, another person) is not
-   * found.
+   * waits for, or its error. A paused run stays `interrupted`; once its pause is answered, `continued_as` names the
+   * run that went on: read that one for the final output. Any server answers; a run another deployment made (or,
+   * signed in, another person) is not found.
    */
   apiRunGet(depId: string, runId: string, options: CallOptions = {}): Promise<S.ApiResult> {
     return this.request("GET", "/v1/deployments/{dep_id}/runs/{run_id}", { ...options, path: { dep_id: depId, run_id: runId } });
@@ -2055,7 +2056,7 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /** Get Group (`GET /scim/v2/Groups/{group_id}`). */
-  getGroup(groupId: string, options: CallOptions = {}): Promise<unknown> {
+  getGroup(groupId: string, options: CallOptions & { query?: { excludedAttributes?: string | null } } = {}): Promise<unknown> {
     return this.request("GET", "/scim/v2/Groups/{group_id}", { ...options, path: { group_id: groupId } });
   }
 
@@ -5723,7 +5724,9 @@ export class AgentCanvasClient extends BaseClient {
    * Webhook (`POST /v1/hooks/{trigger_id}`).
    *
    * Start a run from a webhook delivery signed by AgentCanvas's signature or by the sending app's own (401 on a
-   * bad, stale or missing signature, before anything else happens; 409 for a delivery already received).
+   * bad, stale or missing signature, before anything else happens). A delivery already received starts nothing: 409,
+   * or, for an app that takes that for a failure and sends it again, 200 with `duplicate: true`. Mailgun and Postmark
+   * take only 200 for received, so that is what they get instead of 202.
    */
   webhook(triggerId: string, options: KeyedOptions = {}): Promise<unknown> {
     return this.request("POST", "/v1/hooks/{trigger_id}", { ...options, path: { trigger_id: triggerId }, keyed: true });

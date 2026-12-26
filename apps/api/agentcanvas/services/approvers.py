@@ -5,7 +5,9 @@ A step that names nobody keeps the old behaviour: anyone who may answer the Inbo
 above, minus the person who started the run when the organisation forbids approving your own runs), and on a
 published workflow so may its caller (the deployment key, an MCP or A2A client, a share visitor's question, an event
 handler). A step that names roles, SCIM groups or people sends the decision to them only, and the caller may answer
-only when the step also allows `caller`. `not_initiator` keeps the person who started the run from deciding it.
+only when the step also allows `caller`. `not_initiator` keeps the person who started the run from deciding it:
+`starters` says who that is, also for a run that came from a chat app, an e-mail or the published API, where the person
+is not signed in here.
 
 The step's setting is copied onto the Inbox item when the run pauses (`InterruptTask.approvers`), so a later edit of
 the workflow does not change who decides a pause that is already waiting. An escalated item (`assignee_role`) may also
@@ -14,17 +16,17 @@ be decided by members with that role.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas import i18n
-from agentcanvas.db.models import AppUser, InterruptTask, Run, ScimGroup, ScimGroupMember
+from agentcanvas.db.models import AppUser, InterruptTask, Run, ScimGroup, ScimGroupMember, Thread
 from agentcanvas.errors import Conflict, Forbidden, NotFound
 from agentcanvas.ir.models import Workflow
 
@@ -144,12 +146,77 @@ def entitled(policy: Approvers, role: str | None, perms: Iterable[str]) -> bool:
     return "inbox.decide" in held or (role == RUN_ONLY and "apps.use" in held and bool(policy.people or policy.groups))
 
 
+# run labels that say who asked, for a run nobody signed in here started; a run that answers its pause keeps them
+STARTED_BY = "agentcanvas_started_by"  # the member (a user id) whose address the person has, or `UNKNOWN`
+STARTED_BY_CHAT = "agentcanvas_started_by_chat"  # the person, as their chat app names them
+UNKNOWN = "?"  # a person started it and the chat app did not say who: nobody here can be told apart from them
+
+
+async def asked_labels(session: AsyncSession, ids: Collection[str]) -> dict[str, str]:
+    """What the runs these items paused say about who asked (the runs that go on from them say it too)."""
+    out: dict[str, str] = {}
+    q = select(Run.labels).join(InterruptTask, InterruptTask.run_id == Run.id).where(InterruptTask.id.in_(list(ids)))
+    for labels in (await session.scalars(q)).all():
+        out |= {k: v for k, v in (labels or {}).items() if k in (STARTED_BY, STARTED_BY_CHAT)}
+    return out
+
+
+async def member_with(session: AsyncSession, email: str | None) -> str | None:
+    """The user id of the person with this e-mail address, if there is one."""
+    if not email or not email.strip():
+        return None
+    q = select(AppUser.id).where(func.lower(AppUser.email) == email.strip().lower())
+    return await session.scalar(q.limit(1))
+
+
+async def starters(session: AsyncSession, ids: Collection[str]) -> dict[str, frozenset[str]]:
+    """Who started the run behind each of these Inbox items, as user ids: the person whose run asked, else who
+    started the conversation; the person a chat message or an e-mail came from (`STARTED_BY`); and the end user the
+    published API was called for, when that is a member's id, address or sign-in. Only ever used to refuse: an address
+    nobody vouched for can keep a person from deciding, never let them."""
+    if not ids:
+        return {}
+    rows = (
+        await session.execute(
+            select(InterruptTask.id, InterruptTask.requested_by, Thread.created_by, Thread.end_user, Run.labels)
+            .join(Thread, Thread.id == InterruptTask.thread_id)
+            .outerjoin(Run, Run.id == InterruptTask.run_id)
+            .where(InterruptTask.id.in_(list(ids)))
+        )
+    ).all()
+    out: dict[str, set[str]] = {}
+    named: dict[str, str] = {}  # item -> whom the API's caller said it called for
+    for iid, requested_by, created_by, end_user, labels in rows:
+        out[iid] = {u for u in (requested_by or created_by, (labels or {}).get(STARTED_BY)) if u}
+        parts = (end_user or "").split(":", 2)  # data_subjects.end_user_label
+        if len(parts) == 3 and parts[0] == "api":
+            named[iid] = parts[2].strip().lower()
+    if named:
+        who = set(named.values())
+        email, subject = func.lower(AppUser.email), func.lower(AppUser.oidc_subject)
+        q = select(AppUser.id, email, subject).where(
+            or_(func.lower(AppUser.id).in_(who), email.in_(who), subject.in_(who))
+        )
+        people = (await session.execute(q)).all()
+        for iid, name in named.items():
+            out[iid] |= {p[0] for p in people if name in (p[0].lower(), p[1], p[2])}
+    return {iid: frozenset(found) for iid, found in out.items()}
+
+
+def own_run(user_id: str, started: Collection[str]) -> str | None:
+    """The key of why a rule against deciding one's own run refuses this person; None when it does not."""
+    if user_id in started:
+        return "deciders.ownRun"
+    return "deciders.starterUnknown" if UNKNOWN in started else None
+
+
 def refusal(
-    policy: Approvers, assignee_role: str | None, m: Member, started_by: str | None, locale: str = "en"
+    policy: Approvers, assignee_role: str | None, m: Member, started: Collection[str], locale: str = "en"
 ) -> str | None:
-    """Why `m` may not decide an item with this setting (in `locale`), or None when they may."""
-    if policy.not_initiator and started_by == m.user_id:
-        return i18n.t("deciders.notStarter", locale)
+    """Why `m` may not decide an item with this setting (in `locale`), or None when they may. `started`: who started
+    its run (`starters`)."""
+    if policy.not_initiator and (why := own_run(m.user_id, started)):
+        return i18n.t("deciders.notStarter" if why == "deciders.ownRun" else why, locale)
     if not policy.named:
         return None
     if m.role in policy.roles or (assignee_role and m.role == assignee_role):
@@ -174,13 +241,12 @@ async def check(
     session: AsyncSession,
     tasks: Iterable[InterruptTask],
     who: Decider,
-    started_by: str | None = None,
     locale: str = "en",
 ) -> None:
-    """Refuse (403, in `locale`) unless `who` may decide every one of `tasks`. `started_by`: who started the
-    conversation, for items that do not record who asked."""
+    """Refuse (403, in `locale`) unless `who` may decide every one of `tasks`."""
     tasks = list(tasks)
     m: Member | None = None
+    started = await starters(session, [t.id for t in tasks]) if who.user_id is not None else {}
     for task in tasks:
         policy = Approvers.of(task.approvers)
         if who.user_id is None:
@@ -188,7 +254,7 @@ async def check(
         else:
             if m is None:
                 m = await member(session, who)
-            why = refusal(policy, task.assignee_role, m, task.requested_by or started_by, locale)
+            why = refusal(policy, task.assignee_role, m, started.get(task.id, frozenset({UNKNOWN})), locale)
         if why:
             raise Forbidden(why)
 
@@ -280,11 +346,9 @@ async def still_waits(session: AsyncSession, thread_id: str) -> bool:
     return await session.scalar(select(InterruptTask.id).where(*left).limit(1)) is not None
 
 
-async def check_pending(
-    session: AsyncSession, thread_id: str, interrupt_id: str | None, who: Decider, started_by: str | None = None
-) -> str | None:
+async def check_pending(session: AsyncSession, thread_id: str, interrupt_id: str | None, who: Decider) -> str | None:
     """`check` for what a resume of the conversation answers (`answered`); returns that item's id, which the resume
     names, so the engine never has to guess."""
     task = await answered(session, thread_id, interrupt_id)
-    await check(session, [task] if task else [], who, started_by)
+    await check(session, [task] if task else [], who)
     return task.id if task else None

@@ -895,8 +895,8 @@ async def resume_thread(
     t = await _thread(session, thread_id)
     task = await approvers.answered(session, t.id, body.interrupt_id)  # the named pause, else the only one
     tasks = [task] if task else []
-    await _not_your_own(session, settings, user, t, tasks)
-    await approvers.check(session, tasks, _decider(user), t.created_by)
+    await _not_your_own(session, settings, user, tasks)
+    await approvers.check(session, tasks, _decider(user))
     wf, target_kw = await _thread_target(session, settings, t)
     note(request, interrupt_id=task.id if task else None, payload_sha256=payload_hash(body.value))
     h = await r.start(
@@ -1127,7 +1127,7 @@ async def inbox(
     the projects the caller sees, with whether they may decide each: by their role in its project."""
     access = await project_access(request, session, user)
     q = (
-        select(InterruptTask, Thread.workflow_id, WorkflowRow.name, Project, Thread.created_by, Thread.preview)
+        select(InterruptTask, Thread.workflow_id, WorkflowRow.name, Project, Thread.preview)
         .join(Thread, Thread.id == InterruptTask.thread_id)
         .join(WorkflowRow, WorkflowRow.id == Thread.workflow_id)
         .join(Project, Project.id == WorkflowRow.project_id)
@@ -1142,7 +1142,7 @@ async def inbox(
     # newest first: a long backlog must not hide what is waiting right now
     # a pause decided since the last page is still a place in the list (`known`)
     found = await pages.read(session, q, InterruptTask.id, InterruptTask.created_at, newest=True, known=known)
-    rows = [(x, wid, name, p, by, preview) for x, wid, name, p, by, preview, _ in found]
+    rows = [(x, wid, name, p, preview) for x, wid, name, p, preview, _ in found]
     # each workflow's document once, for its steps' labels: not once per waiting item (F-2)
     wids = {row[1] for row in rows}
     irs = dict(
@@ -1150,10 +1150,12 @@ async def inbox(
     )
     me = await approvers.member(session, _decider(user)) if rows and status == "pending" else None
     own_ok = (await org_settings.of_org(session, settings, user.org_id)).approve_own_runs if me else True
+    ruled = [x.id for x, *_ in rows if not own_ok or approvers.Approvers.of(x.approvers).not_initiator] if me else []
+    started = await approvers.starters(session, ruled)
 
     locale = await i18n.for_person(session, settings, user.id, user.org_id, request.headers.get("accept-language"))
 
-    def refused(x: InterruptTask, project_id: str, started_by: str | None) -> str | None:
+    def refused(x: InterruptTask, project_id: str) -> str | None:
         if x.kind == "timer":  # waiting, but not for a person
             return i18n.t("deciders.onItsOwn", locale)
         if me is None:
@@ -1161,11 +1163,11 @@ async def inbox(
         role = access.role_in(project_id) or "viewer"
         if "inbox.decide" not in (access.permissions_in(project_id) or ()):
             return i18n.t("deciders.role", locale)
-        if not own_ok and (x.requested_by or started_by) == user.id:
-            return i18n.t("deciders.ownRun", locale)
+        by = started.get(x.id, frozenset())
+        if not own_ok and (why := approvers.own_run(user.id, by)):
+            return i18n.t(why, locale)
         policy = approvers.Approvers.of(x.approvers)
-        started = x.requested_by or started_by
-        return approvers.refusal(policy, x.assignee_role, replace(me, role=role), started, locale)
+        return approvers.refusal(policy, x.assignee_role, replace(me, role=role), by, locale)
 
     in_batch = select(BatchItem.thread_id, BatchRun.id, BatchRun.name, BatchItem.position).join(
         BatchRun, BatchRun.id == BatchItem.batch_id
@@ -1179,24 +1181,25 @@ async def inbox(
             name,
             irs.get(wid),
             p,
-            refused(x, p.id, by),
+            refused(x, p.id),
             batch=batches.get(x.thread_id),
             locale=locale,
             preview=bool(preview),
         )
-        for x, wid, name, p, by, preview in rows
+        for x, wid, name, p, preview in rows
     ]
 
 
 async def _not_your_own(
-    session: AsyncSession, settings: Settings, user: CurrentUser, t: Thread, tasks: list[InterruptTask]
+    session: AsyncSession, settings: Settings, user: CurrentUser, tasks: list[InterruptTask]
 ) -> None:
     """With approving your own runs off (the organisation's or the server's setting), the person whose run asked
-    (else who started the conversation) may not answer it: an approval step is then a four-eyes control."""
+    (`approvers.starters`) may not answer it: an approval step is then a four-eyes control."""
     if not tasks or (await org_settings.of_org(session, settings, user.org_id)).approve_own_runs:
         return
-    if any((x.requested_by or t.created_by) == user.id for x in tasks):
-        raise Forbidden(i18n.said("decide.ownRun"))
+    for started in (await approvers.starters(session, [x.id for x in tasks])).values():
+        if why := approvers.own_run(user.id, started):
+            raise Forbidden(i18n.said("decide.ownRun" if why == "deciders.ownRun" else why))
 
 
 def _decider(user: CurrentUser) -> approvers.Decider:
@@ -1219,8 +1222,8 @@ async def _decide(
     if task.kind == "timer":
         raise Conflict(i18n.said("decide.timer", why=i18n.said("deciders.onItsOwn")))
     t = await _thread(session, task.thread_id)
-    await _not_your_own(session, settings, user, t, [task])
-    await approvers.check(session, [task], _decider(user), t.created_by, locale)
+    await _not_your_own(session, settings, user, [task])
+    await approvers.check(session, [task], _decider(user), locale)
     wf, target_kw = await _thread_target(session, settings, t)
     return await r.start(
         wf,

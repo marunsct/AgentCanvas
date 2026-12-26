@@ -225,6 +225,8 @@ one parent.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `continued_as` | string or null |  | for a paused run whose pause was answered since: the id of the run that went on from it (the newest, when it paused again), which GET answers too |
+| `continued_status` | one of `"success"`, `"interrupted"`, `"error"`, `"cancelled"`, `"running"` or null |  | how the run named in `continued_as` is |
 | `error` | string or null |  |  |
 | `generated_by` | [`GeneratedBy`](#generatedby) |  | marks the output as AI-generated (AI Act Art. 50) |
 | `interrupts` | array of object |  |  |
@@ -6599,6 +6601,16 @@ Fields left out keep their value; `null` for a limit removes it.
 | `reason` | string | yes |  |
 | `ref` | string | yes |  |
 
+## SkippedMail { #skippedmail }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `at` | string (date-time) | yes |  |
+| `detail` | string | yes |  |
+| `sender` | string | yes | the address in its From line (empty: it was too large to read) |
+| `subject` | string | yes |  |
+| `why` | one of `"automatic"`, `"sender"`, `"too_large"`, `"held"`, `"refused"` | yes | automatic: an auto-reply, a bounce or a mailing list; sender: not one the trigger takes mail from; too_large: not read; held: new runs were on hold; refused: the run could not start (`detail`) |
+
 ## SlackIn { #slackin }
 
 | Field | Type | Required | Description |
@@ -7509,6 +7521,7 @@ A project's trace destination (stored in the project's settings under `trace_exp
 | `secret` | string or null |  |  |
 | `secret_set` | boolean |  | webhooks: it has what it checks deliveries with Default `false`. |
 | `secret_url` | string or null |  | a secret address (auth=token): the path to POST, once |
+| `skipped_mail` | array of [`SkippedMail`](#skippedmail) |  | e-mail: the last e-mails that did not start a run and why, newest first (at most 10, for a week), for builders only |
 | `url` | string or null |  | webhooks and e-mail a mail service posts: where to POST (a secret address shows its token only when made: `secret_url`) |
 | `warnings` | array of string |  | what would stop this trigger's runs from working |
 
@@ -7519,7 +7532,7 @@ A project's trace destination (stored in the project's settings under `trace_exp
 | `accept` | string or null |  | file fields: the kinds of file it takes, e.g. image/* |
 | `description` | string or null |  | a line under the field, for the person who fills it in |
 | `file` | boolean |  | Default `false`. |
-| `input` | string or null |  | text fields: line, email or text (a longer text, also when none is set) |
+| `input` | string or null |  | text fields: line, email, date or text (a longer text, also when none is set) |
 | `label` | string or null |  | what people see; the field's name when none is set |
 | `multiple` | boolean |  | Default `false`. |
 | `name` | string | yes |  |
@@ -7561,6 +7574,7 @@ A project's trace destination (stored in the project's settings under `trace_exp
 | `primed` | boolean |  | app triggers: its first poll was made (it starts runs for what is new since) Default `false`. |
 | `sample_at` | string (date-time) or null |  | webhooks: when the kept sample delivery arrived |
 | `secret_set` | boolean |  | webhooks: it has what it checks deliveries with Default `false`. |
+| `skipped_mail` | array of [`SkippedMail`](#skippedmail) |  | e-mail: the last e-mails that did not start a run and why, newest first (at most 10, for a week), for builders only |
 | `url` | string or null |  | webhooks and e-mail a mail service posts: where to POST (a secret address shows its token only when made: `secret_url`) |
 | `warnings` | array of string |  | what would stop this trigger's runs from working |
 
