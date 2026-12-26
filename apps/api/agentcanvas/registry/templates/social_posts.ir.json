@@ -70,7 +70,7 @@
           "max_attempts": 3
         },
         "timeout": {
-          "run_timeout": 60
+          "run_timeout": 300
         }
       },
       "config": {
@@ -88,7 +88,7 @@
           "max_attempts": 3
         },
         "timeout": {
-          "run_timeout": 60
+          "run_timeout": 300
         }
       },
       "config": {
@@ -106,7 +106,7 @@
           "max_attempts": 3
         },
         "timeout": {
-          "run_timeout": 60
+          "run_timeout": 300
         }
       },
       "config": {

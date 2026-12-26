@@ -100,7 +100,7 @@
       "label": "Read the issues and write the digest",
       "policies": {
         "timeout": {
-          "run_timeout": 120
+          "run_timeout": 300
         }
       },
       "config": {

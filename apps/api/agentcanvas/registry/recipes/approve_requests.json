@@ -49,7 +49,7 @@
       {"id": "n_hold", "type": "core.set", "name": "hold_request", "label": "Hold it",
        "config": {"values": {"status": "held: possible prompt injection"}}},
       {"id": "n_summary", "type": "core.llm", "name": "sum_up", "label": "Sum up the request",
-       "policies": {"retry": {"max_attempts": 3}, "timeout": {"run_timeout": 60}},
+       "policies": {"retry": {"max_attempts": 3}, "timeout": {"run_timeout": 300}},
        "config": {"prompt": "Sum up this request for the person who approves it, in at most five short lines: who asks, what for, what it costs, and whether it fits these rules. Say clearly when something the rules need is missing. Do not decide yourself.\n\nRules:\n{{ answers.rules }}\n\nFrom: {{ state.name }} <{{ state.email }}>\nRequest: {{ state.request }}\nCost: {{ state.amount or \"not given\" }}", "output": "summary"}},
       {"id": "n_approve", "type": "core.approval", "name": "decide", "label": "Approve or decline",
        "config": {"show": "summary", "output": "approved"}},
