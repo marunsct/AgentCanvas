@@ -8,7 +8,7 @@ import { triage } from "../test/fixtures";
 vi.mock("../api/session", () => ({ can: () => true, canOrg: () => true, useCan: () => true, useCanOrg: () => true, ME: { role: "builder" } }));
 vi.mock("../api/client", () => ({ ApiError: class extends Error {}, apiFetch: vi.fn(() => new Promise(() => undefined)) }));
 
-const { useEditor } = await import("../editor/store");
+const { hasUnsavedEdits, useEditor } = await import("../editor/store");
 const { Inspector } = await import("./Inspector");
 const { StateDesigner, renameStateRefs } = await import("./StateDesigner");
 
@@ -53,6 +53,19 @@ describe("names (W-10)", () => {
     expect(label().value).toBe("");
     patch({ label: "The sorter" }); // and redo
     expect(label().value).toBe("The sorter");
+  });
+
+  it("saves a label and the workflow's description while they are typed: a reload lost what was not left yet", () => {
+    useEditor.setState({ dispatch: useEditor.getInitialState().dispatch, selected: "n_cls", workflowId: null, pending: [] });
+    render(withQueries(<Inspector />));
+    const label = screen.getByLabelText("block label") as HTMLInputElement;
+    for (const value of ["S", "So", "Sorter "]) fireEvent.change(label, { target: { value } });
+    expect(useEditor.getState().wf!.nodes.find((n) => n.id === "n_cls")!.label).toBe("Sorter ");
+    expect(hasUnsavedEdits()).toBe(true); // so closing the tab asks first
+    expect(screen.getByLabelText("block label")).toBe(label); // still the field being typed in
+    act(() => useEditor.setState({ selected: null }));
+    fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Sorts" } });
+    expect(useEditor.getState().wf!.description).toBe("Sorts");
   });
 
   it("says why a data field name cannot be used", () => {

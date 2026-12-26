@@ -1,5 +1,5 @@
 /** Fields of settings that are saved as they are typed. */
-import { type InputHTMLAttributes, useId, useState } from "react";
+import { type InputHTMLAttributes, type TextareaHTMLAttributes, useId, useState } from "react";
 
 /**
  * What a field shows of a setting that is saved as it is typed: it keeps what is typed while that is not a valid value
@@ -77,4 +77,15 @@ export function NumberSetting({ label, name = label, value, rule, required = fal
       {problem && <span id={id} className="field-error" role="alert">{label} {problem}. {value == null ? "It is still not set." : `It is still ${value}.`}</span>}
     </label>
   );
+}
+
+/** A line or more of text, saved as it is typed (on blur, a reload while typing lost it without a word). */
+export function TextSetting({ value, onText, multiline, ...rest }: {
+  value: string; onText: (raw: string) => void; multiline?: boolean;
+} & Omit<InputHTMLAttributes<HTMLInputElement> & TextareaHTMLAttributes<HTMLTextAreaElement>, "value" | "onChange">) {
+  const [text, setText] = useSettingText(value, (v) => v, (v) => v);
+  const change = (raw: string) => { setText(raw); onText(raw); };
+  return multiline
+    ? <textarea {...rest} value={text} onChange={(e) => change(e.target.value)} />
+    : <input {...rest} value={text} onChange={(e) => change(e.target.value)} />;
 }

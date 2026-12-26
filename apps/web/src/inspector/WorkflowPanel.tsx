@@ -6,7 +6,7 @@ import { useEditor } from "../editor/store";
 import { FrameworkPicker } from "../editor/Frameworks";
 import { MAX_ALERTS, parseAlertShares } from "./budget";
 import { PolicyFields } from "./PoliciesEditor";
-import { type NumberRule, NumberSetting, SettingInput } from "./SettingInput";
+import { type NumberRule, NumberSetting, SettingInput, TextSetting } from "./SettingInput";
 import { StateDesigner } from "./StateDesigner";
 
 export function WorkflowPanel() {
@@ -24,8 +24,8 @@ export function WorkflowPanel() {
       </label>
       <label>
         Description
-        <textarea defaultValue={wf.description} rows={2} key={`desc-${wf.description}`}
-          onBlur={(e) => e.target.value !== wf.description && dispatch([{ op: "UpdateMeta", description: e.target.value }])} />
+        <TextSetting multiline value={wf.description ?? ""} rows={2}
+          onText={(description) => dispatch([{ op: "UpdateMeta", description }], { debounceMs: 400 })} />
       </label>
       <FrameworkPicker />
       <div className="row gap">
