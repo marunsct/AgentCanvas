@@ -232,7 +232,11 @@ export function EditorPage() {
           {" "}<button type="button" className="link" onClick={() => useEditor.getState().setNotice(null)}>dismiss</button>
         </div>
       )}
-      <Palette />
+      {/* the guided build's card stands under the palette: over the canvas or the dock it covered what its steps use */}
+      <div className="editor-left">
+        <Palette />
+        <Tutor />
+      </div>
       <main className="stage">
         <ReactFlowProvider>
           <Canvas />
@@ -267,7 +271,6 @@ export function EditorPage() {
         </TabPanel>
       </footer>
       <CommandPalette onRun={() => setTab("run")} onCopilot={() => setTab("copilot")} />
-      <Tutor />
       <HelpDrawer />
       <PublishDrawer />
     </div>

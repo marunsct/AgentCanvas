@@ -61,6 +61,7 @@ export function Tutor() {
   const [seen, setSeen] = useState<TutorRun>(() => seenFor(active));
   useEffect(() => { setSeen(seenFor(active)); }, [active]); // another tour started: what it has shown
   useEffect(() => { if (active && (seen.finished || seen.interrupted)) keepSeen(active, seen); }, [active, seen]);
+  const [folded, setFolded] = useState(false); // to its title bar, to leave the palette its room
   const setup = useSetup();
   const seeded = useRef<string | null>(null); // the workflow the starter was considered for (once each)
   const setupKnown = Boolean(setup.data) || setup.isError;
@@ -110,14 +111,19 @@ export function Tutor() {
       <div className="row gap">
         <small className="muted">Guided build · step {i + 1} of {STEPS.length}</small>
         <span className="spacer" />
+        <button type="button" className="link small" onClick={() => setFolded(!folded)} aria-expanded={!folded}
+          aria-label={folded ? "unfold the guided build" : "fold the guided build"} title={folded ? "Show the step" : "Fold to this bar"}>
+          {folded ? "▴" : "▾"}</button>
         <button type="button" className="link small" onClick={close} aria-label="close the guided build">✕</button>
       </div>
       <div className="tutor-progress" aria-hidden="true">
         {STEPS.map((s, k) => <span key={s.id} className={k < i ? "done" : k === i ? "now" : ""} />)}
       </div>
       <h4 data-testid="tutor-step">{step.title}</h4>
-      <p className="small">{step.concept}</p>
-      <p className="small"><b>Do:</b> {step.todo}</p>
+      {!folded && <>
+        <p className="small">{step.concept}</p>
+        <p className="small"><b>Do:</b> {step.todo}</p>
+      </>}
     </aside>
   );
 }

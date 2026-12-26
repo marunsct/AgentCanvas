@@ -340,11 +340,14 @@ html { overflow-x: clip; }
     grid-template-columns: 1fr; grid-template-rows: var(--topbar-h) auto 60vh auto 220px;
     grid-template-areas: "top" "palette" "stage" "side" "dock";
   }
-  .palette { max-height: 30vh; border-right: 0; border-bottom: 1px solid var(--border); }
+  .editor-left { border-right: 0; }
+  .palette { max-height: 30vh; border-bottom: 1px solid var(--border); }
   .side { border-left: 0; border-top: 1px solid var(--border); }
   .page { padding: 0 16px 32px; }
 }
-.palette { grid-area: palette; overflow: auto; border-right: 1px solid var(--border); background: var(--panel); padding: 12px 10px; }
+.editor-left { grid-area: palette; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--border); background: var(--panel); }
+.editor-left > .palette { flex: 1 1 0; min-height: 0; border-right: 0; }
+.palette { overflow: auto; border-right: 1px solid var(--border); background: var(--panel); padding: 12px 10px; }
 .stage { grid-area: stage; position: relative; min-width: 0; }
 .side { grid-area: side; border-left: 1px solid var(--border); background: var(--panel); overflow: auto; display: flex; flex-direction: column; }
 .side > :not(.tabs) { flex: 1 0 auto; }
@@ -723,9 +726,10 @@ summary h4 { display: inline; }
 
 /* guided build */
 .tutor {
-  position: fixed; left: 16px; bottom: 16px; width: 330px; z-index: 30; background: var(--raised); border: 1px solid var(--border);
-  border-radius: var(--radius-lg); padding: 14px 16px; box-shadow: var(--shadow-lg);
+  flex: none; max-height: 60%; overflow: auto; margin: 8px; background: var(--raised); border: 1px solid var(--border);
+  border-radius: var(--radius-lg); padding: 10px 12px; box-shadow: var(--shadow-md); font-size: 12.5px;
 }
+.tutor > .row { flex-wrap: nowrap; }
 .tutor h4 { margin: 8px 0 4px; }
 .tutor-progress { display: flex; gap: 4px; }
 .tutor-progress span { flex: 1; height: 4px; border-radius: 2px; background: var(--border); }
@@ -864,6 +868,7 @@ ul.cards, .wizard-questions { list-style: none; padding: 0; margin: 0; }
 @media (max-width: 700px) {
   /* phones: the guide and the guided build dock at the bottom, inside the screen (the guide sat off screen, so its
      close button could not be reached and it opened again on every visit) */
+  .tutor { position: fixed; z-index: 30; margin: 0; }
   .help-drawer, .tutor { top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; min-width: 0; max-height: 55vh; overflow: auto; }
 }
 .port-row.out > span { margin-right: 6px; }
