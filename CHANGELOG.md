@@ -42,6 +42,23 @@ independent stand-ins of the hosted products) and an end user with a real local 
   without a proposal says so.
 - The Copilot does not change a script that another workflow runs too, unless it is told to; the proposal names that one.
 
+#### Messages, triggers and sign-in
+- **The person who asked in Slack, Teams, by e-mail or through the API could approve their own request**, in a step that
+  excludes the person who asked. Now they cannot; someone in a chat whom we cannot identify may not decide there either.
+- A paused API run names the run that continued it (`continued_as`, `continued_status`), and the callback comes again with
+  the outcome.
+- E-mail triggers keep forwarded text, table cells, link addresses and older character sets, recognise newsletters, and
+  list the mails that started nothing, with the reason. Folders and passwords may have umlauts; so may domains.
+- Webhooks of named apps get 200 when a message is repeated, and repeats are remembered for four days.
+- Instant GitHub triggers accept GitHub's usual form encoding.
+- Our notices carry a date, an id and a mark that they are automatic.
+- Slack and Teams bots say that files are not read; an old error clears after the next message that goes out.
+- Signing in again at once after signing out works.
+- Inviting someone says that no e-mail was sent, and shows the address to pass on.
+- Forms offer choices and date boxes, and refuse other answers.
+- SCIM refuses a new address for someone who has signed in (409). Invited people who never signed in are not asked to
+  approve and cannot decide.
+
 #### App connectors
 - A field named `items`, `keys` or `values` is read as the field; a list from an app came out as program text.
 - Google Sheets, Add a row: the sheet chosen from the list gets the row, also one named like a cell (Q4). **Steps set up

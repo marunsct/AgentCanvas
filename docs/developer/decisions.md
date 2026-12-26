@@ -59,7 +59,17 @@ The run error is seen by more people than the run's data. Reverse: `ExpressionEr
 - The Copilot's extra question costs one model call for each answer in Build mode that proposed nothing and asked nothing.
   In Ask mode there is none.
 
-### PT-9: smaller choices in the web app
+### PT-9: messages, triggers and sign-in
+- Who asked is kept in the run's labels. A claimed address can only refuse, never allow. Visitors of forms and share links
+  are anonymous and cannot be recognised (documented).
+- A caller that answers a pause through `resume` is called back only if it asks for that.
+- Only named app presets answer 200 to a repeat; our own signed webhooks keep the documented 409.
+- An e-mail trigger's list of mails that started nothing: the last ten, seven days, encrypted, for builders only.
+- No invitation e-mail is sent: the product has none; the page says so.
+- Answers to a form are checked in forms, apps and share links; runs started over the API stay unchecked (documented).
+- The rest of a refused SCIM request, such as switching the person off, still applies.
+
+### PT-10: smaller choices in the web app
 - Pages with several actions show the error of the last action only.
 - "Copy" of everything leaves out the arrows from Start and to Finish, as those two are not copied.
 - Event streams end lines only at CR and LF.
