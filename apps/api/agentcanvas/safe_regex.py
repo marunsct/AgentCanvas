@@ -18,6 +18,7 @@ from multiprocessing.pool import Pool
 from typing import Any
 
 TIMEOUT_S = 2.0
+START_S = 60.0  # how long a new pool's workers may take to start: not counted in a search's time limit
 MAX_TEXT = 100_000  # characters searched by `search` (longer text is cut), and per window by `spans`
 OVERLAP = 10_000  # characters each `spans` window shares with the next: matches up to this long are found whole
 MAX_MATCHES = 1_000  # spans returned by `spans`
@@ -25,6 +26,10 @@ POLL_S = 0.25  # how often a waiting search checks that its pool is still there
 
 _state: dict[str, Pool] = {}
 _lock = threading.Lock()
+
+
+def _ready() -> bool:
+    return True
 
 
 def _search(pattern: str, text: str) -> bool:
@@ -65,12 +70,29 @@ def _discard(pool: Pool) -> None:
     pool.terminate()
 
 
+async def _started_pool() -> Pool:
+    """The pool, once a worker of it answers. Starting one (a fresh Python process per worker, `spawn`) took longer
+    than a search's whole time limit on a loaded machine, so a trivial pattern timed out (CI, 2026-12-26): a search's
+    clock starts only once the pool can run it."""
+    pool = _get_pool()
+    if _state.get("started") is not pool:
+        warm = pool.apply_async(_ready)
+        await asyncio.to_thread(warm.wait, START_S)
+        if not warm.ready():
+            _discard(pool)
+            raise TimeoutError(f"the pattern could not run: its worker did not start within {START_S:g} s")
+        with _lock:
+            if _state.get("pool") is pool:
+                _state["started"] = pool
+    return pool
+
+
 async def _run(fn: Callable[..., Any], args: tuple[Any, ...], timeout: float | None) -> Any:
     """Run one search in the pool. A search that runs out of time terminates the pool; the other searches it was
     running are not at fault, so each of them starts again once on a fresh pool instead of failing too."""
     timeout = TIMEOUT_S if timeout is None else timeout
     for _attempt in range(2):
-        pool = _get_pool()
+        pool = await _started_pool()
         pending = pool.apply_async(fn, args)
         deadline = time.monotonic() + timeout
         while True:
