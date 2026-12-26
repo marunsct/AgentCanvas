@@ -359,3 +359,41 @@ async def test_an_unknown_mcp_tool_names_the_tools_there():
     graph = await abuild_graph(wf, Resources(overrides={"research_srv": research_server()}))
     with pytest.raises(interop.AgentError, match="has no tool 'reserch' \\(it has: research\\)"):
         await graph.ainvoke({}, cfg())
+
+
+async def _mcp_step(server: FastMCP, tool: str, arguments: dict, given: dict, channels: list | None = None, **cfg_):
+    wf = workflow(
+        channels=[ch("answer", io="out"), *(channels or [])],
+        resources=[("srv", "mcp.server", {"url": "https://mcp.example.com/mcp"})],
+        nodes=[("ask", "agent.mcp", {"tool": tool, "output": "answer", "arguments": arguments, **cfg_})],
+        flow=[("START", "ask"), ("ask", "END")],
+        wiring=[("srv", "ask", "tools")],
+    )
+    assert not errors(wf), validate(wf)
+    graph = await abuild_graph(wf, Resources(overrides={"srv": server}), checkpointer=InMemorySaver())
+    return graph, await graph.ainvoke(given, cfg())
+
+
+async def test_an_mcp_step_sends_each_argument_as_the_type_the_tool_asks_for():
+    server, got = FastMCP("srv", strict_input_validation=True), {}
+
+    @server.tool(output_schema=None)
+    def order(
+        sku: str, count: int, price: float, express: bool, tags: list[str], extra: dict, note: str = "-",
+        limit: int | None = None, floor: int = 7,
+    ) -> str:  # fmt: skip
+        got.update(locals())
+        return "ok"
+
+    channels = [ch("n", "integer", io="in"), ch("tags", "array", io="in"), ch("extra", "object", io="in"),
+                ch("floor", "integer", io="in")]  # fmt: skip
+    _, out = await _mcp_step(
+        server, "order",
+        {"sku": "0042", "count": "{{ state.n }}", "price": "1.50", "express": "yes", "tags": "{{ state.tags }}",
+         "extra": "{{ state.extra }}", "note": "7", "limit": "", "floor": "{{ state.floor }}"},
+        {"n": 3, "tags": ["it's", "<b>"], "extra": {"k": [1, None]}}, channels,
+    )  # fmt: skip
+    assert out["answer"] == "ok"
+    want = {"sku": "0042", "count": 3, "price": 1.5, "express": True, "tags": ["it's", "<b>"],
+            "extra": {"k": [1, None]}, "note": "7", "limit": None, "floor": 7}  # fmt: skip
+    assert {k: got[k] for k in want} == want and got["express"] is True

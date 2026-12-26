@@ -1338,6 +1338,63 @@ def _connector_scope(scope: str, connector: str) -> tuple[str, str, str] | None:
     return None
 
 
+def tool_arguments(t: Any, templates: dict[str, str], state: Any) -> dict[str, Any]:
+    """A step's templated arguments as the tool takes them: `{{ state.count }}` for a number is a number, a list stays
+    a list, and an optional argument that is empty is left out."""
+    schema = getattr(t, "args_schema", None)
+    if not isinstance(schema, dict):
+        schema = schema.model_json_schema() if hasattr(schema, "model_json_schema") else {}
+    props, required = schema.get("properties") or {}, schema.get("required") or []
+    out: dict[str, Any] = {}
+    for name, template in templates.items():
+        prop = props.get(name)
+        if isinstance(prop, dict) and str(prop.get("$ref", "")).startswith("#/$defs/"):
+            prop = (schema.get("$defs") or {}).get(prop["$ref"].rpartition("/")[2])
+        types, one = _types(prop), re.fullmatch(r"\s*\{\{-?((?:(?!\{\{|\}\}).)*?)-?\}\}\s*", template, re.S)
+        if types and "string" not in types and one:  # the value itself, not its text
+            unset = "" if name in required else " | default(none)"  # a field nothing wrote yet
+            value = json.loads(render_template("{{ (" + one[1] + ")" + unset + " | tojson }}", state))
+            value = from_text(prop, value) if isinstance(value, str) else value
+        else:
+            value = from_text(prop, render_template(template, state))
+        if types and "string" not in types and value in (None, "") and name not in required:
+            continue
+        out[name] = value
+    return out
+
+
+def from_text(schema: Any, text: str) -> Any:
+    """`text` as the type a JSON Schema asks for: a number, a yes/no, a list or an object is read as JSON when it is
+    one, everything else stays text (the schema's own check then says what it wanted)."""
+    types = _types(schema)
+    if not types or "string" in types or not types & {"integer", "number", "boolean", "array", "object", "null"}:
+        return text
+    word = text.strip()
+    if "boolean" in types and word.lower() in ("yes", "no", "true", "false"):
+        return word.lower() in ("yes", "true")
+    try:
+        value = json.loads(word)
+    except ValueError:
+        return text
+    if types == {"integer"} and isinstance(value, float) and value.is_integer():
+        return int(value)
+    return value
+
+
+def _types(schema: Any) -> set[str]:
+    """The JSON types a schema names, its `anyOf`/`oneOf` branches included; empty when it does not say."""
+    if not isinstance(schema, dict):
+        return set()
+    if isinstance(options := schema.get("anyOf") or schema.get("oneOf"), list):
+        found = [_types(o) for o in options]
+        return set().union(*found) if all(found) else set()
+    if (t := schema.get("type")) is not None:
+        return set(t) if isinstance(t, list) else {str(t)}
+    if isinstance(values := schema.get("enum"), list) and any(isinstance(v, str) for v in values):
+        return {"string"}
+    return set()
+
+
 async def mcp_tools(target: Any) -> list[BaseTool]:
     with warnings.catch_warnings():  # langchain.mcp is beta (surfaced as I010 on the canvas instead)
         warnings.simplefilter("ignore")

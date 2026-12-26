@@ -528,7 +528,9 @@ def mcp_agent_node(
         if tool not in found:
             have = ", ".join(found) or "none"
             raise AgentError(f"'{name}': the connected server has no tool '{tool}' (it has: {have})")
-        args = {k: render_template(v, state) for k, v in arguments.items()}
+        from agentcanvas.adapters.langchain.nodes import tool_arguments
+
+        args = tool_arguments(found[tool], arguments, state)
         if approve and not _approve(node_id, name, "mcp", json.dumps(args)):
             _trace(node=name, framework="mcp", input=json.dumps(args), skipped=True)
             return {}
