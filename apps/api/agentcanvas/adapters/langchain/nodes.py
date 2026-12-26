@@ -20,6 +20,7 @@ import json
 import operator
 import os
 import re
+import time
 import warnings
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Sequence
@@ -655,6 +656,7 @@ class Resources:
         self._cache: OrderedDict[str, Any] = OrderedDict()  # model clients, least recently used first
         self.answers = AnswerCache()  # models' cached answers (S26), shared by this project's runs
         self._mcp: dict[tuple[str, str], list[BaseTool]] = {}
+        self._mcp_read: dict[tuple[str, str], tuple[float, object]] = {}  # when each list was read, and which one it is
         # deployment and trigger runs: MCP servers offer only the tools pinned at publish, unchanged (`pinned`)
         self.pin_mcp = False
         self._mcp_drift: dict[tuple[str, str], dict[str, Any] | None] = {}  # what pinning left out, per loaded server
@@ -769,7 +771,8 @@ class Resources:
             return self
         if getattr(self, "_pinned", None) is None:
             clone = copy.copy(self)  # the same secrets, clients and caches; its own MCP tool lists
-            clone.pin_mcp, clone._mcp, clone._mcp_drift, clone._pinned = True, {}, {}, None
+            clone.pin_mcp, clone._mcp, clone._mcp_read, clone._mcp_drift = True, {}, {}, {}
+            clone._pinned = None
             self._pinned = clone
         assert self._pinned is not None
         return self._pinned
@@ -894,13 +897,21 @@ class Resources:
         return clone
 
     async def load_mcp(self, name: str, config: dict[str, Any], *, refresh: bool = False) -> list[BaseTool]:
-        """Discover an MCP server's tools (network I/O, so it happens before the synchronous graph build)."""
+        """Discover an MCP server's tools (network I/O, so it happens before the synchronous graph build). A list is
+        used for `MCP_TOOLS_TTL_S`, then read again: a server that changes a tool while this process runs is noticed by
+        the next run, and one that cannot be asked fails it. An unchanged list keeps its tools (and the graphs built
+        with them)."""
         if name in self._replays:  # replayed: the recorded tools stand in, the server is not contacted
             return replay_stubs(name, ReplayQueue(self._replays[name]))
         key = (name, self._key(config))
-        if refresh or key not in self._mcp:
+        read_at, which = self._mcp_read.get(key, (float("-inf"), object()))
+        if refresh or key not in self._mcp or time.monotonic() - read_at >= MCP_TOOLS_TTL_S:
             for old in [k for k in self._mcp if k[0] == name and k != key]:  # its tools under an older key or config
-                del self._mcp[old]
+                if time.monotonic() - self._mcp_read.get(old, (float("-inf"), None))[0] >= 10 * MCP_TOOLS_TTL_S:
+                    del self._mcp[old]  # not another workflow's, in use beside this one
+                    self._mcp_read.pop(old, None)
+                elif refresh:  # "Browse tools": the next run reads its own list again as well
+                    self._mcp_read[old] = (float("-inf"), self._mcp_read[old][1])
             target = self._overrides.get(name)
             local = config.get("transport", "http") == "stdio"
             if target is None and local and (self.mcp_sandbox is not None or self.public_only):
@@ -919,8 +930,17 @@ class Resources:
             if self.pin_mcp:
                 tools, drift = pin_mcp_tools(name, config, tools)  # raises McpToolDrift when set to fail the run
                 self._mcp_drift[key] = drift
-            self._mcp[key] = tools
+            before = self._mcp.get(key)
+            if before is None or [(t.name, mcp_tool_hash(t)) for t in before] != [
+                (t.name, mcp_tool_hash(t)) for t in tools
+            ]:
+                self._mcp[key], which = tools, object()
+            self._mcp_read[key] = (time.monotonic(), which)
         return self._mcp[key]
+
+    def mcp_lists(self, servers: Sequence[tuple[str, dict[str, Any]]]) -> list[object]:
+        """Which list of tools each of these (name, config) MCP servers has now: another one once its tools changed."""
+        return [self._mcp_read.get((name, self._key(config)), (0.0, None))[1] for name, config in servers]
 
     def middleware(
         self,
@@ -1175,6 +1195,8 @@ def _config_key(config: dict[str, Any]) -> str:
     return json.dumps(config, sort_keys=True, default=str)
 
 
+# How long a server's list of tools is used before it is read again (docs/user-guide/agents-and-connectors.md)
+MCP_TOOLS_TTL_S = 30.0
 # Set by the server (`services/oauth.install`): signs an app connector's requests with the connection of whoever the
 # run acts for (G-7). None outside the server: a connector that asks for it cannot run there.
 OAUTH_AUTH: Callable[[str, str], Any] | None = None

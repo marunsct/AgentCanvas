@@ -293,8 +293,11 @@ the agent (a "rug pull" or tool poisoning). A published agent does not pick such
   only while their fingerprint is unchanged. A tool the server added since is left out. A tool whose description,
   arguments or annotations changed is left out too; set **When a published tool changes** to **fail** on the block
   to stop the run instead.
+- A server's list of tools is read again when a run starts or goes on and the list is older than 30 seconds. So a
+  change reaches no run that starts later than that; if the server cannot be asked, the run stops with an error
+  rather than going on with the old list. A run that is under way keeps the tools it started with.
 - The run shows a warning naming what was left out. Runs you start in the editor are not pinned, so you see what
-  the server offers now.
+  the server offers now (the list is at most 30 seconds old).
 - The editor shows the change on the block (**W045** in Problems) until you publish again, and the deployment list
   of the API carries it as `tool_drift`. Each change is written once to the audit log (`mcp_tool_drift`, with the
   run, the deployment and the tool names) and forwarded like other
