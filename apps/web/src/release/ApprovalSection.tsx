@@ -23,12 +23,15 @@ export function usePendingReleases(wfId?: string) {
   });
 }
 
+/** Checks that let a release pass and still have something to say: what breaks for callers, a model without a key. */
+const WARNS = ["model keys", "contract"];
+
 export function CheckList({ checks, testId }: { checks: Check[]; testId?: string }) {
   return (
     <ul className="checklist small" data-testid={testId}>
       {checks.map((c) => (
         // i18n-ignore: icons
-        <li key={c.name}>{!c.ok ? "❌" : c.name === "model keys" && (c.items ?? []).length > 0 ? "⚠️" : c.name === "system record" && (c.items ?? []).length > 0 ? "ℹ️" : "✅"} <b>{c.name}</b> — {c.detail}
+        <li key={c.name}>{!c.ok ? "❌" : WARNS.includes(c.name) && (c.items ?? []).length > 0 ? "⚠️" : c.name === "system record" && (c.items ?? []).length > 0 ? "ℹ️" : "✅"} <b>{c.name}</b> — {c.detail}
           {(c.items ?? []).length > 0 && <ul>{(c.items ?? []).map((i) => <li key={i}>{i}</li>)}</ul>}</li>
       ))}
     </ul>

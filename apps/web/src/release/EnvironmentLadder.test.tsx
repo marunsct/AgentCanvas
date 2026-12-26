@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { DeploymentOut } from "../api/generated";
 
 const posts: { path: string; json: unknown }[] = [];
+let breaking: { severity: string; message: string }[] = [];
 let answer: unknown = { deployment: { semver: "1.0.0" } };
 vi.mock("../api/client", () => ({
   apiFetch: vi.fn(async (path: string, init?: { method?: string; json?: unknown }) => {
@@ -13,6 +14,7 @@ vi.mock("../api/client", () => ({
       return answer;
     }
     if (path === "/org/environment-rules") return [{ environment: "prod", required_approvals: 1, approver_roles: [], allow_self: false, must_come_from: "staging", direct_publish: false, configured: true }];
+    if (path === "/workflows/wf_1/versions/ver_1/contract-diff/ver_2") return breaking;
     if (path.includes("/diff/")) return { summary: "", code: { added: 0, changed: 1, removed: 0, files: [{ path: "tools/crm.py", change: "changed" }] } };
     if (path.endsWith("/releases")) return [
       { id: "rel_2", version_id: "ver_2", semver: "1.1.0", action: "publish", current: true, approved_by_emails: [], created_at: "2026-12-24T00:00:00Z" },
@@ -26,7 +28,7 @@ const toast = vi.fn();
 vi.mock("../ui/dialog", () => ({ confirmDialog: vi.fn(async () => true), toast: (m: string) => toast(m) }));
 
 const { EnvironmentLadder } = await import("./EnvironmentLadder");
-afterEach(() => { cleanup(); posts.length = 0; toast.mockReset(); });
+afterEach(() => { cleanup(); breaking = []; posts.length = 0; toast.mockReset(); });
 
 const STAGING = { id: "dep_s", environment: "staging", version_id: "ver_2", semver: "1.1.0", active: true } as DeploymentOut;
 
@@ -74,4 +76,16 @@ it("names the workspace files a promotion changes, and marks versions whose code
   show([{ ...STAGING, id: "dep_p", environment: "prod", runs_live_code: true, follows_project_model: true }, { ...STAGING, follows_project_model: true }]);
   expect(screen.getByTestId("unpinned-prod").textContent).toContain("code and the project's model as they are now");
   expect(screen.getByTestId("unpinned-staging").textContent).toContain("follows the project's model as it is now");
+});
+
+it("a promotion that breaks the target's callers says what breaks, on a button that names it", async () => {
+  const { confirmDialog } = await import("../ui/dialog");
+  breaking = [{ severity: "breaking", message: "output field 'out' was removed" }];
+  show([STAGING, { ...STAGING, id: "dep_p", environment: "prod", version_id: "ver_1", semver: "1.0.0" }]);
+  vi.mocked(confirmDialog).mockResolvedValueOnce(false);
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Promote to prod" })); });
+  const asked = vi.mocked(confirmDialog).mock.lastCall![0];
+  expect(asked).toMatchObject({ confirm: "Promote the breaking change", danger: true });
+  expect(render(<>{asked.body}</>).getByTestId("breaking-changes").textContent).toContain("One change breaks whoever calls v1.0.0, live in prod now");
+  expect(posts).toEqual([]);
 });

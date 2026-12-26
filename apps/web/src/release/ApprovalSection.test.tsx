@@ -18,7 +18,7 @@ vi.mock("../api/client", () => ({
 const prompt = vi.fn(async () => "fine by me");
 vi.mock("../ui/dialog", () => ({ promptDialog: (...a: unknown[]) => prompt(...(a as [])), toast: vi.fn() }));
 
-const { ReleaseRequestCard } = await import("./ApprovalSection");
+const { CheckList, ReleaseRequestCard } = await import("./ApprovalSection");
 afterEach(() => { cleanup(); posts.length = 0; });
 
 const REQ = {
@@ -95,4 +95,14 @@ it("a staged rollout's request says what approving it starts, not that the versi
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Approve" })); });
   expect(prompt).toHaveBeenLastCalledWith(expect.objectContaining({ body: expect.stringContaining("the staged rollout starts at once") }));
   expect(toast).toHaveBeenLastCalledWith("Approved: the rollout of v1.2.0 to prod has started");
+});
+
+it("a checklist never shows a breaking change as a plain pass", () => {
+  render(<CheckList testId="checks" checks={[
+    { name: "tests", ok: true, detail: "1/1 test case(s) pass", items: [] },
+    { name: "contract", ok: true, detail: "1 breaking change(s) vs v1.0.0", items: ["output field 'out' was removed"] },
+  ]} />);
+  const [tests, contract] = [...screen.getByTestId("checks").children].map((li) => li.textContent ?? "");
+  expect(tests).toContain("✅ tests");
+  expect(contract).toContain("⚠️ contract");
 });

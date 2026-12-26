@@ -22,7 +22,7 @@ import httpx
 import pytest
 import yaml
 from test_manifest import rich_project
-from test_publish import greeter, set_greeting
+from test_publish import greeter, make_greeter, set_greeting
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(ROOT / "packages" / "cli"), str(ROOT / "packages" / "client-python")]
@@ -673,6 +673,20 @@ async def test_deployments_are_listed_and_a_waiting_release_decided(api_client, 
     assert (await cli.ajson("deployments", "approve", asked["request"]["id"]))[0] == 0
     code, back = await cli.ajson("deployments", "rollback", "-w", "greeter", "-e", "prod")
     assert code == 0 and back["deployment"]["semver"] == out["deployment"]["semver"]
+
+
+async def test_a_breaking_change_is_published_and_said(api_client, cli):
+    wf = await make_greeter(api_client)
+    code, text, _ = await cli.arun("publish", "-w", "greeter")
+    assert code == 0 and "warning" not in text
+    ir = greeter(wf, "Hello")
+    ir["state"]["channels"][1]["io"] = "private"  # callers read `out`
+    cur = (await api_client.get(f"/v1/workflows/{wf}")).json()
+    r = await api_client.put(f"/v1/workflows/{wf}", json={"ir": ir}, headers={"If-Match": str(cur["version"])})
+    assert r.status_code == 200, r.text
+    code, text, _ = await cli.arun("publish", "-w", "greeter")
+    assert code == 0 and "1.1.0 is live in prod" in text
+    assert "warning: contract: 2 breaking change(s) vs v1.0.0\n" in text and "  output field 'out' was removed\n" in text
 
 
 def test_an_api_token_cannot_approve_and_is_told_where_to():

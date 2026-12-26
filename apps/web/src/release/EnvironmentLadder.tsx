@@ -9,6 +9,7 @@ import { can } from "../api/session";
 import { rich, t, useT } from "../i18n";
 import { confirmDialog, toast } from "../ui/dialog";
 import { ago, exact } from "../ui/time";
+import { BreakingList, breakingChanges } from "./Breaking";
 import { codeSummary } from "./CodeChanges";
 import { unpinned } from "./unpinned";
 
@@ -79,13 +80,16 @@ export function EnvironmentLadder({ wfId, environments, deployments }: {
   const promote = (from: string, to: string) => run(async () => {
     const d = byEnv.get(from), served = byEnv.get(to);
     // what the promotion changes besides the workflow; it is asked for all the same when this cannot be read
-    const code = d && served?.active && served.version_id !== d.version_id
+    const replaces = d && served?.active && served.version_id !== d.version_id;
+    const code = replaces
       ? await apiFetch<DiffOut>(`/workflows/${wfId}/versions/${served.version_id}/diff/${d.version_id}`).then((x) => codeSummary(x.code), () => "")
       : "";
+    const breaking = replaces ? await breakingChanges(wfId, served.version_id, d.version_id) : [];
+    const text = `${t("ladder.promoteBody", { from, to })}${code && ` ${code}`}`;
     if (!(await confirmDialog({
       title: t("ladder.promoteTitle", { version: d?.semver ?? "", from, to }),
-      body: `${t("ladder.promoteBody", { from, to })}${code && ` ${code}`}`,
-      confirm: t("ladder.promote"),
+      body: breaking.length ? <><p>{text}</p><BreakingList changes={breaking} environment={to} version={served?.semver ?? ""} /></> : text,
+      confirm: breaking.length ? t("ladder.promoteBreaking") : t("ladder.promote"), danger: breaking.length > 0,
     }))) return;
     const out = await apiFetch<PublishOut | ReleasePendingOut>(`/workflows/${wfId}/promote`, {
       method: "POST", json: { from_environment: from, to_environment: to },

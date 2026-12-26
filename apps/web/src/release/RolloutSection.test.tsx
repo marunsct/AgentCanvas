@@ -18,7 +18,7 @@ vi.mock("../ui/dialog", () => ({ confirmDialog: confirm, promptDialog: prompt, t
 const { RolloutSection } = await import("./RolloutSection");
 const { parseSteps, rulesOf, DEFAULT_RULES, describe: say, pct, planText, rulesText } = await import("./rollout");
 
-afterEach(() => { cleanup(); apiFetch.mockReset(); confirm.mockClear(); prompt.mockClear(); });
+afterEach(() => { cleanup(); apiFetch.mockReset(); confirm.mockClear(); prompt.mockClear(); breaking = []; });
 
 const DEP = { id: "dep_1", environment: "prod", semver: "1.0.0", version_id: "ver_1", active: true } as DeploymentOut;
 const VERSIONS = [
@@ -41,6 +41,7 @@ const ACTIVE = {
 const ENDED = { ...ACTIVE, id: "rol_0", status: "rolled_back", reason: "its error rate was 12 points above live's", comparison: null,
   ended_at: new Date().toISOString() } as unknown as RolloutOut;
 
+let breaking: { severity: string; message: string }[] = [];
 /** The API as the panel sees it: `rollout` is the latest (null: none), `history` the list. */
 function api(rollout: RolloutOut | null, history: RolloutOut[] = [], post?: (path: string, json: unknown) => unknown) {
   apiFetch.mockImplementation(async (path: string, init?: { method?: string; json?: unknown }) => {
@@ -51,6 +52,7 @@ function api(rollout: RolloutOut | null, history: RolloutOut[] = [], post?: (pat
     }
     if (path.startsWith("/deployments/dep_1/rollouts")) return { items: history, next_cursor: null };
     if (path === "/workflows/wf_1/versions") return VERSIONS;
+    if (path === "/workflows/wf_1/versions/ver_1/contract-diff/ver_2") return breaking;
     throw new Error(`unexpected ${path}`);
   });
 }
@@ -132,6 +134,17 @@ describe("Publish › Staged rollout", () => {
     await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Start rollout" })); });
     expect((await screen.findByTestId("rollout-checklist")).textContent).toContain("68% < 80%");
     expect(screen.getByRole("button", { name: "Start anyway…" })).toBeTruthy(); // an admin may override the gate
+  });
+
+  it("asks before a canary that breaks callers, and starts nothing on no", async () => {
+    api(null, [], () => ACTIVE);
+    breaking = [{ severity: "breaking", message: "output field 'out' was removed" }];
+    show();
+    const form = await screen.findByTestId("rollout-form");
+    confirm.mockResolvedValueOnce(false);
+    await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Start rollout" })); });
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(apiFetch.mock.calls.some(([, i]) => i?.method === "POST")).toBe(false);
   });
 
   it("shows a running canary against live, moves it on and stops it", async () => {

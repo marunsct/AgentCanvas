@@ -13,6 +13,7 @@ import { msg, rich, useT } from "../i18n";
 import { confirmDialog, promptDialog, toast } from "../ui/dialog";
 import { ago, exact } from "../ui/time";
 import { CheckList } from "./ApprovalSection";
+import { agreeToBreak } from "./Breaking";
 import { DEFAULT_RULES, describe, parseSteps, pct, rulesOf, rulesText, type RulesForm } from "./rollout";
 
 export const ROLLING = ["pending", "active"];
@@ -204,7 +205,9 @@ function StartForm({ deployment, wfId, onStarted }: { deployment: DeploymentOut;
   const [invalid, setInvalid] = useState<string | null>(null);
   const picked = version || others[0]?.id || "";
   const start = useMutation({
-    mutationFn: (override_reason?: string) => {
+    mutationFn: async (override_reason?: string) => {
+      // part of the callers get the candidate at once: what breaks for them is asked about first
+      if (mode === "canary" && !(await agreeToBreak(wfId, deployment, picked))) return null;
       const body: RolloutIn = { version: picked, mode, rules: rulesOf(rules), message: message.trim(), override_reason };
       if (mode === "canary") body.steps = parseSteps(steps) as RolloutIn["steps"];
       else body.percent = Math.min(100, Math.max(1, Math.floor(Number(share) || 100)));
@@ -212,6 +215,7 @@ function StartForm({ deployment, wfId, onStarted }: { deployment: DeploymentOut;
     },
     onSuccess: (out) => {
       setChecks(null);
+      if (!out) return;
       toast(out.status === "pending" ? t("rollout.waits") : t("rollout.begun", { percent: out.percent }));
       onStarted();
     },
