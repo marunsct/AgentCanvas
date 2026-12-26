@@ -169,7 +169,7 @@ noise), and an export ships it without vectors.
 | Only documents where | Optional: metadata the documents must have, e.g. `team` = `{{ state.team }}` (see [Filter by metadata](#filter-by-metadata)) |
 | Rerank | Use the knowledge base's reranker, when it has one (on by default; see [Rerank](#rerank)) |
 | Save the passages in | A list of `{cite, title, text, page, source, score}` |
-| Save the sources in | Optional: the citation list to show under an answer |
+| Save the sources in | Optional: the citation list. The chat page, apps, Slack and Teams name the documents an answer cites as [1], [2] under it, by title and page (never their address); leave this empty to show none |
 
 A passage's `score` and the minimum score are on one scale from 0 to 1, whatever the match:
 
