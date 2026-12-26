@@ -2,7 +2,7 @@
  * preview and use a template, create an empty one or import one. A new project (fewer than 3 workflows) leads with
  * those; an established one leads with its list. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { apiFetch } from "../api/client";
 import { PROJECT_ID, PROJECT_NAME, useSetup, useTemplates, useWorkflows } from "../api/queries";
@@ -56,6 +56,8 @@ export function HomePage() {
   const qc = useQueryClient();
   const [name, setName] = useState("");
   const [imported, setImported] = useState<ImportOut | null>(null);
+  const notes = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (imported) notes.current?.scrollIntoView?.({ block: "nearest" }); }, [imported]); // they open below the window
   const [preview, setPreview] = useState<TemplateInfo | null>(null);
   const [picker, setPicker] = useState<"templates" | "gallery">("templates");
   const [tourGate, setTourGate] = useState(false);
@@ -139,7 +141,7 @@ export function HomePage() {
       <h3>{t("home.orImport")}</h3>
       <FileImport projectId={PROJECT_ID} onDone={onImported} />
       {imported && (
-        <div className="notes small" data-testid="import-notes">
+        <div ref={notes} className="notes small" data-testid="import-notes">
           <p>{rich("home.imported", { name: <b>{imported.name}</b>,
             from: imported.format ? t("home.importedFrom", { format: FORMAT_LABELS[imported.format] ?? imported.format }) : "" })}
             {imported.report.length ? t("home.checkThese") : t("home.carriedOver")}</p>
