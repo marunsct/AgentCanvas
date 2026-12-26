@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isRunOnly, useMe, type Me } from "../api/session";
 import { setLocale } from "../i18n";
+import { DialogHost } from "../ui/dialog";
 import { AppShell } from "./AppShell";
 
 vi.mock("../api/client", () => ({ apiFetch: vi.fn(async () => []) }));
@@ -72,6 +73,27 @@ it("fetches again, once the choice is saved, what the server wrote in the old la
   await waitFor(() => expect(again).toHaveBeenCalled());
   again.mockRestore();
   await setLocale("en");
+});
+
+it("keeps the new project's dialog open, with the reason, when the project could not be made", async () => {
+  const { apiFetch } = await import("../api/client");
+  vi.mocked(apiFetch).mockImplementation(async (_path: string, init?: { method?: string }) => {
+    if (init?.method === "POST") throw new Error("a project named 'Sales' exists already");
+    return [] as never;
+  });
+  useMe.setState({ me: me("builder", ["workspace.read", "workflow.edit"]), loaded: true });
+  shell();
+  render(<DialogHost />);
+  fireEvent.click(screen.getByTestId("project-switcher"));
+  fireEvent.click(screen.getByTestId("new-project"));
+  const dialog = await screen.findByRole("dialog", { name: "New project" });
+  fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Sales" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
+  expect((await within(dialog).findByRole("alert")).textContent).toBe("a project named 'Sales' exists already");
+  expect((within(dialog).getByLabelText("Name") as HTMLInputElement).value).toBe("Sales"); // to be changed and sent again
+  expect((within(dialog).getByRole("button", { name: "Create" }) as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  vi.mocked(apiFetch).mockImplementation(async () => [] as never);
 });
 
 describe("the top bar (N8)", () => {

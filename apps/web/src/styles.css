@@ -1171,7 +1171,6 @@ button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background:
 .menu-list > a.active { color: var(--accent); font-weight: 600; }
 .menu-list > a:hover, .menu-list > button:hover { background: var(--accent-soft); color: var(--accent); text-decoration: none; }
 .menu-list > button.active { color: var(--accent); font-weight: 600; }
-.menu-list > button.active::after { content: "✓"; margin-left: auto; }
 .menu-list hr { border: 0; border-top: 1px solid var(--border); margin: 6px 0; }
 .menu-list select { margin: 0 4px 4px; width: auto; }
 .menu-list .theme-switch { margin: 0 6px 4px; align-self: flex-start; }

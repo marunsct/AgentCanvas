@@ -144,10 +144,6 @@ function ProjectSwitcher() {
   const canBuild = useCanOrg("builder"); // making a project is the organisation's role, not the current project's
   const projects = useQuery({ queryKey: ["projects", WORKSPACE_ID], queryFn: () =>
     apiFetch<{ id: string; name: string }[]>(WORKSPACE_ID ? `/projects?workspace_id=${encodeURIComponent(WORKSPACE_ID)}` : "/projects") });
-  const create = useMutation({
-    mutationFn: (name: string) => apiFetch<{ id: string }>("/projects", { method: "POST", json: { name, workspace_id: WORKSPACE_ID } }),
-    onSuccess: (p) => switchProject(p.id),
-  });
   const pickWorkspace = useMutation({ mutationFn: (id: string | null) => chooseWorkspace(id), onSuccess: () => location.assign("/") });
   return (
     <Menu align="left" className="project-switcher" testId="project-switcher" title={t("shell.switchProject")}
@@ -163,14 +159,14 @@ function ProjectSwitcher() {
           ))}
           {projects.isError && <p className="error-text small">{t("shell.projectsError", { error: (projects.error as Error).message })}</p>}
           {canBuild && (
-            <button type="button" role="menuitem" data-testid="new-project" onClick={async () => {
+            <button type="button" role="menuitem" data-testid="new-project" onClick={() => {
               close();
-              const name = (await promptDialog({ title: t("shell.newProject"), body: t("shell.newProjectBody"),
-                confirm: t("common.create"), input: { label: t("common.name"), required: true } }))?.trim();
-              if (name) create.mutate(name);
+              void promptDialog({ title: t("shell.newProject"), body: t("shell.newProjectBody"),
+                confirm: t("common.create"), input: { label: t("common.name"), required: true },
+                save: async (name) => switchProject((await apiFetch<{ id: string }>("/projects", {
+                  method: "POST", json: { name: name.trim(), workspace_id: WORKSPACE_ID } })).id) });
             }}><Plus {...ICON} /> {t("shell.newProjectMenu")}</button>
           )}
-          {create.error && <p className="error-text small" role="alert">{(create.error as Error).message}</p>}
           {WORKSPACES.length > 0 && (
             <>
               <hr />
