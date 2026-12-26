@@ -165,4 +165,21 @@ describe("Settings › Organisation › Models", () => {
     await waitFor(() => expect(confirmDialog).toHaveBeenCalledOnce());
     expect(calls.some((c) => c.path === "/org/models/retiring/replace")).toBe(false);
   });
+
+  it("opens a model's form under its row, with the focus in it", async () => {
+    renderIt();
+    const button = await screen.findByRole("button", { name: "edit openai:gpt-5-mini" });
+    fireEvent.click(button);
+    const form = screen.getByRole("form", { name: "model" });
+    expect(button.closest("tr")!.nextElementSibling!.contains(form)).toBe(true);
+    expect(form.contains(document.activeElement)).toBe(true);
+    // filtered away, its row is gone: the form stays, with what was typed
+    fireEvent.change(screen.getByLabelText("input price"), { target: { value: "3" } });
+    fireEvent.change(screen.getByLabelText("find a model"), { target: { value: "acme" } });
+    expect((screen.getByLabelText("input price") as HTMLInputElement).value).toBe("3");
+    // a model of one's own: at the end, where its button was
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add a model of your own" }));
+    expect(document.activeElement).toBe(screen.getByLabelText("model id"));
+  });
 });

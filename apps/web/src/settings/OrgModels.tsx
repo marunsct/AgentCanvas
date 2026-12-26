@@ -4,7 +4,7 @@
  * counted. Everyone reads it; admins change it. AIQ-06b: what runs measured of each model (speed, rating), and for
  * admins the workflows that use a retiring model, with a one-click replacement. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { apiFetch } from "../api/client";
 import type {
@@ -117,7 +117,20 @@ export function OrgModels() {
     }))) return;
     approval.mutate({ model_id: m.id, approved: on });
   };
-  const edit = (m: OrgModelOut | null) => { setEditing(m); setDraft(m ? modelDraft(m) : { ...NEW_MODEL }); save.reset(); };
+  const edit = (m: OrgModelOut | null) => { setEditing(m); setDraft(m ? modelDraft(m) : { ...NEW_MODEL }); save.reset(); remove.reset(); };
+  const form = admin && draft && (
+    <>
+      <ModelForm key={editing?.id ?? "new"} draft={draft} setDraft={setDraft} editing={editing} pending={save.isPending || remove.isPending}
+        onSave={() => save.mutate(draft)} onCancel={() => { setDraft(null); setEditing(null); }}
+        onRemove={editing?.entry_id ? async () => {
+          const what = editing.custom ? `Remove ${editing.label}?` : `Forget what you set for ${editing.label}?`;
+          if (await confirmDialog({ title: what, body: editing.custom ? "Workflows that use it are no longer priced or checked by it." : "Its catalogue price and dates apply again.", confirm: "Remove", danger: true })) remove.mutate(editing);
+        } : undefined} />
+      {(save.error || remove.error) && <p className="error-text small" role="alert">Could not save: {((save.error ?? remove.error) as Error).message}</p>}
+    </>
+  );
+  // the list is long: a listed model's form opens under its row, not at the end of the page
+  const inRow = form && editing !== null && shown.some((m) => m.id === editing.id);
   return (
     <>
       <section className="settings-card" aria-label="the organisation's models">
@@ -144,7 +157,8 @@ export function OrgModels() {
             <th>Status</th><th aria-label="actions" /></tr></thead>
           <tbody>
             {shown.map((m) => (
-              <tr key={m.id} className={m.blocked || m.retired ? "muted" : ""}>
+              <Fragment key={m.id}>
+              <tr className={m.blocked || m.retired ? "muted" : ""}>
                 <td>{m.label}{m.custom && <span className="badge small"> your own</span>}<br /><code className="small">{m.id}</code></td>
                 <td>{usd(m.price_in_per_mtok)} / {usd(m.price_out_per_mtok)}
                   {m.priced_by === "organisation" && <span className="muted small"> (yours)</span>}
@@ -169,6 +183,8 @@ export function OrgModels() {
                   </span>
                 )}</td>
               </tr>
+              {inRow && editing?.id === m.id && <tr><td colSpan={7}>{form}</td></tr>}
+              </Fragment>
             ))}
           </tbody>
         </table>
@@ -176,15 +192,7 @@ export function OrgModels() {
         {approval.error && <p className="error-text small" role="alert">{(approval.error as Error).message}</p>}
         {!admin && <p className="muted small">Your role can see the models; an admin can approve, block, price and add them.</p>}
         {admin && !draft && <button type="button" className="primary" onClick={() => edit(null)}>Add a model of your own</button>}
-        {admin && draft && (
-          <ModelForm draft={draft} setDraft={setDraft} editing={editing} pending={save.isPending || remove.isPending}
-            onSave={() => save.mutate(draft)} onCancel={() => { setDraft(null); setEditing(null); }}
-            onRemove={editing?.entry_id ? async () => {
-              const what = editing.custom ? `Remove ${editing.label}?` : `Forget what you set for ${editing.label}?`;
-              if (await confirmDialog({ title: what, body: editing.custom ? "Workflows that use it are no longer priced or checked by it." : "Its catalogue price and dates apply again.", confirm: "Remove", danger: true })) remove.mutate(editing);
-            } : undefined} />
-        )}
-        {(save.error || remove.error) && <p className="error-text small" role="alert">Could not save: {((save.error ?? remove.error) as Error).message}</p>}
+        {!inRow && form}
       </section>
       {admin && <RetiringModels />}
       <UnpricedSettings data={q.data} admin={admin} onSaved={page} />
@@ -277,10 +285,12 @@ export function ModelForm({ draft, setDraft, editing, pending, onSave, onCancel,
   onSave: () => void; onCancel: () => void; onRemove?: () => void;
 }) {
   const set = (part: Partial<ModelDraft>) => setDraft({ ...draft, ...part });
+  const box = useRef<HTMLFormElement>(null);
+  useEffect(() => box.current?.querySelector("input")?.focus(), []); // it opens on a click elsewhere: go to it
   const was = (v: unknown) => (editing && v != null ? `catalogue: ${String(v)}` : "");
   const catalogue = editing && !editing.custom ? editing : null;
   return (
-    <form className="stack gap" aria-label="model" onSubmit={(e) => { e.preventDefault(); onSave(); }}>
+    <form ref={box} className="stack gap" aria-label="model" onSubmit={(e) => { e.preventDefault(); onSave(); }}>
       <h3>{editing ? editing.label : "A model of your own"}</h3>
       {!editing && (
         <label className="stack"><span>Model</span>
