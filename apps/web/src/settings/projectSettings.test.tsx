@@ -51,6 +51,17 @@ describe("the sandbox", () => {
     expect(screen.getByText(/1 header rule\(s\)/)).toBeTruthy();
   });
 
+  it("saves a host that was typed but not added yet: Save dropped it without a word", async () => {
+    read = () => sandbox();
+    change = () => sandbox();
+    show(<SandboxSettings />);
+    await screen.findByText("api.example.com");
+    fill("host to allow", "https://files.example.com/a");
+    await press("Save sandbox settings");
+    expect((sent()[0][2] as Init["json"])!.egress).toEqual(["api.example.com", "files.example.com"]);
+    expect((screen.getByLabelText("host to allow") as HTMLInputElement).value).toBe("");
+  });
+
   it("offers no network where the server cannot hold code to the list, and lets a list be removed", async () => {
     read = () => sandbox({ mode: "subprocess", enforces_egress: false, refuses_egress: true });
     change = read;
