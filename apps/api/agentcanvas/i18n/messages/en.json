@@ -39,6 +39,7 @@
  "appstate.ok": "{app} is connected for your organisation.",
  "appstate.or": "{some} or {last}",
  "appstate.reconnect": "Your organisation's connection to {app} has expired: it must be connected again.",
+ "appstate.unapproved": "{app} is not one of your organisation's approved connectors (Settings > Policies).",
  "bulk.and": "{a}; {b}",
  "bulk.badCsv": "this is not a CSV file: {why}",
  "bulk.chatApp": "a chat app runs one message at a time: bulk runs are for form apps",

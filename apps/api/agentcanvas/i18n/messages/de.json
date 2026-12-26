@@ -39,6 +39,7 @@
  "appstate.ok": "{app} ist für Ihre Organisation verbunden.",
  "appstate.or": "{some} oder {last}",
  "appstate.reconnect": "Die Verbindung Ihrer Organisation zu {app} ist abgelaufen: Sie muss neu hergestellt werden.",
+ "appstate.unapproved": "{app} gehört nicht zu den freigegebenen Konnektoren Ihrer Organisation (Einstellungen > Richtlinien).",
  "bulk.and": "{a}; {b}",
  "bulk.badCsv": "das ist keine CSV-Datei: {why}",
  "bulk.chatApp": "eine Chat-App bearbeitet eine Nachricht nach der anderen: Massenläufe gibt es für Formular-Apps",

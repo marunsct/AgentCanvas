@@ -189,6 +189,97 @@ async def test_only_admins_change_the_approved_lists(app, api_client):
         app.dependency_overrides.pop(current_user, None)
 
 
+SLACK_STEP = {"id": "n_post", "type": "connector.action", "name": "post",
+              "config": {"connector": "slack", "action": "post_message", "identity": "auto",
+                         "arguments": {"channel": "C1", "text": "hi"}}}  # fmt: skip
+SLACK_APP = {"id": "r_slack", "type": "connector.app", "name": "team_chat", "config": {"connector": "slack"}}
+
+
+def test_business_apps_off_the_list_are_named_wherever_they_are():
+    within = {"name": "i", "nodes": [SLACK_STEP], "edges": [], "resources": [SLACK_APP]}
+    inner = {"id": "n_sub", "type": "core.subgraph", "name": "inner", "config": {"workflow": within}}
+    off = {**SLACK_STEP, "id": "n_off", "name": "off", "disabled": True}
+    unset = {**SLACK_STEP, "id": "n_new", "name": "new", "config": {}}  # just added: nothing chosen yet
+    wf = Workflow.model_validate({"id": "wf_a", "name": "A", "nodes": [SLACK_STEP, off, unset, inner], "edges": [],
+                                  "resources": [SLACK_APP]})  # fmt: skip
+    found = check_lists(wf, AllowLists(connectors=["github"]))
+    assert [(d.code, d.node_id) for d in found] == [
+        ("E099", "r_slack"), ("E099", "n_post"), ("E099", "n_sub"), ("E099", "n_sub"),
+    ]  # fmt: skip
+    assert "'post'" in found[1].message and "'slack'" in found[1].message and "inner/team_chat" in found[2].message
+    assert {d.code for d in check_lists(wf, AllowLists(connectors=["github"], mode="warn"))} == {"W099"}
+    assert check_lists(wf, AllowLists(connectors=["Slack"])) == [] == check_lists(wf, AllowLists(models=["x:*"]))
+
+
+async def _slack_on(app) -> None:
+    from agentcanvas.db.models import OrgConnector
+
+    async with app.state.db.sessionmaker() as s:
+        s.add(OrgConnector(org_id="org_default", connector_id="slack", enabled=True))
+        await s.commit()
+
+
+async def test_a_business_app_off_the_list_stops_publishing_and_runs_or_is_noted(app, api_client):
+    """The step's app is judged when the workflow is made, published and run, not only when it is called."""
+    await _slack_on(app)
+    assert (await api_client.put("/v1/org/run-policy", json={"connectors": ["github"]})).status_code == 200
+    wf = await make_greeter(api_client)
+    cur = (await api_client.get(f"/v1/workflows/{wf}")).json()
+    ir = {**cur["ir"], "resources": [SLACK_APP]}
+    r = await api_client.put(f"/v1/workflows/{wf}", json={"ir": ir}, headers={"If-Match": str(cur["version"])})
+    assert "E099" in {d["code"] for d in r.json()["diagnostics"]}, r.text
+    refused = await _draft_run(api_client, wf)
+    assert refused.status_code == 422 and refused.json()["policies"] == ["Approved connectors"]
+    published = await api_client.post(f"/v1/workflows/{wf}/publish", json={})
+    assert published.status_code == 422
+    assert not {c["name"]: c for c in published.json()["checklist"]}["policies"]["ok"]
+
+    await api_client.put("/v1/org/run-policy", json={"mode": "warn"})
+    diags = (await api_client.get(f"/v1/workflows/{wf}")).json()["diagnostics"]
+    assert [d["severity"] for d in diags if d["code"] == "W099"] == ["warning"]
+    res = await _draft_run(api_client, wf)
+    [note] = [e for e in events(res.text) if e["type"] == "CUSTOM" and e["name"] == "ac.policy"]
+    assert note["value"]["breaches"][0]["policy"] == "Approved connectors"
+    published = await api_client.post(f"/v1/workflows/{wf}/publish", json={})
+    assert published.status_code == 200, published.text
+
+
+async def test_a_template_and_an_import_with_an_unapproved_app_say_so(app, api_client):
+    await _slack_on(app)
+    templates = (await api_client.get("/v1/templates")).json()
+    await api_client.put("/v1/org/run-policy", json={"connectors": ["github"]})
+    n8n = {"name": "Post", "connections": {}, "nodes": [
+        {"id": "1", "name": "Tell", "type": "n8n-nodes-base.slack", "typeVersion": 2.2, "position": [0, 0],
+         "parameters": {"resource": "message", "operation": "post", "select": "channel",
+                        "channelId": {"__rl": True, "mode": "id", "value": "C1"}, "text": "hi"}}]}  # fmt: skip
+    made = await api_client.post("/v1/projects/prj_default/workflows/import", json={"file": n8n})
+    assert made.status_code == 201, made.text
+    found = [made.json()]
+    for t in templates:
+        body = {"name": t["id"], "template": t["id"]}
+        out = (await api_client.post("/v1/projects/prj_default/workflows", json=body)).json()
+        used = [b for b in [*out["ir"]["nodes"], *out["ir"]["resources"]] if b["type"].startswith("connector.")]
+        if any(b["config"].get("connector") not in ("github", None) for b in used):
+            found.append(out)
+    assert len(found) > 1  # at least one template uses an app
+    for wf in found:
+        assert "E099" in {d["code"] for d in wf["diagnostics"]}, wf["name"]
+
+
+async def test_a_wizard_says_the_app_is_not_approved(app):
+    from agentcanvas.db.models import Organization
+    from agentcanvas.services import app_states
+
+    await _slack_on(app)
+    async with app.state.db.sessionmaker() as s:
+        for lists, problem in (({"connectors": ["github"]}, "unapproved"),
+                               ({"connectors": ["github"], "mode": "warn"}, "missing")):  # fmt: skip
+            org = await s.get(Organization, "org_default")
+            org.settings = {**(org.settings or {}), "run_policy": lists}
+            await s.commit()
+            assert (await app_states.states(s, "org_default", ["slack"]))["slack"].problem == problem
+
+
 async def test_a_business_connector_off_the_approved_list_is_refused(app):
     from agentcanvas import connectors
     from agentcanvas.db.models import Organization, OrgConnector

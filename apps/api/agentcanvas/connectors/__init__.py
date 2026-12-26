@@ -147,7 +147,7 @@ async def setup(org_id: str, connector_id: str) -> tuple[Manifest, dict[str, str
     if row is None or not row.enabled:
         raise ConnectorOff(f"{manifest.title} is not switched on: an admin switches it on in Settings > Connectors")
     lists = allow_lists.of(own)  # AIQ-01: the organisation's approved connectors, when it keeps a list
-    if lists.mode == "block" and not allow_lists.connector_approved({connector_id.lower()}, lists.connectors):
+    if lists.mode == "block" and not allow_lists.app_approved(connector_id, lists):
         raise ConnectorOff(
             f"{manifest.title} is not one of the organisation's approved connectors: an admin adds it in "
             "Settings > Policies"
