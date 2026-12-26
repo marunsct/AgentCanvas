@@ -126,6 +126,19 @@ describe("service accounts", () => {
     expect((sent()[1][2] as Init["json"])!.federations).toEqual([]); // it was [repo:a]
   });
 
+  it("asks before a service account's token is revoked", async () => {
+    reads["/org/service-accounts"] = [account()];
+    reads["/org/service-accounts/sa_1/tokens"] = [token({ id: "tok_9", name: "deploy" })];
+    show(<ServiceAccounts />);
+    fireEvent.click(await screen.findByLabelText("revoke deploy"));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(sent()).toEqual([]);
+    fireEvent.click(screen.getByLabelText("revoke deploy"));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Revoke" }));
+    await waitFor(() => expect(sent()).toEqual([["DELETE", "/org/service-accounts/sa_1/tokens/tok_9", undefined]]));
+  });
+
   it("trusts a provider only with a rule that names someone", async () => {
     reads["/org/service-accounts"] = [account({ federations: [] })];
     show(<ServiceAccounts />);

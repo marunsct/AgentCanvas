@@ -115,7 +115,9 @@ function Account({ a }: { a: ServiceAccountOut }) {
                   <td>{state !== "active" ? state : t.expires_at ? new Date(t.expires_at).toLocaleString() : "never"}</td>
                   <td>{t.last_used_at ? ago(t.last_used_at) : "never"}</td>
                   <td className="actions">{state === "active" && (
-                    <button type="button" className="link small" aria-label={`revoke ${t.name}`} onClick={() => revoke.mutate(t.id)}>Revoke</button>
+                    <button type="button" className="link small" aria-label={`revoke ${t.name}`} onClick={() => void confirmDialog({
+                      title: `Revoke "${t.name}"?`, body: "Scripts that use it stop working at once.", confirm: "Revoke", danger: true,
+                    }).then((yes) => { if (yes) revoke.mutate(t.id); })}>Revoke</button>
                   )}</td>
                 </tr>
               );
