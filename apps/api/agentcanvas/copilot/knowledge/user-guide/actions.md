@@ -129,7 +129,7 @@ spreadsheet would run as a formula (one starting with `=`, `+`, `-` or `@`) is w
 value from a run cannot become a formula on your computer.
 
 Everyone in the project sees the tables. Builders and admins make a table (a name and its columns), rename it,
-empty it and delete it, and remove single rows. Renaming a table makes steps that name its old name start a new
+empty it and delete it, and remove single rows (each asks first: none can be undone). Renaming a table makes steps that name its old name start a new
 one. A table keeps at most 100,000 rows (a cell keeps up to 10,000 characters); past that, Add row fails until the
 table is emptied, so download it first. Tables go with the project, and with the organisation's export.
 

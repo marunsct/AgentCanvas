@@ -53,6 +53,20 @@ describe("Tables", () => {
     expect(apiFetch).toHaveBeenCalledWith("/projects/prj_default/tables/tbl_1/rows", { method: "DELETE" });
   });
 
+  it("asks before it removes a row, which cannot be undone", async () => {
+    const { confirmDialog } = await import("../ui/dialog");
+    vi.mocked(confirmDialog).mockResolvedValueOnce(false);
+    renderIt();
+    await screen.findByTestId("table-rows");
+    const remove = () => act(async () => { fireEvent.click(screen.getByLabelText("remove row trw_1")); });
+    const deletes = () => apiFetch.mock.calls.filter(([, init]) => init?.method === "DELETE").map(([path]) => path);
+    await remove();
+    expect(vi.mocked(confirmDialog).mock.lastCall?.[0]).toMatchObject({ body: "Ada, ada@example.com. This cannot be undone.", danger: true });
+    expect(deletes()).toEqual([]);
+    await remove();
+    expect(deletes()).toEqual(["/projects/prj_default/tables/tbl_1/rows/trw_1"]);
+  });
+
   it("lets a viewer read and download, not change", async () => {
     builder.is = false;
     renderIt();
