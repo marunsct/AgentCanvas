@@ -18,9 +18,11 @@ project_access.py), may spend a UTC day and a calendar month (UTC).
 
 Where they are enforced: before a run starts (`Runner.start`), a scope at or over a cap refuses the run with 429;
 and after each model call of a run in flight (`Runner._pump`), the run saves what it has spent on its row, and stops
-when a scope reached a cap. What the other runs spent is read from the database at most every `ttl` seconds per
-server (a run's own spending is always current), so runs going at once on several servers stop within a few seconds'
-spending of each other. A scope without a cap costs nothing: no spending query is made for it.
+when a scope reached a cap. What was spent is read from the database at most every `ttl` seconds per server. The runs
+of this server are left out of that reading while they go and counted from memory (`SpendCaps.note`, `ended`), so
+what they spend counts at once, however quickly runs follow each other, without a query for each; runs going at once
+on several servers stop within a few seconds' spending of each other. A scope without a cap costs nothing: no
+spending query is made for it.
 
 A cost alert is raised, once per scope, period and share, when spending reaches the warn share
 (`cost_warn_percent`, 80% by default) and when it reaches the cap; both are audit-log entries, forwarded like the
@@ -30,8 +32,9 @@ other security-relevant ones (services/audit_sink.py).
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
-from dataclasses import dataclass, field
+from collections import deque
+from collections.abc import Callable, Collection
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -63,6 +66,7 @@ from agentcanvas.settings import Settings
 log = get_logger(__name__)
 
 PROJECT_KEY = "spending_caps"  # in `Project.settings`
+OWN_KEEP_S = 60.0  # an ended run is remembered this much longer than a reading is used (a slow one included)
 CAP_FIELDS = ("max_cost_usd_day", "max_cost_usd_month")
 PERIOD_OF = {"max_cost_usd_day": "day", "max_cost_usd_month": "month"}
 
@@ -132,22 +136,23 @@ class Usage:
 
     day: float = 0.0
     month: float = 0.0
-    # the runs still going then: id -> (what they had saved on their row, started today)
-    running: dict[str, tuple[float, bool]] = field(default_factory=dict)
-
-    def spent(self, period: str, run_id: str | None = None, own: float = 0.0) -> float:
-        """The period's spending, with `run_id` at `own` (its current spending) instead of what it had saved."""
-        total = self.day if period == "day" else self.month
-        if run_id is not None and run_id in self.running:
-            saved, today = self.running[run_id]
-            if period == "month" or today:
-                total -= saved
-        return total + own
+    seq: int = 0  # `SpendCaps`: which of its events the reading saw
 
 
-async def usage_of(s: AsyncSession, org_id: str, project_id: str | None = None) -> Usage:
-    """What the organisation (or one of its projects) spent today and this month: its runs, by when they started,
-    and what conversations deleted since had spent."""
+@dataclass
+class OwnRun:
+    """What a run of this server spent so far (`SpendCaps.note`), counted from memory until a reading has it."""
+
+    project_id: str
+    day: str  # the periods it counts in: those it started in, as the database counts it
+    month: str
+    cost: float = 0.0
+    ended: int | None = None  # the event at which its row had its final cost; None: it still goes
+
+
+async def usage_of(s: AsyncSession, org_id: str, project_id: str | None = None, without: Collection[str] = ()) -> Usage:
+    """What the organisation (or one of its projects) spent today and this month: its runs, by when they started
+    (but the runs `without`, which the caller counts itself), and what conversations deleted since had spent."""
     p = periods()
     day, month = p["day"][1], p["month"][1]
     scope = [Project.org_id == org_id] + ([WorkflowRow.project_id == project_id] if project_id else [])
@@ -164,6 +169,8 @@ async def usage_of(s: AsyncSession, org_id: str, project_id: str | None = None) 
         # month (a day early, for clocks a little apart)
         .where(Run.started_at >= month, Thread.updated_at >= month - timedelta(days=1), *scope)
     )
+    if without:
+        runs = runs.where(Run.id.not_in(list(without)))
     today, this_month = (await s.execute(runs)).one()
     gone = (
         select(
@@ -188,18 +195,9 @@ async def usage_of(s: AsyncSession, org_id: str, project_id: str | None = None) 
     if project_id:
         calls = calls.where(ModelSpend.project_id == project_id)
     calls_today, calls_month = (await s.execute(calls)).one()
-    live = (
-        select(Run.id, Run.cost_usd, case((Run.started_at >= day, 1), else_=0))
-        .join(Thread, Thread.id == Run.thread_id)
-        .join(WorkflowRow, WorkflowRow.id == Thread.workflow_id)
-        .join(Project, Project.id == WorkflowRow.project_id)
-        .where(Run.status == "running", Run.started_at >= month, *scope)
-    )
-    running = {rid: (float(cost or 0), bool(t)) for rid, cost, t in (await s.execute(live)).all()}
     return Usage(
         day=float(today) + float(gone_today) + float(calls_today),
         month=float(this_month) + float(gone_month) + float(calls_month),
-        running=running,
     )
 
 
@@ -265,6 +263,10 @@ class SpendCaps:
         self.ttl, self.config_ttl = ttl, config_ttl
         self._config: dict[str, tuple[float, Config | None]] = {}
         self._usage: dict[tuple[str, str], tuple[float, Usage]] = {}
+        self._org: dict[str, str] = {}  # project -> its organisation, as `config` read it
+        self._own: dict[str, OwnRun] = {}  # this server's runs that spent something
+        self._ended: deque[tuple[float, str]] = deque()  # those that ended: (when, run), oldest first
+        self._seq = 0
         self._raised: set[tuple[str, str, str, str, float]] = set()  # alerts this server knows were raised
         self.alert_hooks: list[Callable[[SpendCapAlert], Any]] = []  # each new alert (metrics)
 
@@ -272,6 +274,44 @@ class SpendCaps:
         """Read the caps afresh (a save on this server; the others see it within `config_ttl`)."""
         self._config.clear()
         self._usage.clear()
+
+    def note(self, project_id: str | None, run_id: str, cost: float, started: datetime | None = None) -> None:
+        """A run of this server has spent `cost` so far: called as soon as it is known, before it is saved on the
+        run's row, so that no reading of the database can hold it too."""
+        if not project_id:
+            return
+        own = self._own.get(run_id)
+        if own is None:
+            p = periods(started)
+            own = self._own[run_id] = OwnRun(project_id, day=p["day"][0], month=p["month"][0])
+        own.cost = cost
+
+    def ended(self, run_id: str) -> None:
+        """The run's row has its final cost: readings from now on have it, those before still count it from here."""
+        now = time.monotonic()
+        if (own := self._own.get(run_id)) is not None and own.ended is None:
+            self._seq += 1
+            own.ended = self._seq
+            self._ended.append((now, run_id))
+        while self._ended and self._ended[0][0] < now - self.ttl - OWN_KEEP_S:  # no reading from before it is in use
+            self._own.pop(self._ended.popleft()[1], None)
+
+    def _unread(self, org_id: str, scope: str, period: str, seq: int) -> float:
+        """What this server's runs spent in the period that the reading `seq` does not have."""
+        p = periods()
+        total = 0.0
+        for own in self._own.values():
+            if own.ended is not None and own.ended <= seq:
+                continue
+            mine = own.project_id == scope if scope else self._org.get(own.project_id) == org_id
+            if mine and (own.day == p["day"][0] if period == "day" else own.month == p["month"][0]):
+                total += own.cost
+        return total
+
+    async def spent(self, org_id: str, scope: str, period: str) -> float:
+        """What the scope spent in the period: the last reading, and this server's runs since."""
+        usage = await self.usage(org_id, scope)
+        return (usage.day if period == "day" else usage.month) + self._unread(org_id, scope, period, usage.seq)
 
     async def config(self, project_id: str | None) -> Config | None:
         """The caps that bind a project's runs (its organisation's and its own); None: none."""
@@ -292,6 +332,7 @@ class SpendCaps:
         conf = None
         if row is not None:
             org_id, name, own, org_own = row
+            self._org[project_id] = org_id
             eff = org_settings.effective(self.server, org_own)
             caps = [Cap("", "the organisation", PERIOD_OF[k], float(eff[k])) for k in CAP_FIELDS if eff[k] > 0]
             caps += [Cap(project_id, f"project '{name}'", PERIOD_OF[k], v) for k, v in project_caps(own).items()]
@@ -302,13 +343,16 @@ class SpendCaps:
         return conf
 
     async def usage(self, org_id: str, scope: str) -> Usage:
+        """The scope's spending as last read, without the runs of this server that still went then."""
         key = (org_id, scope)
         now = time.monotonic()
         hit = self._usage.get(key)
         if hit is not None and hit[0] >= now:
             return hit[1]
+        seq, going = self._seq, [run_id for run_id, own in self._own.items() if own.ended is None]
         async with self.db.sessionmaker() as s:
-            found = await usage_of(s, org_id, scope or None)
+            found = await usage_of(s, org_id, scope or None, without=going)
+        found.seq = seq
         self._usage[key] = (now + self.ttl, found)
         if len(self._usage) > 1000:
             self._usage = {k: v for k, v in self._usage.items() if v[0] >= now}
@@ -351,7 +395,7 @@ class SpendCaps:
         if conf is None:
             return
         for cap in conf.caps:
-            spent = (await self.usage(conf.org_id, cap.scope)).spent(cap.period)
+            spent = await self.spent(conf.org_id, cap.scope, cap.period)
             await self._alerts(conf, cap, spent, None)
             if spent >= cap.limit:
                 ends = period_end(cap.period)
@@ -370,9 +414,10 @@ class SpendCaps:
         conf = await self.config(project_id)
         if conf is None:
             return [], None
+        self.note(project_id, run_id, cost)
         events, over = [], None
         for cap in conf.caps:
-            spent = (await self.usage(conf.org_id, cap.scope)).spent(cap.period, run_id, cost)
+            spent = await self.spent(conf.org_id, cap.scope, cap.period)
             events += await self._alerts(conf, cap, spent, run_id)
             if spent >= cap.limit and over is None:
                 over = f"spending cap reached: {cap.label} spent {spent:.4g} of {cap.limit:g} USD this {cap.period}"
