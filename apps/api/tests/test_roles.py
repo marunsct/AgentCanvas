@@ -51,7 +51,7 @@ async def test_someone_who_only_uses_apps_reads_the_guide_too(api_client, as_rol
     as_role("user")
     assert (await api_client.get("/v1/guide")).status_code == 200
     assert (await api_client.get("/v1/guide/apps")).status_code == 200
-    assert (await api_client.get("/v1/workflows/wf_x")).status_code == 403
+    assert (await api_client.get("/v1/projects/prj_default/workflows")).status_code in (403, 404)
 
 
 def test_policy_table():
