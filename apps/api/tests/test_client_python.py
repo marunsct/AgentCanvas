@@ -321,7 +321,9 @@ def test_the_parser_follows_the_event_stream_format():
 @pytest.mark.parametrize("size", [1, 2, 7, 1000])
 def test_an_event_is_the_same_whatever_pieces_it_comes_in(size):
     """The AG-UI route writes JSON unescaped: U+2028 and U+0085 (text from PDFs) ended a line, and the event was cut."""
-    text = 'event: note\r\ndata: {"t": "Zoë\u2028x\x85y"}\r\n\r\ndata: one\r\ndata: two\r\n\r\nevent: last\rdata: end\r\r'
+    text = (
+        'event: note\r\ndata: {"t": "Zoë\u2028x\x85y"}\r\n\r\ndata: one\r\ndata: two\r\n\r\nevent: last\rdata: end\r\r'
+    )
     raw = text.encode()
     pieces = [raw[i : i + size] for i in range(0, len(raw), size)]
     expected = [("note", '{"t": "Zoë\u2028x\x85y"}'), ("message", "one\ntwo"), ("last", "end")]
