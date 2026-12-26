@@ -9,7 +9,9 @@ import type { PresetOut, SampleOut, TriggerCreated, TriggerOut } from "../api/ge
 import { useEditor } from "../editor/store";
 import { rich, useT } from "../i18n";
 import { inputFields } from "../run/inputForm";
+import { confirmDialog } from "../ui/dialog";
 import { ShownOnce } from "../ui/ShownOnce";
+import { CopyText } from "./CopyText";
 import { FieldMapper, type Mapping } from "./FieldMapper";
 
 type Auth = "token" | "preset" | "agentcanvas";
@@ -174,6 +176,15 @@ export function WebhookRow({ t: trigger, act, onShown }: {
     const out = await apiFetch<TriggerCreated>(`/triggers/${trigger.id}`, { method: "PATCH", json });
     if (out.secret || out.secret_url) onShown(out);
   });
+  // the caller uses the one it has until someone gives it the new one
+  const rotate = async () => {
+    const address = auth === "token";
+    if (await confirmDialog({
+      title: address ? t("webhook.newAddressTitle") : t("webhook.newSecretTitle"),
+      body: address ? t("webhook.newAddressBody") : t("webhook.newSecretBody"),
+      confirm: address ? t("webhook.newAddress") : t("webhook.newSecret"), danger: true,
+    })) await patch({ rotate_secret: true });
+  };
   const needsSecret = auth === "preset" && !trigger.secret_set && p?.secret === "vendor";
   const fields = wf ? inputFields(wf).map((f) => f.name) : [];
   return (
@@ -185,13 +196,15 @@ export function WebhookRow({ t: trigger, act, onShown }: {
           <button type="button" className="small" disabled={!secret.trim()} onClick={() => void patch({ secret: secret.trim() }).then(() => setSecret(""))}>{t("common.save")}</button>
         </div>
       )}
+      {trigger.url && <CopyText text={hookUrl(trigger.url)} label={t("webhook.address")} testId="webhook-address" />}
       <div className="row gap wrap">
         {auth === "token" && <span className="muted">{t("webhook.addressHidden")}</span>}
         {auth === "preset" && p && <span className="muted">{t("webhook.signedBy", { app: p.label })}</span>}
-        <button type="button" className="link small" onClick={() => void patch({ rotate_secret: true })}
-          hidden={auth === "preset" && p?.secret === "vendor"}>
-          {auth === "token" ? t("webhook.newAddress") : t("webhook.newSecret")}
-        </button>
+        {!(auth === "preset" && p?.secret === "vendor") && ( // the app made that one
+          <button type="button" className="link small" onClick={() => void rotate()}>
+            {auth === "token" ? t("webhook.newAddress") : t("webhook.newSecret")}
+          </button>
+        )}
         <button type="button" className="link small" aria-pressed={listening}
           onClick={() => void act(() => apiFetch(`/triggers/${trigger.id}/listen`, { method: "POST", json: { on: !listening } }))}>
           {listening ? t("webhook.stopListening") : t("webhook.listen")}

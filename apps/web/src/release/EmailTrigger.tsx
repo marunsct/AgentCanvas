@@ -10,6 +10,7 @@ import { msg, rich, useT } from "../i18n";
 import type { WF } from "../ir/model";
 import { useActionConnections } from "../inspector/ActionFields";
 import { type InputField, inputFields } from "../run/inputForm";
+import { confirmDialog } from "../ui/dialog";
 import { CopyText } from "./CopyText";
 import { hookUrl } from "./WebhookTrigger";
 
@@ -192,6 +193,14 @@ export function EmailRow({ t: trigger, act, onShown, wf }: {
     const out = await apiFetch<TriggerCreated>(`/triggers/${trigger.id}`, { method: "PATCH", json });
     if (out.secret || out.secret_url) onShown(out);
   });
+  const rotate = async () => {
+    const address = source === "sendgrid";
+    if (await confirmDialog({
+      title: address ? t("webhook.newAddressTitle") : t("emailTrigger.newPasswordTitle"),
+      body: address ? t("webhook.newAddressBody") : t("emailTrigger.newPasswordBody"),
+      confirm: address ? t("emailTrigger.newAddress") : t("emailTrigger.newPassword"), danger: true,
+    })) await patch({ rotate_secret: true });
+  };
   const senders = Array.isArray(trigger.config.senders) ? (trigger.config.senders as string[]) : [];
   const needsKey = source === "mailgun" && !trigger.secret_set;
   return (
@@ -225,7 +234,7 @@ export function EmailRow({ t: trigger, act, onShown, wf }: {
         </button>
         <button type="button" className="link small" aria-expanded={editing} onClick={() => setEditing(!editing)}>{t("emailTrigger.map")}</button>
         {(source === "sendgrid" || source === "postmark") && (
-          <button type="button" className="link small" onClick={() => void patch({ rotate_secret: true })}>
+          <button type="button" className="link small" onClick={() => void rotate()}>
             {source === "sendgrid" ? t("emailTrigger.newAddress") : t("emailTrigger.newPassword")}
           </button>
         )}
