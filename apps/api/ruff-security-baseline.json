@@ -281,6 +281,11 @@
  },
  {
   "rule": "S603",
+  "file": "agentcanvas/adapters/langchain/codegen.py",
+  "line": "proc = subprocess.run("
+ },
+ {
+  "rule": "S603",
   "file": "agentcanvas/adapters/langchain/parts.py",
   "line": "self.proc = subprocess.Popen(  # our own worker, with the part's Python"
  },
@@ -303,11 +308,6 @@
   "rule": "S603",
   "file": "agentcanvas/ops/restore.py",
   "line": "done = subprocess.run("
- },
- {
-  "rule": "S603",
-  "file": "agentcanvas/ops/restore.py",
-  "line": "listed = subprocess.run("
  },
  {
   "rule": "S603",
@@ -341,23 +341,8 @@
  },
  {
   "rule": "S607",
-  "file": "agentcanvas/adapters/langchain/codegen.py",
-  "line": "[\"ruff\", \"format\", \"-\"], input=source, capture_output=True, text=True, check=False, timeout=RUFF_TIMEOUT_S"
- },
- {
-  "rule": "S607",
   "file": "agentcanvas/ops/backup.py",
   "line": "[\"pg_dump\", \"--format=custom\", \"--enable-row-security\", f\"--file={out}\", f\"--dbname={dsn}\"],"
- },
- {
-  "rule": "S607",
-  "file": "agentcanvas/ops/restore.py",
-  "line": "[\"pg_restore\", \"--clean\", \"--if-exists\", \"--no-owner\", \"--no-privileges\", \"--single-transaction\","
- },
- {
-  "rule": "S607",
-  "file": "agentcanvas/ops/restore.py",
-  "line": "[\"pg_restore\", \"--list\", str(dump)], capture_output=True, text=True, check=False, timeout=600"
  },
  {
   "rule": "S607",
@@ -368,11 +353,6 @@
   "rule": "S607",
   "file": "agentcanvas/workspace/store.py",
   "line": "[\"git\", *args], cwd=self.root, capture_output=True, text=True, check=False, env={**os.environ, **env},"
- },
- {
-  "rule": "S607",
-  "file": "agentcanvas/workspace/store.py",
-  "line": "[\"ruff\", \"check\", \"--output-format=json\", \"--no-cache\", \"--isolated\", \"--select\", \"E,F,W,B\", *target],"
  },
  {
   "rule": "S607",

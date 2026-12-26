@@ -218,7 +218,7 @@ async def test_a_dry_run_never_calls_a_remote_agent_step():
 
 
 def test_a_new_or_moved_a2a_step_with_a_secret_is_not_run_before_it_is_accepted():
-    from agentcanvas.copilot.tools import real_models, unaccepted_risks
+    from agentcanvas.copilot.tools import ToolContext, real_models, unaccepted_risks
     from agentcanvas.ir.models import Node, Workflow
     from agentcanvas.registry import default_registry
 
@@ -239,7 +239,8 @@ def test_a_new_or_moved_a2a_step_with_a_secret_is_not_run_before_it_is_accepted(
     inner = {"id": "wf_in", "name": "in", "resources": [{"id": "r_m", "type": "model.chat", "name": "m",
                                                           "config": {"model": "openai:gpt-5.5"}}]}  # fmt: skip
     sub = Node(id="n_s", type="core.subgraph", name="s", config={"workflow": inner})
-    assert real_models(base.model_copy(update={"nodes": [sub]}), {}) == ["openai:gpt-5.5"]  # a subflow's models count
+    ctx = ToolContext(base.model_copy(update={"nodes": [sub]}), reg, {}, lambda _wf: None)  # type: ignore[arg-type]
+    assert real_models(ctx, {}) == ["openai:gpt-5.5"]  # a subflow's models count
 
 
 async def test_a2a_stops_instead_of_resending_after_a_restart():
