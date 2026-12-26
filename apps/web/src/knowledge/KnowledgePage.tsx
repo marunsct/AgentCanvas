@@ -197,7 +197,7 @@ function KnowledgeBase({ kb, builder, onChange, onDeleted }: {
           <summary>Add documents</summary>
           <div className="kb-add-grid">
             <label className="kb-drop">
-              <span>Upload files (PDF, Word, HTML, Markdown, text, CSV, JSON; 20 MB each)</span>
+              <span>Upload files (PDF, Word, HTML, Markdown, text, CSV, JSON, pictures; 20 MB each)</span>
               <input type="file" multiple accept={ACCEPT} aria-label="upload files" disabled={upload.isPending}
                 onChange={(e) => { pick(e.target.files); e.target.value = ""; }} />
               {upload.isPending && <span className="muted small">Reading and indexing…</span>}

@@ -21,6 +21,8 @@ describe("knowledge helpers (S24)", () => {
       { name: "README", size: 10 },
     ]);
     expect(ok).toEqual([0]);
+    // pictures go to the server, which reads them with OCR where it has it
+    expect(checkFiles(["scan.png", "a.jpg", "a.jpeg", "a.tif", "a.tiff", "a.bmp", "a.webp"].map((name) => ({ name, size: 10 }))).refused).toEqual([]);
     expect(refused).toEqual(["tool.exe: not a supported file type", "huge.txt: larger than 20 MB", "README: not a supported file type"]);
   });
 

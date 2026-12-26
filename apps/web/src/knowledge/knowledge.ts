@@ -3,7 +3,8 @@ import type { KnowledgeBaseOut, SearchResult } from "../api/generated";
 
 export const NAME_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 export const MAX_FILE_BYTES = 20 * 1024 * 1024;
-export const ACCEPT = ".pdf,.docx,.html,.htm,.md,.markdown,.txt,.csv,.json,.jsonl,.rst,.log,.yaml,.yml";
+export const ACCEPT = ".pdf,.docx,.html,.htm,.md,.markdown,.txt,.csv,.json,.jsonl,.rst,.log,.yaml,.yml"
+  + ",.png,.jpg,.jpeg,.tif,.tiff,.bmp,.webp"; // pictures: read with OCR, or refused saying so where the server has none
 export const MODES = [
   { id: "hybrid", label: "Hybrid", help: "words and meaning together (best in most cases)" },
   { id: "semantic", label: "Meaning", help: "embeddings: finds word forms and close spellings" },

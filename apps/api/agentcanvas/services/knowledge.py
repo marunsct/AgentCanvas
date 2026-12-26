@@ -219,7 +219,10 @@ def extract(name: str, data: bytes) -> tuple[str, str]:
                 raise InvalidInput(
                     f"'{name}' is a picture; reading it needs OCR (Tesseract), which is not available here"
                 )
-            return stem, ocr.read_file(eng, data)
+            try:
+                return stem, ocr.read_file(eng, data)
+            except InvalidInput as exc:  # which of the files uploaded together
+                raise InvalidInput(f"'{name}': {exc.detail}") from None
         if suffix == ".pdf":
             from pypdf import PdfReader
 
