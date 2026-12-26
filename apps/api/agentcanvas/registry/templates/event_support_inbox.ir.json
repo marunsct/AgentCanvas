@@ -248,7 +248,7 @@
       "config": {
         "cases": [
           {
-            "when": "state.category.contains(\"urgent\")",
+            "when": "state.category.matches(r\"^[\\W_]*(urgent|Urgent|URGENT)([\\W_]|$)\")",
             "route": "urgent"
           }
         ],
@@ -314,7 +314,7 @@
         "table": "Support log",
         "values": {
           "subject": "{{ state.subject }}",
-          "category": "{{ state.category }}",
+          "category": "{{ state.category.split() | first | default('') | trim('*_.,:') | lower }}",
           "approved": "{{ state.approved }}",
           "sent": "{{ state.sent.summary }}"
         },

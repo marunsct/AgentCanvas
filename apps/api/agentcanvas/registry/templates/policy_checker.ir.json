@@ -88,7 +88,7 @@
         }
       },
       "config": {
-        "prompt": "Answer with one word, compliant or issues: does this review report any broken rule?\n\n{{ state.findings }}",
+        "prompt": "Answer with one word and nothing else, compliant or issues: does this review report any broken rule?\n\n{{ state.findings }}",
         "output": "verdict"
       }
     },
@@ -100,7 +100,7 @@
       "config": {
         "cases": [
           {
-            "when": "state.verdict == \"compliant\"",
+            "when": "state.verdict.matches(r\"^[\\W_]*(compliant|Compliant|COMPLIANT)([\\W_]|$)\")",
             "route": "compliant"
           }
         ],

@@ -64,7 +64,7 @@
         }
       },
       "config": {
-        "prompt": "Answer only 'high' or 'low'. How urgent is this support ticket?\n\n{{ state.ticket }}",
+        "prompt": "Answer with one word and nothing else: high or low. How urgent is this support ticket?\n\n{{ state.ticket }}",
         "output": "urgency"
       }
     },
@@ -76,7 +76,7 @@
       "config": {
         "cases": [
           {
-            "when": "state.urgency == \"high\"",
+            "when": "state.urgency.matches(r\"^[\\W_]*(high|High|HIGH)([\\W_]|$)\")",
             "route": "high"
           }
         ],

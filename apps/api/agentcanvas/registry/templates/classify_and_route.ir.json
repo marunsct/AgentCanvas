@@ -37,7 +37,7 @@
       "name": "classify",
       "label": "Classify",
       "config": {
-        "prompt": "Answer with one word: question, complaint or other.\n\n{{ state.request }}",
+        "prompt": "Answer with one word and nothing else: question, complaint or other.\n\n{{ state.request }}",
         "output": "category"
       },
       "policies": {
@@ -57,11 +57,11 @@
       "config": {
         "cases": [
           {
-            "when": "state.category == \"question\"",
+            "when": "state.category.matches(r\"^[\\W_]*(question|Question|QUESTION)([\\W_]|$)\")",
             "route": "question"
           },
           {
-            "when": "state.category == \"complaint\"",
+            "when": "state.category.matches(r\"^[\\W_]*(complaint|Complaint|COMPLAINT)([\\W_]|$)\")",
             "route": "complaint"
           }
         ],

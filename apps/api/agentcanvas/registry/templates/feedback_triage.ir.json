@@ -59,7 +59,7 @@
         }
       },
       "config": {
-        "prompt": "Answer with one word: positive, negative or neutral. What is the sentiment of this customer feedback?\n\n{{ state.feedback }}",
+        "prompt": "Answer with one word and nothing else: positive, negative or neutral. What is the sentiment of this customer feedback?\n\n{{ state.feedback }}",
         "output": "sentiment"
       }
     },
@@ -71,11 +71,11 @@
       "config": {
         "cases": [
           {
-            "when": "state.sentiment == \"negative\"",
+            "when": "state.sentiment.matches(r\"^[\\W_]*(negative|Negative|NEGATIVE)([\\W_]|$)\")",
             "route": "negative"
           },
           {
-            "when": "state.sentiment == \"positive\"",
+            "when": "state.sentiment.matches(r\"^[\\W_]*(positive|Positive|POSITIVE)([\\W_]|$)\")",
             "route": "positive"
           }
         ],
@@ -131,7 +131,7 @@
         "table": "Feedback",
         "values": {
           "feedback": "{{ state.feedback }}",
-          "sentiment": "{{ state.sentiment }}",
+          "sentiment": "{{ state.sentiment.split() | first | default('') | trim('*_.,:') | lower }}",
           "reply": "{{ state.reply }}"
         },
         "output": "logged"

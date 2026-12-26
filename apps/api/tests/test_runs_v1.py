@@ -504,10 +504,11 @@ async def test_explain_mode_narrates_steps_and_router_decisions(triage_api):
     assert [s["ran"][0]["node_id"] for s in steps] == ["n_cls", "n_rt", "n_esc", "n_ok"]
     assert steps[0]["ran"][0]["wrote"] == {"urgency": "high"}
     decision = steps[1]["ran"][0]["decision"]
+    rule = r'state.urgency.matches(r"^[\W_]*(high|High|HIGH)([\W_]|$)")'
     assert decision == {
         "route": "high",
-        "condition": 'state.urgency == "high"',
-        "reason": '`state.urgency == "high"` is true',
+        "condition": rule,
+        "reason": f"`{rule}` is true",
         "target": "n_esc",
         "target_name": "escalate",
     }

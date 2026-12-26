@@ -45,8 +45,8 @@
         "send email"
       ],
       "pack_url": "event-support-inbox.acpack",
-      "sha256": "97bff64ccff84b96d2a7dec84018222f13d6e8862a5a3910eb40ab97cd2e131a",
-      "size": 7520,
+      "sha256": "2df2f55d3baf516f2e9e53d819c239730c890e7ff1f8619d6995bc165dac442e",
+      "size": 7584,
       "needs": {
         "models": [
           "anthropic:claude-haiku-5-5",
@@ -76,8 +76,8 @@
         "tables"
       ],
       "pack_url": "feedback-triage.acpack",
-      "sha256": "34bb9d0cfd5459cb3bd2b9b3549e000000e7b8afe81996bbd8ba89ce86e526e0",
-      "size": 2521,
+      "sha256": "f25d827a8347cdcca9471e12bc2e0f75f33257ce42a4966a62b891759009d6f6",
+      "size": 2613,
       "needs": {
         "models": [
           "anthropic:claude-haiku-5-5",

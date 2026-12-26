@@ -16,9 +16,9 @@
   ],
   "nodes": [
     {"id": "n_cls",  "type": "core.llm", "name": "classify", "label": "Classify ticket",
-     "config": {"prompt": "Answer only 'high' or 'low'. How urgent is: {{ state.ticket }}", "output": "urgency"}},
+     "config": {"prompt": "Answer with one word and nothing else: high or low. How urgent is: {{ state.ticket }}", "output": "urgency"}},
     {"id": "n_rt",   "type": "core.router", "name": "route_urgency",
-     "config": {"cases": [{"when": "state.urgency == \"high\"", "route": "high"}], "default": "normal"}},
+     "config": {"cases": [{"when": "state.urgency.matches(r\"^[\\W_]*(high|High|HIGH)([\\W_]|$)\")", "route": "high"}], "default": "normal"}},
     {"id": "n_esc",  "type": "core.set", "name": "escalate",
      "config": {"values": {"summary": "ESCALATED: {{ state.ticket }}"}}},
     {"id": "n_ok",   "type": "core.approval", "name": "manager_approval",

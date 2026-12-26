@@ -29,6 +29,10 @@ _STATE_VAR = re.compile(r"\{\{\s*state\.([a-z][a-z0-9_]*)\s*\}\}")
 _STATE_REF = re.compile(r"\bstate\.([a-z][a-z0-9_]*)")  # any use: filters, fields of fields, loops
 _SPEC_VAR = re.compile(r"\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}")
 _EQUALS = re.compile(r'^\s*state\.([a-z][a-z0-9_]*)\s*==\s*("(?:[^"\\]|\\.)*")\s*$')
+# the same rule for a word an AI step wrote, whatever its case and however it goes on ("**Question**.")
+_FIRST_WORD = re.compile(
+    r"""^\s*state\.([a-z][a-z0-9_]*)\.matches\(r"\^\[\\W_\]\*\((\w+)(?:\|\w+)*\)\(\[\\W_\]\|\$\)"\)\s*$"""
+)
 _LOCAL = {
     "ollama": "http://localhost:11434",
     "lmstudio": "http://localhost:1234/v1",
@@ -363,7 +367,10 @@ def _empty(schema: dict[str, Any]) -> Any:
 
 
 def _equals(when: str) -> tuple[str, str] | None:
-    """(field, value) of a rule `state.field == "value"`, its quotes and backslashes unescaped (None: another rule)."""
+    """(field, value) of a rule `state.field == "value"`, its quotes and backslashes unescaped, or of one on the first
+    word of a model's answer (None: another rule)."""
+    if word := _FIRST_WORD.match(when):
+        return word.group(1), word.group(2)
     m = _EQUALS.match(when)
     if not m:
         return None

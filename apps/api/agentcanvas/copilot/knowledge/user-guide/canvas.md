@@ -26,6 +26,9 @@
   template that takes longer than a second to fill in, or builds a text longer than 10 million characters (or a
   list of over a million items), stops its step with an error.
   Conditions (routers, policies, filters) are written in [CEL](https://cel.dev), e.g. `state.urgency == "high"`.
+  A word an AI step wrote rarely comes back letter for letter ("**High**", or "High" and a reason): use **Decide
+  with AI** for the choice, or accept how it is written, as the templates do:
+  `state.urgency.matches(r"^[\W_]*(high|High|HIGH)([\W_]|$)")`.
   A condition is at most 4,000 characters, nests list macros (`exists`, `all`, `map`, `filter`) at most two deep,
   and one that takes longer than a second stops its step with an error.
 - **Business apps:** the palette's **Apps** group has a **Business app** block (plug it into an agent's tools to let
