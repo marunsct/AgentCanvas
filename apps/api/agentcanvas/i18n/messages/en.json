@@ -1,5 +1,9 @@
 {
+ "also.copilotFiles": "the proposal's files are code: keeping them needs the permission '{needed}', which your role does not have; leave them out to keep the rest",
+ "also.copilotTests": "keeping the proposal's tests needs the permission '{needed}', which your role does not have; leave them out to keep the rest",
+ "also.importedCode": "this file brings functions, saved as code in the workspace: that needs the permission '{needed}', which your role does not have",
  "also.setupKey": "saving the key as the project secret {name} needs the permission '{needed}', which your role does not have: leave the key out, or ask someone who may manage secrets",
+ "also.templateCode": "this brings workspace files, which are code: that needs the permission '{needed}', which your role does not have",
  "app.approvalWait": "This needs approval before it can continue: find the result under Your runs once it is decided.",
  "app.fileNotFound": "file '{id}' not found",
  "app.fileTwice": "a file twice",
@@ -286,6 +290,7 @@
  "recipe.share.website": "a chat page for your website",
  "recipe.skipped.alerts": "failure alerts by e-mail: this server has no mail server (set one up, then add it in Publish > Results & alerts)",
  "recipe.skipped.results": "results by e-mail: this server has no mail server (set one up, then add it in Publish > Results & alerts)",
+ "recipe.skipped.tests": "tests and evaluations: your role may not manage them",
  "recipe.trigger.app": "a trigger on new items in the app",
  "recipe.trigger.cron": "a schedule",
  "recipe.trigger.email": "an e-mail trigger",

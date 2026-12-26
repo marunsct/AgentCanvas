@@ -3180,6 +3180,7 @@ What creating the workflow added beside it.
 | `evaluators` | integer |  | Default `0`. |
 | `files_kept` | array of string |  | already in the workspace: left as they were |
 | `files_written` | array of string |  |  |
+| `left_out` | array of string |  | what else it brings, not made: your role may not manage evaluation |
 | `prompts` | array of string |  | saved prompts made in the project |
 | `prompts_kept` | array of string |  | the project's own: left as they were |
 | `tests` | integer |  | Default `0`. |

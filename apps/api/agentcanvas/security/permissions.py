@@ -365,6 +365,23 @@ ROUTES: dict[tuple[str, str], str | None] = {
     ("POST", "/auth/token-exchange"): None,
     ("GET", "/org/members/{user_id}/export"): "data.export",
 }
+# requests that may do something more than their own permission covers, and what that needs as well: checked where it is
+# done, once the request is known to do it (`api/deps.also`, or left out and said to be). A route that writes such a
+# thing and is not here fails tests/test_side_effect_permissions.py
+SIDE_EFFECTS: dict[tuple[str, str], tuple[str, ...]] = {
+    ("PUT", "/projects/{project_id}/setup"): ("secrets.manage",),  # the model's key, kept as a project secret
+    # what a template, wizard or pack brings: code (refused), a dataset, evaluators and tests (left out)
+    ("POST", "/projects/{project_id}/workflows"): ("code.edit", "eval.manage"),
+    ("POST", "/projects/{project_id}/recipes/{recipe_key}/apply"): ("code.edit", "eval.manage"),
+    ("POST", "/projects/{project_id}/packs/import"): ("code.edit", "eval.manage"),
+    ("POST", "/projects/{project_id}/workflows/import"): ("code.edit",),  # an Agents SDK file's function tools
+    # the files and tests of a proposal the person keeps
+    ("POST", "/workflows/{wf_id}/copilot/proposals/{proposal_id}"): ("code.edit", "eval.manage"),
+    ("POST", "/workflows/{wf_id}/copilot/proposals/{proposal_id}/accept"): ("code.edit", "eval.manage"),
+    ("POST", "/workflows/{wf_id}/go-live/{check_id}/fix"): ("eval.manage", "org.settings"),  # a sample test; notices
+    # projects as code: each item by its kind (`services/manifest.check_permissions`)
+    ("POST", "/projects/{project_id}/manifest/apply"): ("code.edit", "eval.manage", "secrets.manage"),
+}
 # changes outside the organisation's pages that need something narrower than `workflow.edit`, by path pattern
 _WRITES: tuple[tuple[str, str], ...] = (
     (r"^/workflows/\{wf_id\}/runs/", "run.start"),

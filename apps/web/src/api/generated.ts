@@ -136,6 +136,10 @@ export type Evaluators = number;
 export type FilesKept = string[];
 export type FilesWritten = string[];
 /**
+ * what else it brings, not made: your role may not manage evaluation
+ */
+export type LeftOut = string[];
+/**
  * saved prompts made in the project
  */
 export type Prompts1 = string[];
@@ -7288,7 +7292,7 @@ export type Kit = string[];
 /**
  * what its author's export could not carry
  */
-export type LeftOut = string[];
+export type LeftOut1 = string[];
 export type Licence2 = string;
 export type Name91 = string;
 export type Readme = string;
@@ -12676,6 +12680,7 @@ export interface KitOut {
   evaluators?: Evaluators;
   files_kept?: FilesKept;
   files_written?: FilesWritten;
+  left_out?: LeftOut;
   prompts?: Prompts1;
   prompts_kept?: PromptsKept;
   tests?: Tests1;
@@ -18635,7 +18640,7 @@ export interface PackPreview {
   files?: Files16;
   has_screenshot?: HasScreenshot;
   kit?: Kit;
-  left_out?: LeftOut;
+  left_out?: LeftOut1;
   licence: Licence2;
   name: Name91;
   needs: TemplateNeeds;

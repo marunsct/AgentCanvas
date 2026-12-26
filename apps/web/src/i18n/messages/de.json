@@ -585,6 +585,7 @@
  "formTrigger.title": "Titel",
  "formTrigger.titleLabel": "Titel des Formulars",
  "formTrigger.untitled": "Formular",
+ "gallery.leftOut": "Weggelassen, da Ihre Rolle keine Auswertungen verwalten darf: {what}.",
  "gate.age": "höchstens Tage alt",
  "gate.ageHint": "Wie alt die Kalibrierung eines Bewerters sein darf; leer: beliebig alt",
  "gate.attacks": "Angriffe je Kategorie",

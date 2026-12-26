@@ -15421,6 +15421,14 @@
             "title": "Files Written",
             "type": "array"
           },
+          "left_out": {
+            "description": "what else it brings, not made: your role may not manage evaluation",
+            "items": {
+              "type": "string"
+            },
+            "title": "Left Out",
+            "type": "array"
+          },
           "prompts": {
             "description": "saved prompts made in the project",
             "items": {

@@ -585,6 +585,7 @@
  "formTrigger.title": "Title",
  "formTrigger.titleLabel": "form title",
  "formTrigger.untitled": "Form",
+ "gallery.leftOut": "Left out, as your role may not manage evaluation: {what}.",
  "gate.age": "at most days old",
  "gate.ageHint": "How old a judge's calibration may be; empty: any age",
  "gate.attacks": "attacks of each",

@@ -1,5 +1,9 @@
 {
+ "also.copilotFiles": "Die Dateien des Vorschlags sind Code: Sie zu übernehmen, braucht die Berechtigung „{needed}“, die Ihre Rolle nicht hat; lassen Sie sie weg, um den Rest zu übernehmen",
+ "also.copilotTests": "Die Tests des Vorschlags zu übernehmen, braucht die Berechtigung „{needed}“, die Ihre Rolle nicht hat; lassen Sie sie weg, um den Rest zu übernehmen",
+ "also.importedCode": "Diese Datei bringt Funktionen mit, die als Code im Workspace gespeichert werden: Dafür braucht es die Berechtigung „{needed}“, die Ihre Rolle nicht hat",
  "also.setupKey": "Den Schlüssel als Projektgeheimnis {name} zu speichern, braucht die Berechtigung „{needed}“, die Ihre Rolle nicht hat: Lassen Sie den Schlüssel weg, oder bitten Sie jemanden, der Geheimnisse verwalten darf",
+ "also.templateCode": "Dies bringt Workspace-Dateien mit, also Code: Dafür braucht es die Berechtigung „{needed}“, die Ihre Rolle nicht hat",
  "app.approvalWait": "Das braucht eine Genehmigung, bevor es weitergeht: Sobald entschieden ist, finden Sie das Ergebnis unter „Ihre Läufe“.",
  "app.fileNotFound": "Datei „{id}“ nicht gefunden",
  "app.fileTwice": "eine Datei ist doppelt dabei",
@@ -286,6 +290,7 @@
  "recipe.share.website": "Chat-Seite für Ihre Website",
  "recipe.skipped.alerts": "Fehlermeldungen per E-Mail: Dieser Server hat keinen Mailserver (richten Sie einen ein und ergänzen Sie sie dann unter Veröffentlichen > Ergebnisse und Meldungen)",
  "recipe.skipped.results": "Ergebnisse per E-Mail: Dieser Server hat keinen Mailserver (richten Sie einen ein und ergänzen Sie sie dann unter Veröffentlichen > Ergebnisse und Meldungen)",
+ "recipe.skipped.tests": "Tests und Auswertungen: Ihre Rolle darf sie nicht verwalten",
  "recipe.trigger.app": "ein Auslöser für neue Einträge in der App",
  "recipe.trigger.cron": "ein Zeitplan",
  "recipe.trigger.email": "ein E-Mail-Auslöser",

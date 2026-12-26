@@ -3164,6 +3164,8 @@ export interface KitOut {
   /** already in the workspace: left as they were */
   files_kept?: string[];
   files_written?: string[];
+  /** what else it brings, not made: your role may not manage evaluation */
+  left_out?: string[];
   /** saved prompts made in the project */
   prompts?: string[];
   /** the project's own: left as they were */

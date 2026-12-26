@@ -3178,6 +3178,8 @@ class KitOut(TypedDict):
     #: already in the workspace: left as they were
     files_kept: NotRequired[list[str]]
     files_written: NotRequired[list[str]]
+    #: what else it brings, not made: your role may not manage evaluation
+    left_out: NotRequired[list[str]]
     #: saved prompts made in the project
     prompts: NotRequired[list[str]]
     #: the project's own: left as they were
