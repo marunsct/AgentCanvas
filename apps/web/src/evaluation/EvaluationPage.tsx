@@ -160,6 +160,7 @@ function DatasetView({ dsId, channels, onGone }: { dsId: string; channels: { nam
   const d = ds.data;
   const latest = version === null;
   const builder = can("builder") && latest;
+  const answer = (channels.find((c) => c.io === "out") ?? channels.filter((c) => c.io !== "private").at(-1))?.name ?? "<field>";
   const waiting = d.items.filter((ex) => ex.synthetic?.review === "pending").map((ex) => ex.id!);
   return (
     <div className="dataset-view" data-testid="dataset-view">
@@ -225,6 +226,10 @@ function DatasetView({ dsId, channels, onGone }: { dsId: string; channels: { nam
             <label className="small">Import CSV or JSONL <input type="file" accept=".csv,.jsonl,.json" aria-label="import file"
               onChange={(e) => { const f = e.target.files?.[0]; if (f) upload.mutate(f); e.target.value = ""; }} /></label>
           </div>
+          <p className="small muted">
+            In a CSV, a column named like an input fills it, and the expected answer goes in a column named <code>reference.{answer}</code>.
+            A <code>split</code> column names the split; other columns are kept as metadata.
+          </p>
         </>
       )}
     </div>
