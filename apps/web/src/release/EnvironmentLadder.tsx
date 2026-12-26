@@ -3,12 +3,13 @@
  * unchanged, roll back to what it served before, and its release history. */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { apiFetch } from "../api/client";
-import type { DeploymentOut, DeploymentReleaseOut, DiffOut, PublishOut, ReleasePendingOut, ReleaseRule } from "../api/generated";
+import { ApiError, apiFetch } from "../api/client";
+import type { Check, DeploymentOut, DeploymentReleaseOut, DiffOut, PublishOut, ReleasePendingOut, ReleaseRule } from "../api/generated";
 import { can } from "../api/session";
 import { rich, t, useT } from "../i18n";
-import { confirmDialog, toast } from "../ui/dialog";
+import { confirmDialog, promptDialog, toast } from "../ui/dialog";
 import { ago, exact } from "../ui/time";
+import { CheckList, onlyGateFailed } from "./ApprovalSection";
 import { BreakingList, breakingChanges } from "./Breaking";
 import { codeSummary } from "./CodeChanges";
 import { unpinned } from "./unpinned";
@@ -65,6 +66,7 @@ export function EnvironmentLadder({ wfId, environments, deployments, onNewKey }:
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [refused, setRefused] = useState<{ from: string; to: string; checks: Check[] } | null>(null); // a promotion's checklist
   const byEnv = new Map(deployments.map((d) => [d.environment, d]));
   const ruleOf = (env: string) => (rules.data ?? []).find((r) => r.environment === env);
   const refresh = (dep?: string) => {
@@ -76,9 +78,11 @@ export function EnvironmentLadder({ wfId, environments, deployments, onNewKey }:
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
     setError(null);
+    setRefused(null);
     try { await fn(); } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
-  const promote = (from: string, to: string) => run(async () => {
+  /** `reason`: an admin promotes over a failed release gate; the promotion itself was agreed to before. */
+  const promote = (from: string, to: string, reason?: string) => run(async () => {
     const d = byEnv.get(from), served = byEnv.get(to);
     // what the promotion changes besides the workflow; it is asked for all the same when this cannot be read
     const replaces = d && served?.active && served.version_id !== d.version_id;
@@ -87,13 +91,17 @@ export function EnvironmentLadder({ wfId, environments, deployments, onNewKey }:
       : "";
     const breaking = replaces ? await breakingChanges(wfId, served.version_id, d.version_id) : [];
     const text = `${t("ladder.promoteBody", { from, to })}${code && ` ${code}`}`;
-    if (!(await confirmDialog({
+    if (!reason && !(await confirmDialog({
       title: t("ladder.promoteTitle", { version: d?.semver ?? "", from, to }),
       body: breaking.length ? <><p>{text}</p><BreakingList changes={breaking} environment={to} version={served?.semver ?? ""} /></> : text,
       confirm: breaking.length ? t("ladder.promoteBreaking") : t("ladder.promote"), danger: breaking.length > 0,
     }))) return;
     const out = await apiFetch<PublishOut | ReleasePendingOut>(`/workflows/${wfId}/promote`, {
-      method: "POST", json: { from_environment: from, to_environment: to },
+      method: "POST", json: { from_environment: from, to_environment: to, override_reason: reason },
+    }).catch((e: unknown) => {
+      const checks = e instanceof ApiError ? (e.problem.checklist as Check[] | undefined) : undefined;
+      if (checks) setRefused({ from, to, checks });
+      throw e;
     });
     toast("request" in out ? t("ladder.waiting", { version: out.request.semver, to }) : t("ladder.promoted", { version: out.deployment.semver, to }));
     if (!("request" in out) && out.api_key) onNewKey(out.deployment.id, out.api_key);
@@ -144,6 +152,16 @@ export function EnvironmentLadder({ wfId, environments, deployments, onNewKey }:
         })}
       </ol>
       {error && <p className="error-text small" role="alert">{error}</p>}
+      {refused && can("admin") && onlyGateFailed(refused.checks) && (
+        <button type="button" className="small danger" disabled={busy} onClick={async () => {
+          const reason = await promptDialog({
+            title: t("ladder.anyway.title"), body: t("publish.anyway.body"), confirm: t("ladder.anyway.confirm"), danger: true,
+            input: { label: t("publish.anyway.reason"), required: true },
+          });
+          if (reason?.trim()) void promote(refused.from, refused.to, reason.trim());
+        }}>{t("ladder.anyway.button")}</button>
+      )}
+      {refused && <CheckList checks={refused.checks} testId="promote-checklist" />}
     </section>
   );
 }

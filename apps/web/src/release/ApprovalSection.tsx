@@ -27,6 +27,10 @@ export function usePendingReleases(wfId?: string) {
 /** Checks that let a release pass and still have something to say: what breaks for callers, a model without a key. */
 const WARNS = ["model keys", "contract"];
 
+/** Whether a refused release failed only its release gate: an admin may then release it with a reason. */
+export const onlyGateFailed = (checks: Check[] | null | undefined): boolean =>
+  !!checks?.some((c) => c.name === "evaluation" && !c.ok) && checks.every((c) => c.ok || c.name === "evaluation");
+
 export function CheckList({ checks, testId }: { checks: Check[]; testId?: string }) {
   return (
     <ul className="checklist small" data-testid={testId}>

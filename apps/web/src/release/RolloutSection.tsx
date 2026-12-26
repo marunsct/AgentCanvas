@@ -12,7 +12,7 @@ import { can } from "../api/session";
 import { msg, rich, useT } from "../i18n";
 import { confirmDialog, promptDialog, toast } from "../ui/dialog";
 import { ago, exact } from "../ui/time";
-import { CheckList } from "./ApprovalSection";
+import { CheckList, onlyGateFailed } from "./ApprovalSection";
 import { agreeToBreak } from "./Breaking";
 import { DEFAULT_RULES, describe, parseSteps, pct, rulesOf, rulesText, type RulesForm } from "./rollout";
 
@@ -282,7 +282,7 @@ function StartForm({ deployment, wfId, onStarted }: { deployment: DeploymentOut;
       </div>
       {invalid && <p className="error-text" role="alert">{invalid}</p>}
       {start.error && <p className="error-text" role="alert">{(start.error as Error).message}</p>}
-      {start.error && can("admin") && checks?.some((c) => c.name === "evaluation" && !c.ok) && checks.every((c) => c.ok || c.name === "evaluation") && (
+      {start.error && can("admin") && onlyGateFailed(checks) && (
         <button type="button" className="small danger" onClick={async () => {
           const reason = await promptDialog({
             title: t("rollout.anywayTitle"), body: t("rollout.anywayBody"), confirm: t("rollout.anywayConfirm"), danger: true,

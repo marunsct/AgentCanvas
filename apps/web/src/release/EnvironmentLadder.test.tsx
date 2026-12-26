@@ -8,10 +8,15 @@ const keys: [string, string][] = [];
 const posts: { path: string; json: unknown }[] = [];
 let breaking: { severity: string; message: string }[] = [];
 let answer: unknown = { deployment: { semver: "1.0.0" } };
+class ApiError extends Error {
+  constructor(public problem: Record<string, unknown>) { super(String(problem.detail)); }
+}
 vi.mock("../api/client", () => ({
+  ApiError,
   apiFetch: vi.fn(async (path: string, init?: { method?: string; json?: unknown }) => {
     if (init?.method === "POST") {
       posts.push({ path, json: init.json });
+      if (answer instanceof Error) throw answer;
       return answer;
     }
     if (path === "/org/environment-rules") return [{ environment: "prod", required_approvals: 1, approver_roles: [], allow_self: false, must_come_from: "staging", direct_publish: false, configured: true }];
@@ -26,7 +31,7 @@ vi.mock("../api/client", () => ({
 }));
 vi.mock("../api/session", () => ({ can: () => true }));
 const toast = vi.fn();
-vi.mock("../ui/dialog", () => ({ confirmDialog: vi.fn(async () => true), toast: (m: string) => toast(m) }));
+vi.mock("../ui/dialog", () => ({ confirmDialog: vi.fn(async () => true), promptDialog: vi.fn(async () => "hotfix"), toast: (m: string) => toast(m) }));
 
 const { EnvironmentLadder } = await import("./EnvironmentLadder");
 afterEach(() => { cleanup(); keys.length = 0; breaking = []; posts.length = 0; toast.mockReset(); });
@@ -96,4 +101,18 @@ it("hands over the key an environment's first release makes: it is shown only th
   answer = { deployment: { id: "dep_p", semver: "1.1.0" }, api_key: "ac_live_first" };
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Promote to prod" })); });
   expect(keys).toEqual([["dep_p", "ac_live_first"]]);
+});
+
+it("a refused promotion shows its checklist, and an admin may promote over a failed gate with a reason", async () => {
+  show();
+  answer = new ApiError({ detail: "promote refused: tests: 0/1 test case(s) pass", checklist: [{ name: "tests", ok: false, detail: "0/1 test case(s) pass", items: ["hello: got 'Hi'"] }] });
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Promote to prod" })); });
+  expect(screen.getByTestId("promote-checklist").textContent).toContain("hello: got 'Hi'");
+  expect(screen.queryByRole("button", { name: "Promote anyway…" })).toBeNull(); // a failed test is not overridden
+  answer = new ApiError({ detail: "promote refused", checklist: [{ name: "tests", ok: true }, { name: "evaluation", ok: false, detail: "68% < 80%" }] });
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Promote to prod" })); });
+  answer = { deployment: { id: "dep_p", semver: "1.1.0" } };
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Promote anyway…" })); });
+  expect(posts.at(-1)!.json).toEqual({ from_environment: "staging", to_environment: "prod", override_reason: "hotfix" });
+  expect(screen.queryByTestId("promote-checklist")).toBeNull();
 });

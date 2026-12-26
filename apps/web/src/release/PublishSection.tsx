@@ -13,7 +13,7 @@ import { rich, useT } from "../i18n";
 import type { WF } from "../ir/model";
 import { sampleInput } from "../run/inputForm";
 import { Link } from "react-router";
-import { ApprovalSection, CheckList } from "./ApprovalSection";
+import { ApprovalSection, CheckList, onlyGateFailed } from "./ApprovalSection";
 import { agreeToBreak } from "./Breaking";
 import { ConnectSection } from "./ConnectSection";
 import { DeploymentKeys } from "./DeploymentKeys";
@@ -138,7 +138,7 @@ export function PublishSection({ wfId }: { wfId: string }) {
       </button>}
       {publish.error && <p className="error-text small" role="alert">{(publish.error as Error).message}</p>}
       {actionError && <p className="error-text small" role="alert">{actionError}</p>}
-      {publish.error && can("admin") && checks?.some((c) => c.name === "evaluation" && !c.ok) && checks.every((c) => c.ok || c.name === "evaluation") && (
+      {publish.error && can("admin") && onlyGateFailed(checks) && (
         <button type="button" className="small danger" onClick={async () => {
           const reason = await promptDialog({ title: t("publish.anyway.title"), body: t("publish.anyway.body"), confirm: t("publish.anyway.confirm"), danger: true, input: { label: t("publish.anyway.reason"), required: true } });
           if (reason?.trim()) publish.mutate(reason.trim());
