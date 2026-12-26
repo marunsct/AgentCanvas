@@ -21,7 +21,7 @@ def events(text: str) -> list[dict]:
 
 
 # --------------------------------------------------------------------------------------------- storage ----
-def test_workspace_scaffold_git_and_path_safety(tmp_path):
+def test_workspace_scaffold_git_and_path_safety(tmp_path, monkeypatch):
     ws = Workspace(tmp_path / "prj_a").ensure()
     files = {f.path for f in ws.list()}
     assert {"README.md", "scripts/example.py", "events/schemas/.keep"} <= files
@@ -37,6 +37,9 @@ def test_workspace_scaffold_git_and_path_safety(tmp_path):
     ws.write("scripts/hello.py", "def run(state):\n    return {'out': undefined_name}\n")
     assert ws.revision() != before  # graphs built from old code are rebuilt
     assert [d["code"] for d in ws.lint("scripts/hello.py")] == ["F821"]
+    with monkeypatch.context() as m:
+        m.setenv("PATH", "")
+        assert ws.lint("scripts/hello.py") == []  # a server without ruff: saving a file must not fail
     log = subprocess.run(["git", "log", "--oneline"], cwd=ws.root, capture_output=True, text=True, check=False).stdout
     assert "edit scripts/hello.py" in log  # every save is a commit
     ws.delete("scripts/hello.py")
