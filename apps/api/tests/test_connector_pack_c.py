@@ -257,8 +257,8 @@ async def test_twilio_signs_with_the_api_key_s_sid_and_secret(cclient, monkeypat
     fake = provider_for(monkeypatch, "twilio", params)
     await enable(cclient, "twilio", params)
     await connect(cclient, fake, "twilio", service=True)
-    fake.script = [{"request": {"method": "GET", "url": f"https://api.twilio.com/2010-04-01/Accounts/{params['account_sid']}.json"},
-                    "response": {"json": {"sid": params["account_sid"], "status": "active"}}}]  # fmt: skip
+    fake.script = [{"request": {"method": "GET", "url": f"https://api.twilio.com/2010-04-01/Accounts/{params['account_sid']}/Messages.json"},
+                    "response": {"json": {"messages": []}}}]  # fmt: skip
     with as_service():
         assert (await connectors.test_connection("twilio", "service"))["ok"]
     sent = fake.requests[-1].headers["authorization"]
