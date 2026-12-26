@@ -306,7 +306,7 @@ export function SharePage() {
             onClick={() => { if (listen.listening) listen.stop(); else { typed.current = draft.trim(); listen.start(); } }}>
             {listen.listening ? "■" : "🎤"}</button>
         )}
-        <button type="submit" className="primary" disabled={busy || (!draft.trim() && files.length === 0)}>{busy ? "…" : t("common.send")}</button>
+        <button type="submit" className="primary" disabled={busy || away || (!draft.trim() && files.length === 0)}>{busy ? "…" : t("common.send")}</button>
       </form>
       {/* always, in the widget too: visitors must know they are chatting with an AI (EU AI Act Art. 50(1)) */}
       <p className="share-foot" data-testid="share-ai-notice">{info.ai_notice?.trim() || defaultAiNotice()}</p>

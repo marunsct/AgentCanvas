@@ -167,6 +167,9 @@ describe("share page, a saved message still being answered", () => {
       loadConversation.mockResolvedValue({ thread_id: "th_1", busy: true, messages: [{ role: "user", text: "hi" }] });
       render(<SharePage />);
       expect(await screen.findByText(/still being answered/)).toBeTruthy();
+      fireEvent.change(screen.getByLabelText("Your message"), { target: { value: "and then?" } });
+      const send = screen.getByRole("button", { name: "Send" }) as HTMLButtonElement;
+      expect(send.disabled).toBe(true); // it looked ready, and did nothing
       await act(async () => undefined); // the page has started its timer before the clock is moved
       await act(async () => { vi.advanceTimersByTime(AWAY_POLL_MS * (AWAY_POLLS + 5)); });
       const calls = loadConversation.mock.calls.length;
@@ -176,6 +179,7 @@ describe("share page, a saved message still being answered", () => {
       fireEvent.click(screen.getByRole("button", { name: "Stop waiting" }));
       expect(screen.queryByTestId("share-gave-up")).toBeNull();
       expect(screen.queryByText(/still being answered/)).toBeNull();
+      expect(send.disabled).toBe(false);
     } finally {
       vi.useRealTimers();
       loadConversation.mockResolvedValue({ thread_id: null, busy: false, messages: [] });
