@@ -139,7 +139,8 @@ async def test_the_last_good_run_becomes_a_test(app, api_client, health):
     await api_client.post(f"/v1/workflows/{wf}/runs/stream", json={"input": {"who": "Ada"}})
     checks = _by_id(await _go_live(api_client, wf))
     assert checks["sample_run"]["status"] == "ok" and checks["tests"]["fix"]["kind"] == "action"
-    assert re.fullmatch(r"The last run worked: \d{4}-\d\d-\d\d \d\d:\d\d UTC\.", checks["sample_run"]["why"])  # whose clock
+    # whose clock it is, too
+    assert re.fullmatch(r"The last run worked: \d{4}-\d\d-\d\d \d\d:\d\d UTC\.", checks["sample_run"]["why"])
     r = await api_client.post(f"/v1/workflows/{wf}/go-live/tests/fix")
     assert r.status_code == 200, r.text
     assert _by_id(r.json())["tests"]["status"] == "ok"

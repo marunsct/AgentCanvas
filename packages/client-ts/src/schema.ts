@@ -7353,7 +7353,7 @@ export interface TemplateNeeds {
   connectors?: string[];
   /** 'a knowledge base', 'memory' */
   knowledge?: string[];
-  /** the knowledge bases it searches, by name: a run fails until the project has them */
+  /** the knowledge bases it searches, by name: a run fails without them */
   knowledge_bases?: string[];
   /** the chat models it comes with (provider:model) */
   models?: string[];

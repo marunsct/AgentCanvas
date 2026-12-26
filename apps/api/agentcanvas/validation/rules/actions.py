@@ -8,10 +8,10 @@
 * W131 warning — an HTTP request step that signs in with a connection over plain http (the key travels unencrypted).
 * E131 error — a step names a connection of a kind it cannot use, or, when publishing, one the project does not have
   (checked by the server with the project's connections: `connection_problems`).
-* W132 warning — while editing, a step names a connection the project does not have yet: dry runs and saved tests preview the step
-  (they say the connection is missing), a real run would fail, and publishing is refused (E131) until it is added.
-  A template that posts to Slack names its connection this way, so it opens with no error and runs in a test.
-* E132 error — an Add row step names neither a table nor a connection, or both.
+* W132 warning — while editing, a step names a connection the project does not have yet: dry runs and saved tests
+  preview the step (they say the connection is missing), a real run would fail, and publishing is refused (E131)
+  until it is added. A template that posts to Slack names its connection this way, so it opens with no error and
+  runs in a test.
 """
 
 from __future__ import annotations
@@ -140,8 +140,8 @@ def add_row_destination(ctx: ValidationContext) -> Iterator[Diagnostic]:
 
 def connection_problems(wf: Workflow, known: dict[str, str], *, publishing: bool = False) -> list[Diagnostic]:
     """E131 for each step that names a connection of the wrong kind (`known`: name -> kind), or, when `publishing`,
-    one the project lacks; W132 for one it lacks while editing (dry runs and saved tests preview it). Subgraphs' steps are checked
-    too."""
+    one the project lacks; W132 for one it lacks while editing (dry runs and saved tests preview it).
+    Subgraphs' steps are checked too."""
     out: list[Diagnostic] = []
 
     def visit(w: Workflow) -> None:

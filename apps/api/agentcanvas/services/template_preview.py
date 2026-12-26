@@ -46,7 +46,7 @@ class TemplateNeeds(BaseModel):
     connectors: list[str] = Field(default_factory=list, description="app connectors (MCP servers) it connects to")
     knowledge: list[str] = Field(default_factory=list, description="'a knowledge base', 'memory'")
     knowledge_bases: list[str] = Field(
-        default_factory=list, description="the knowledge bases it searches, by name: a run fails until the project has them"
+        default_factory=list, description="the knowledge bases it searches, by name: a run fails without them"
     )
     approvals: int = Field(default=0, description="steps that pause for a person: approvals, questions, tools")
     secrets: list[str] = Field(default_factory=list, description="project secrets it reads")

@@ -3337,7 +3337,7 @@ export type Connectors1 = string[];
  */
 export type Knowledge2 = string[];
 /**
- * the knowledge bases it searches, by name: a run fails until the project has them
+ * the knowledge bases it searches, by name: a run fails without them
  */
 export type KnowledgeBases = string[];
 /**
