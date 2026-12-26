@@ -183,6 +183,16 @@ describe("outcome wizards (HELP-8)", () => {
     expect(typed.value).toBe("1AbCdEfGhIjKlMnOpQrStUvWxYz012345");
   });
 
+  it("does not say a sample worked that stopped on the way", async () => {
+    renderAt("/wizards/form_submissions");
+    await act(async () => { fireEvent.click(await screen.findByTestId("wizard-create")); });
+    apiFetch.mockResolvedValueOnce({ passed: 1, failed: 0, results: [
+      { id: "tc_1", name: "s", passed: true, status: "interrupted", outcome: { ...OUTCOME, sends: [], stopped: "a step failed" } }] });
+    await act(async () => { fireEvent.click(screen.getByTestId("wizard-sample")); });
+    expect((await screen.findByTestId("wizard-outcome")).textContent).toContain("could not be followed further: a step failed");
+    expect(screen.queryByTestId("wizard-sample-ok")).toBeNull();
+  });
+
   it("says when there is no such wizard", async () => {
     renderAt("/wizards/nope");
     expect((await screen.findByText(/There is no wizard/)).textContent).toContain("nope");

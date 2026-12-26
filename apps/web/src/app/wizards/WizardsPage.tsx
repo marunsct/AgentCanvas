@@ -342,7 +342,7 @@ function Done({ recipe, out }: { recipe: RecipeOut; out: RecipeApplied }) {
           <button type="button" disabled={sample.isPending} onClick={() => sample.mutate()} data-testid="wizard-sample">
             {sample.isPending ? t("wizard.sample.running") : result ? t("wizard.sample.again") : t("wizard.sample.try")}</button>
           {result?.outcome && result.passed && <SampleOutcome outcome={result.outcome} />}
-          {result && (result.passed
+          {result && !(result.passed && result.outcome?.stopped) && (result.passed // stopped: what it would do says why
             ? <p className="ok-text" role="status" data-testid="wizard-sample-ok">{result.status === "interrupted" ? t("wizard.sample.okWaits") : t("wizard.sample.ok")}</p>
             : <p className="error-text" role="alert" data-testid="wizard-sample-failed">{t("wizard.sample.notYet", { why: (result.failures ?? []).join("; ") })}</p>)}
           {sample.error && <p className="error-text" role="alert">{t("wizard.sample.failed", { why: (sample.error as Error).message })}</p>}
