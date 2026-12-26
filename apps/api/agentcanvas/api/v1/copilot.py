@@ -407,6 +407,17 @@ async def _start_turn(
         async with db.sessionmaker() as s:
             return await WorkflowService(s, settings, request.app.state.projects.registry).for_export(wf, project_id)
 
+    async def file_users(path: str) -> list[str]:
+        """The project's other workflows with a block that runs the code of `path` (blocks name it `scripts.x:run`)."""
+        module = path.rsplit(".", 1)[0].replace("/", ".")
+        async with db.sessionmaker() as s:
+            rows = await s.execute(
+                select(WorkflowRow.name, WorkflowRow.draft_ir)
+                .where(WorkflowRow.project_id == project_id, WorkflowRow.id != wf_id)
+                .order_by(WorkflowRow.name)
+            )
+            return [name for name, ir in rows if f'"{module}:' in json.dumps(ir)]
+
     await remote.fresh(project_id)  # the Copilot reads the workspace's code
     ctx = ToolContext(
         workflow=view.workflow, registry=registry, templates=templates, validate=validate, brief=conv.brief,
@@ -414,6 +425,7 @@ async def _start_turn(
         secret_names=sorted(request.app.state.projects.secrets.get(project_id, {})),
         allow_real_runs=body.allow_real_runs, workspace=request.app.state.projects.workspace(project_id),
         knowledge=knowledge_bases, go_live=go_live_list, exported=exported,
+        file_users=file_users,
         apps=AppsAccess(db, project.org_id, user.id, project_id, wf_id, settings.connectors_enabled),
         project_model=(project.settings or {}).get("default_model"),
     )  # fmt: skip
