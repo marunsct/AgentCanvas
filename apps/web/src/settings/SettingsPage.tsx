@@ -2,7 +2,7 @@
  * and the person. A section the person's role cannot change is shown read-only with a sentence saying so; a section
  * whose data their role cannot read is not listed: by their role in the project for its sections, in the organisation
  * for the organisation's. Old addresses (/setup, /members, /audit, /policies) lead here. */
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useState } from "react";
 import { Navigate, NavLink, useParams } from "react-router";
 import { PROJECT_NAME } from "../api/queries";
 import { hasPermission, useCan, useCanOrg, useMe, type Role } from "../api/session";
@@ -109,18 +109,27 @@ export function SettingsPage() {
   const visible = SECTIONS.filter((s) => s.read !== "admin" || (s.group === "Project" ? projectAdmin : orgAdmin)
     || (s.group !== "Project" && s.perm !== undefined && hasPermission(me, s.perm)));
   const current = visible.find((s) => s.id === section);
+  const [find, setFind] = useState("");
+  const [menu, setMenu] = useState(false); // on a phone the sections are behind a button
   if (!current) return <Navigate to={`/settings/${visible[0].id}`} replace />;
   const groups = { Project: PROJECT_NAME, Organisation: org ?? t("settings.nav.thisOrg"), You: t("settings.nav.onlyYou") } as const;
+  const wanted = find.trim().toLowerCase();
+  const listed = visible.filter((s) => `${t(s.label)} ${t(GROUP[s.group])}`.toLowerCase().includes(wanted));
   return (
     <div className="page settings-page">
       <PageHeader title={t("settings.nav.title")} />
       <div className="settings-layout">
-        <nav className="settings-rail" aria-label={t("settings.nav.sections")}>
-          {(Object.keys(groups) as Section["group"][]).map((g) => (
+        <button type="button" className="settings-menu" aria-expanded={menu} aria-controls="settings-rail" onClick={() => setMenu(!menu)}>
+          <span>{t(GROUP[current.group])} › <b>{t(current.label)}</b></span><span aria-hidden="true">▾</span>
+        </button>
+        <nav id="settings-rail" className={`settings-rail${menu ? " open" : ""}`} aria-label={t("settings.nav.sections")}>
+          <input type="search" value={find} aria-label={t("settings.nav.find")} placeholder={t("settings.nav.find")} onChange={(e) => setFind(e.target.value)} />
+          {listed.length === 0 && <p className="muted small" role="status">{t("settings.nav.noMatch")}</p>}
+          {(Object.keys(groups) as Section["group"][]).filter((g) => listed.some((s) => s.group === g)).map((g) => (
             <div key={g} className="rail-group" role="group" aria-labelledby={`rail-${g}`}>
               <p className="rail-heading" id={`rail-${g}`}>{t(GROUP[g])}<small>{groups[g]}</small></p>
-              {visible.filter((s) => s.group === g).map((s) => (
-                <NavLink key={s.id} to={`/settings/${s.id}`} data-testid={`settings-${s.id}`}
+              {listed.filter((s) => s.group === g).map((s) => (
+                <NavLink key={s.id} to={`/settings/${s.id}`} data-testid={`settings-${s.id}`} onClick={() => setMenu(false)}
                   className={({ isActive }) => (isActive ? "active" : "")}>{t(s.label)}</NavLink>
               ))}
             </div>

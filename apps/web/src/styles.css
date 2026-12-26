@@ -1200,6 +1200,8 @@ button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background:
 /* settings (settings/SettingsPage.tsx) */
 .settings-layout { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 28px; align-items: start; }
 .settings-rail { position: sticky; top: calc(var(--topbar-h) + 16px); display: flex; flex-direction: column; gap: 14px; }
+.settings-rail > input[type="search"] { width: 100%; margin: 0; }
+.settings-menu { display: none; }
 .rail-group { display: flex; flex-direction: column; gap: 1px; }
 .rail-heading { margin: 0 0 4px 10px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); display: flex; flex-direction: column; }
 .rail-heading small { text-transform: none; letter-spacing: 0; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1214,8 +1216,10 @@ button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background:
 .row.wrap { flex-wrap: wrap; }
 .table td.actions { text-align: right; white-space: nowrap; }
 @media (max-width: 760px) {
-  .settings-layout { grid-template-columns: 1fr; }
-  .settings-rail { position: static; flex-direction: row; flex-wrap: wrap; }
+  .settings-layout { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .settings-menu { display: flex; justify-content: space-between; align-items: center; width: 100%; padding: 10px 12px; text-align: left; }
+  .settings-rail { position: static; }
+  .settings-rail:not(.open) { display: none; }
 }
 /* every link in the bar keeps its name; as the window gets narrower, links move into More instead (AppShell.tsx) */
 .app-bar .project-switcher { flex: 0 1 auto; min-width: 64px; }

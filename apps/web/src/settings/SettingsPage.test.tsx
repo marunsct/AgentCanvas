@@ -69,6 +69,23 @@ describe("Settings", () => {
     expect(screen.queryByTestId("settings-project-spending")).toBeNull();
   });
 
+  it("finds a section by its name or its group, and opens the list from a button on a phone", async () => {
+    as("admin");
+    await act(async () => { at("/settings/general"); });
+    fireEvent.change(screen.getByRole("searchbox", { name: "Find a setting" }), { target: { value: "spend" } });
+    expect(within(screen.getByRole("navigation", { name: "Settings sections" })).getAllByRole("link").map((l) => l.textContent)).toEqual(["Spending", "Spending"]);
+    fireEvent.change(screen.getByRole("searchbox", { name: "Find a setting" }), { target: { value: "zzz" } });
+    expect(screen.getByText("No section has that name.")).toBeTruthy();
+    fireEvent.change(screen.getByRole("searchbox", { name: "Find a setting" }), { target: { value: "" } });
+
+    const menu = screen.getByRole("button", { name: /Project › General/ });
+    expect(menu.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(menu);
+    expect(menu.getAttribute("aria-expanded")).toBe("true");
+    await act(async () => { fireEvent.click(screen.getByTestId("settings-shortcuts")); });
+    expect(screen.getByRole("button", { name: /Keyboard shortcuts/ }).getAttribute("aria-expanded")).toBe("false");
+  });
+
   it("names no two pages alike that connect to something, and says on each what the others are for (N8)", async () => {
     as("admin");
     await act(async () => { at("/settings/action-connections"); });
