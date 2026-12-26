@@ -16,10 +16,11 @@ that fails is tried `MAX_ATTEMPTS` times. At most `MAX_PENDING` jobs wait, all s
 unscored, counted in `agentcanvas_online_scoring_dropped_total`. `agentcanvas_online_scoring_backlog` and
 `agentcanvas_online_scoring_oldest_seconds` say how far behind the workers are. `backfill` queues past runs.
 
-**Drift.** After each score the evaluator's rules are checked: the mean over the runs that finished in the last
-`window_minutes` below `alert_below`, or more than `alert_drop` below the trailing 7-day mean (before the window). A run
-counts at the time it finished, however late its score came, and a backfill's scores do not count: scoring last week's
-runs now says nothing about this hour (N5). A broken rule opens an
+**Drift.** After each score the evaluator's rules are checked, at most every `DRIFT_EVERY_S`; the scores of a burst
+that come in between are looked at by the round each server makes once a minute (`report`). The rules: the mean over
+the runs that finished in the last `window_minutes` below `alert_below`, or more than `alert_drop` below the trailing
+7-day mean (before the window). A run counts at the time it finished, however late its score came, and a backfill's
+scores do not count: scoring last week's runs now says nothing about this hour (N5). A broken rule opens an
 alert (once; it stays open while the rule holds) and resolves it when the rule holds no longer. Open alerts are
 shown in the app and exported as `agentcanvas_eval_alert_open`: every instance refreshes that gauge from the
 database once a minute, so all pods agree and Prometheus can alert on it (`infra/observability/alerts.yaml`). An
@@ -34,7 +35,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import case, func, select, update
+from sqlalchemy import case, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import undefer
 
@@ -310,6 +311,9 @@ class OnlineScorer:
         self._reported: set[tuple[str, str, str]] = set()
         self._workflows: dict[str, Workflow] = {}  # published versions never change: parsed once
         self._checked: dict[tuple[str, str], float] = {}  # (deployment, evaluator) -> when drift was last checked
+        # online evaluators with scores no check has seen (`_drift` skipped them): `report` checks them. None: this
+        # server just started, and one that stopped may have left some, so all with scores in their window
+        self._unseen: set[str] | None = None
 
     def start(self) -> None:
         """Where runs run (AGENTCANVAS_ROLE not `api`): the metrics, and the queue's scoring."""
@@ -338,7 +342,7 @@ class OnlineScorer:
         backlog gauges."""
         async with self.db.sessionmaker() as s:
             await self._resolve_orphans(s)
-            await self._recheck_open(s)
+            await self._recheck(s)
             q = select(EvalAlert.deployment_id, EvalAlert.evaluator, EvalAlert.kind).where(
                 EvalAlert.resolved_at.is_(None)
             )
@@ -355,8 +359,16 @@ class OnlineScorer:
         observability.ONLINE_SCORING_OLDEST.set(max(0.0, age))
         return open_now
 
-    async def _recheck_open(self, s: Any) -> None:
-        """Check the rules of open alerts again: a scored run checks them, so with no traffic they never would."""
+    async def _recheck(self, s: Any) -> None:
+        """Check the rules nothing else checks: those of open alerts (a scored run checks them, so with no traffic they
+        never would be), and those with scores that came right after a check, the last of a burst (T-10)."""
+        unseen = self._unseen
+        self._unseen = set()
+        try:
+            await self._check_unseen(s, unseen)
+        except BaseException:  # the database went away: the next round looks again
+            self._unseen = None if unseen is None else self._unseen | unseen
+            raise
         q = (
             select(OnlineEvaluator, Evaluator.name, EvalAlert.workflow_id)
             .join(Evaluator, Evaluator.id == OnlineEvaluator.evaluator_id)
@@ -367,6 +379,28 @@ class OnlineScorer:
             .where(EvalAlert.resolved_at.is_(None))
         )
         for online, name, workflow_id in {(o, n, w) for o, n, w in (await s.execute(q)).all()}:
+            await self.check_drift(s, online, name, workflow_id)
+        await s.commit()
+
+    async def _check_unseen(self, s: Any, unseen: set[str] | None) -> None:
+        q = (
+            select(OnlineEvaluator, Evaluator.name, Evaluator.workflow_id)
+            .join(Evaluator, Evaluator.id == OnlineEvaluator.evaluator_id)
+            .where(or_(OnlineEvaluator.alert_below.is_not(None), OnlineEvaluator.alert_drop.is_not(None)))
+        )
+        if unseen is not None:
+            if not unseen:
+                return
+            q = q.where(OnlineEvaluator.id.in_(unseen))
+        for online, name, workflow_id in (await s.execute(q)).all():
+            if unseen is None:
+                since = datetime.now(UTC) - timedelta(minutes=online.window_minutes)
+                scored = select(RunScore.id).where(
+                    RunScore.deployment_id == online.deployment_id, RunScore.evaluator == name,
+                    RunScore.source == "online", RunScore.created_at >= since,
+                )  # fmt: skip
+                if await s.scalar(scored.limit(1)) is None:
+                    continue
             await self.check_drift(s, online, name, workflow_id)
         await s.commit()
 
@@ -622,7 +656,9 @@ class OnlineScorer:
         for online, e in chosen:
             key = (online.deployment_id, e.name)
             if self.drift_every_s and now - self._checked.get(key, -self.drift_every_s) < self.drift_every_s:
-                continue  # checked a moment ago: the window has barely moved
+                if self._unseen is not None:  # checked a moment ago: `report` looks at what came since
+                    self._unseen.add(online.id)
+                continue
             self._checked[key] = now
             await self.check_drift(s, online, e.name, workflow_id)
         await s.commit()

@@ -265,7 +265,8 @@ runs, and the rollout compares the two versions' means. A shadow rollout's runs 
 kept apart: they are not on the **Production** tab and do not move its drift alerts.
 
 **Drift alerts** fire when an evaluator's recent mean falls below a value (*alert below*) or drops more than a set
-amount under its 7-day average (*alert drop*). A run counts at the time it finished, however late its score came. A
+amount under its 7-day average (*alert drop*). The rules are checked as runs are scored and once a minute, so a burst of
+bad runs, a nightly batch say, raises its alert within about a minute, without waiting for another run. A run counts at the time it finished, however late its score came. A
 **backfill** scores past runs for the Production tab, at their own time, but neither opens nor resolves an alert: what
 last week's runs were like says nothing about this hour. An alert resolves when the rule holds again, or when the window has
 fewer scores than the minimum (traffic stopped: nothing is known to be wrong any more).
