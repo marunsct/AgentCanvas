@@ -301,8 +301,8 @@ async def generate_examples(
     project = await ProjectRepo(s.s).require(row.project_id)
     model = body.model or model_defaults.require(project.settings, "judge")
     registry = (projects.CURRENT.registry(row.project_id) if projects.CURRENT else None) or default_registry()
-    if not registry.usable_model(model):
-        raise InvalidInput(f"'{model}' is not a catalog model or a known provider's model")
+    if why := model_defaults.problem(project.settings, model, registry):
+        raise InvalidInput(why)
     if len(latest.examples) + body.count > MAX_EXAMPLES:
         raise InvalidInput(f"a dataset holds at most {MAX_EXAMPLES} examples")
     if body.source == "knowledge":

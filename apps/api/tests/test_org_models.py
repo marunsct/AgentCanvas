@@ -331,7 +331,7 @@ async def test_an_ai_judge_may_use_only_an_allowed_model_and_is_priced_as_the_or
     from agentcanvas.services import experiments
 
     class Models:
-        async def complete(self, resources, model, system, prompt, usage: dict[str, int]):
+        async def complete(self, resources, model, system, prompt, usage: dict[str, int], config=None):
             from agentcanvas.registry import token_counts
             from agentcanvas.runtime.runner import add_call
 

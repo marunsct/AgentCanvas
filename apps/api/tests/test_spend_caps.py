@@ -351,7 +351,7 @@ async def test_ai_judges_count_against_the_caps(app, api_client, monkeypatch):
     monkeypatch.setattr(info, "price_in_per_mtok", 1000.0)
     monkeypatch.setattr(info, "price_out_per_mtok", 1000.0)
 
-    async def complete(resources: Any, model: str, system: str, prompt: str, usage: Any = None) -> str:
+    async def complete(resources: Any, model: str, system: str, prompt: str, usage: Any, config: Any) -> str:
         add_call(usage, model, {"input_tokens": 10, "output_tokens": 5})
         return "PASS"
 

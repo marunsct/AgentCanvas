@@ -39,7 +39,6 @@ from agentcanvas.db.models import (
 from agentcanvas.db.repositories import ProjectMemberRepo, ProjectRepo
 from agentcanvas.db.retry import retrying
 from agentcanvas.errors import Conflict, InvalidInput
-from agentcanvas.registry import default_registry
 from agentcanvas.security.permissions import RoleDef
 from agentcanvas.services import legal_holds, matura, model_defaults, org_settings, roles, spend_caps
 from agentcanvas.services.spend_caps import ProjectCaps
@@ -383,8 +382,11 @@ async def put_model_defaults(
     p = await ProjectRepo(session).require(project_id, lock=True)
     merged = {**model_defaults.stored(p.settings), **body.model_dump(include=body.model_fields_set)}
     for purpose, model in merged.items():
-        if model and model != model_defaults.BUILTIN_EMBEDDING and not default_registry().usable_model(model):
-            raise InvalidInput(f"{purpose}: '{model}' is not a catalog model or a known provider's model")
+        if not model or model == model_defaults.BUILTIN_EMBEDDING:
+            continue
+        # a knowledge base names its embedding server itself: the project's address is for its chat models
+        if why := model_defaults.problem(None if purpose == "embedding" else p.settings, model):
+            raise InvalidInput(f"{purpose}: {why}")
     p.settings = {**(p.settings or {}), model_defaults.KEY: {k: v for k, v in merged.items() if v}}
     await session.commit()
     return _defaults_out(p)

@@ -215,8 +215,17 @@ CONFIGS: dict[str, type[BaseModel]] = {
 JUDGES = ("llm_judge", "pairwise", "classifier")  # a model grades: saved without one, the project's judge model
 
 
-def check_config(kind: str, config: dict[str, Any]) -> dict[str, Any]:
-    """The config, validated for its kind (422 otherwise)."""
+def _model_problem(model: str) -> str | None:
+    if default_registry().usable_model(model):
+        return None
+    return f"'{model}' is not a catalog model or a known provider's model"
+
+
+def check_config(
+    kind: str, config: dict[str, Any], model_problem: Callable[[str], str | None] = _model_problem
+) -> dict[str, Any]:
+    """The config, validated for its kind (422 otherwise). `model_problem`: why a judge's model cannot be called (a
+    project knows more models than the catalog: the ones on its own server, services/model_defaults.py)."""
     try:
         parsed = CONFIGS[kind].model_validate(config)
     except ValidationError as exc:
@@ -234,18 +243,13 @@ def check_config(kind: str, config: dict[str, Any]) -> dict[str, Any]:
         except SchemaError as exc:
             raise InvalidInput(f"json_schema evaluator: invalid schema: {exc.message}") from None
     elif isinstance(parsed, ClassifierConfig) and (
-        problem := _classifier_problem(parsed)
-        or (
-            None
-            if default_registry().usable_model(parsed.model)
-            else f"'{parsed.model}' is not a catalog model or a known provider's model"
-        )
+        problem := _classifier_problem(parsed) or model_problem(parsed.model)
     ):
         raise InvalidInput(f"classifier evaluator: {problem}")
-    elif isinstance(parsed, JudgeConfig | PairwiseConfig) and not default_registry().usable_model(parsed.model):
-        raise InvalidInput(f"{kind} evaluator: '{parsed.model}' is not a catalog model or a known provider's model")
-    elif isinstance(parsed, RedTeamConfig) and parsed.model and not default_registry().usable_model(parsed.model):
-        raise InvalidInput(f"red_team evaluator: '{parsed.model}' is not a catalog model or a known provider's model")
+    elif isinstance(parsed, JudgeConfig | PairwiseConfig) and (problem := model_problem(parsed.model)):
+        raise InvalidInput(f"{kind} evaluator: {problem}")
+    elif isinstance(parsed, RedTeamConfig) and parsed.model and (problem := model_problem(parsed.model)):
+        raise InvalidInput(f"red_team evaluator: {problem}")
     elif isinstance(parsed, CompositeConfig):
         parsed.parts = None
         if len(set(parsed.evaluators)) != len(parsed.evaluators):
