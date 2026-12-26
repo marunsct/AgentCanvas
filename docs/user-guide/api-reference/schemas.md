@@ -6682,6 +6682,7 @@ Fields left out keep their value; `null` for a limit removes it.
 |---|---|---|---|
 | `alerts` | array of [`SpendCapAlertOut`](#spendcapalertout) | yes | the latest alerts, newest first |
 | `organisation` | [`ScopeCaps`](#scopecaps) | yes |  |
+| `own_warn_percent` | integer or null |  | the organisation's own share; null: the server's applies |
 | `projects` | array of [`ScopeCaps`](#scopecaps) | yes |  |
 | `server` | object of number | yes | the server's caps for every organisation (0: none) |
 | `warn_percent` | integer | yes | the share of a cap, in percent, at which an alert is raised |

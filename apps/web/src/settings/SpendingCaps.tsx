@@ -2,7 +2,7 @@
  * UTC day and a calendar month, how much of it is used, and the latest cap alerts. At a cap, new runs (and Copilot
  * questions) are refused and runs in flight stop. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { apiFetch } from "../api/client";
 import type { CapUse, Period, ScopeCaps, SpendingCapsOut } from "../api/generated";
 import { toast } from "../ui/dialog";
@@ -21,7 +21,7 @@ const field = (scope: string, key: string) => `${scope}:${key}`;
 const typed = (v: number | null | undefined) => (v == null ? "" : String(v));
 
 function draftOf(data: SpendingCapsOut): Draft {
-  const out: Draft = { "org:cost_warn_percent": "" };
+  const out: Draft = { "org:cost_warn_percent": typed(data.own_warn_percent) };
   for (const s of [data.organisation, ...data.projects]) {
     for (const { key } of KEYS) out[field(s.id ?? "org", key)] = typed(s.own[key]);
   }
@@ -43,8 +43,8 @@ function Used({ use, testid }: { use: CapUse; testid: string }) {
 export function SpendingCaps() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: QK, queryFn: () => apiFetch<SpendingCapsOut>("/org/spending/caps") });
-  const [draft, setDraft] = useState<Draft>({});
-  useEffect(() => { if (q.data) setDraft(draftOf(q.data)); }, [q.data]);
+  const [edits, setEdits] = useState<Draft>({}); // only what was typed: saving one row keeps what waits in another
+  const draft: Draft = { ...(q.data ? draftOf(q.data) : {}), ...edits };
   const save = useMutation({
     mutationFn: async (scope: ScopeCaps) => {
       const sid = scope.id ?? "org";
@@ -55,20 +55,21 @@ export function SpendingCaps() {
       }
       if (scope.id === null) {
         const warn = (draft["org:cost_warn_percent"] ?? "").trim();
-        if (warn !== "") values.cost_warn_percent = Number(warn);
+        values.cost_warn_percent = warn === "" ? null : Number(warn);
         await apiFetch("/org/settings", { method: "PUT", json: { limits: values } });
       } else {
         await apiFetch(`/projects/${encodeURIComponent(scope.id)}/spending-caps`, { method: "PUT", json: values });
       }
       return scope.name;
     },
-    onSuccess: async (name) => {
+    onSuccess: async (name, scope) => {
       await qc.invalidateQueries({ queryKey: QK });
+      setEdits((e) => Object.fromEntries(Object.entries(e).filter(([k]) => !k.startsWith(`${scope.id ?? "org"}:`))));
       void qc.invalidateQueries({ queryKey: ["org-settings"] });
       toast(`Saved the spending caps of ${name}`);
     },
   });
-  const set = (key: string, v: string) => setDraft({ ...draft, [key]: v });
+  const set = (key: string, v: string) => setEdits({ ...edits, [key]: v });
   const data = q.data;
   return (
     <section className="settings-card" aria-label="Spending caps">

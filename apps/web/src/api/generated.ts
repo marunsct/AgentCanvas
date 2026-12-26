@@ -10442,6 +10442,10 @@ export type TokensOut7 = number;
  * the latest alerts, newest first
  */
 export type Alerts1 = SpendCapAlertOut[];
+/**
+ * the organisation's own share; null: the server's applies
+ */
+export type OwnWarnPercent = number | null;
 export type Projects7 = ScopeCaps[];
 /**
  * the share of a cap, in percent, at which an alert is raised
@@ -20995,6 +20999,7 @@ export interface SpendWorkflow {
 export interface SpendingCapsOut {
   alerts: Alerts1;
   organisation: ScopeCaps;
+  own_warn_percent?: OwnWarnPercent;
   projects: Projects7;
   server: Server2;
   warn_percent: WarnPercent;

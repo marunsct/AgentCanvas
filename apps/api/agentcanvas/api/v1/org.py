@@ -1413,6 +1413,7 @@ class SpendCapAlertOut(BaseModel):
 
 class SpendingCapsOut(BaseModel):
     warn_percent: int = Field(description="the share of a cap, in percent, at which an alert is raised")
+    own_warn_percent: int | None = Field(None, description="the organisation's own share; null: the server's applies")
     server: dict[str, float] = Field(description="the server's caps for every organisation (0: none)")
     organisation: ScopeCaps
     projects: list[ScopeCaps]
@@ -1455,12 +1456,12 @@ async def spending_caps(
         .order_by(SpendCapAlert.created_at.desc(), SpendCapAlert.id.desc()).limit(20)
     )  # fmt: skip
     return SpendingCapsOut(
-        warn_percent=eff["cost_warn_percent"],
+        warn_percent=eff["cost_warn_percent"], own_warn_percent=own.get("cost_warn_percent"),
         server={"max_cost_usd_day": server.max_cost_usd_day, "max_cost_usd_month": server.max_cost_usd_month},
         organisation=scope(None, org.name, org_caps, total_day, total_month),
         projects=projects,
         alerts=[SpendCapAlertOut.model_validate(a, from_attributes=True) for a in alerts],
-    )
+    )  # fmt: skip
 
 
 def _utc(when: datetime) -> datetime:

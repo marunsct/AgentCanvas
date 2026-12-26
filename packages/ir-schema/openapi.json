@@ -34346,6 +34346,18 @@
           "organisation": {
             "$ref": "#/components/schemas/ScopeCaps"
           },
+          "own_warn_percent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the organisation's own share; null: the server's applies",
+            "title": "Own Warn Percent"
+          },
           "projects": {
             "items": {
               "$ref": "#/components/schemas/ScopeCaps"

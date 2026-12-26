@@ -6940,6 +6940,8 @@ export interface SpendingCapsOut {
   /** the latest alerts, newest first */
   alerts: SpendCapAlertOut[];
   organisation: ScopeCaps;
+  /** the organisation's own share; null: the server's applies */
+  own_warn_percent?: number | null;
   projects: ScopeCaps[];
   /** the server's caps for every organisation (0: none) */
   server: { [key: string]: number };
