@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { applyAll } from "../ir/commands";
 import type { WF } from "../ir/model";
-import { currentStep, FALLBACK_MODEL, STARTER_PROMPT, starterCommands, STEPS } from "./steps";
+import { built, currentStep, FALLBACK_MODEL, STARTER_PROMPT, starterCommands, STEPS } from "./steps";
 
 const base = { id: "wf", name: "t", kind: "workflow", nodes: [], edges: [], resources: [], state: { channels: [] } } as unknown as WF;
 const idle = { finished: false, interrupted: false };
@@ -42,6 +42,8 @@ describe("guided build steps", () => {
     const loose = { ...wf, nodes: [...wf.nodes, router], edges: [...wf.edges, flow("e_r", "START", "n_r")] } as unknown as WF;
     expect(STEPS[currentStep(loose, ran)].id).toBe("route"); // a dead end: no path from it reaches Finish
     wf = { ...loose, edges: [...loose.edges, flow("e_d", "n_r", "n_ask")] } as unknown as WF;
+    expect(STEPS[currentStep(wf, ran)].id).toBe("route"); // the old arrow from Start is still there: Ask AI runs twice
+    wf = { ...wf, edges: wf.edges.filter((e) => e.id !== "e_start") } as WF;
     expect(STEPS[currentStep(wf, ran)].id).toBe("approval");
     wf = {
       ...wf, nodes: [...wf.nodes, { id: "n2", type: "core.approval", name: "ok", config: {} }],
@@ -49,6 +51,11 @@ describe("guided build steps", () => {
     } as unknown as WF;
     expect(currentStep(wf, ran)).toBe(STEPS.length - 1); // needs a paused run
     expect(currentStep(wf, { finished: true, interrupted: true })).toBe(STEPS.length);
+    expect(built(wf)).toBe(true);
+    const past = { ...wf, edges: [...wf.edges, flow("e_end", "n_ask", "END")] } as unknown as WF;
+    expect(built(past)).toBe(false); // Finish is also reached without asking
+    const branch = { ...wf, edges: [...wf.edges, { id: "e_c", kind: "flow", source: { node: "n_r", port: "case:0" }, target: { node: "END" } }] } as unknown as WF;
+    expect(built(branch)).toBe(true); // another of the router's paths is no bypass
   });
 
   it("need the approval on a connected Start-to-Finish path", () => {
