@@ -8,6 +8,7 @@ import {
 import { originAllowed, parseCommand, postToParent } from "./embedApi";
 import type { FileRef } from "../ir/files";
 import { FilePicker } from "../ui/FilePicker";
+import { Markdown } from "../ui/Markdown";
 import { useFollowBottom } from "../ui/useFollowBottom";
 import { ShareForm } from "./ShareForm";
 import { useListening, useReadAloud } from "./voice";
@@ -257,7 +258,9 @@ export function SharePage() {
             {m.attached?.map((n) => <span key={n} className="share-attached">📎 {n}</span>)}
             {/* dir=auto on the text alone: the bubble starts with the English "Assistant:" label, which would make
                 Arabic or Hebrew text left-to-right (punctuation on the wrong side, numbers and links reordered) */}
-            {m.text ? <span className="share-text" dir="auto">{m.text}</span>
+            {m.text && m.role === "assistant" && !m.error
+              ? <div className="share-text" dir="auto"><Markdown text={m.text} /></div> // as apps show it; no HTML or image passes
+              : m.text ? <span className="share-text" dir="auto">{m.text}</span>
               : m.pending ? <span className="share-typing" aria-label={t("share.writing")}>…</span> : null}
             {m.role === "assistant" && !m.pending && !m.error && !m.question && m.runId && (
               <span className="share-rate">

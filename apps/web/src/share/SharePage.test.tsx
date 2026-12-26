@@ -226,13 +226,26 @@ describe("share page, right-to-left text", () => {
       messages: [{ role: "user", text: "שלום" }, { role: "assistant", text: "مرحبا! كيف يمكنني المساعدة؟", run_id: "run_1" }],
     });
     render(<SharePage />);
-    const answer = await screen.findByText("مرحبا! كيف يمكنني المساعدة؟");
+    const answer = (await screen.findByText("مرحبا! كيف يمكنني المساعدة؟")).closest(".share-text")!;
     // the hidden "Assistant:" label is English: the direction goes on the text alone, not the whole bubble
     expect(answer.getAttribute("dir")).toBe("auto");
     expect(answer.textContent).toBe("مرحبا! كيف يمكنني المساعدة؟");
     expect(screen.getByText("שלום").getAttribute("dir")).toBe("auto");
     expect(screen.getByText("Send a picture.").getAttribute("dir")).toBe("auto");
     expect(screen.getByLabelText("Your message").getAttribute("dir")).toBe("auto");
+  });
+});
+
+describe("share page, formatted answers", () => {
+  it("shows an answer's Markdown, and what the visitor typed as typed", async () => {
+    loadConversation.mockResolvedValueOnce({
+      thread_id: "th_1", busy: false,
+      messages: [{ role: "user", text: "a **bold** question" }, { role: "assistant", text: "Bring **two** things:\n\n- a pen\n- paper", run_id: "run_1" }],
+    });
+    render(<SharePage />);
+    expect((await screen.findByText("two")).tagName).toBe("STRONG");
+    expect(screen.getByTestId("share-assistant").querySelectorAll("li").length).toBe(2);
+    expect(screen.getByText("a **bold** question")).toBeTruthy();
   });
 });
 
