@@ -67,6 +67,11 @@ async def test_promote_releases_the_staging_version_unchanged_and_draft_edits_do
     entry = (await api_client.get("/v1/org/audit", params={"action": "promote", "limit": 1})).json()[0]
     assert entry["detail"]["environment"] == "prod" and entry["detail"]["from_environment"] == "staging"
 
+    assert (await api_client.delete(f"/v1/deployments/{staging['deployment']['id']}")).status_code == 204
+    withdrawn = await api_client.post(f"/v1/workflows/{wf}/promote", json={"from_environment": "staging",
+                                                                            "to_environment": "qa"})  # fmt: skip
+    assert withdrawn.status_code == 409 and "staging serves no version" in withdrawn.json()["detail"]
+
 
 async def test_a_promotion_runs_the_checklist_against_the_version_for_the_target(api_client):
     wf = await make_greeter(api_client)
