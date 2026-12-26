@@ -630,7 +630,7 @@ class SyncOperations(SyncBase):
     def continue_thread(self, thread_id: str, *, stream: bool | None = None, body: m.DebugOptions | None | None = None, timeout: float | None = None) -> Any:
         r"""Continue Thread (`POST /v1/threads/{thread_id}/continue`).
 
-        Continue after a breakpoint (input None).
+        Continue after a breakpoint (input None), as far as the next one of `breakpoints`.
         """
         return self._request("POST", "/v1/threads/{thread_id}/continue", path={"thread_id": thread_id}, query={"stream": stream}, json=body, timeout=timeout)
 

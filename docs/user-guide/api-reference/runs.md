@@ -472,7 +472,7 @@ The state saved at one checkpoint: the Timeline lists checkpoints without it and
 
 ## `POST /v1/threads/{thread_id}/continue` { #continue_thread }
 
-Continue after a breakpoint (input None).
+Continue after a breakpoint (input None), as far as the next one of `breakpoints`.
 
 - **Sign-in:** permission `run.start` (built-in roles from builder up)
 - **Clients:** Python `continue_thread`, TypeScript `continueThread`
@@ -523,8 +523,12 @@ Time travel: continue from a past checkpoint, optionally after editing it.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `as_node` | string or null |  |  |
+| `breakpoints` | [`Breakpoints`](schemas.md#breakpoints) or null |  |  |
 | `checkpoint_id` | string | yes |  |
+| `dry_run` | boolean |  | Default `false`. |
+| `mocks` | object of array of any or null |  |  |
 | `mode` | one of `"branch"`, `"copy"` |  | Default `"branch"`. |
+| `pins` | object of object or null |  |  |
 | `stream` | boolean |  | Default `true`. |
 | `values` | object or null |  |  |
 
@@ -569,6 +573,7 @@ Resume Thread
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `breakpoints` | [`Breakpoints`](schemas.md#breakpoints) or null |  |  |
 | `dry_run` | boolean |  | Default `false`. |
 | `interrupt_id` | string or null |  | the pause this answers (an id from the run's interrupts); may be left out only while one waits |
 | `mocks` | object of array of any or null |  |  |

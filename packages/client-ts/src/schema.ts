@@ -1459,6 +1459,7 @@ export interface DatasetsPushIn {
 
 /** Debug-run aids; never part of the workflow or its exported code. */
 export interface DebugOptions {
+  breakpoints?: Breakpoints | null;
   dry_run?: boolean;
   mocks?: { [key: string]: unknown[] } | null;
   pins?: { [key: string]: { [key: string]: unknown } } | null;
@@ -2260,8 +2261,12 @@ export interface FolderOut {
 
 export interface ForkRequest {
   as_node?: string | null;
+  breakpoints?: Breakpoints | null;
   checkpoint_id: string;
+  dry_run?: boolean;
+  mocks?: { [key: string]: unknown[] } | null;
   mode?: "branch" | "copy";
+  pins?: { [key: string]: { [key: string]: unknown } } | null;
   stream?: boolean;
   values?: { [key: string]: unknown } | null;
 }
@@ -5675,6 +5680,7 @@ export interface ResumeEntry {
 }
 
 export interface ResumeRequest {
+  breakpoints?: Breakpoints | null;
   dry_run?: boolean;
   /** the pause this answers (an id from the run's interrupts); may be left out only while one waits */
   interrupt_id?: string | null;

@@ -185,6 +185,14 @@ export function debugAids(): { pins?: Record<string, unknown>; mocks?: Record<st
   return { ...(Object.keys(p).length ? { pins: p } : {}), ...(Object.keys(m).length ? { mocks: m } : {}) , ...(useUi.getState().dryRun ? { dry_run: true } : {}) };
 }
 
+/** The breakpoints set in this browser, for a run going on (Continue, an answer, a fork): each is sent with every one of
+ * them, or only the first breakpoint of a workflow ever worked. */
+function stops(): { breakpoints?: { before: string[] } } {
+  const { wf, breakpoints } = useEditor.getState();
+  const before = breakpoints.filter((id) => wf?.nodes.some((n) => n.id === id));
+  return can("builder") && before.length > 0 ? { breakpoints: { before } } : {};
+}
+
 /** Run `body` unless a run is already being started: a double-click on Run, Send, Approve, Continue or Fork sent two
  * requests (`running` only arrives with the first event), and the second one stopped reading the first's stream and
  * showed a false 409. */
@@ -224,7 +232,7 @@ export async function resumeRun(value: unknown, interruptId?: string) {
     // the Output shown is the paused run's, not a result: with a real model the run goes on for seconds before its
     // first event, and the panel looked finished in between
     useRun.setState({ finalOutput: null });
-    await stream(`/threads/${threadId}/resume`, { value, interrupt_id: interruptId, ...debugAids() });
+    await stream(`/threads/${threadId}/resume`, { value, interrupt_id: interruptId, ...debugAids(), ...stops() });
   });
 }
 
@@ -234,7 +242,7 @@ export async function continueRun() {
   await once(async () => {
     useRun.getState().setInput(null);
     useRun.setState({ finalOutput: null }); // as for an answer: the paused run's Output is not this run's
-    await stream(`/threads/${threadId}/continue`, debugAids());
+    await stream(`/threads/${threadId}/continue`, { ...debugAids(), ...stops() });
   });
 }
 
@@ -254,6 +262,27 @@ export async function cancelRun(): Promise<boolean> {
   }
 }
 
+interface ThreadLike {
+  status?: string; next?: string[]; interrupts?: InterruptInfo[]; state_available?: boolean; workflow_id?: string;
+}
+
+/** Where a conversation stopped, read from the server: the decisions it waits for, or, with none, the steps Continue
+ * goes on with (a breakpoint, or a state edit that took a question away). */
+async function readPause(threadId: string): Promise<void> {
+  const t = await apiFetch<ThreadLike>(`/threads/${threadId}`);
+  let interrupts = Array.isArray(t.interrupts) ? t.interrupts : [];
+  if (t.state_available === false && t.workflow_id) { // a framework that saves no state: its question is in the Inbox
+    const waiting = await apiFetch<(InterruptInfo & { thread_id: string })[]>(`/inbox?workflow_id=${encodeURIComponent(t.workflow_id)}`);
+    if (Array.isArray(waiting)) interrupts = waiting.filter((i) => i.thread_id === threadId);
+  }
+  const next = Array.isArray(t.next) ? t.next : [];
+  const s = useRun.getState();
+  if (s.threadId !== threadId || s.running || s.starting) return; // another one was opened, or a run began, meanwhile
+  const goesOn = interrupts.length === 0 && next.length > 0;
+  // a run stopped at a breakpoint keeps its conversation waiting; one whose question an edit took away does not
+  useRun.setState({ interrupts, interrupt: interrupts[0] ?? null, next, breakpoint: goesOn, edited: goesOn && t.status !== "interrupted" });
+}
+
 /** How the last run of a conversation opened from Runs or History ended, shown as for a run started here: why it failed
  * or stopped (with what that means and "Ask the Copilot why"), the decisions it waits for; opening one used to show
  * nothing. A conversation whose last run still goes on is followed live, with Stop. */
@@ -270,10 +299,9 @@ export async function showOutcome(threadId: string): Promise<void> {
   if (last.status === "error") useRun.setState({ runId: last.id, error: last.error || "The run failed" });
   else if (last.status === "cancelled") useRun.setState({ runId: last.id, error: last.error || "Stopped: the run was cancelled" });
   else if (last.status === "running") await follow(last.id, threadId);
-  else if (last.status === "interrupted") { // waiting for a person: the decision cards, as at the end of a run here
-    const t = await apiFetch<{ interrupts?: InterruptInfo[] }>(`/threads/${threadId}`).catch(() => ({ interrupts: [] }));
-    const interrupts = Array.isArray(t.interrupts) ? t.interrupts : [];
-    if (useRun.getState().threadId === threadId && !useRun.getState().running) useRun.setState({ runId: last.id, interrupts, interrupt: interrupts[0] ?? null });
+  else if (last.status === "interrupted") { // its decision cards, or Continue, as at the end of a run here
+    useRun.setState({ runId: last.id });
+    await readPause(threadId).catch(() => undefined); // the Timeline says when the conversation cannot be loaded
   } else useRun.setState({ runId: last.id });
 }
 
@@ -330,6 +358,7 @@ export async function forkRun(checkpointId: string, opts: { values?: Record<stri
     useRun.getState().reset();
     return stream(`/threads/${threadId}/fork`, {
       checkpoint_id: checkpointId, values: opts.values, as_node: opts.asNode, mode: opts.copy ? "copy" : "branch",
+      ...debugAids(), ...stops(),
     });
   });
 }
@@ -337,8 +366,13 @@ export async function forkRun(checkpointId: string, opts: { values?: Record<stri
 export async function editState(checkpointId: string | undefined, values: Record<string, unknown>, asNode?: string) {
   const { threadId } = useRun.getState();
   if (!threadId) return;
-  await apiFetch(`/threads/${threadId}/state`, {
+  const { withdrawn } = (await apiFetch<{ withdrawn?: string[] } | undefined>(`/threads/${threadId}/state`, {
     method: "POST", json: { values, as_node: asNode, checkpoint_id: checkpointId },
+  })) ?? {};
+  // the question the run waited with is no longer asked: its card stayed, refused every answer, and nothing led on
+  useRun.setState((s) => {
+    const interrupts = s.interrupts.filter((i) => !withdrawn?.includes(i.id));
+    return { runSeq: s.runSeq + 1, interrupts, interrupt: interrupts[0] ?? null };
   });
-  useRun.setState((s) => ({ runSeq: s.runSeq + 1 }));
+  await readPause(threadId).catch(() => undefined); // saved all the same; opening the conversation again reads it
 }

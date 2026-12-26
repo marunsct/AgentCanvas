@@ -66,7 +66,7 @@ export function RunPanel() {
   const dryRun = useUi((s) => s.dryRun);
   // not the streamed text: the panel (and the input being typed in) re-rendered on every token
   const run = useRun(useShallow((s) => ({
-    running: s.running, starting: s.starting, stopping: s.stopping, reconnecting: s.reconnecting, breakpoint: s.breakpoint,
+    running: s.running, starting: s.starting, stopping: s.stopping, reconnecting: s.reconnecting, breakpoint: s.breakpoint, edited: s.edited,
     next: s.next, usage: s.usage, durationMs: s.durationMs, traced: s.traced, runId: s.runId, warnings: s.warnings,
     rubric: s.rubric, finalOutput: s.finalOutput,
   })));
@@ -120,7 +120,11 @@ export function RunPanel() {
         <p className="muted small" role="status" data-testid="run-reconnecting">Connection lost — following the run again…</p>
       )}
       {run.breakpoint && !run.running && (
-        <p className="muted">Paused at a breakpoint before {run.next.map((id) => wf.nodes.find((n) => n.id === id)?.name ?? id).join(", ")}.</p>
+        <p className="muted">
+          {run.edited
+            ? <>The state was edited: Continue goes on with {run.next.map(nodeName).join(", ")}.</>
+            : <>Paused at a breakpoint before {run.next.map(nodeName).join(", ")}.</>}
+        </p>
       )}
       {run.usage && (run.usage.input_tokens + run.usage.output_tokens > 0 || run.durationMs) && (
         <p className="muted small" data-testid="run-usage">

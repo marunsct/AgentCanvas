@@ -15,7 +15,7 @@ vi.mock("../api/client", async (original) => ({ ...(await original<typeof import
 vi.stubGlobal("requestAnimationFrame", (fn: () => void) => setTimeout(fn, 0) as unknown as number);
 vi.stubGlobal("cancelAnimationFrame", (id: number) => clearTimeout(id));
 
-const { cancelRun, continueRun, forkRun, resumeRun, showOutcome, startRun } = await import("./session");
+const { cancelRun, continueRun, editState, forkRun, resumeRun, showOutcome, startRun } = await import("./session");
 const { ApiError } = await import("../api/client");
 const { useRun } = await import("./runStore");
 const { useEditor } = await import("../editor/store");
@@ -241,10 +241,58 @@ describe("opening a conversation from Runs or History", () => {
     expect(useRun.getState()).toMatchObject({ error: null, interrupts: [pause], runId: "run_c" });
   });
 
+  it("offers Continue on a run paused at a breakpoint", async () => {
+    apiFetch.mockImplementation(async (path: string) => path === "/threads/t7/runs"
+      ? [{ id: "run_d", status: "interrupted" }] : { status: "interrupted", interrupts: [], next: ["n2"] });
+    useRun.setState({ threadId: "t7", error: null, interrupts: [], breakpoint: false, next: [] });
+    await showOutcome("t7");
+    expect(useRun.getState()).toMatchObject({ breakpoint: true, edited: false, next: ["n2"], runId: "run_d" });
+  });
+
+  it("finds the question of a framework that saves no state in the Inbox", async () => {
+    const mine = { id: "int_2", kind: "approval", canvas_node_id: "n1", payload: {}, thread_id: "t6" };
+    apiFetch.mockImplementation(async (path: string) => path === "/threads/t6/runs" ? [{ id: "run_e", status: "interrupted" }]
+      : path.startsWith("/inbox?workflow_id=wf_1") ? [{ ...mine, id: "int_3", thread_id: "other" }, mine]
+        : { status: "interrupted", workflow_id: "wf_1", state_available: false, interrupts: [], next: [] });
+    useRun.setState({ threadId: "t6", error: null, interrupts: [], breakpoint: false, next: [] });
+    await showOutcome("t6");
+    expect(useRun.getState()).toMatchObject({ interrupts: [mine], breakpoint: false });
+  });
+
   it("shows nothing when another one was opened meanwhile", async () => {
     apiFetch.mockResolvedValue([{ id: "run_b", status: "error", error: "boom" }]);
     useRun.setState({ threadId: "other", error: null });
     await showOutcome("t9");
     expect(useRun.getState().error).toBeNull();
+  });
+});
+
+describe("breakpoints", () => {
+  it("are sent when the run goes on too, not only when it starts", async () => {
+    useEditor.setState({ wf: normalize({ id: "wf_1", name: "w", nodes: [{ id: "n1", type: "core.set", name: "a" }], state: { channels: [] } }),
+      breakpoints: ["n1", "n_deleted"] });
+    try {
+      events = [{ type: "RUN_STARTED", threadId: "t1", workflowId: "wf_1" }, { type: "RUN_FINISHED", threadId: "t1", outcome: "success" }];
+      for (const act of [() => resumeRun({ approved: true }, "i1"), () => continueRun(), () => forkRun("cp1", {})]) {
+        useRun.setState({ threadId: "t1", running: false, starting: false });
+        vi.mocked(postStream).mockClear();
+        await act();
+        expect(vi.mocked(postStream).mock.calls[0]![1]).toMatchObject({ breakpoints: { before: ["n1"] } });
+      }
+    } finally {
+      useEditor.setState({ breakpoints: [] });
+    }
+  });
+});
+
+describe("a state edit while a question waits", () => {
+  it("takes the question away and offers Continue", async () => {
+    const pause = { id: "int_1", kind: "approval" as const, canvas_node_id: "n_ok", payload: {} };
+    useRun.setState({ threadId: "t1", running: false, starting: false, interrupts: [pause], interrupt: pause, breakpoint: false, next: [] });
+    apiFetch.mockReset();
+    apiFetch.mockImplementation(async (path: string) => path === "/threads/t1/state"
+      ? { checkpoint_id: "cp2", withdrawn: ["int_1"] } : { status: "idle", interrupts: [], next: ["n_ok"] });
+    await editState("cp1", { x: 1 });
+    expect(useRun.getState()).toMatchObject({ interrupts: [], interrupt: null, breakpoint: true, edited: true, next: ["n_ok"] });
   });
 });

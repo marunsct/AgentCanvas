@@ -761,7 +761,7 @@ export class AgentCanvasClient extends BaseClient {
   /**
    * Continue Thread (`POST /v1/threads/{thread_id}/continue`).
    *
-   * Continue after a breakpoint (input None).
+   * Continue after a breakpoint (input None), as far as the next one of `breakpoints`.
    */
   continueThread(threadId: string, body?: S.DebugOptions | null, options: CallOptions & { query?: { stream?: boolean } } = {}): Promise<unknown> {
     return this.request("POST", "/v1/threads/{thread_id}/continue", { ...options, path: { thread_id: threadId }, body, bodyKind: "json" });

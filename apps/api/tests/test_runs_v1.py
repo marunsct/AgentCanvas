@@ -225,6 +225,37 @@ async def test_breakpoint_pauses_before_node_and_continue_proceeds(triage_api):
     assert fin["breakpoint"] is False and fin["interrupts"][0]["canvas_node_id"] == "n_ag"
 
 
+async def test_a_continued_answered_or_forked_run_stops_at_the_next_breakpoint(triage_api):
+    """Only the first breakpoint worked: continue, resume and fork did not take the others and ran through them."""
+    api, wf = triage_api, triage_api.wf_id
+    both = {"before": ["n_rt", "n_ag"]}
+    body = {"input": {"ticket": "Q"}, "thread_id": "th_bp2", "mode": "debug", "breakpoints": both}
+    fin = events((await api.post(f"/v1/workflows/{wf}/runs/stream", json=body)).text)[-1]
+    assert fin["breakpoint"] is True and fin["next"] == ["n_rt"]
+    fin = events((await api.post("/v1/threads/th_bp2/continue", json={"breakpoints": both})).text)[-1]
+    assert fin["breakpoint"] is True and fin["next"] == ["n_ag"]
+    fin = events((await api.post("/v1/threads/th_bp2/continue", json={"breakpoints": both})).text)[-1]
+    assert fin["breakpoint"] is False and fin["interrupts"][0]["canvas_node_id"] == "n_ag"
+
+    start = next(c for c in (await api.get("/v1/threads/th_bp2/history")).json() if c["next"] == ["n_rt"])
+    fork = {"checkpoint_id": start["checkpoint_id"], "breakpoints": both}
+    fin = events((await api.post("/v1/threads/th_bp2/fork", json=fork)).text)[-1]
+    assert fin["breakpoint"] is True and fin["next"] == ["n_ag"]
+
+
+async def test_an_answered_run_stops_at_the_next_breakpoint(api_client):
+    ir = linear(
+        {"id": "n_ok", "type": "core.approval", "name": "ok", "config": {"show": "out", "output": "ok"}},
+        {"id": "n_set", "type": "core.set", "name": "s", "config": {"values": {"out": "x"}}}, channels=("out", "ok"),
+    )  # fmt: skip
+    wf = await make(api_client, ir)
+    asked = events((await api_client.post(f"/v1/workflows/{wf}/runs/stream", json={"thread_id": "th_ans"})).text)[-1]
+    answer = {"value": {"approved": True}, "interrupt_id": asked["interrupts"][0]["id"]}
+    r = await api_client.post("/v1/threads/th_ans/resume", json={**answer, "breakpoints": {"before": ["n_set"]}})
+    fin = events(r.text)[-1]
+    assert fin["breakpoint"] is True and fin["next"] == ["n_set"]
+
+
 async def test_breakpoints_need_debug_mode(triage_api):
     r = await triage_api.post(
         f"/v1/workflows/{triage_api.wf_id}/runs/stream", json={"input": {}, "breakpoints": {"before": ["n_rt"]}}

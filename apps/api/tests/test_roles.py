@@ -89,8 +89,9 @@ async def test_reviewers_resume_without_debug_aids(api_client, app, as_role):
     )
     assert run.status_code == 200, run.text
     as_role("reviewer")
-    r = await api_client.post("/v1/threads/th_rev/resume", json={"value": 1, "mocks": {"llm": ["x"]}})
-    assert r.status_code == 403 and "debug" in r.json()["detail"]
+    for aid in ({"mocks": {"llm": ["x"]}}, {"breakpoints": {"before": ["n_a"]}}):
+        r = await api_client.post("/v1/threads/th_rev/resume", json={"value": 1, **aid})
+        assert r.status_code == 403 and "debug" in r.json()["detail"]
 
 
 class TestInvitationInOidcMode:

@@ -3093,7 +3093,16 @@ export type Id58 = string;
 export type Name52 = string;
 export type AsNode = string | null;
 export type CheckpointId = string;
+export type DryRun2 = boolean;
+export type Mocks2 = {
+  [k: string]: unknown[];
+} | null;
 export type Mode6 = "branch" | "copy";
+export type Pins2 = {
+  [k: string]: {
+    [k: string]: unknown;
+  };
+} | null;
 export type Stream = boolean;
 export type Values = {
   [k: string]: unknown;
@@ -8896,15 +8905,15 @@ export type Metadata14 = {
   [k: string]: unknown;
 } | null;
 export type Status34 = "resolved" | "cancelled";
-export type DryRun2 = boolean;
+export type DryRun3 = boolean;
 /**
  * the pause this answers (an id from the run's interrupts); may be left out only while one waits
  */
 export type InterruptId3 = string | null;
-export type Mocks2 = {
+export type Mocks3 = {
   [k: string]: unknown[];
 } | null;
-export type Pins2 = {
+export type Pins3 = {
   [k: string]: {
     [k: string]: unknown;
   };
@@ -9393,17 +9402,17 @@ export type Running2 = number;
  * the queue's depth: runs waiting for a slot or for a worker
  */
 export type Waiting3 = number;
-export type DryRun3 = boolean;
+export type DryRun4 = boolean;
 export type Durability = ("exit" | "async" | "sync") | null;
 /**
  * run the draft with this environment's secrets, variables and connections (people who may publish, in an environment that takes the draft without approval); left out: every environment's values
  */
 export type Environment25 = string | null;
-export type Mocks3 = {
+export type Mocks4 = {
   [k: string]: unknown[];
 } | null;
 export type Mode16 = "normal" | "debug";
-export type Pins3 = {
+export type Pins4 = {
   [k: string]: {
     [k: string]: unknown;
   };
@@ -14836,6 +14845,7 @@ export interface DatasetVersionOut {
  * via the `definition` "DebugOptions".
  */
 export interface DebugOptions {
+  breakpoints?: Breakpoints | null;
   dry_run?: DryRun1;
   mocks?: Mocks1;
   pins?: Pins1;
@@ -15797,8 +15807,12 @@ export interface FolderOut {
  */
 export interface ForkRequest {
   as_node?: AsNode;
+  breakpoints?: Breakpoints | null;
   checkpoint_id: CheckpointId;
+  dry_run?: DryRun2;
+  mocks?: Mocks2;
   mode?: Mode6;
+  pins?: Pins2;
   stream?: Stream;
   values?: Values;
 }
@@ -19609,10 +19623,11 @@ export interface ResumeEntry {
  * via the `definition` "ResumeRequest".
  */
 export interface ResumeRequest {
-  dry_run?: DryRun2;
+  breakpoints?: Breakpoints | null;
+  dry_run?: DryRun3;
   interrupt_id?: InterruptId3;
-  mocks?: Mocks2;
-  pins?: Pins2;
+  mocks?: Mocks3;
+  pins?: Pins3;
   stream?: Stream1;
   value?: Value13;
 }
@@ -20146,13 +20161,13 @@ export interface RunQueueProject {
 export interface RunRequest {
   breakpoints?: Breakpoints | null;
   context?: Context6;
-  dry_run?: DryRun3;
+  dry_run?: DryRun4;
   durability?: Durability;
   environment?: Environment25;
   input?: Input10;
-  mocks?: Mocks3;
+  mocks?: Mocks4;
   mode?: Mode16;
-  pins?: Pins3;
+  pins?: Pins4;
   priority?: Priority;
   stream?: Stream2;
   thread_id?: ThreadId16;
@@ -21321,9 +21336,9 @@ export interface TestCaseIn {
   context?: Context7;
   expect?: Expect;
   input?: Input13;
-  mocks?: Mocks4;
+  mocks?: Mocks5;
   name: Name142;
-  pins?: Pins4;
+  pins?: Pins5;
 }
 export interface Input13 {
   [k: string]: unknown;
@@ -21331,13 +21346,13 @@ export interface Input13 {
 /**
  * model resource name -> replies
  */
-export interface Mocks4 {
+export interface Mocks5 {
   [k: string]: unknown[];
 }
 /**
  * node id -> pinned output
  */
-export interface Pins4 {
+export interface Pins5 {
   [k: string]: {
     [k: string]: unknown;
   };
@@ -21353,9 +21368,9 @@ export interface TestCaseOut {
   id: Id132;
   input?: Input14;
   last_result?: CaseResult | null;
-  mocks?: Mocks5;
+  mocks?: Mocks6;
   name: Name143;
-  pins?: Pins5;
+  pins?: Pins6;
 }
 export interface Input14 {
   [k: string]: unknown;
@@ -21363,13 +21378,13 @@ export interface Input14 {
 /**
  * model resource name -> replies
  */
-export interface Mocks5 {
+export interface Mocks6 {
   [k: string]: unknown[];
 }
 /**
  * node id -> pinned output
  */
-export interface Pins5 {
+export interface Pins6 {
   [k: string]: {
     [k: string]: unknown;
   };

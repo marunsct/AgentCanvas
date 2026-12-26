@@ -6911,6 +6911,16 @@
       "DebugOptions": {
         "description": "Debug-run aids; never part of the workflow or its exported code.",
         "properties": {
+          "breakpoints": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Breakpoints"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "dry_run": {
             "default": false,
             "title": "Dry Run",
@@ -10783,9 +10793,39 @@
             ],
             "title": "As Node"
           },
+          "breakpoints": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Breakpoints"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "checkpoint_id": {
             "title": "Checkpoint Id",
             "type": "string"
+          },
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "mocks": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "items": {},
+                  "type": "array"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mocks"
           },
           "mode": {
             "default": "branch",
@@ -10795,6 +10835,21 @@
             ],
             "title": "Mode",
             "type": "string"
+          },
+          "pins": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pins"
           },
           "stream": {
             "default": true,
@@ -27747,6 +27802,16 @@
       },
       "ResumeRequest": {
         "properties": {
+          "breakpoints": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Breakpoints"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "dry_run": {
             "default": false,
             "title": "Dry Run",
@@ -84350,7 +84415,7 @@
     },
     "/v1/threads/{thread_id}/continue": {
       "post": {
-        "description": "Continue after a breakpoint (input None).",
+        "description": "Continue after a breakpoint (input None), as far as the next one of `breakpoints`.",
         "operationId": "continue_thread_v1_threads__thread_id__continue_post",
         "parameters": [
           {

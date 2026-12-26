@@ -111,8 +111,8 @@ was edited (`POST /v1/threads/{id}/state`), it went back to an earlier point (`P
 - A state edit withdraws at once (its answer lists them in `withdrawn`, and its audit entry names them). A replay or
   a new message withdraws when its run ends with the questions the conversation asks now. If something else moved the
   conversation on, the first answer finds out: LangGraph refuses it, and the item is withdrawn then.
-- **⏵ Continue** after a state edit runs the step again, which asks anew as a new Inbox item. A Wait step left
-  behind the same way is cancelled.
+- **⏵ Continue** in the Run tab (there after a state edit) runs the step again, which asks anew as a new Inbox item. A
+  Wait step left behind the same way is cancelled.
 
 ### Who may decide
 
@@ -195,7 +195,9 @@ member of the organisation).
 ## Breakpoints
 
 Select a step and click **○ Add breakpoint** in the Inspector. A run pauses *before* that step
-(*Paused at a breakpoint before …*); inspect the state, then **⏵ Continue**.
+(*Paused at a breakpoint before …*); inspect the state, then **⏵ Continue**, which goes on to the next breakpoint.
+Every breakpoint counts, also after an approval or a fork. A run paused at one can be left and continued later: open it
+from **Run history**.
 
 ## Run history
 

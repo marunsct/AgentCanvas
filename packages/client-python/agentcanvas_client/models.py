@@ -1462,6 +1462,7 @@ class DatasetsPushIn(TypedDict):
 class DebugOptions(TypedDict):
     r"""Debug-run aids; never part of the workflow or its exported code."""
 
+    breakpoints: NotRequired['Breakpoints | None']
     dry_run: NotRequired[bool]
     mocks: NotRequired[dict[str, list[Any]] | None]
     pins: NotRequired[dict[str, dict[str, Any]] | None]
@@ -2267,8 +2268,12 @@ class FolderOut(TypedDict):
 
 class ForkRequest(TypedDict):
     as_node: NotRequired[str | None]
+    breakpoints: NotRequired['Breakpoints | None']
     checkpoint_id: str
+    dry_run: NotRequired[bool]
+    mocks: NotRequired[dict[str, list[Any]] | None]
     mode: NotRequired[Literal["branch", "copy"]]
+    pins: NotRequired[dict[str, dict[str, Any]] | None]
     stream: NotRequired[bool]
     values: NotRequired[dict[str, Any] | None]
 
@@ -5704,6 +5709,7 @@ class ResumeEntry(TypedDict):
 
 
 class ResumeRequest(TypedDict):
+    breakpoints: NotRequired['Breakpoints | None']
     dry_run: NotRequired[bool]
     #: the pause this answers (an id from the run's interrupts); may be left out only while one waits
     interrupt_id: NotRequired[str | None]

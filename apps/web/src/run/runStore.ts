@@ -32,7 +32,8 @@ export interface RunState {
   stopping: boolean; // Stop was pressed and the run has not ended yet
   reconnecting: boolean; // the run's stream dropped and is being followed again
   opened: number; // increments whenever another conversation is opened (its outcome is then read: session.ts)
-  breakpoint: boolean;
+  breakpoint: boolean; // paused with no question asked: Continue goes on with `next`
+  edited: boolean; // … because its state was edited, not at a breakpoint
   runSeq: number; // increments whenever a run ends (timeline/explain/chat refetch)
   highlight: string[]; // node ids emphasised by the timeline/explain views
   next: string[];
@@ -51,7 +52,7 @@ export interface RunState {
 }
 
 const empty = {
-  status: {}, output: {}, interrupts: [], interrupt: null, finalOutput: null, warnings: [], rubric: [] as RubricRound[], error: null, breakpoint: false,
+  status: {}, output: {}, interrupts: [], interrupt: null, finalOutput: null, warnings: [], rubric: [] as RubricRound[], error: null, breakpoint: false, edited: false,
   highlight: [], next: [], metrics: {}, usage: null, durationMs: null, deltas: {}, route: [] as string[],
   input: null as Record<string, unknown> | null, traced: false,
 };
@@ -89,7 +90,7 @@ export function reduce(s: RunState, ev: RunEvent): Partial<RunState> {
   switch (ev.type) {
     case "RUN_STARTED":
       return { threadId: ev.threadId, runId: ev.runId ?? null, running: true, stopping: false, error: null, interrupt: null, interrupts: [], rubric: [],
-        breakpoint: false, finalOutput: null, metrics: {}, usage: null, durationMs: null, route: [] };
+        breakpoint: false, edited: false, finalOutput: null, metrics: {}, usage: null, durationMs: null, route: [] };
     case "STEP_STARTED":
       return {
         warnings: unqueued(s.warnings),

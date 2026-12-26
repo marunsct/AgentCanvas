@@ -192,7 +192,7 @@ export function SaveEdit({ disabled, onSave }: { disabled: boolean; onSave: () =
     setError(null);
     try {
       await onSave();
-      toast("Saved the edit to this checkpoint.");
+      toast(useRun.getState().breakpoint ? "Saved the edit. ⏵ Continue in the Run tab goes on from it." : "Saved the edit to this checkpoint.");
     } catch (e) {
       setError(`Not saved: ${(e as Error).message}`);
     } finally {

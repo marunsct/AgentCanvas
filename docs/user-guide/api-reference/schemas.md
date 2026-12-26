@@ -1474,6 +1474,7 @@ Debug-run aids; never part of the workflow or its exported code.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `breakpoints` | [`Breakpoints`](#breakpoints) or null |  |  |
 | `dry_run` | boolean |  | Default `false`. |
 | `mocks` | object of array of any or null |  |  |
 | `pins` | object of object or null |  |  |
@@ -2302,8 +2303,12 @@ the part as it drops any part it cannot use.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `as_node` | string or null |  |  |
+| `breakpoints` | [`Breakpoints`](#breakpoints) or null |  |  |
 | `checkpoint_id` | string | yes |  |
+| `dry_run` | boolean |  | Default `false`. |
+| `mocks` | object of array of any or null |  |  |
 | `mode` | one of `"branch"`, `"copy"` |  | Default `"branch"`. |
+| `pins` | object of object or null |  |  |
 | `stream` | boolean |  | Default `true`. |
 | `values` | object or null |  |  |
 
@@ -5552,6 +5557,7 @@ An answer to one interrupt, sent on the run that continues from it.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `breakpoints` | [`Breakpoints`](#breakpoints) or null |  |  |
 | `dry_run` | boolean |  | Default `false`. |
 | `interrupt_id` | string or null |  | the pause this answers (an id from the run's interrupts); may be left out only while one waits |
 | `mocks` | object of array of any or null |  |  |
