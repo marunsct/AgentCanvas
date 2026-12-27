@@ -56,7 +56,15 @@ from agentcanvas.runtime.trajectory import compact
 from agentcanvas.runtime.types import CLIENT_TOOL, REPLAYABLE, ResumeSpec, RunMode, RunSpec
 from agentcanvas.security import run_content
 from agentcanvas.services import dispatch, offboarding, outbound, version_code
-from agentcanvas.services.approvers import answered, escalate_at, node_approvers, over, still_waits, withdraw
+from agentcanvas.services.approvers import (
+    answered,
+    asked_labels,
+    escalate_at,
+    node_approvers,
+    over,
+    still_waits,
+    withdraw,
+)
 from agentcanvas.services.files import DEFAULT_MAX_BYTES, FileService
 from agentcanvas.services.secrets import sizing_masker, to_hide
 from agentcanvas.services.spend_caps import SpendCaps, SpendCapStop, periods
@@ -889,6 +897,7 @@ class Runner:
                     asked_by = select(InterruptTask.requested_by).where(InterruptTask.id.in_(decided))
                     askers = (await s.scalars(asked_by)).all()
                     requested_by = next((u for u in askers if u), None)
+                    row.labels = {**(row.labels or {}), **await asked_labels(s, decided)} or None
                     # a trigger's run stays nobody's when a person answers its approval: what comes after it acts as
                     # the organisation, like what came before (a pause a person's own message led to is theirs)
                     started_by_nobody = thread is not None and thread.created_by is None and org_id is not None

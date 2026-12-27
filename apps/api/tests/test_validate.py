@@ -477,3 +477,47 @@ def test_a_prompt_that_passes_no_data_is_warned_about(triage):
     for c in triage.state.channels:
         c.io = "out"
     assert not warned()  # the run is started with nothing: there is no data to pass on
+
+
+MAIL = {"to": "a@example.com", "subject": "s", "body": "b", "output": "email_result"}
+
+
+def test_a_step_that_acts_whatever_the_person_decides_is_an_error(triage):
+    """The Copilot built write -> approve -> send: Reject was pressed twice, and both e-mails arrived."""
+    from agentcanvas.validation import build_errors
+
+    names = ("draft", "approved", "email_result")
+    ask = Node(id="n_ok", type="core.approval", name="ask", config={"show": "draft", "output": "approved"})
+    mail = Node(id="n_mail", type="action.email", name="send", config=dict(MAIL))
+    path = Node(id="n_path", type="core.router", name="path", config={
+        "cases": [{"name": "yes", "when": "state.approved == true"}], "default": "no"})  # fmt: skip
+    wf = triage.model_copy(update={
+        "state": StateSchema(channels=[Channel(name=n) for n in names]), "resources": [], "nodes": [ask, mail],
+        "edges": [flow("e1", "START", "n_ok"), flow("e2", "n_ok", "n_mail"), flow("e3", "n_mail", "END")],
+    })  # fmt: skip
+
+    def found() -> list:
+        return [d for d in validate(wf) if d.code == "E135"]
+
+    assert [d.node_id for d in found()] == ["n_mail"] and "'send' runs even when the person rejects" in found()[
+        0
+    ].message
+    assert "E135" not in {d.code for d in build_errors(validate(wf))}  # a published version keeps running
+    mail.config["body"] = "{{ state.approved }}"  # it tells somebody what was decided
+    assert not found()
+    mail.config["body"] = "b"
+    app = {"connector": "slack", "action": "post_message", "arguments": {"channel": "C1", "text": "b"}}
+    for asks_itself in (False, True):
+        config = {**app, "approve": asks_itself}
+        wf.nodes = [ask, Node(id="n_mail", type="connector.action", name="send", config=config)]
+        assert bool(found()) is not asks_itself
+    wf.nodes = [ask, path, mail]
+    wf.edges = [flow("e1", "START", "n_ok"), flow("e2", "n_ok", "n_path"), flow("e3", "n_path", "n_mail", "yes"),
+                flow("e4", "n_path", "END", "no"), flow("e5", "n_mail", "END")]  # fmt: skip
+    assert not found()
+    path.config["cases"][0]["when"] = 'state.draft == ""'  # a path that looks at something else
+    assert [d.node_id for d in found()] == ["n_mail"]
+    code = Node(id="n_path", type="core.script", name="path", config={"import_path": "scripts.x:run"})
+    wf.nodes = [ask, code, mail]  # its code gets the whole state: it may look
+    wf.edges = [flow("e1", "START", "n_ok"), flow("e2", "n_ok", "n_path"), flow("e3", "n_path", "n_mail")]
+    assert not found()

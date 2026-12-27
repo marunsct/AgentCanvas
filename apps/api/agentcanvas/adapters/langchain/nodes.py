@@ -30,7 +30,6 @@ from pathlib import Path
 from typing import Annotated, Any
 from urllib.parse import urlsplit
 
-from jsonschema import Draft202012Validator
 from langchain.agents import create_agent
 from langchain.agents.middleware import (
     AgentMiddleware,
@@ -58,7 +57,7 @@ from langgraph.runtime import Runtime
 from langgraph.types import CachePolicy, Command, RetryPolicy, Send, TimeoutPolicy, TracePolicy, interrupt
 from typing_extensions import TypedDict
 
-from agentcanvas import cloudmodels, filecontent, waits
+from agentcanvas import cloudmodels, filecontent, schema_check, waits
 from agentcanvas import guardrails as guard
 from agentcanvas import knowledge_search as ks
 from agentcanvas.adapters.langchain.gateway import AnswerCache, GatewayModel
@@ -1145,6 +1144,7 @@ async def sandboxed_mcp_tools(name: str, config: dict[str, Any], resources: Reso
     with warnings.catch_warnings():  # langchain.mcp is beta (surfaced as I010 on the canvas instead)
         warnings.simplefilter("ignore")
         from langchain.mcp import MCPAdapter, as_langchain_tool
+    schema_check.guard_mcp_client()
 
     env = {k: str(resources.resolve(v)) for k, v in (config.get("env") or {}).items()}
     command, args = str(config["command"]), [str(a) for a in config.get("args") or []]
@@ -1201,6 +1201,7 @@ async def mcp_tools(target: Any) -> list[BaseTool]:
     with warnings.catch_warnings():  # langchain.mcp is beta (surfaced as I010 on the canvas instead)
         warnings.simplefilter("ignore")
         from langchain.mcp import MCPAdapter
+    schema_check.guard_mcp_client()
 
     async with MCPAdapter(target) as adapter:
         return await adapter.list_tools()
@@ -2119,7 +2120,6 @@ def human_input_node(
     *, node_id: str, prompt: str, output: str, response_schema: dict[str, Any] | None = None
 ) -> Callable:
     """Ask a person (M3-T7). The answer is validated against `response_schema`; invalid answers re-ask."""
-    validator = Draft202012Validator(response_schema) if response_schema else None
 
     async def run(state: Any) -> dict:
         request: dict[str, Any] = {"kind": "input", "canvas_node_id": node_id, "prompt": render_template(prompt, state)}
@@ -2127,7 +2127,7 @@ def human_input_node(
             request["response_schema"] = response_schema
         while True:
             answer = interrupt(request)
-            problems = sorted(validator.iter_errors(answer), key=str) if validator else []
+            problems = sorted(schema_check.errors(response_schema, answer), key=str) if response_schema else []
             if not problems:
                 return {output: answer}
             request = {**request, "error": problems[0].message}

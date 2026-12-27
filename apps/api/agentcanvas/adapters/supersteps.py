@@ -24,8 +24,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import asdict, dataclass, field
 from typing import Any, Protocol
 
-from jsonschema import Draft202012Validator
-
+from agentcanvas import schema_check
 from agentcanvas.expr import chosen, decide_prompt, decision, eval_condition, render_template
 
 YES_WORDS = {"yes", "y", "true", "approve", "approved", "ok", "okay"}
@@ -459,7 +458,7 @@ class Run:
         if self._answer is MISSING:
             raise Interrupted(request)
         if schema:
-            problems = sorted(Draft202012Validator(schema).iter_errors(self._answer), key=str)
+            problems = sorted(schema_check.errors(schema, self._answer), key=str)
             if problems:
                 raise Interrupted({**request, "error": problems[0].message})
         return {output: self._answer}

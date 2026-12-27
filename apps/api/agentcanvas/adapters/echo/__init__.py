@@ -21,8 +21,7 @@ from dataclasses import asdict, dataclass, field
 from types import SimpleNamespace
 from typing import Any
 
-from jsonschema import Draft202012Validator
-
+from agentcanvas import schema_check
 from agentcanvas.errors import WorkflowHasErrors
 from agentcanvas.expr import eval_condition, render_template
 from agentcanvas.ir.contract import output_names
@@ -126,9 +125,9 @@ class EchoAdapter:
 
     # ------------------------------------------------------------ compile ----
     def _check(self, wf: Workflow, registry: Any = None) -> None:
-        from agentcanvas.validation import validate
+        from agentcanvas.validation import build_errors, validate
 
-        errors = [d.model_dump() for d in validate(wf, registry or default_registry()) if d.severity == "error"]
+        errors = [d.model_dump() for d in build_errors(validate(wf, registry or default_registry()))]
         if errors:
             raise WorkflowHasErrors("; ".join(f"{d['code']} {d['message']}" for d in errors), errors=errors)
 
@@ -349,7 +348,7 @@ class EchoAdapter:
                 raise Interrupted(request)
             answer = answers[node.id]
             if cfg.get("response_schema"):
-                problems = sorted(Draft202012Validator(cfg["response_schema"]).iter_errors(answer), key=str)
+                problems = sorted(schema_check.errors(cfg["response_schema"], answer), key=str)
                 if problems:
                     answers.pop(node.id)
                     raise Interrupted({**request, "error": problems[0].message})

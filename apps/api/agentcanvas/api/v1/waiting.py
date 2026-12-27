@@ -64,8 +64,7 @@ async def _mine(
         return {}
     access: Access = await project_access(request, session, user)
     q = (
-        select(InterruptTask.id, InterruptTask.approvers, InterruptTask.assignee_role, InterruptTask.requested_by,
-               Thread.created_by, Project.id.label("project_id"))
+        select(InterruptTask.id, InterruptTask.approvers, InterruptTask.assignee_role, Project.id.label("project_id"))
         .join(Thread, Thread.id == InterruptTask.thread_id)
         .join(WorkflowRow, WorkflowRow.id == Thread.workflow_id)
         .join(Project, Project.id == WorkflowRow.project_id)
@@ -78,13 +77,15 @@ async def _mine(
         return {}
     me = await approvers.member(session, _decider(user))
     own_ok = (await org_settings.of_org(session, settings, user.org_id)).approve_own_runs
+    ruled = [x.id for x in rows if not own_ok or approvers.Approvers.of(x.approvers).not_initiator]
+    by = await approvers.starters(session, ruled)
     out = {}
     for x in rows:
-        policy, started = approvers.Approvers.of(x.approvers), x.requested_by or x.created_by
+        policy, started = approvers.Approvers.of(x.approvers), by.get(x.id, frozenset())
         role, perms = access.role_in(x.project_id), access.permissions_in(x.project_id) or frozenset()
         if role is None or not policy.named:
             continue
-        if not approvers.entitled(policy, role, perms) or (not own_ok and started == user.id):
+        if not approvers.entitled(policy, role, perms) or (not own_ok and approvers.own_run(user.id, started)):
             continue
         if approvers.refusal(policy, x.assignee_role, replace(me, role=role), started) is None:
             out[x.id] = role

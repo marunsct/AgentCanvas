@@ -17,10 +17,9 @@ from functools import cache
 from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 
-from jsonschema import Draft202012Validator
-from jsonschema.exceptions import SchemaError
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
+from agentcanvas import schema_check
 from agentcanvas.errors import InvalidInput, NotFound
 
 ID = r"^[a-z][a-z0-9_]{1,40}$"
@@ -76,12 +75,13 @@ class Param(_Strict):
     def _anchored(cls, v: str) -> str:
         if not (v.startswith("^") and v.endswith("$")):
             raise ValueError("a parameter's pattern must be anchored (start with ^ and end with $)")
-        re.compile(v)
+        if why := schema_check.pattern_problem(v):
+            raise ValueError(why)
         return v
 
     @model_validator(mode="after")
     def _example_matches(self) -> Param:
-        if not re.fullmatch(self.pattern, self.example):
+        if not schema_check.fits(self.pattern, self.example, full=True):
             raise ValueError(f"parameter {self.name}: the example does not match the pattern")
         return self
 
@@ -259,10 +259,8 @@ class Action(_Strict):
     def _schema(cls, v: dict[str, Any]) -> dict[str, Any]:
         if v.get("type") != "object":
             raise ValueError("an action's input_schema is an object schema")
-        try:
-            Draft202012Validator.check_schema(v)
-        except SchemaError as exc:
-            raise ValueError(f"input_schema is not a valid JSON Schema: {exc.message}") from None
+        if why := schema_check.problem(v):
+            raise ValueError(f"input_schema is not a valid JSON Schema: {why}")
         return v
 
     @model_validator(mode="after")
@@ -411,10 +409,8 @@ class Knowledge(_Strict):
     def _schema(cls, v: dict[str, Any]) -> dict[str, Any]:
         if v.get("type") != "object":
             raise ValueError("a knowledge source's config_schema is an object schema")
-        try:
-            Draft202012Validator.check_schema(v)
-        except SchemaError as exc:
-            raise ValueError(f"config_schema is not a valid JSON Schema: {exc.message}") from None
+        if why := schema_check.problem(v):
+            raise ValueError(f"config_schema is not a valid JSON Schema: {why}")
         return v
 
     @field_validator("browse_path_pattern")
@@ -422,7 +418,8 @@ class Knowledge(_Strict):
     def _anchored(cls, v: str) -> str:
         if not (v.startswith("^") and v.endswith("$")):
             raise ValueError("browse_path_pattern is anchored (^...$)")
-        re.compile(v)
+        if why := schema_check.pattern_problem(v):
+            raise ValueError(why)
         return v
 
 

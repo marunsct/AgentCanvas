@@ -66,6 +66,7 @@ from agentcanvas.errors import Conflict, DomainError, InvalidInput, Unavailable
 from agentcanvas.expr import ExpressionError
 from agentcanvas.security.kms import Keyring
 from agentcanvas.services import files as files_
+from agentcanvas.services.approvers import STARTED_BY, member_with
 from agentcanvas.services.run_hold import RunsHeld
 from agentcanvas.services.webhook_auth import Delivery
 
@@ -572,7 +573,10 @@ async def handle(svc: Any, runner: Any, db: Any, trig: Trigger, mail: Mail, now:
     except Conflict:
         return Outcome(duplicate=True)
     try:
-        h = await runner.start(wf, input=payload, origin="trigger", trigger_id=trig.id, **kw)
+        # who wrote it, for steps they may not decide themselves; the address is only the sender's word
+        member = await member_with(svc.s, mail.sender)
+        labels = {STARTED_BY: member} if member else None
+        h = await runner.start(wf, input=payload, origin="trigger", trigger_id=trig.id, labels=labels, **kw)
     except RunsHeld as exc:  # an admin holds new runs: this e-mail is skipped, as a schedule's minute is (SEC-10)
         await svc.release_delivery(claim)
         await mark_skipped(db, trig.id, skipped(exc))

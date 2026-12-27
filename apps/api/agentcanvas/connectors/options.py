@@ -20,7 +20,7 @@ from typing import Any
 
 from cryptography.fernet import InvalidToken
 
-from agentcanvas import connectors
+from agentcanvas import connectors, schema_check
 from agentcanvas.connectors.executor import Calls, ConnectorError, _next_link, check_args, opened, pick, render
 from agentcanvas.connectors.manifest import Action, Manifest, Picker
 from agentcanvas.errors import InvalidInput, NotFound
@@ -142,7 +142,7 @@ def _typed(act: Action, name: str, value: Any) -> Any:
 def _words(act: Action, name: str, search: str) -> str:
     """Typed words as the list takes them: what its pattern does not allow (a quote, say) becomes a space."""
     pattern = ((act.input_schema.get("properties") or {}).get(name) or {}).get("pattern")
-    if pattern and not re.search(pattern, search):
+    if pattern and not schema_check.fits(pattern, search):
         search = re.sub(r"[^\w\s.@#-]+", " ", search).strip()
     return search
 

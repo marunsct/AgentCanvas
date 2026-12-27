@@ -396,11 +396,14 @@ async def test_an_exported_app_reads_its_connection_from_the_environment():
 
 # ------------------------------------------------------- a test that pauses stays a test, whoever answers it ---
 ASK = {"id": "n_ok", "type": "core.approval", "name": "decide", "config": {"show": "reply", "output": "decision"}}
+# nothing may send after an approval whose decision no step read (E135)
+READ = {"id": "n_read", "type": "core.set", "name": "read", "config": {
+    "values": {"doc": "{{ state.decision }}"}}}  # fmt: skip
 
 
 async def _paused(app, api_client, **start: Any) -> tuple[str, str]:
     """(thread, inbox item) of a run that waits for an approval before it sends."""
-    wf = await make(api_client, linear(DRAFT, ASK, http_step(), email_step(), channels=CHANNELS))
+    wf = await make(api_client, linear(DRAFT, ASK, READ, http_step(), email_step(), channels=CHANNELS))
     ir = Workflow.model_validate((await api_client.get(f"/v1/workflows/{wf}")).json()["ir"])
     h = await app.state.runner.start(ir, input={"who": "Ada", "to": "ada@example.com"}, **start)
     await asyncio.wait_for(h.done.wait(), 10)
@@ -429,7 +432,7 @@ async def test_approving_a_test_in_the_inbox_sends_nothing(app, api_client, serv
 
 
 async def test_an_ordinary_run_still_sends_once_it_is_approved(app, api_client, service):
-    wf = await make(api_client, linear(DRAFT, ASK, http_step(), channels=CHANNELS))
+    wf = await make(api_client, linear(DRAFT, ASK, READ, http_step(), channels=CHANNELS))
     ir = Workflow.model_validate((await api_client.get(f"/v1/workflows/{wf}")).json()["ir"])
     h = await app.state.runner.start(ir, input={"who": "Ada"})
     await asyncio.wait_for(h.done.wait(), 10)
@@ -473,7 +476,7 @@ async def test_a_new_message_in_a_tested_conversation_does_what_its_sender_asked
 
 async def test_the_tests_a_publish_runs_leave_no_question_in_the_inbox(app, api_client, service):
     """Each publish left one more "approve this" of its own saved test for the approvers to answer."""
-    wf = await make(api_client, linear(DRAFT, ASK, http_step(), channels=CHANNELS))
+    wf = await make(api_client, linear(DRAFT, ASK, READ, http_step(), channels=CHANNELS))
     case = {"name": "waits", "input": {"who": "Ada"}, "expect": {"status": "interrupted"}}
     r = await api_client.post(f"/v1/workflows/{wf}/test-cases", json=case)
     assert r.status_code == 201, r.text
@@ -489,7 +492,7 @@ async def test_the_tests_a_publish_runs_leave_no_question_in_the_inbox(app, api_
 
 async def test_an_experiments_paused_runs_leave_no_question_in_the_inbox(app, api_client, service):
     """Five hundred examples of a flow with an approval were five hundred questions for its approvers."""
-    wf = await make(api_client, linear(DRAFT, ASK, http_step(), channels=CHANNELS))
+    wf = await make(api_client, linear(DRAFT, ASK, READ, http_step(), channels=CHANNELS))
     ds = (await api_client.post(f"/v1/workflows/{wf}/datasets", json={"name": "d"})).json()["id"]
     r = await api_client.post(f"/v1/datasets/{ds}/examples", json={"examples": [{"input": {"who": "Ada"}}]})
     assert r.status_code == 200, r.text

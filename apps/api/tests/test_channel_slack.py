@@ -83,7 +83,9 @@ def slack(monkeypatch):
     return fake
 
 
-def chat_ir(wf_id: str, *, approval: bool = False, ask: bool = False, answer: str | None = None) -> dict:
+def chat_ir(
+    wf_id: str, *, approval: bool = False, ask: bool = False, answer: str | None = None, approvers: dict | None = None
+) -> dict:
     said = answer or "You asked: {{ state.question }}"
     nodes: list[dict[str, Any]] = [
         {"id": "n_a", "type": "core.set", "name": "answer", "config": {"values": {"answer": said}}}
@@ -96,7 +98,8 @@ def chat_ir(wf_id: str, *, approval: bool = False, ask: bool = False, answer: st
         nodes[1]["config"]["values"]["answer"] = "Team {{ state.team }}: {{ state.question }}"
     if approval:
         nodes.append({"id": "n_ok", "type": "core.approval", "name": "check",
-                      "config": {"show": "answer", "output": "decision"}})  # fmt: skip
+                      "config": {"show": "answer", "output": "decision",
+                                 **({"approvers": approvers} if approvers else {})}})  # fmt: skip
         channels_.append({"name": "decision"})
     order = ["START", *(n["id"] for n in nodes), "END"]
     edges = [

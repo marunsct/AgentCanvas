@@ -16,14 +16,13 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
 
-from jsonschema import Draft202012Validator
 from sqlalchemy import select
 
+from agentcanvas import schema_check
 from agentcanvas.connectors import auth, hooks, named
 from agentcanvas.connectors.executor import (
     Answer,
@@ -131,7 +130,7 @@ def check_params(manifest: Manifest, given: dict[str, Any] | None, *, complete: 
             if p.required and complete:
                 raise ConnectorOff(f"{manifest.title} needs its setting '{p.title}': an admin gives it in Settings")
             continue
-        if not isinstance(value, str) or not re.fullmatch(p.pattern, value):
+        if not isinstance(value, str) or not schema_check.fits(p.pattern, value, full=True):
             raise InvalidInput(f"{manifest.title}: '{p.title}' is not a valid value (e.g. {p.example})")
         out[p.name] = value
     return out
@@ -284,7 +283,7 @@ def check_config(manifest: Manifest, config: dict[str, Any]) -> dict[str, Any]:
     k = _knowledge(manifest)
     if not isinstance(config, dict):
         raise InvalidInput(f"{manifest.title}: a knowledge source's settings are an object")
-    error = next(iter(Draft202012Validator(k.config_schema).iter_errors(config)), None)
+    error = schema_check.first(k.config_schema, config)
     if error is not None:
         where = ".".join(str(p) for p in error.absolute_path)
         raise InvalidInput(f"{manifest.title}: {where + ': ' if where else ''}{error.message[:300]}")
@@ -299,7 +298,7 @@ async def browse(connector_id: str, path: str | None = None, *, identity: str = 
     k = _knowledge(manifest)
     if k.browse is None:
         return []
-    if path is not None and not re.fullmatch(k.browse_path_pattern, path):
+    if path is not None and not schema_check.fits(k.browse_path_pattern, path, full=True):
         raise InvalidInput(f"{manifest.title}: '{path[:100]}' is not a folder id")
     cred = await credential(manifest, identity)
     rt = _runtime()

@@ -41,7 +41,7 @@ import smtplib
 import socket
 import ssl
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
@@ -75,7 +75,7 @@ from agentcanvas.log import get_logger
 from agentcanvas.security.addresses import answering, is_metadata, is_public
 from agentcanvas.security.kms import Keyring
 from agentcanvas.services import approval_links, outbound, project_access
-from agentcanvas.services.approvers import ROLES, Approvers
+from agentcanvas.services.approvers import ROLES, Approvers, starters
 from agentcanvas.services.triggers import sign
 from agentcanvas.settings import Settings
 
@@ -520,7 +520,7 @@ async def deciders_of(
     org_id: str,
     policy: Approvers,
     assignee_role: str | None,
-    started_by: str | None,
+    started: Collection[str],
     project_id: str | None = None,
 ) -> list[str]:
     """The user ids of the organisation's active members who may decide an item: those it names (with the role it
@@ -549,8 +549,8 @@ async def deciders_of(
             .where(ScimGroup.org_id == org_id)
         )
         ids |= {uid for uid, name in (await session.execute(q)).all() if name.casefold() in groups and uid in roles}
-    if policy.not_initiator and started_by:
-        ids.discard(started_by)
+    if policy.not_initiator:
+        ids -= set(started)
     return sorted(ids)
 
 
@@ -907,14 +907,13 @@ class NotifierJob:
         s: AsyncSession, item: InterruptTask, org_id: str, policy: Approvers
     ) -> list[tuple[str, str | None]]:
         """The people who may decide `item` by `policy`: each address with its person's user id."""
-        thread = await s.execute(
-            select(Thread.created_by, WorkflowRow.project_id)
-            .join(WorkflowRow, WorkflowRow.id == Thread.workflow_id)
+        project_id = await s.scalar(
+            select(WorkflowRow.project_id)
+            .join(Thread, Thread.workflow_id == WorkflowRow.id)
             .where(Thread.id == item.thread_id)
         )
-        created_by, project_id = thread.one_or_none() or (None, None)
-        started_by = item.requested_by or created_by
-        ids = await deciders_of(s, org_id, policy, item.assignee_role, started_by, project_id)
+        started = (await starters(s, [item.id])).get(item.id, frozenset())
+        ids = await deciders_of(s, org_id, policy, item.assignee_role, started, project_id)
         found = await s.execute(select(AppUser.email, AppUser.id).where(AppUser.id.in_(ids)))
         people: dict[str | None, str] = {email: uid for email, uid in found.all()}
         emails = sorted(e for e in people if e)
