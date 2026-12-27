@@ -18,6 +18,7 @@ from agentcanvas import i18n
 from agentcanvas.api.deps import current_user
 from agentcanvas.db.models import BatchItem, BatchRun, Run, Thread
 from agentcanvas.errors import InvalidInput
+from agentcanvas.runtime.runner import NEVER_STARTED
 from agentcanvas.services import batch_runs
 from agentcanvas.services.batch_runs import BatchJob, read_csv
 
@@ -350,6 +351,12 @@ async def test_failed_rows_run_again_in_the_same_batch_and_started_ones_only_whe
     one, after = await state()
     assert after[0] == before[0] and after[1][0] == "success" and after[2] == ("error", third)
     assert one["counts"]["error"] == 1 and one["never_started"] == 0
+
+    async with app.state.db.sessionmaker() as s:  # its server stopped before the run's first step: nothing ran
+        await s.execute(update(Run).where(Run.id == third).values(error=NEVER_STARTED))
+        await s.commit()
+    assert (await state())[0]["never_started"] == 1
+    await fails(3)
 
     r = await api_client.post(f"{url}/{batch}/retry")
     assert r.status_code == 409 and "would be done again" in r.text

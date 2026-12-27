@@ -59,6 +59,7 @@ from agentcanvas.ir.contract import contract
 from agentcanvas.ir.files import file_refs
 from agentcanvas.ir.models import Workflow
 from agentcanvas.log import get_logger
+from agentcanvas.runtime.runner import NEVER_STARTED
 from agentcanvas.security import run_content
 from agentcanvas.services import rollout, workbooks
 from agentcanvas.services.apps import end_user, form_shape, pinned, read_from_input, result_of
@@ -240,6 +241,11 @@ class Row:
     error: str | None
     output: dict[str, Any] | None = None
 
+    @property
+    def never_started(self) -> bool:
+        """It failed and did nothing: refused before it had a run, or its server stopped before the run's first step."""
+        return self.state == "error" and (self.run_id is None or self.error == NEVER_STARTED)
+
 
 def _state(stored: str, run_status: str | None, run_error: str | None) -> str:
     if stored == "queued":
@@ -307,7 +313,7 @@ async def counts(s: AsyncSession, batch_id: str) -> tuple[dict[str, int], int]:
     never = 0
     for r in await rows(s, batch_id):
         found[r.state] += 1
-        never += r.state == "error" and r.run_id is None
+        never += r.never_started
     return found, never
 
 
@@ -418,8 +424,8 @@ class BatchService:
         if batch.status == "running":
             raise Conflict(i18n.said("bulk.retryRunning"))
         failed = [r for r in await rows(self.s, batch.id) if r.state == "error"]
-        fresh = [r.position for r in failed if r.run_id is None]
-        started = [r.position for r in failed if r.run_id is not None]
+        fresh = [r.position for r in failed if r.never_started]
+        started = [r.position for r in failed if not r.never_started]
         if not failed:
             raise Conflict(i18n.said("bulk.retryNone"))
         if not fresh and not repeat_started:

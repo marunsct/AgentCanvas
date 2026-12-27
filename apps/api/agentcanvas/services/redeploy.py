@@ -7,6 +7,10 @@ checkpoint: the run ends `interrupted` with code `redeploy` and `Run.handover` s
 **Hand-over.** Every instance runs `HandoverJob`: it claims a handed-over run (one conditional UPDATE, so exactly
 one instance wins) and continues its thread from the checkpoint, on the version the run started on. A run that
 was still waiting in the run queue has no checkpoint yet: it starts again with what it was sent (`Run.pending`).
+So does one cut off after its row was saved and before its first checkpoint: a run saves its input before its first
+step starts, so without a checkpoint of its own it did nothing yet. A run that saves none as it goes (durability
+"exit", a framework without saved state) says on its row when its first step starts (`{"begun": true}`) and is not
+started again after that.
 
 **Lost instances.** An instance killed without draining (OOM, node failure) cannot hand its runs over. Every
 instance refreshes `Run.heartbeat_at` of its running runs on each tick; a run still `running` whose heartbeat is
@@ -24,13 +28,13 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, cast
 
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas import observability
-from agentcanvas.adapters.spi import supports
+from agentcanvas.adapters.spi import ThreadStateAbility, supports
 from agentcanvas.db.models import InterruptTask, Run, Thread, Trigger, WorkflowVersion
 from agentcanvas.errors import (
     Conflict,
@@ -47,7 +51,7 @@ from agentcanvas.ir.contract import contract
 from agentcanvas.ir.models import Workflow
 from agentcanvas.log import get_logger
 from agentcanvas.runtime.admission import NAMES
-from agentcanvas.runtime.runner import STOPPED_BY_ADMIN, TEST_NOT_CONTINUED
+from agentcanvas.runtime.runner import NEVER_STARTED, STOPPED_BY_ADMIN, TEST_NOT_CONTINUED
 from agentcanvas.runtime.types import ResumeSpec
 from agentcanvas.services.run_hold import RunsHeld
 from agentcanvas.services.triggers import mark_skipped, note_skipped, skipped
@@ -59,11 +63,16 @@ BATCH = 100
 ORPHANED = "its server stopped unexpectedly; it continues automatically"
 NO_STATE = "its server stopped, and this framework keeps no saved state to continue from; start the run again"
 NO_INPUT = "its server stopped while it waited for a run slot, and its input was not kept; send it again"
+NOT_SAVED = (
+    "its server stopped while it ran, and this workflow saves its state only when a run ends: some of its steps may "
+    "have run; start the run again"
+)
 HANDOVER_ATTEMPTS = 5  # a hand-over that fails for a passing reason is tried on this many ticks, then the run ends
 # failures that trying again cannot fix: the workflow, deployment or thread is gone or broken, or a rule refuses it
 LASTING = (
     NotFound, WorkflowHasErrors, InvalidInput, Forbidden, Unauthorized, PreconditionRequired, CodeMissing,
 )  # fmt: skip
+AGAIN = "again"  # `_unsaved`: start it again with its input
 # (session, thread_id, version_id of the handed-over run) -> (workflow, Runner.start kwargs)
 Target = Callable[[AsyncSession, str, str | None], Awaitable[tuple[Workflow, dict[str, Any]]]]
 
@@ -153,7 +162,7 @@ class HandoverJob:
 
     async def _fail(self, run_id: str, thread_id: str, error: str = NO_STATE, status: str = "error") -> None:
         async with self.db.sessionmaker() as s:
-            await s.execute(update(Run).where(Run.id == run_id).values(status=status, error=error))
+            await s.execute(update(Run).where(Run.id == run_id).values(status=status, error=error, pending=None))
             thread_status = "idle" if status == "cancelled" else "error"
             await s.execute(update(Thread).where(Thread.id == thread_id).values(status=thread_status))
             await s.commit()
@@ -196,6 +205,25 @@ class HandoverJob:
                 await s.commit()
         except Exception:  # the run's own error says it
             log.warning("handover.trigger_outcome_not_saved", trigger=trigger_id, exc_info=True)
+
+    async def _unsaved(self, wf: Workflow, run_id: str, thread_id: str, pending: dict[str, Any] | None) -> str | None:
+        """None: the run continues from what it saved. AGAIN: it saved nothing, as it had not begun, and its input is
+        kept. Else why it cannot continue."""
+        kept = pending or {}
+        waits = kept.get("input") is not None and not kept.get("resume")  # an answer goes on from the pause it is for
+        adapter = self.runner.adapter_for(wf)
+        if not supports(adapter, "thread_state"):
+            return AGAIN if waits else NO_STATE
+        saved, by = await cast(ThreadStateAbility, adapter).saved_by(thread_id)
+        if by == run_id:
+            return None
+        if waits:  # what is saved is an earlier run's: going on from there would lose what this one was sent
+            return AGAIN
+        if kept.get("begun"):
+            return NOT_SAVED
+        if not saved:  # from a server that did not keep its input
+            return NOT_SAVED if wf.settings.durability == "exit" else NEVER_STARTED
+        return None
 
     async def _again(self, pending: dict[str, Any], thread_id: str) -> dict[str, Any]:
         """Runner.start arguments that start a waiting run again as it was asked. The Inbox items it answered go
@@ -249,9 +277,11 @@ class HandoverJob:
                     continue
                 # a run someone asked to stop (Stop, the F-5 kill switch) is cancelled, not continued elsewhere
                 if stop:
-                    values = {"status": "cancelled", "error": reason or STOPPED_BY_ADMIN, "handover": False}
+                    values = {"status": "cancelled", "error": reason or STOPPED_BY_ADMIN, "handover": False,
+                              "pending": None}  # fmt: skip
                 elif origin == "test":  # its experiment runs the example again, and a test case's caller is gone
-                    values = {"status": "cancelled", "error": TEST_NOT_CONTINUED, "handover": False}
+                    values = {"status": "cancelled", "error": TEST_NOT_CONTINUED, "handover": False,
+                              "pending": None}  # fmt: skip
                 else:
                     values = {"status": "interrupted", "error": ORPHANED, "handover": True}
                 res = await s.execute(
@@ -306,6 +336,7 @@ class HandoverJob:
             if origin == "test":  # handed over by a server that still did that: see `sweep`
                 await self._fail(run_id, thread_id, TEST_NOT_CONTINUED, "cancelled")
                 continue
+            begins = queued  # it has not begun: it starts now, with what it was sent
             try:
                 async with self.db.sessionmaker() as s:
                     wf, kw = await self.target(s, thread_id, version_id)
@@ -314,17 +345,22 @@ class HandoverJob:
                         await self._fail(run_id, thread_id, NO_INPUT)
                         continue
                     kw |= await self._again(pending, thread_id)
-                elif not supports(self.runner.adapter_for(wf), "thread_state"):
+                elif (why := await self._unsaved(wf, run_id, thread_id, pending)) == AGAIN:
+                    if pending.get("fresh"):  # what a deleted conversation left under its id (`Runner._pump`)
+                        await self.runner.forget_thread(thread_id)
+                    kw |= await self._again(pending, thread_id)
+                    begins = True
+                elif why:
                     # no saved state to continue from: starting again would rerun the flow with no input and
                     # repeat its side effects, so the run ends with an error the person can act on
-                    await self._fail(run_id, thread_id)
+                    await self._fail(run_id, thread_id, why)
                     continue
                 else:
                     kw["input"] = None  # it continues from its last checkpoint
                 h = await self.runner.start(  # in the queue, it keeps the place its run had
                     wf, thread_id=thread_id, origin=origin or "user", priority=NAMES.get(priority),
                     queue_key=queue_key, event_depth=depth, handed_over=True, trigger_id=trigger_id,
-                    readmit=bool(queued),  # a trigger's run that never began: would its trigger start it now?
+                    readmit=bool(begins),  # a trigger's run that never began: would its trigger start it now?
                     **kw,
                 )  # fmt: skip
             except RunsHeld as exc:  # a trigger's waiting run, and new runs are held now: skipped, as its trigger's are
@@ -340,9 +376,12 @@ class HandoverJob:
             except Exception as exc:
                 log.exception("handover.failed", run_id=run_id, thread_id=thread_id)
                 await self._failed(run_id, thread_id, exc)
-                if trigger_id and queued and isinstance(exc, LASTING):  # a policy refused it: its trigger shows why
+                if trigger_id and begins and isinstance(exc, LASTING):  # a policy refused it: its trigger shows why
                     await self._trigger_failed(trigger_id, str(exc))
                 continue
+            async with self.db.sessionmaker() as s:  # the run that goes on holds it now
+                await s.execute(update(Run).where(Run.id == run_id).values(pending=None))
+                await s.commit()
             log.info("handover.resumed", run_id=run_id, thread_id=thread_id, new_run_id=h.run_id)
             started.append(h.run_id)
         return started

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import copy
 import logging
@@ -24,7 +25,14 @@ from agentcanvas.adapters.langchain.actions import PREVIEW_KEY
 from agentcanvas.adapters.langchain.codegen import generate
 from agentcanvas.adapters.langchain.events import UsageTracker, jsonable, nested_index, node_index, translate
 from agentcanvas.adapters.langchain.interpreter import build_from_plan, prepare
-from agentcanvas.adapters.langchain.persistence import MemoryEmbedding, Persistence, copy_thread, open_persistence
+from agentcanvas.adapters.langchain.persistence import (
+    FIRST_SAVE,
+    MemoryEmbedding,
+    Persistence,
+    announcing,
+    copy_thread,
+    open_persistence,
+)
 from agentcanvas.adapters.langchain.plan import lower
 from agentcanvas.errors import InvalidInput
 from agentcanvas.ir.canonical import ir_hash
@@ -351,6 +359,13 @@ class LangChainAdapter:
             id2name = {n.id: n.name for n in wf.nodes}
             kwargs["interrupt_before"] = [id2name[i] for i in spec.breakpoints_before if i in id2name] or None
             kwargs["interrupt_after"] = [id2name[i] for i in spec.breakpoints_after if i in id2name] or None
+        # its input is saved before its first step starts: a run that saved nothing did nothing, so when its server is
+        # lost it can start again (services/redeploy.py). The first part comes before that step, which waits for it
+        saved: asyncio.Event | None = None
+        if spec.input is not None and spec.resume is None and kwargs["durability"] != "exit" and graph.checkpointer:
+            announcing(graph.checkpointer)
+            saved = asyncio.Event()
+        first_save = FIRST_SAVE.set(saved)
         usage = UsageTracker(names)
         cfg["callbacks"] = [usage]
         secrets = getattr(resources, "_secrets", None) or {}
@@ -360,6 +375,9 @@ class LangChainAdapter:
         started: dict[str, float] = {}
         try:
             async for part in graph.astream(graph_input, cfg, **kwargs):
+                if saved is not None:
+                    await saved.wait()
+                    saved = None
                 for ev in translate(part, names, nested):
                     if ev["type"] == "STEP_STARTED":
                         started[ev["task_id"]] = time.perf_counter()
@@ -397,6 +415,7 @@ class LangChainAdapter:
         finally:
             with contextlib.suppress(ValueError):  # closed from another context (e.g. cancelled run)
                 _SECRETS.reset(token)
+                FIRST_SAVE.reset(first_save)
             redaction.__exit__(None, None, None)
             if spec.on_usage is not None:  # cancelled or timed out: the stream is closed, the usage still counts
                 for record in usage.drain():
@@ -502,6 +521,10 @@ class LangChainAdapter:
         await copy_thread(self._persist().checkpointer, src_thread, dst_thread)
         state = await self.get_state(wf, dst_thread, resources)
         return checkpoint_id or state.checkpoint_id or ""
+
+    async def saved_by(self, thread_id: str) -> tuple[bool, str | None]:
+        saved = await self._persist().checkpointer.aget_tuple({"configurable": {"thread_id": thread_id}})
+        return saved is not None, ((saved.metadata or {}).get("run_id") if saved is not None else None)
 
     async def delete_thread(self, thread_id: str) -> None:
         await self._persist().checkpointer.adelete_thread(thread_id)
