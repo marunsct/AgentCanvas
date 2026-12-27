@@ -230,3 +230,23 @@ async def test_a_hot_lead_without_an_address_gets_no_draft_nobody_can_send(app, 
     last = [json.loads(line[6:]) for line in text.splitlines() if line.startswith("data: ")][-1]
     assert last["type"] == "RUN_FINISHED" and not last.get("interrupts"), last
     assert "without an e-mail address" in last["output"]["next_step"]
+
+
+async def test_an_editor_who_sends_a_post_back_says_what_should_change(app, api_client):
+    """Reject only sent the draft round again: the writer was not told why."""
+    demo = demo_resources(app)
+    app.state.resources_factory = lambda thread_id, wf: demo
+    wf = (await api_client.post(f"{P}/workflows", json={"name": "Post", "template": "blog_writer"})).json()
+
+    async def step(path: str, body: dict[str, Any]) -> dict[str, Any]:
+        text = (await api_client.post(path, json=body)).text
+        return [json.loads(line[6:]) for line in text.splitlines() if line.startswith("data: ")][-1]
+
+    last = await step(f"/v1/workflows/{wf['id']}/runs/stream", {"input": {"topic": "Tea", "audience": "all"}})
+    resume = f"/v1/threads/{last['threadId']}/resume"
+    asked = await step(resume, {"value": {"approved": False}})
+    assert asked["interrupts"][0]["payload"]["prompt"].startswith("What should change")
+    again = await step(resume, {"value": "Shorter, please"})
+    assert again["interrupts"][0]["payload"]["kind"] == "approval"
+    writer = next(n for n in _nodes(DOCS["blog_writer"]) if n["id"] == "n_revise")
+    assert "{{ state.changes }}" in writer["config"]["prompt"]
