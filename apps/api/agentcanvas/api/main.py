@@ -390,6 +390,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 app, session, wf, project_id, scored
             )
             runner.prompts = prompts.resolve_run  # a draft's saved prompts, as their labels point now (AIQ-10)
+            runner.max_steps = settings.recursion_limit
             runner.max_file_bytes = int(settings.max_upload_mb * 1024 * 1024)
             runner.max_project_file_bytes = int(settings.max_project_files_mb * 1024 * 1024)
             runner.prepare_hooks.append(lambda wf: app.state.secrets.refresh(app.state.projects.project_of(wf.id)))

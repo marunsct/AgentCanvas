@@ -53,6 +53,7 @@ from agentcanvas.runtime import masking, previews, streaming
 from agentcanvas.runtime.admission import Admission, PodFull, Priority, QueueTimeout, priority_of
 from agentcanvas.runtime.event_stream import TERMINAL, EventStream, background, remote_events, status_of
 from agentcanvas.runtime.identity import CURRENT, GUARDS, RunIdentity
+from agentcanvas.runtime.step_limit import capped, explained
 from agentcanvas.runtime.tracing import trace_ref
 from agentcanvas.runtime.trajectory import compact
 from agentcanvas.runtime.types import CLIENT_TOOL, REPLAYABLE, ResumeSpec, RunMode, RunSpec
@@ -533,6 +534,7 @@ class Runner:
         # awaited once the run's organisation is known, before anything is saved (held runs, the policy gate): one
         # raises to refuse the run, or returns events the run publishes first (`ac.policy`)
         self.start_checks: list[Callable[[StartCheck], Awaitable[list[dict[str, Any]]]]] = []
+        self.max_steps: int | None = None  # the server's limit on a run's steps (AGENTCANVAS_RECURSION_LIMIT)
         self.draining = False  # shutting down: no new runs (FR-X-10)
         # picks the models of blocks that list `cheapest_of` (db session, workflow, project id, and the
         # run id when its scores will count for the models that answer it -> workflow, notes)
@@ -1635,7 +1637,8 @@ class Runner:
             if unsaid and not h.holds_pauses:
                 await self._begun(h)
                 unsaid = False
-            events = adapter.execute(spec, resources)
+            asked = spec.workflow.settings.recursion_limit
+            events = adapter.execute(replace(spec, workflow=capped(spec.workflow, self.max_steps)), resources)
             first = True
             async with asyncio.timeout(h.time_limit_s):
                 async for unmasked in events:
@@ -1682,6 +1685,8 @@ class Runner:
                                 status, error, interrupts = "error", ev.get("message"), []
                     elif ev["type"] == "RUN_ERROR":
                         raw = {**raw, "message": in_words(raw.get("message"))}
+                        if raw.get("code") == "recursion_limit" and self.max_steps and asked > self.max_steps:
+                            raw["message"] = explained(raw["message"], asked, self.max_steps)
                         status, error = "error", raw["message"]
                         if ev.get("code") == "unknown_interrupt" and ev.get("reason") == "not_pending":
                             refused = set(ev.get("interrupt_ids") or [])  # moved past: no answer can apply

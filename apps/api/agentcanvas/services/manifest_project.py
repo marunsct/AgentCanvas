@@ -1,11 +1,12 @@
 """Projects as code (DEV-5), the project's own things around its workflows: its connections (names and settings,
 never a password, key or webhook address), its knowledge bases with the sources they follow (settings, never the
-documents) and its workspace's code. `services/manifest.py` holds the rest and the plan and apply they take part in.
+documents), its tables (names and columns, never a row), its default model (never its key) and its workspace's code.
+`services/manifest.py` holds the rest and the plan and apply they take part in.
 
 A manifest that says nothing about one of them leaves it alone: files made before these kinds existed plan and apply as
 they did. What apply will not do, it says in the plan (`skipped`): send a kept password to another host, delete a
-connection or a knowledge base (what they hold is not in the files), or follow an app's folder for someone who is not an
-admin of the organisation.
+connection, a knowledge base or a table (what they hold is not in the files), or follow an app's
+folder for someone who is not an admin of the organisation.
 
 Code names its workflow by the folder in the manifest: a workflow's own code is `flows/<its id>/` in the workspace, and
 another project gives the workflow another id, so a manifest says `workspace/flows/wf_<folder>/` and
@@ -19,12 +20,14 @@ import re
 from difflib import SequenceMatcher
 from pathlib import PurePosixPath
 from typing import Any
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from agentcanvas import connectors
-from agentcanvas.db.models import Connection, KnowledgeBase, KnowledgeSource
+from agentcanvas.db.models import Connection, DataTable, KnowledgeBase, KnowledgeSource, Project
+from agentcanvas.db.repositories import ProjectRepo
 from agentcanvas.errors import DomainError, InvalidInput
 from agentcanvas.ids import new_id
 from agentcanvas.services import actions
@@ -580,5 +583,135 @@ def line_changes(before: str, after: str) -> list[dict[str, Any]]:
     return out
 
 
-for _kind in (ConnectionKind(), KnowledgeKind(), KnowledgeSourceKind(), CodeKind()):
+# ---- tables: their names and columns, in agentcanvas.yaml; the rows are people's data and stay on the server
+def _names(files: Files, key: str) -> bool:
+    root = m.load_yaml(files, ROOT, {})
+    return isinstance(root, dict) and key in root
+
+
+class TableKind(Kind):
+    """`tables: {Leads: [Name, Email]}`. A manifest without the key leaves the project's tables alone; one applied to
+    another project makes them empty. No row is ever in the files."""
+
+    key, order, in_workflow = "table", 15, False
+
+    def managed(self, files: Files) -> bool:
+        return _names(files, "tables")
+
+    async def current(self, ctx: Ctx) -> dict[str, Any]:
+        rows = await ctx.session.scalars(select(DataTable).where(DataTable.project_id == ctx.project_id))
+        return {t.name: {"columns": list(t.columns or [])} for t in rows.all()}
+
+    def read(self, files: Files, root: dict[str, Any]) -> dict[str, Any]:
+        from agentcanvas.services import tables
+
+        out: dict[str, Any] = {}
+        for name, columns in m._mapping(root.get("tables") or {}, ROOT, "tables: NAME: its columns").items():
+            if not isinstance(columns, list) or not all(isinstance(c, str | int | float) for c in columns):
+                raise InvalidInput(f"{ROOT}: table '{name}': a list of column names (a file holds no rows)", file=ROOT)
+            try:
+                out[tables.check_name(str(name))] = {"columns": tables.check_columns([str(c) for c in columns])}
+            except InvalidInput as exc:
+                raise InvalidInput(f"{ROOT}: table '{name}': {exc.detail}", file=ROOT) from None
+        return out
+
+    def write(self, specs: dict[str, Any], files: Files, root: dict[str, Any]) -> None:
+        if specs:
+            root["tables"] = {name: spec["columns"] for name, spec in sorted(specs.items())}
+
+    async def skipped(self, ctx: Ctx, item: Item, prune: bool) -> str | None:
+        if item.action == "delete":
+            return "kept: a table holds rows the files do not: delete it on the Tables page"
+        if item.action == "create":
+            item.note = "made empty: its rows are not in the files"
+        return None
+
+    async def apply(self, ctx: Ctx, item: Item) -> str | None:
+        from agentcanvas.services import tables
+
+        q = select(DataTable).where(DataTable.project_id == ctx.project_id, DataTable.name == item.name)
+        if (found := await ctx.session.scalar(q)) is None:
+            await tables.create(ctx.session, ctx.project_id, item.name, item.after["columns"], ctx.user_id)
+        else:
+            found.columns = item.after["columns"]
+            await ctx.session.commit()
+        return None
+
+
+# ---- the project's default model, in agentcanvas.yaml: which model and server, never the key or its name
+class ModelSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    model: str = Field(pattern=r"^[a-z0-9_\-]+:.+$", max_length=300)
+    base_url: str | None = Field(None, max_length=500)
+
+
+class DefaultModelKind(Kind):
+    """`default_model: {model: "openai:gpt-5.5"}`, the model of the steps that name none. A manifest without the key
+    leaves the project's alone. A key the project keeps is not sent to a server the files name: at another address
+    the model is set without one, and the plan says so."""
+
+    key, order, in_workflow = "default_model", 16, False
+    NAME = "project"
+
+    def managed(self, files: Files) -> bool:
+        return _names(files, "default_model")
+
+    async def _saved(self, ctx: Ctx) -> dict[str, Any]:
+        project = await ctx.session.get(Project, ctx.project_id)  # none yet while a new project is planned
+        return dict(((project.settings if project else None) or {}).get("default_model") or {})
+
+    async def current(self, ctx: Ctx) -> dict[str, Any]:
+        saved = await self._saved(ctx)
+        return {self.NAME: {k: saved[k] for k in ("model", "base_url") if saved.get(k)}} if saved else {}
+
+    def read(self, files: Files, root: dict[str, Any]) -> dict[str, Any]:
+        given = root.get("default_model")
+        if given is None:
+            return {}
+        if isinstance(given, dict) and "api_key" in given:
+            raise InvalidInput(f"{ROOT}: default_model: a manifest holds no key", file=ROOT)
+        spec = m._checked(ModelSpec, given, f"{ROOT} default_model").model_dump(exclude_none=True)
+        try:
+            parts = urlsplit(spec.get("base_url") or "https://none")
+            good = parts.scheme in ("http", "https") and bool(parts.hostname) and not (parts.username or parts.password)
+        except ValueError:
+            good = False
+        if not good:
+            raise InvalidInput(f"{ROOT}: default_model: base_url is a server's address, without a password", file=ROOT)
+        return {self.NAME: spec}
+
+    def write(self, specs: dict[str, Any], files: Files, root: dict[str, Any]) -> None:
+        if spec := specs.get(self.NAME):
+            root["default_model"] = spec
+
+    async def skipped(self, ctx: Ctx, item: Item, prune: bool) -> str | None:
+        from agentcanvas.registry import default_registry
+        from agentcanvas.services import org_models
+
+        if item.action == "delete":
+            return "kept: a project keeps its default model: change it in Settings > Models"
+        provider = default_registry().provider(item.after["model"].partition(":")[0])
+        if provider is None:
+            return f"'{item.after['model']}' is of a provider this server does not have"
+        _, lists = await org_models.load(ctx.session, ctx.org_id)
+        if why := lists.refuses(item.after["model"]):
+            return f"{why}: pick an approved model in Settings > Models"
+        if provider.key_env or item.after.get("base_url"):
+            item.note = "its key is not in the files: check it in Settings > Models"
+        return None
+
+    async def apply(self, ctx: Ctx, item: Item) -> str | None:
+        saved, spec = await self._saved(ctx), dict(item.after)
+        same_server = spec["model"].partition(":")[0] == str(saved.get("model", "")).partition(":")[0] and spec.get(
+            "base_url"
+        ) == saved.get("base_url")
+        if same_server and saved.get("api_key"):
+            spec["api_key"] = saved["api_key"]
+        project = await ProjectRepo(ctx.session).require(ctx.project_id, lock=True)
+        project.settings = {**(project.settings or {}), "default_model": spec, "setup_done": True}
+        await ctx.session.commit()
+        return None
+
+
+for _kind in (ConnectionKind(), KnowledgeKind(), KnowledgeSourceKind(), TableKind(), DefaultModelKind(), CodeKind()):
     m.register(_kind)

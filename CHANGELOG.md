@@ -72,6 +72,21 @@ independent stand-ins of the hosted products) and an end user with a real local 
 - Experiment progress counts every repeat. A dataset CSV with no input column is refused.
 - SQLite: start times of runs include milliseconds.
 
+#### Settings, roles and permissions
+- Saving a key, a workflow, a connection or code through another action (a template, a pack, an import, the Copilot) needs that
+  thing's own permission.
+- An operator whose own organisation is suspended can still resume it. The last operator cannot be taken away.
+- The list of approved connectors covers business apps too, in the editor, templates, imports, publishing and at a run's start.
+- `AGENTCANVAS_RECURSION_LIMIT` caps every run in every framework. **Changed:** its default is 10000 (it was 50, and unused).
+- **Changed:** callers from outside get a neutral text when something is refused, without the `policies` and `errors` fields;
+  members see the reason in the log and on the trigger.
+- A stored model key goes only to the provider's address or to the server it was saved with.
+- Azure and gateway models set up in Settings work, and their key is required. Names of models may contain spaces, and prices
+  saved for names with capitals are used.
+- Project files carry the columns of tables and the default model. A damaged zip is refused with a sentence.
+- The keyboard focus is visible on the canvas, a test run is announced, and Escape closes the chat widget. People who only run
+  apps see only their own settings.
+
 #### Templates and the editor
 - Drafts of the templates are the text only, in the reader's language, and mark what is unknown as [check: …]. Fields a text
   does not give stay empty. The blog post writer asks what should change.

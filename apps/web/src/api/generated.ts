@@ -136,6 +136,10 @@ export type Evaluators = number;
 export type FilesKept = string[];
 export type FilesWritten = string[];
 /**
+ * what else it brings, not made: your role may not manage evaluation
+ */
+export type LeftOut = string[];
+/**
  * saved prompts made in the project
  */
 export type Prompts1 = string[];
@@ -4933,6 +4937,10 @@ export type Locale3 = string;
  * an operator of this service (AGENTCANVAS_OPERATOR_EMAILS): the operator console is theirs
  */
 export type Operator = boolean;
+/**
+ * why this organisation refuses every other request (suspended, being deleted); only an operator, or an admin while it is being deleted, still gets this answer then. Null: it is open
+ */
+export type OrgClosed = string | null;
 export type OrgId1 = string;
 /**
  * what you may do in the organisation (a project may give you more)
@@ -7296,7 +7304,7 @@ export type Kit = string[];
 /**
  * what its author's export could not carry
  */
-export type LeftOut = string[];
+export type LeftOut1 = string[];
 export type Licence2 = string;
 export type Name91 = string;
 export type Readme = string;
@@ -7562,6 +7570,10 @@ export type UserId7 = string | null;
 export type CreatedAt49 = string;
 export type Id98 = string;
 export type Name98 = string;
+/**
+ * what your role may do in this project
+ */
+export type Permissions1 = string[] | null;
 /**
  * your role in this project
  */
@@ -9053,7 +9065,7 @@ export type Name113 = string;
 /**
  * everything it may do
  */
-export type Permissions1 = string[];
+export type Permissions2 = string[];
 export type Message27 = string;
 /**
  * a version this environment served before, by id or semver (none: the release before this one)
@@ -12705,6 +12717,7 @@ export interface KitOut {
   evaluators?: Evaluators;
   files_kept?: FilesKept;
   files_written?: FilesWritten;
+  left_out?: LeftOut;
   prompts?: Prompts1;
   prompts_kept?: PromptsKept;
   tests?: Tests1;
@@ -17516,6 +17529,7 @@ export interface MeOut {
   locale?: Locale3;
   memberships: Memberships;
   operator?: Operator;
+  org_closed?: OrgClosed;
   org_id: OrgId1;
   org_names?: OrgNames;
   permissions?: Permissions;
@@ -18666,7 +18680,7 @@ export interface PackPreview {
   files?: Files16;
   has_screenshot?: HasScreenshot;
   kit?: Kit;
-  left_out?: LeftOut;
+  left_out?: LeftOut1;
   licence: Licence2;
   name: Name91;
   needs: TemplateNeeds;
@@ -18978,6 +18992,7 @@ export interface ProjectOut {
   created_at: CreatedAt49;
   id: Id98;
   name: Name98;
+  permissions?: Permissions1;
   role?: Role12;
   workspace_id?: WorkspaceId1;
 }
@@ -19813,7 +19828,7 @@ export interface RoleOut {
   kind: Kind33;
   members?: Members2;
   name: Name113;
-  permissions: Permissions1;
+  permissions: Permissions2;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema

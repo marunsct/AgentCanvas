@@ -138,7 +138,9 @@ async def test_an_app_switched_off_starts_nothing(cclient, wf):  # noqa: F811
         await cclient.get(f"/v1/workflows/{wf}/triggers")).json()[0]["warnings"][0]  # fmt: skip
     r = await send(cclient, trig, secret, {"action": "opened", "issue": ISSUE, "repository": REPO},
                    **{"X-GitHub-Event": "issues"})  # fmt: skip
-    assert r.status_code == 409 and "not switched on" in r.json()["detail"]
+    assert r.status_code == 409 and "GitHub" not in r.json()["detail"]  # the sender is told less, the trigger says why
+    (row,) = (await cclient.get(f"/v1/workflows/{wf}/triggers")).json()
+    assert "GitHub is not switched on" in row["last_error"]
 
 
 async def test_slack_messages_of_the_channel_once_the_address_is_checked(app, cclient, wf):  # noqa: F811

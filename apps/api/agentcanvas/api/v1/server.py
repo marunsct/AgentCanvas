@@ -195,7 +195,7 @@ async def server_settings(request: Request) -> list[ServerSetting]:
             f"{s.max_cost_usd_month:g} USD" if s.max_cost_usd_month else "no cap",
             "AGENTCANVAS_MAX_COST_USD_MONTH",
         ),
-        ("Limits", "Steps per run", str(s.recursion_limit), "AGENTCANVAS_RECURSION_LIMIT"),
+        ("Limits", "Most steps per run", str(s.recursion_limit), "AGENTCANVAS_RECURSION_LIMIT"),
         ("Limits", "Largest attached file", _mb(s.max_upload_mb), "AGENTCANVAS_MAX_UPLOAD_MB"),
         ("Limits", "Attached files kept per project", _mb(s.max_project_files_mb), "AGENTCANVAS_MAX_PROJECT_FILES_MB"),
         (

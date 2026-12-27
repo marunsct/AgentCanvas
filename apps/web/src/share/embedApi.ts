@@ -6,6 +6,7 @@
  *
  *   parent -> page   { agentcanvas: 1, type: "prefill", text }   put text in the message box and focus it
  *   page -> parent   { agentcanvas: 1, type: "ready" }           the page has loaded
+ *   page -> parent   { agentcanvas: 1, type: "escape" }          Escape was pressed: the widget closes the chat
  *   page -> parent   { agentcanvas: 1, type: "reply", text, runId, threadId, question? }   an answer arrived
  */
 
@@ -15,7 +16,12 @@ export const MAX_PREFILL = 20_000;
 export type EmbedCommand = { agentcanvas: 1; type: "prefill"; text: string };
 export type EmbedEvent =
   | { type: "ready" }
+  | { type: "escape" }
   | { type: "reply"; text: string; runId?: string; threadId?: string; question?: boolean };
+
+/** Escape pressed on the chat page: the frame has the keyboard, so the site around it never sees the key. Not one that
+ * ends an input method's word, or that something on the page used. */
+export const escapes = (e: KeyboardEvent) => e.key === "Escape" && !e.defaultPrevented && !e.isComposing;
 
 /** Does `origin` match one of the sites a link allows (`https://example.com`, `https://*.example.com`)? No list: any. */
 export function originAllowed(origin: string, allowed: readonly string[] | undefined | null): boolean {

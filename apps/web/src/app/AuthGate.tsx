@@ -4,7 +4,7 @@ import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { fetchAuthConfig, initAuth, letSignIn, signInEnabled, switchAccount } from "../api/auth";
 import { ApiError } from "../api/client";
 import { chooseProject } from "../api/queries";
-import { canOrg, isRunOnly, loadMe, useMe } from "../api/session";
+import { canOrg, consoleOnly, isRunOnly, loadMe, useMe } from "../api/session";
 import { t } from "../i18n";
 
 const ClosingOrganisation = lazy(() => import("./ClosingOrganisation").then((m) => ({ default: m.ClosingOrganisation })));
@@ -20,8 +20,13 @@ function start(): Promise<void> {
       if (back) history.replaceState(null, "", back); // leave the callback URL before the router reads it
       return loadMe();
     })
-    // someone who only runs apps sees no project (HELP-6): the Apps pages need none
-    .then(async (me) => { if (!isRunOnly(me)) await chooseProject(); });
+    .then(async (me) => {
+      // an operator whose own organisation is closed still has the operator console, and nothing else (App.tsx)
+      if (consoleOnly(me) && location.pathname.startsWith("/operator")) return;
+      // someone who only runs apps sees no project (HELP-6): the Apps pages need none
+      if (isRunOnly(me)) return;
+      await chooseProject().catch((e: Error) => { if (!consoleOnly(me) || closing(e)) throw e; });
+    });
   return startup;
 }
 

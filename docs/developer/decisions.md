@@ -94,7 +94,17 @@ The run error is seen by more people than the run's data. Reverse: `ExpressionEr
 - W136 (no knowledge base) and W137 (example address) are warnings, also when publishing.
 - Open: `github_issues_to_slack` can still post the agent's own failure text to Slack.
 
-### PT-13: smaller choices in the web app
+### PT-13: settings, roles and permissions
+- When the list of approved connectors only warns, an app that is not on it still runs (W099).
+- Exports keep the workflow's own step limit; the server's limit is the server's.
+- `DomainError.outside` names the neutral text an outside caller gets. The reason goes to the log (`request.refused`) and, for
+  webhooks and forms, to the trigger.
+- After a run stops for approval, the focus goes to the card, not to Approve.
+- Imports never delete tables, and never send a stored key to a server that a file names.
+- Open: `POST /org/members/{id}/erase` needs only `data.export`, yet it removes the member. An unguarded workflow's own error
+  text and "budget exceeded" still reach API callers. The editor's W031 does not know the server's step limit.
+
+### PT-14: smaller choices in the web app
 - Pages with several actions show the error of the last action only.
 - "Copy" of everything leaves out the arrows from Start and to Finish, as those two are not copied.
 - Event streams end lines only at CR and LF.

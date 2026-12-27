@@ -28,7 +28,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.api import audit, paging
-from agentcanvas.api.deps import CurrentUser, current_user, get_session, get_settings_dep, if_match
+from agentcanvas.api.deps import CurrentUser, also, current_user, get_session, get_settings_dep, if_match
 from agentcanvas.api.v1.model_choices import ModelOption, ready_chat_models
 from agentcanvas.api.v1.runs import _context as run_context
 from agentcanvas.api.v1.workflows import CommandResult
@@ -603,6 +603,7 @@ async def decide_proposal(
     conv.proposals = proposals
     if body.status == "accepted":
         kept_tests, kept_files = _kept(match, body)
+        _may_accept(user, kept_tests, kept_files)
         await _check_files(request, session, wf_id, kept_files)
         await _save_extras(session, wf_id, match, kept_tests, body.notes, user)
         await _save_triggers(request, session, wf_id, match, body.triggers)
@@ -675,6 +676,7 @@ async def accept_proposal(
             raise Conflict(f"the proposal no longer fits the workflow: {exc}; ask the Copilot again") from exc
         if len(keep) < len(commands):  # partly accepted: never a draft broken by what was left out
             await _check_subset(svc, row.project_id, current, commands, new)
+    _may_accept(user, kept_tests, kept_files)
     await _check_files(request, session, wf_id, kept_files)
     _decide(match, decision, user)
     conv.proposals = proposals
@@ -761,6 +763,14 @@ async def _check_subset(
             f"without the changes you left out the workflow would have {len(new)} new problem"
             f"{'s' if len(new) > 1 else ''}: {listed}. Tick the changes these need, or accept them all"
         )
+
+
+def _may_accept(user: CurrentUser, tests: list[dict[str, Any]], files: list[dict[str, Any]]) -> None:
+    """Accepting code and tests needs what writing them by hand needs."""
+    if files:
+        also(user, "code.edit", "also.copilotFiles")
+    if tests:
+        also(user, "eval.manage", "also.copilotTests")
 
 
 async def _check_files(request: Request, session: AsyncSession, wf_id: str, files: list[dict[str, Any]]) -> None:

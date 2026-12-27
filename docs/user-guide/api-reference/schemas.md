@@ -3183,6 +3183,7 @@ What creating the workflow added beside it.
 | `evaluators` | integer |  | Default `0`. |
 | `files_kept` | array of string |  | already in the workspace: left as they were |
 | `files_written` | array of string |  |  |
+| `left_out` | array of string |  | what else it brings, not made: your role may not manage evaluation |
 | `prompts` | array of string |  | saved prompts made in the project |
 | `prompts_kept` | array of string |  | the project's own: left as they were |
 | `tests` | integer |  | Default `0`. |
@@ -3666,6 +3667,7 @@ Limits of a local (stdio) app connector's sandbox: it lives for a run, or a conv
 | `locale` | string |  | the language the web app shows: the person's choice, else the organisation's default Default `"en"`. |
 | `memberships` | object of string | yes |  |
 | `operator` | boolean |  | an operator of this service (AGENTCANVAS_OPERATOR_EMAILS): the operator console is theirs Default `false`. |
+| `org_closed` | string or null |  | why this organisation refuses every other request (suspended, being deleted); only an operator, or an admin while it is being deleted, still gets this answer then. Null: it is open |
 | `org_id` | string | yes |  |
 | `org_names` | object of string |  |  |
 | `permissions` | array of string |  | what you may do in the organisation (a project may give you more) |
@@ -4837,6 +4839,7 @@ One person (by the email they are a member of the organisation with) or one SCIM
 | `created_at` | string (date-time) | yes |  |
 | `id` | string | yes |  |
 | `name` | string | yes |  |
+| `permissions` | array of string or null |  | what your role may do in this project |
 | `role` | one of `"admin"`, `"builder"`, `"reviewer"`, `"viewer"`, `"user"` or null |  | your role in this project |
 | `workspace_id` | string or null |  |  |
 

@@ -71,6 +71,8 @@ WITHHELD = "[withheld: this broke your organisation's safety rule '{name}']"
 class GuardRefused(PolicyRefused):
     """A run's input broke an organisation guard set to block."""
 
+    outside = "outside.guard"
+
 
 @dataclass(frozen=True)
 class Guard:

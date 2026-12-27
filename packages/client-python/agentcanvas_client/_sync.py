@@ -3434,9 +3434,10 @@ class SyncOperations(SyncBase):
     def put_setup(self, project_id: str, body: m.SetupIn, *, timeout: float | None = None) -> m.SetupOut:
         r"""Put Setup (`PUT /v1/projects/{project_id}/setup`).
 
-        Save the default model (and its key as a project secret) and mark setup as done. A model the organisation
-        does not allow (Settings > Models) is refused. Drafts whose blocks follow the project's model use it from their
-        next run; published versions keep the model they were saved with (`GET .../setup/reach` lists them).
+        Save the default model (and its key as a project secret, for which the caller must be allowed to manage
+        secrets) and mark setup as done. A model the organisation does not allow (Settings > Models) is refused. Drafts
+        whose blocks follow the project's model use it from their next run; published versions keep the model they were
+        saved with (`GET .../setup/reach` lists them).
         """
         return self._request("PUT", "/v1/projects/{project_id}/setup", path={"project_id": project_id}, json=body, timeout=timeout)
 

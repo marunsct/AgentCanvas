@@ -79,6 +79,7 @@ from agentcanvas.services import gates
 from agentcanvas.services.gitsync import ir_bytes, parse_ir, safe_relative, slug
 from agentcanvas.services.variables import SECRET_LIKE
 from agentcanvas.workspace.store import workflow_key
+from agentcanvas.zips import UNREADABLE
 
 FORMAT = 1
 ROOT = "agentcanvas.yaml"
@@ -1738,7 +1739,7 @@ def from_upload(files: dict[str, str] | None, archive: str | None) -> Files:
 def _unzip(raw: bytes) -> Files:
     try:
         zf = zipfile.ZipFile(io.BytesIO(raw))
-    except zipfile.BadZipFile:
+    except UNREADABLE:
         raise InvalidInput("`archive` is not a zip file") from None
     infos = [i for i in zf.infolist() if not i.is_dir()]
     if len(infos) > MAX_FILES:
@@ -1751,7 +1752,7 @@ def _unzip(raw: bytes) -> Files:
         try:
             with zf.open(i) as fh:
                 data = fh.read(left + 1)  # what the header says is not trusted
-        except (zipfile.BadZipFile, RuntimeError, NotImplementedError, OSError, EOFError) as exc:  # encrypted, damaged
+        except UNREADABLE as exc:  # encrypted, damaged
             raise InvalidInput(f"{i.filename[:200]} cannot be read from the zip: {exc}") from None
         left -= len(data)
         if left < 0:

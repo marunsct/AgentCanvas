@@ -15458,6 +15458,14 @@
             "title": "Files Written",
             "type": "array"
           },
+          "left_out": {
+            "description": "what else it brings, not made: your role may not manage evaluation",
+            "items": {
+              "type": "string"
+            },
+            "title": "Left Out",
+            "type": "array"
+          },
           "prompts": {
             "description": "saved prompts made in the project",
             "items": {
@@ -17616,6 +17624,18 @@
             "description": "an operator of this service (AGENTCANVAS_OPERATOR_EMAILS): the operator console is theirs",
             "title": "Operator",
             "type": "boolean"
+          },
+          "org_closed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why this organisation refuses every other request (suspended, being deleted); only an operator, or an admin while it is being deleted, still gets this answer then. Null: it is open",
+            "title": "Org Closed"
           },
           "org_id": {
             "title": "Org Id",
@@ -24417,6 +24437,21 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "permissions": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what your role may do in this project",
+            "title": "Permissions"
           },
           "role": {
             "anyOf": [
@@ -78975,7 +79010,7 @@
         ]
       },
       "put": {
-        "description": "Save the default model (and its key as a project secret) and mark setup as done. A model the organisation\ndoes not allow (Settings > Models) is refused. Drafts whose blocks follow the project's model use it from their\nnext run; published versions keep the model they were saved with (`GET .../setup/reach` lists them).",
+        "description": "Save the default model (and its key as a project secret, for which the caller must be allowed to manage\nsecrets) and mark setup as done. A model the organisation does not allow (Settings > Models) is refused. Drafts\nwhose blocks follow the project's model use it from their next run; published versions keep the model they were\nsaved with (`GET .../setup/reach` lists them).",
         "operationId": "put_setup_v1_projects__project_id__setup_put",
         "parameters": [
           {

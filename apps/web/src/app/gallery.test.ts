@@ -45,6 +45,7 @@ describe("kitNote", () => {
     expect(kitNote({ files_written: ["events/a.py", "scripts/b.py"], files_kept: [], dataset_id: "ds_1", evaluators: 1, tests: 2, triggers: 1 }))
       .toBe("Also added 2 workspace files, a dataset, 1 evaluator, 2 saved tests, a schedule (switched off).");
     expect(kitNote({ files_written: [], files_kept: ["nodes/x.py"], evaluators: 0, tests: 0, triggers: 0 })).toBe("Kept your existing nodes/x.py.");
+    expect(kitNote({ files_written: [], files_kept: [], evaluators: 0, tests: 0, triggers: 0, left_out: ["2 saved tests"] })).toContain("may not manage evaluation: 2 saved tests");
     expect(kitNote(null)).toBeNull();
     expect(kitNote({ files_written: [], files_kept: [], evaluators: 0, tests: 0, triggers: 0 })).toBeNull();
   });

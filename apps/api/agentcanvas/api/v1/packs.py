@@ -272,7 +272,7 @@ async def import_pack(
         raise Forbidden("this pack brings workspace files: importing it needs the permission 'code.edit'")
     wf_id = new_id("wf")
     view, added = await create_with_kit(
-        request, svc, project_id, body.name or pack.info.name, None, user.id, pack.document(wf_id),
+        request, svc, project_id, body.name or pack.info.name, None, user, pack.document(wf_id),
         wf_id=wf_id, keep_models=True,
     )  # fmt: skip
     note(request, pack=pack.info.name, version=pack.info.version, sha256=pack.sha256, source=body.gallery_id or "file",
@@ -286,6 +286,7 @@ async def import_pack(
     report += [f"A business app it uses does not work here yet: {why}." for why in mine.why_not.values()]
     report += [f"It searches {k}: point it at one of yours." for k in needs.knowledge]
     report += [f"Not in the pack: {x}" for x in pack.info.left_out]
+    report += [f"Not imported, your role may not manage evaluation: {x}." for x in added.left_out]
     if added.triggers:
         report.append("Its schedules are switched off: turn them on when it is ready.")
     response.headers["Location"] = f"/v1/workflows/{view.row.id}"

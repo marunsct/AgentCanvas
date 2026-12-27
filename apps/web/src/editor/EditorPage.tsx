@@ -15,6 +15,7 @@ import { TestsPanel } from "../release/TestsPanel";
 import { PUBLISH_TABS, PublishDrawer } from "../release/PublishDrawer";
 import { VersionsPanel } from "../release/VersionsPanel";
 import { ExplainView } from "../run/ExplainView";
+import { intoRunPanel } from "../run/focus";
 import { RunPanel } from "../run/RunPanel";
 import { useRun } from "../run/runStore";
 import { reattach, stopStreaming } from "../run/session";
@@ -79,7 +80,7 @@ export function EditorActions({ onTab: show }: { onTab: (tab: "copilot" | "run")
         aria-label="Help" title="Help: a short guide for beginners (what the blocks, dots and arrows mean)">❓</button>
       <button type="button" onClick={() => onTab("copilot")} data-testid="copilot-button"
         title="Chat with the AI Copilot: describe a workflow, ask questions, get changes to review">✦ Copilot</button>
-      <button type="button" className="primary" onClick={() => onTab("run")}>▶ Test</button>
+      <button type="button" className="primary" onClick={(e) => { onTab("run"); if (e.detail === 0) intoRunPanel(); /* pressed with a key */ }}>▶ Test</button>
       <button type="button" className={`publish-button${publishOpen ? " active" : ""}`} data-testid="publish-button" aria-haspopup="dialog"
         aria-expanded={publishOpen} onClick={() => useUi.getState().setPublish(publishOpen ? null : "api")}
         title="Publish behind an API, share as a chat page or widget, add triggers and schedules, send results, export">Publish</button>
@@ -310,7 +311,7 @@ export function EditorPage() {
           </ErrorBoundary>
         </TabPanel>
       </footer>
-      <CommandPalette onRun={() => setTab("run")} onCopilot={() => setTab("copilot")} />
+      <CommandPalette onRun={() => { setTab("run"); intoRunPanel(); }} onCopilot={() => setTab("copilot")} />
       <HelpDrawer />
       <PublishDrawer />
     </div>

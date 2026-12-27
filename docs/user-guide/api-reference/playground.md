@@ -69,7 +69,7 @@ a `tool` {name, args, result} event for each call, then the answer as one `delta
 
 A workflow with one agent step that has the playground's instructions, model and tools.
 
-- **Sign-in:** permission `run.start` (built-in roles from builder up)
+- **Sign-in:** permission `workflow.edit` (built-in roles from builder up)
 - **Clients:** Python `make_workflow`, TypeScript `makeWorkflow`
 - **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
 

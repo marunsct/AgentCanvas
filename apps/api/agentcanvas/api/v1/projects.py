@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import shutil
+from collections.abc import Iterable
 from datetime import datetime
 from pathlib import Path
 from typing import Literal, Self
@@ -23,6 +24,7 @@ from agentcanvas.api.deps import (
     get_settings_dep,
     members_here,
     org_roles,
+    org_state,
     project_access,
     refuse_token,
 )
@@ -39,8 +41,10 @@ from agentcanvas.db.models import (
 from agentcanvas.db.repositories import ProjectMemberRepo, ProjectRepo
 from agentcanvas.db.retry import retrying
 from agentcanvas.errors import Conflict, InvalidInput
+from agentcanvas.security import permissions
 from agentcanvas.security.permissions import RoleDef
 from agentcanvas.services import legal_holds, matura, model_defaults, org_settings, roles, spend_caps
+from agentcanvas.services import project_access as project_access_
 from agentcanvas.services.spend_caps import ProjectCaps
 from agentcanvas.settings import Settings
 from agentcanvas.workspace import remote
@@ -55,6 +59,7 @@ class ProjectOut(BaseModel):
     created_at: datetime
     workspace_id: str | None = None  # the Matura workspace it belongs to (Matura mode); None = none
     role: Role | None = Field(None, description="your role in this project")
+    permissions: list[str] | None = Field(None, description="what your role may do in this project (SEC-4)")
 
 
 class WorkspaceOut(BaseModel):
@@ -63,8 +68,21 @@ class WorkspaceOut(BaseModel):
     is_default: bool
 
 
-def _out(p: Project, role: str | None = None) -> ProjectOut:
-    return ProjectOut(id=p.id, name=p.name, created_at=p.created_at, workspace_id=p.workspace_id, role=role)  # type: ignore[arg-type]
+def _out(p: Project, role: str | None = None, may: Iterable[str] | None = None) -> ProjectOut:
+    return ProjectOut(
+        id=p.id, name=p.name, created_at=p.created_at, workspace_id=p.workspace_id,
+        role=role,  # type: ignore[arg-type]
+        permissions=None if may is None else sorted(may),
+    )  # fmt: skip
+
+
+async def _may(
+    request: Request, session: AsyncSession, user: CurrentUser, access: project_access_.Access, project_id: str
+) -> frozenset[str]:
+    """What the caller may do in the project, as `api/deps.org_scope` judges each request there."""
+    own, _ = await org_state(request, session, user.org_id)
+    role = permissions.within(access.role_in(project_id) or "", user.scopes)
+    return permissions.separated(access.permissions_in(project_id) or frozenset(), role, roles.separate_publish(own))
 
 
 async def _checked(session: AsyncSession, settings: Settings, user: CurrentUser, workspace_id: str | None) -> None:
@@ -102,7 +120,10 @@ async def list_projects(
     page at a time with `limit` and `cursor` (`X-Next-Cursor`, `Link`)."""
     access = await project_access(request, session, user)
     rows = await ProjectRepo(session).list(user.org_id, workspace_id)
-    seen = [_out(p, role) for p in rows if (role := access.role_in(p.id)) is not None]
+    seen = [
+        _out(p, role, await _may(request, session, user, access, p.id))
+        for p in rows if (role := access.role_in(p.id)) is not None
+    ]  # fmt: skip
     found, next_cursor = paging.window(seen, limit, cursor, lambda p: p.id)
     paging.next_link(request, response, next_cursor)
     return found
@@ -130,7 +151,7 @@ async def create_project(
     if access.private and user.member_role != "admin":
         await ProjectMemberRepo(session).bind(p.id, "admin", user_id=user.id, by=user.id)
         access.bound[p.id] = "admin"
-    return _out(p, access.role_in(p.id))
+    return _out(p, access.role_in(p.id), await _may(request, session, user, access, p.id))
 
 
 class ProjectWorkspaceIn(BaseModel):

@@ -3170,6 +3170,8 @@ export interface KitOut {
   /** already in the workspace: left as they were */
   files_kept?: string[];
   files_written?: string[];
+  /** what else it brings, not made: your role may not manage evaluation */
+  left_out?: string[];
   /** saved prompts made in the project */
   prompts?: string[];
   /** the project's own: left as they were */
@@ -3638,6 +3640,8 @@ export interface MeOut {
   memberships: { [key: string]: string };
   /** an operator of this service (AGENTCANVAS_OPERATOR_EMAILS): the operator console is theirs */
   operator?: boolean;
+  /** why this organisation refuses every other request (suspended, being deleted); only an operator, or an admin while it is being deleted, still gets this answer then. Null: it is open */
+  org_closed?: string | null;
   org_id: string;
   org_names?: { [key: string]: string };
   /** what you may do in the organisation (a project may give you more) */
@@ -4961,6 +4965,8 @@ export interface ProjectOut {
   created_at: string;
   id: string;
   name: string;
+  /** what your role may do in this project */
+  permissions?: string[] | null;
   /** your role in this project */
   role?: "admin" | "builder" | "reviewer" | "viewer" | "user" | null;
   workspace_id?: string | null;

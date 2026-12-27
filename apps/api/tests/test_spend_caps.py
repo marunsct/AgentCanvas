@@ -109,7 +109,7 @@ async def test_runs_of_every_kind_are_refused_at_a_cap(app, api_client, monkeypa
         f"/v1/deployments/{pub['deployment']['id']}/runs/wait", json={"input": {"q": "x"}},
         headers={"Authorization": f"Bearer {pub['api_key']}"},
     )  # fmt: skip
-    assert r.status_code == 429 and "month spending cap" in r.json()["detail"], r.text
+    assert r.status_code == 429 and "spending limit" in r.json()["detail"] and "USD" not in r.text, r.text
     # whatever starts a run without a request (schedules, events, experiments, hand-overs) goes through the runner
     from agentcanvas.errors import SpendingCapReached
     from agentcanvas.ir.models import Workflow

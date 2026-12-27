@@ -2,7 +2,8 @@
 is made, the Go-live checklist before it starts by itself, the Copilot when it proposes a step.
 
 An app needs two things an admin does in Settings > Connectors: switching it on for the organisation, and connecting
-the organisation's service connection, which schedules, triggers and published workflows use."""
+the organisation's service connection, which schedules, triggers and published workflows use. When the organisation
+keeps a list of approved connectors (Settings > Policies) that refuses the others, it must be on it too."""
 
 from __future__ import annotations
 
@@ -15,11 +16,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas import connectors
 from agentcanvas.connectors import named
-from agentcanvas.db.models import AppUser, Membership, OrgConnector
+from agentcanvas.db.models import AppUser, Membership, Organization, OrgConnector
 from agentcanvas.errors import DomainError
 from agentcanvas.i18n import said
+from agentcanvas.validation import allow_lists
 
-Problem = Literal["gone", "off", "missing", "reconnect", "choose"]
+Problem = Literal["gone", "off", "unapproved", "missing", "reconnect", "choose"]
 ASK = 3  # admins named at most
 
 
@@ -48,6 +50,7 @@ async def states(
     if not wanted:
         return {}
     rows = {r.connector_id: r for r in await s.scalars(select(OrgConnector).where(OrgConnector.org_id == org_id))}
+    lists = allow_lists.of(await s.scalar(select(Organization.settings).where(Organization.id == org_id)))
     service = await named.load(s, org_id, wanted)
     out: dict[str, AppState] = {}
     for cid in wanted:
@@ -59,6 +62,9 @@ async def states(
             continue
         if row is None or not row.enabled:
             out[cid] = AppState(cid, title, "off")
+            continue
+        if lists.mode == "block" and not allow_lists.app_approved(cid, lists):
+            out[cid] = AppState(cid, title, "unapproved")
             continue
         mine = [c for c in service if c.connector == cid]
         picked = [

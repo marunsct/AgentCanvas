@@ -52,6 +52,20 @@ describe("keyboard focus", () => {
   });
 });
 
+describe("keyboard focus on the canvas", () => {
+  it("shows on a step and on a connection, though React Flow's own style comes later and hides it", () => {
+    const flow: string = fs.readFileSync("node_modules/@xyflow/react/dist/style.css", "utf8");
+    // jsdom knows no :focus-visible: a class stands for it (it weighs the same)
+    document.head.innerHTML = `<style>${`${css}\n${flow}`.replaceAll(":focus-visible", ".kbd")}</style>`;
+    document.body.innerHTML = `<div class="react-flow"><div class="react-flow__node selectable kbd"></div>
+      <svg><g class="react-flow__edge selectable kbd"><path id="on" class="react-flow__edge-path"></path></g>
+      <g class="react-flow__edge selectable"><path id="off" class="react-flow__edge-path"></path></g></svg></div>`;
+    expect(styleOf(".react-flow__node").outline).toContain("3px solid");
+    expect(styleOf("#on").strokeWidth).toBe("5px");
+    expect(styleOf("#off").strokeWidth).not.toBe("5px");
+  });
+});
+
 describe("the block palette on a phone", () => {
   it("is as high as its blocks allow: a rule further down made it a strip of 25 px", () => {
     // jsdom applies no media query: the phone's rule has to come after the one it corrects

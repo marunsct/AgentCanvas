@@ -444,7 +444,7 @@ says what happens, under **At run start**:
 
 | Setting | What a run that breaks the policy does |
 |---|---|
-| **block** (the default for a new policy) | It does not start. The answer is `422` with the problem type `policy-refused`, naming the policies (`policies`) and what breaks them (`errors`). Schedules note it on the trigger and count it as a failure. A policy at *warning* severity only warns. A rule that cannot be checked blocks (fail closed). |
+| **block** (the default for a new policy) | It does not start. The answer is `422` with the problem type `policy-refused`, naming the policies (`policies`) and what breaks them (`errors`); a caller outside the organisation (an API key, a share page, a form, a webhook) gets the same status without the names. Schedules note it on the trigger and count it as a failure. A policy at *warning* severity only warns. A rule that cannot be checked blocks (fail closed). |
 | **warn** | It runs. Its first events include one `ac.policy` event listing each breach (policy, code, message, step). |
 | **off** | Nothing at run start: the editor and publishing only. |
 
@@ -473,10 +473,11 @@ Under the policies, **Approved models and connectors** keeps two lists, and a li
   name (any version) or `name==1.2.3`. Here an empty list approves **none**, and the mode below does not apply: a
   package not on the list is never installed ([Python packages](workspace.md#python-packages)).
 
-Anything not on a list shows in the editor (`E098` for a model, `E099` for a connector), stops publishing, and at run
-start is refused (**Refuse the run**) or noted in the run's `ac.policy` event (**Let it run and note it**, shown as
-`W098`, `W099` in the editor). A business connector that is off the list is refused when it is called, whatever the
-setting. **Browse the MCP registry** says of each server whether the list allows it, and with the organisation's
+With **Refuse the run**, anything not on a list shows in the editor as an error (`E098` for a model, `E099` for a
+connector or a business app's step), stops publishing, and is refused at run start; a business connector that is off
+the list is also refused wherever else it is called (a trigger, a knowledge source, a test in Settings). With **Let it
+run and note it**, the editor shows a warning (`W098`, `W099`), publishing goes on, and the run notes it in its
+`ac.policy` event. It is the same for a workflow from a template, a wizard, a pack or an imported file. **Browse the MCP registry** says of each server whether the list allows it, and with the organisation's
 *MCP registry* limit set to *approved connectors only* it lists no other
 ([Browse the MCP registry](agents-and-connectors.md#browse-the-mcp-registry)). `GET` and `PUT /v1/org/run-policy` read and change the lists (admins change them). Policies check what a workflow is, not what it spends: to limit spending for every run, draft and debug runs
 included, set [spending caps](settings.md#spending-caps) for the organisation or a project.

@@ -3,6 +3,7 @@ import type { FileRef } from "../ir/files";
 import type { FormShape, ResultItem } from "../api/generated";
 import { t } from "../i18n";
 import { invalidFields } from "../api/invalid";
+import { localeHeaders } from "../api/locale";
 import { formatTime } from "../i18n/format";
 
 /** Share links (S23): the public chat page's talk with the API. No sign-in: the link's token is the capability, so
@@ -94,9 +95,13 @@ export function visitorId(): string {
   }
 }
 
+/** Refusals the server words for a visitor: the service is paused, or reached its spending limit. */
+const REFUSED = /\/errors\/(runs-held|spending-cap)$/;
+
 /** `wait`: the seconds the server said to wait (a day's limit: until midnight UTC). */
-export function friendly(status: number, detail?: string, wait = 0): string {
+export function friendly(status: number, detail?: string, wait = 0, type = ""): string {
   if (status === 404) return t("share.gone");
+  if (detail && REFUSED.test(type)) return detail;
   if (status === 429 && wait > 300) return t("share.tooManyToday", { time: formatTime(Date.now() + wait * 1000, { hour: "2-digit", minute: "2-digit" }) });
   if (status === 429) return t("share.tooMany");
   if (status === 422 && detail) return detail;
@@ -106,9 +111,9 @@ export function friendly(status: number, detail?: string, wait = 0): string {
 }
 
 async function problem(res: Response): Promise<ShareError> {
-  const body = (await res.json().catch(() => ({}))) as { detail?: unknown; errors?: unknown };
+  const body = (await res.json().catch(() => ({}))) as { detail?: unknown; errors?: unknown; type?: unknown };
   const wait = Number(res.headers.get("retry-after")) || 0;
-  return new ShareError(res.status, friendly(res.status, invalidFields(body.errors) ?? (typeof body.detail === "string" ? body.detail : undefined), wait));
+  return new ShareError(res.status, friendly(res.status, invalidFields(body.errors) ?? (typeof body.detail === "string" ? body.detail : undefined), wait, String(body.type ?? "")));
 }
 
 export async function loadShare(token: string): Promise<ShareInfo> {
@@ -142,7 +147,7 @@ export function parseSse(buffer: string, onEvent: (e: ShareEvent) => void): stri
 async function stream(path: string, body: unknown, onEvent: (e: ShareEvent) => void, signal?: AbortSignal): Promise<void> {
   const res = await fetch(`${BASE}/${path}`, {
     method: "POST", credentials: "omit", signal,
-    headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+    headers: { "content-type": "application/json", ...localeHeaders() }, body: JSON.stringify(body),
   });
   if (!res.ok || !res.body) throw await problem(res);
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();

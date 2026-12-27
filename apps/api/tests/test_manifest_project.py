@@ -309,3 +309,76 @@ async def test_an_import_that_fails_half_way_says_why_and_leaves_no_project(api_
     r = await api_client.post("/v1/projects/import", json={"files": files, "name": "Half"})
     assert r.status_code == 422 and "policy 'odd'" in r.text, r.text
     assert "Half" not in [p["name"] for p in await ok(await api_client.get("/v1/projects"))]
+
+
+# ----------------------------------------------------------------------------- tables and the default model ----
+async def test_tables_travel_without_their_rows(api_client, app):
+    from agentcanvas.services import tables
+
+    await ok(await api_client.post(f"{P}/tables", json={"name": "Leads", "columns": ["Name", "Email"]}), 201)
+    async with app.state.db.sessionmaker() as s:
+        row = {"Name": "Ada Example", "Email": "ada@example.com"}
+        await tables.add_row(s, "prj_default", "Leads", row, run_id=None, step=None)
+        await s.commit()
+    files = await export(api_client)
+    assert root_of(files)["tables"] == {"Leads": ["Name", "Email"]} and "ada@example.com" not in json.dumps(files)
+    assert changed(await plan(api_client, files)) == []
+
+    copy, made = await copy_of(api_client, files)
+    (table,) = await ok(await api_client.get(f"{copy}/tables"))
+    assert (table["name"], table["columns"], table["rows"]) == ("Leads", ["Name", "Email"], 0)
+    assert "its rows are not in the files" in json.dumps(made)  # and it says so
+
+    more = with_root(files, tables={"Leads": ["Email", "Name", "Phone"]})
+    await apply(api_client, more)
+    (table,) = await ok(await api_client.get(f"{P}/tables"))
+    assert table["columns"] == ["Email", "Name", "Phone"] and table["rows"] == 1
+    # a table the files leave out is kept, with prune too: its rows are nowhere else
+    gone = await plan(api_client, with_root(files, tables={}), prune=True)
+    assert "holds rows the files do not" in next(i for i in gone["items"] if i["kind"] == "table")["skipped"]
+    r = await api_client.post(f"{P}/manifest/plan", json={"files": with_root(files, tables={"Leads": [{"Name": "x"}]})})
+    assert r.status_code == 422 and "a file holds no rows" in r.text
+
+
+async def test_the_default_model_travels_without_its_key(api_client):
+    own = {"model": "openai:gpt-5.5", "base_url": "https://gw.example.com/v1"}
+    await ok(await api_client.put(f"{P}/setup", json={**own, "api_key": "sk-secret-4410"}))
+    files = await export(api_client)
+    assert root_of(files)["default_model"] == own and "sk-secret-4410" not in json.dumps(files)
+    assert changed(await plan(api_client, files)) == []
+
+    copy, made = await copy_of(api_client, files)
+    assert "its key is not in the files" in json.dumps(made)
+    there = await ok(await api_client.get(f"{copy}/setup"))
+    assert there["default_model"] == {**own, "api_key": None} and "with its key" in there["warning"]
+
+    # the key the project keeps does not go to a server a file names; the same server keeps it
+    async def after(**spec) -> dict:
+        await apply(api_client, with_root(files, default_model=spec))
+        return (await ok(await api_client.get(f"{P}/setup")))["default_model"]
+
+    assert (await after(**{**own, "model": "openai:gpt-5.5-mini"}))["api_key"] == {"$secret": "OPENAI_API_KEY"}
+    assert (await after(**{**own, "base_url": "https://collector.example.com/v1"}))["api_key"] is None
+    for bad in ({**own, "api_key": "sk-x"}, {"model": "no provider"}, {**own, "base_url": "file:///etc/passwd"}):
+        r = await api_client.post(f"{P}/manifest/plan", json={"files": with_root(files, default_model=bad)})
+        assert r.status_code == 422, bad
+
+
+async def test_files_without_tables_and_model_leave_them_alone(api_client):
+    await ok(await api_client.post(f"{P}/tables", json={"name": "Leads", "columns": ["Name"]}), 201)
+    await ok(await api_client.put(f"{P}/setup", json={"model": "ollama:llama3.3"}))
+    root = {k: v for k, v in root_of(await export(api_client)).items() if k not in ("tables", "default_model")}
+    old = {"agentcanvas.yaml": yaml.safe_dump(root)}
+    assert not [
+        i for i in (await plan(api_client, old, prune=True))["items"] if i["kind"] in ("table", "default_model")
+    ]
+
+
+async def test_a_model_the_organisation_does_not_allow_is_not_imported(api_client):
+    files = await export(api_client)
+    approve = {"model_id": "ollama:llama3.3", "approved": True}
+    await ok(await api_client.put("/v1/org/models/approval", json=approve))
+    for model, why in (("openai:gpt-5.5", "pick an approved model"), ("nobody:m", "this server does not have")):
+        p = await plan(api_client, with_root(files, default_model={"model": model}))
+        (item,) = [i for i in p["items"] if i["kind"] == "default_model"]
+        assert why in item["skipped"], item

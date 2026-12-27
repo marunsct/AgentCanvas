@@ -9,7 +9,8 @@ import { PROJECT_ID, useModelHealth, useModels, useSetup, useWorkspaceCatalog } 
 import { ModelPicker } from "../ui/ModelPicker";
 import { ModelStatus } from "../ui/ModelStatus";
 import { PageHeader } from "../ui/PageHeader";
-import { type Me, useMe } from "../api/session";
+import { type Me, useMay, useMe } from "../api/session";
+import { useT } from "../i18n";
 import { takesTemperature } from "./playground";
 import { ErrorWithHelp } from "../run/RunError";
 
@@ -49,6 +50,9 @@ export function PlaygroundPage() {
   const qc = useQueryClient();
   const defaultModel = setup.data?.default_model?.model ?? "";
   const key = keyFor(useMe((st) => st.me));
+  const t = useT();
+  const mayBuild = useMay("workflow.edit");
+  const mayRun = useMay("run.start");
   const [start] = useState(() => remembered(key));
   const [model, setModel] = useState(start.model);  // "" = the project's default model
   const health = useModelHealth(model || null, Boolean(model || defaultModel)); // can it answer, before chatting
@@ -133,7 +137,7 @@ export function PlaygroundPage() {
   });
   const submit = () => {
     const text = draft.trim();
-    if (!text || send.isPending) return;
+    if (!text || send.isPending || !mayRun) return;
     const next: Turn[] = [...turns, { role: "user", content: text }];
     setTurns(next);
     setDraft("");
@@ -172,8 +176,10 @@ export function PlaygroundPage() {
             placeholder="Who the assistant is and how it answers" />
           <label htmlFor="pg-name">Workflow name</label>
           <input id="pg-name" value={name} onChange={(e) => setName(e.target.value)} />
-          <button type="button" className="primary" data-testid="pg-make" disabled={make.isPending} onClick={() => make.mutate()}>
+          <button type="button" className="primary" data-testid="pg-make" disabled={make.isPending || !mayBuild}
+            aria-describedby={mayBuild ? undefined : "pg-make-refused"} onClick={() => make.mutate()}>
             Make it a workflow</button>
+          {!mayBuild && <p id="pg-make-refused" className="small muted">{t("playground.mayNotBuild")}</p>}
           {make.error && <p className="error-text" role="alert">{(make.error as Error).message}</p>}
         </section>
         <section className="chat">
@@ -195,10 +201,11 @@ export function PlaygroundPage() {
             <input id="pg-input" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Ask something…" />
             {send.isPending
               ? <button type="button" onClick={() => stream.current?.abort()}>■ Stop</button>
-              : <button type="submit" className="primary" disabled={!draft.trim()}>Send</button>}
+              : <button type="submit" className="primary" disabled={!draft.trim() || !mayRun} aria-describedby={mayRun ? undefined : "pg-send-refused"}>Send</button>}
             <button type="button" onClick={() => { conversation.current += 1; setTurns([]); send.reset(); }}
               disabled={turns.length === 0 || send.isPending}>Clear</button>
           </form>
+          {!mayRun && <p id="pg-send-refused" className="small muted">{t("playground.mayNotRun")}</p>}
         </section>
       </div>
     </div>

@@ -38,6 +38,7 @@ KEY = "run_policy"
 MODEL_NOT_ALLOWED, CONNECTOR_NOT_APPROVED = "E098", "E099"
 CODES = {MODEL_NOT_ALLOWED, CONNECTOR_NOT_APPROVED, "W098", "W099"}
 MAX_ENTRIES = 200
+Severity = Literal["error", "warning"]
 
 
 class AllowLists(BaseModel):
@@ -149,12 +150,30 @@ def _models(config: dict[str, Any]) -> list[tuple[str, str]]:
     return out
 
 
+def app_approved(connector_id: Any, lists: AllowLists) -> bool:
+    """Whether the lists approve this business app, known by its connector's id."""
+    return connector_approved({str(connector_id or "").strip().lower()}, lists.connectors)
+
+
+def _app(config: dict[str, Any], lists: AllowLists, name: str, severity: Severity) -> Diagnostic | None:
+    """What is wrong with a business app's block (`connector.app`, `connector.action`); one that names no app yet is
+    the connector rules' to report."""
+    if not config.get("connector") or app_approved(config["connector"], lists):
+        return None
+    return Diagnostic(
+        code=("E" if severity == "error" else "W") + CONNECTOR_NOT_APPROVED[1:], severity=severity,
+        message=f"'{name}' uses the app '{config['connector']}', which is not on the organisation's approved "
+        "connectors",
+        hint="use an approved connector, or ask an admin to add it in Settings > Policies",
+    )  # fmt: skip
+
+
 def check_lists(wf: Workflow, lists: AllowLists, *, anchor: str | None = None, path: str = "") -> list[Diagnostic]:
     """A diagnostic for every model and connector the lists do not approve, subgraphs included (they point at the
     subgraph step and name the inner block "outer/inner")."""
     if lists.empty:
         return []
-    severity: Literal["error", "warning"] = "error" if lists.mode == "block" else "warning"
+    severity: Severity = "error" if lists.mode == "block" else "warning"
     prefix = "E" if severity == "error" else "W"
     out: list[Diagnostic] = []
     for r in wf.resources:
@@ -184,8 +203,14 @@ def check_lists(wf: Workflow, lists: AllowLists, *, anchor: str | None = None, p
                     message=f"'{name}' connects to {what}, which is not on the organisation's approved connectors",
                     hint="use an approved connector, or ask an admin to add it in Settings > Policies",
                 ))  # fmt: skip
+        elif r.type == "connector.app" and (d := _app(r.config, lists, path + r.name, severity)) is not None:
+            out.append(d.model_copy(update={"node_id": anchor or r.id}))
     for n in wf.nodes:
-        if n.type != "core.subgraph" or n.disabled:
+        if n.disabled:
+            continue
+        if n.type == "connector.action" and (d := _app(n.config, lists, path + n.name, severity)) is not None:
+            out.append(d.model_copy(update={"node_id": anchor or n.id}))
+        if n.type != "core.subgraph":
             continue
         try:
             inner = wf.subworkflow(n)
