@@ -250,3 +250,15 @@ async def test_an_editor_who_sends_a_post_back_says_what_should_change(app, api_
     assert again["interrupts"][0]["payload"]["kind"] == "approval"
     writer = next(n for n in _nodes(DOCS["blog_writer"]) if n["id"] == "n_revise")
     assert "{{ state.changes }}" in writer["config"]["prompt"]
+
+
+def test_a_crew_that_cannot_look_anything_up_names_no_sources():
+    """Asked for "facts with where they come from" and given no tool, the crew's researcher made up studies, their
+    authors and percentages, which the editor kept."""
+    crew, edit = [n["config"] for n in _nodes(DOCS["editorial_crew"]) if n["type"].startswith("crewai.")]
+    for text in [t["description"] for t in crew["tasks"]] + [edit["description"]]:
+        assert "[check: " in text and "language" in text, text
+    assert "cannot look anything up" in crew["tasks"][0]["description"]
+    assert "[check: " in edit["guardrail"]  # which used to send marked passages back
+    notes, brief = [n["config"]["system_prompt"] for n in _nodes(DOCS["mixed_team"]) if n["type"] == "core.agent"]
+    assert "cannot look anything up" in notes and "[check: " in notes and "[check: " in brief
