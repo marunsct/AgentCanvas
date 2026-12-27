@@ -88,7 +88,7 @@ describe("names (W-10)", () => {
     fireEvent.click(screen.getByRole("button", { name: /Update (it|them) to priority/ }));
     const wf = useEditor.getState().wf!;
     expect(JSON.stringify(wf.nodes)).not.toMatch(/state\.urgency\b/);
-    expect(wf.nodes.find((n) => n.id === "n_rt")!.config).toMatchObject({ cases: [{ when: 'state.priority == "high"' }] });
+    expect(wf.nodes.find((n) => n.id === "n_rt")!.config).toMatchObject({ cases: [{ when: expect.stringMatching(/^state\.priority\.matches\(/) }] });
   });
 
   it("rewrites only whole references", () => {
