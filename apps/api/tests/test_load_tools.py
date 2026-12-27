@@ -153,3 +153,24 @@ def test_the_worker_overlay_splits_the_tiers_and_calls_no_real_model():
     # real provider keys never reach it: compose.prod.yml would read them from infra/.env.prod
     script = (LOAD / "tiers.sh").read_text()
     assert script.index("[ ! -e infra/.env.prod ]") < script.index("compose up -d")
+
+
+def test_a_rate_the_servers_cannot_carry_is_reported_and_the_k6_runs_can_write_their_summaries(tmp_path):
+    """The first weekly load run (2026-12-27) lost both reports: 30 runs/s did not drain, and tiers.sh's timeout ended
+    the script before its report; k6 (its image's own user) could not write its summaries, so chaos.sh found none,
+    and chaos.sh was handed the workflow's list of sizes ("20 50 100") as its one number of users."""
+    import yaml
+
+    (tmp_path / "not-carried.txt").write_text("30 runs/s did not finish within 600 s\n")
+    done = subprocess.run([sys.executable, str(LOAD / "report.py"), str(tmp_path), "--tiers"],
+                          capture_output=True, text=True, check=True)  # fmt: skip
+    assert "**Not carried:** 30 runs/s did not finish within 600 s; higher rates were not tried." in done.stdout
+    script = (LOAD / "tiers.sh").read_text()
+    assert script.index("not-carried.txt") < script.index("report.py") < script.rindex("exit 1")
+
+    job = yaml.safe_load((ROOT / ".github" / "workflows" / "load.yml").read_text())["jobs"]["load"]
+    runs = "\n".join(step.get("run", "") for step in job["steps"])
+    assert runs.index('chmod a+rwx "$OUT"') < runs.index('"$K6_IMAGE" run') and "VUS=20 infra/load/chaos.sh" in runs
+    env = {"PATH": "/usr/bin:/bin", "VUS": "20 50 100", "OUT": str(tmp_path / "chaos")}
+    chaos = subprocess.run(["bash", str(LOAD / "chaos.sh")], env=env, capture_output=True, text=True, check=False)
+    assert chaos.returncode == 2 and "one number of users" in chaos.stderr

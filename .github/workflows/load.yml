@@ -81,6 +81,7 @@ jobs:
       - name: Start compose prod with demo models (two API replicas)
         run: |
           mkdir -p "$OUT"
+          chmod a+rwx "$OUT"  # k6's image runs as its own user (12345): it writes its summaries here
           docker compose -f infra/compose.prod.yml -f infra/load/compose.load.yml up -d --wait --wait-timeout 240
           nproc > "$OUT/runner-cpus.txt"; free -m > "$OUT/runner-memory.txt"
       - name: Mixed load at each size
@@ -116,7 +117,7 @@ jobs:
       - name: Chaos under load
         if: env.CHAOS == 'true'
         run: |
-          infra/load/chaos.sh || echo "chaos: did not recover" | tee -a "$OUT/crossed.txt"
+          VUS=20 infra/load/chaos.sh || echo "chaos: did not recover" | tee -a "$OUT/crossed.txt"  # one size, not $VUS's list
       - name: The report
         if: always()
         run: |

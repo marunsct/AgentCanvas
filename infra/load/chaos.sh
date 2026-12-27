@@ -25,7 +25,9 @@ MIN_FINISHED=${MIN_FINISHED:-0.95}
 OUT=${OUT:-.ci-tmp/load/chaos}
 K6_IMAGE=${K6_IMAGE:-grafana/k6:1.4.2@sha256:3656673de3f30424e8ebcfa46acd9558d83b6a43612d0f668ffeac953950c6c7}
 mkdir -p "$OUT"
+chmod a+rwx "$OUT"  # k6's image runs as its own user (12345) and writes chaos-k6.json here
 OUT=$(cd "$OUT" && pwd)
+case $VUS in *[!0-9]*|"") echo "chaos.sh: VUS is one number of users, not '$VUS'" >&2; exit 2 ;; esac
 LOG="$OUT/chaos-timeline.txt"
 : > "$LOG"
 
