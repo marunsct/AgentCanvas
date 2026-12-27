@@ -111,7 +111,7 @@ examples, used in the smoke test.
    are checked as you draw; if one is refused, a message says why. Tip: click a block's right-hand dot to see
    what can come next and add it already connected.
 3. In the Inspector, choose which data field the reviewer sees (*What the person reviews*) and where the
-   decision is written (*Save the decision in*).
+   decision is written (*Save the decision in*): **+ New yes/no field** there makes the field for it.
 4. Watch the **Problems** dock: it lists anything that would stop the workflow from running, and says
    *No problems — the workflow can run.* when it is ready.
 5. Run again. The run pauses with **Approval needed**; approve or reject in the Run tab, or from the **Inbox**.

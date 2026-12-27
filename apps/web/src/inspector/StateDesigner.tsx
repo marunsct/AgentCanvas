@@ -15,6 +15,15 @@ const NO_CHANNELS: Channel[] = [];
 /** The conversation of a chat workflow: what an AI agent reads and adds to. */
 export const CHAT_FIELD: Channel = { name: "messages", type: { type: "array" }, reducer: "add_messages", storage: "delta" };
 
+/** A new data field and the edit that adds it: called `base`, or `base_2` and so on when that is taken. */
+export function newField(channels: Channel[], base?: string, more: Partial<Channel> = {}): { field: Channel; add: Command } {
+  let i = base ? 1 : channels.length + 1;
+  const name = () => (base ? (i === 1 ? base : `${base}_${i}`) : `field_${i}`);
+  while (channels.some((c) => c.name === name())) i++;
+  const field = { name: name(), ...more };
+  return { field, add: { op: "SetChannels", channels: [...channels, field] } };
+}
+
 type Json = Record<string, unknown>;
 const isObject = (v: unknown): v is Json => Boolean(v) && typeof v === "object" && !Array.isArray(v);
 
@@ -94,11 +103,6 @@ export function StateDesigner() {
     if (channels.some((x) => x.name === c.name)) return;
     commit([...channels, c]);
   };
-  const fresh = () => {
-    let i = channels.length + 1;
-    while (channels.some((c) => c.name === `field_${i}`)) i++;
-    return `field_${i}`;
-  };
 
   return (
     <section className="state-designer">
@@ -147,7 +151,7 @@ export function StateDesigner() {
         </p>
       )}
       <div className="row gap">
-        <button type="button" onClick={() => add({ name: fresh() })}>+ Data field</button>
+        <button type="button" onClick={() => dispatch([newField(channels).add])}>+ Data field</button>
         <button type="button" title="messages with add_messages (chat workflows)"
           onClick={() => add(CHAT_FIELD)}>
           + Chat preset

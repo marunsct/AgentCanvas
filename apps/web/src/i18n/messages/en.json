@@ -780,6 +780,8 @@
  "inbox.withdrawn.why": "The conversation moved on past these questions (its state was edited, it went back to an earlier point, or a new message started it over), so they can no longer be answered. Shown for a week.",
  "inbox.withdrawnWhen": "withdrawn {when}",
  "inbox.workflow": "Workflow",
+ "inspector.decision.newField": "+ New yes/no field",
+ "inspector.decision.notYesNo": "The decision is a yes or a no, and “{field}” is not a yes/no field: a new one keeps your data as it is.",
  "input.asJson": "Input (JSON)",
  "input.choose": "Choose…",
  "input.error.choice": "one of: {choices}",
