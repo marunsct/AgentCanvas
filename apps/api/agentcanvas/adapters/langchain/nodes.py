@@ -1330,9 +1330,9 @@ async def sandboxed_mcp_tools(name: str, config: dict[str, Any], resources: Reso
     with warnings.catch_warnings():  # langchain.mcp is beta (surfaced as I010 on the canvas instead)
         warnings.simplefilter("ignore")
         from langchain.mcp import MCPAdapter, as_langchain_tool
-    schema_check.guard_mcp_client()
 
         mcp_questions.install()
+    schema_check.guard_mcp_client()
 
     env = {k: str(resources.resolve(v)) for k, v in (config.get("env") or {}).items()}
     command, args = str(config["command"]), [str(a) for a in config.get("args") or []]
@@ -1390,7 +1390,7 @@ def tool_arguments(t: Any, templates: dict[str, str], state: Any) -> dict[str, A
     a list, and an optional argument that is empty is left out."""
     schema = getattr(t, "args_schema", None)
     if not isinstance(schema, dict):
-        schema = schema.model_json_schema() if hasattr(schema, "model_json_schema") else {}
+        schema = schema.model_json_schema() if schema is not None and hasattr(schema, "model_json_schema") else {}
     props, required = schema.get("properties") or {}, schema.get("required") or []
     out: dict[str, Any] = {}
     for name, template in templates.items():
@@ -1448,9 +1448,9 @@ async def mcp_tools(target: Any) -> list[BaseTool]:
     with warnings.catch_warnings():  # langchain.mcp is beta (surfaced as I010 on the canvas instead)
         warnings.simplefilter("ignore")
         from langchain.mcp import MCPAdapter
-    schema_check.guard_mcp_client()
 
         mcp_questions.install()
+    schema_check.guard_mcp_client()
 
     async with MCPAdapter(target) as adapter:
         return await adapter.list_tools()
