@@ -278,3 +278,16 @@ def test_a_path_rule_may_use_either_kind_of_quotes(when):
     refs = agentspec.export_flow(wf)[0]["$referenced_components"].values()
     [route] = [c for c in refs if c["component_type"] == "BranchingNode"]
     assert route["mapping"] == {'it\'s "it"' if "it" in when else "order": "order"}
+
+
+def test_the_exports_fake_model_fills_a_field_that_may_be_empty():
+    """Agent Spec writes "a number or null" as anyOf. A text there is refused by the agent, which asks again for ever:
+    the tests of the exported data_extraction flow never ended."""
+    path = Path(bridges.__file__).parents[1] / "designs" / "kit" / "fake_model.py"
+    spec = importlib.util.spec_from_file_location("exported_fake_model", path)
+    assert spec and spec.loader
+    fake = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fake)
+    either = {"anyOf": [{"type": "null"}, {"type": "number"}]}
+    assert fake.example({"type": "object", "properties": {"total": either}}, "hi") == {"total": 1.0}
+    assert fake.example({"oneOf": [{"type": "string"}, {"type": "null"}]}, "hi") == "hi"
