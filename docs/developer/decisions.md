@@ -115,6 +115,10 @@ The owner asked me to follow my own suggestion. Erasing removes the member and a
 theirs. A custom role for data protection that erases people needs Manage members added. Reverse: `erase_member` in
 `api/v1/org.py` and its line in `security/permissions.py`.
 
+### PT-16: GitHub runs the server tests in two halves
+This branch adds about 900 tests and the one job ran past its hour. Two jobs take every other test file each; the checks are
+called `api (0)` and `api (1)` now. Reverse: `matrix.half` in `.github/workflows/ci.yml`.
+
 ## 2026-12-26 (end-to-end browser test)
 
 Judgment calls made while fixing what the browser test found, on `claude/e2e-pass`.

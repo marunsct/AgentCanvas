@@ -1,7 +1,7 @@
 # Test as three personas (2026-12-27)
 
 After release 0.32.3 was merged and deployed, the whole product was tested by three personas. What was fixed is in the
-CHANGELOG's section "Test as three personas, 2026-12-27"; the choices are in [decisions.md](decisions.md) (PT-1 to PT-15).
+CHANGELOG's section "Test as three personas, 2026-12-27"; the choices are in [decisions.md](decisions.md) (PT-1 to PT-16).
 
 ## Who tested what
 
