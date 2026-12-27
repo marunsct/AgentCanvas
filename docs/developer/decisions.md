@@ -76,7 +76,16 @@ The run error is seen by more people than the run's data. Reverse: `ExpressionEr
   missing.
 - Retrying a bulk run repeats rows that never started freely; rows that failed after starting need `repeat_started`.
 
-### PT-11: smaller choices in the web app
+### PT-11: models, AI tools and exports
+- Budgets, spending caps, guards that do not answer and refused addresses or secrets end the run even inside a tool, and
+  "Retry tools" never retries them; any other error of a tool goes to the agent.
+- After a crash an approved call is not repeated; the agent is told to have someone check.
+- Lists of MCP tools live 30 seconds and secrets at most `AGENTCANVAS_KMS_CACHE_S`; both fail closed.
+- `langchain.mcp.elicitation.interrupt` is replaced in our process, so that MCP questions reach the Inbox.
+- Connect asks a sign-in server with a made-up refresh token whether it still knows us. Credentials an admin entered are
+  never replaced.
+
+### PT-12: smaller choices in the web app
 - Pages with several actions show the error of the last action only.
 - "Copy" of everything leaves out the arrows from Start and to Finish, as those two are not copied.
 - Event streams end lines only at CR and LF.

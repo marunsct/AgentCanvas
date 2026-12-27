@@ -40,6 +40,9 @@ from typing import Any, Protocol
 
 os.environ.setdefault("OTEL_SDK_DISABLED", "true")  # runs are traced by AgentCanvas (or yours)
 os.environ.setdefault("LITELLM_LOG", "ERROR")
+# LiteLLM uses the price and header lists it ships with: no fetch from GitHub at each start
+os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+os.environ.setdefault("LITELLM_LOCAL_ANTHROPIC_BETA_HEADERS", "True")
 
 from google.adk import Agent, Context, Event, Runner, Workflow
 from google.adk.events import RequestInput

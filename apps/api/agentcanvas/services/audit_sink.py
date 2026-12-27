@@ -477,11 +477,12 @@ class SentinelDestination:
     in one POST to the data collection rule's stream, as rows with the columns below (docs: Security events)."""
 
     name = "sentinel"
-    SCOPE = "https://monitor.azure.com//.default"
     API_VERSION = "2023-01-01"
     # data collection endpoints (and workspaces' own ingestion endpoints), in the public and sovereign clouds: the
     # server's Azure token is sent nowhere else
     HOSTS = (".ingest.monitor.azure.com", ".ingest.monitor.azure.us", ".ingest.monitor.azure.cn")
+    # what the token is for: each cloud has an audience of its own, https://monitor.azure.<com|us|cn>
+    SCOPE = "https://monitor.azure.{cloud}//.default"
 
     def __init__(
         self, endpoint: str, dcr_id: str, stream: str, *, credential: Any = None,
@@ -498,6 +499,7 @@ class SentinelDestination:
         if not re.fullmatch(r"(Custom|Microsoft)-[A-Za-z0-9_]{1,200}", stream):
             raise ValueError("AGENTCANVAS_AUDIT_SENTINEL_STREAM must be a stream such as Custom-AgentCanvasAudit_CL")
         self.url = f"{url}/dataCollectionRules/{dcr_id.strip()}/streams/{stream}?api-version={self.API_VERSION}"
+        self.scope = self.SCOPE.format(cloud=url.host.rpartition(".")[2])
         if credential is None:
             from agentcanvas.security.kms_http import AzureCredential
 
@@ -517,7 +519,7 @@ class SentinelDestination:
         await self.send_batch([event])
 
     async def send_batch(self, events: Sequence[AuditEvent]) -> None:
-        token = await asyncio.to_thread(self.credential.token, self.SCOPE)
+        token = await asyncio.to_thread(self.credential.token, self.scope)
         body = json.dumps([self.record(e) for e in events], default=str).encode()
         r = await self.client.post(
             self.url, content=body, headers={"authorization": f"Bearer {token}", "content-type": "application/json"}

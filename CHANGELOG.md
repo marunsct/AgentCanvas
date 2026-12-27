@@ -72,6 +72,21 @@ independent stand-ins of the hosted products) and an end user with a real local 
 - Experiment progress counts every repeat. A dataset CSV with no input column is refused.
 - SQLite: start times of runs include milliseconds.
 
+#### Models, AI tools and exports
+- **What an organisation guard hides in a tool's answer is hidden everywhere**, in every framework: the raw answer still went to
+  the caller and into the stored run, and agents of other frameworks inside a LangGraph flow had no guards at all.
+- Models with their own address are called only there, with their own key.
+- Approved or edited tool calls run once, exactly as approved. Changed MCP tools are noticed within 30 seconds.
+- **Changed:** a failing Python tool no longer ends a LangGraph run, the agent reads the error; an MCP step fails when its
+  tool reports an error.
+- Questions of MCP servers appear in the Inbox. A2A 1.0 agents work.
+- The first commands in an export's README work. CrewAI and Agno exports send no telemetry; ADK exports fetch no price list.
+- Knowledge reads UTF-16 and Windows-1252 files. LangSmith, web pages and S3 give clear messages instead of a 500.
+- A key service that revokes the organisation's key takes the secrets back. Connect registers again when a sign-in server
+  forgot us.
+- Fixed: embeddings requests, time limits of private addresses, inputs and quotes in Agent Spec previews, tool names in
+  traces, the MCP registry check, the first push to Azure DevOps, Sentinel in other clouds.
+
 #### App connectors
 - A field named `items`, `keys` or `values` is read as the field; a list from an app came out as program text.
 - Google Sheets, Add a row: the sheet chosen from the list gets the row, also one named like a cell (Q4). **Steps set up

@@ -28,7 +28,7 @@ _NS = uuid.UUID("6b1f3c0e-6a0e-4f5e-9a51-6167656e7473")
 _STATE_VAR = re.compile(r"\{\{\s*state\.([a-z][a-z0-9_]*)\s*\}\}")
 _STATE_REF = re.compile(r"\bstate\.([a-z][a-z0-9_]*)")  # any use: filters, fields of fields, loops
 _SPEC_VAR = re.compile(r"\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}")
-_EQUALS = re.compile(r'^\s*state\.([a-z][a-z0-9_]*)\s*==\s*("(?:[^"\\]|\\.)*")\s*$')
+_EQUALS = re.compile(r'^\s*state\.([a-z][a-z0-9_]*)\s*==\s*("(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\')\s*$')
 _LOCAL = {
     "ollama": "http://localhost:11434",
     "lmstudio": "http://localhost:1234/v1",
@@ -133,17 +133,15 @@ class _Exporter:
             provider, _, model_id = model.partition(":")
             url = r.config.get("base_url") or _LOCAL.get(provider)
             meta = {"agentcanvas": {"model": model, "resource": r.name}}
-            if provider == "openai":
+            if provider == "openai" and not url:  # OpenAI's own API: a loader ignores any address written here
                 cfg = self.comp("OpenAiConfig", r.id, r.name, model_id=model_id)
-                if url:
-                    cfg["url"] = url
             elif provider == "ollama":
                 cfg = self.comp("OllamaConfig", r.id, r.name, model_id=model_id, url=url)
             elif provider == "vllm":
                 cfg = self.comp("VllmConfig", r.id, r.name, model_id=model_id, url=url)
             else:
                 cfg = self.comp("OpenAiCompatibleConfig", r.id, r.name, model_id=model_id, url=url or "")
-                if provider not in ("lmstudio", "llamacpp", "openai_compatible"):
+                if provider not in ("openai", "lmstudio", "llamacpp", "openai_compatible"):
                     self.report.append(
                         f"Model '{r.name}' ({model}): Agent Spec has no {provider} config, so it is written as an "
                         "OpenAI-compatible one; the original model id is kept in its metadata."
@@ -249,33 +247,66 @@ class _Exporter:
             self.report.append(f"Step '{n.name}' ({n.type}) is a tool the host runtime must provide.")
         return self.comp("ToolNode", n.id, n.name, **base, inputs=reads, outputs=tool["outputs"], tool=tool)
 
+    def read_first(self, steps: dict[str, dict[str, Any]]) -> set[str]:
+        """The fields a step reads before any step has written them, on some path from the start."""
+        next_: dict[str, list[str]] = {}
+        for e in self.wf.edges:
+            if e.kind == "flow":
+                next_.setdefault(e.source.node, []).append(e.target.node)
+        found: set[str] = set()
+        reads = {
+            i: {(comp["metadata"].get("branching_key") if comp["component_type"] == "BranchingNode" else p["title"])
+                for p in comp.get("inputs", [])}
+            for i, comp in steps.items()
+        }  # fmt: skip
+        for name in {n for names in reads.values() for n in names if n}:
+            todo, seen = ["START"], set()
+            while todo:
+                at = todo.pop()
+                if at in seen:
+                    continue
+                seen.add(at)
+                if name in reads.get(at, ()):
+                    found.add(name)
+                    break
+                if name not in self.outputs.get(at, ()):
+                    todo += next_.get(at, [])
+        return found
+
     def run(self) -> tuple[dict[str, Any], list[str]]:
         wf = self.wf
         models = self.llm_configs()
         wired = {e.target.node: e.source.node for e in wf.edges if e.kind == "wiring" and e.target.port == "model"}
-        ins = [c.name for c in wf.state.channels if c.io == "in"] or [
-            c.name for c in wf.state.channels if c.io == "inout" and c.name in (wf.settings.input_channels or [])
-        ]
-        outs = wf.settings.output_channels or [c.name for c in wf.state.channels if c.io == "out"]
-        # the conversation is implicit in Agent Spec (agents read and write it), not a flow input or output
-        chat = {c.name for c in wf.state.channels if c.reducer == "add_messages"}
-        ins, outs = [c for c in ins if c not in chat], [c for c in outs if c not in chat]
-        start = self.comp("StartNode", "START", "start", inputs=[self.channel_type(c) for c in ins],
-                          outputs=[self.channel_type(c) for c in ins], branches=["next"])  # fmt: skip
-        # a path may end without writing every output: each gets a default so runtimes accept the flow (S22)
-        ends = [{**self.channel_type(c), "default": _empty(self.channel_type(c))} for c in outs]
-        end = self.comp("EndNode", "END", "end", inputs=ends, outputs=ends, branches=[], branch_name="next")
-        self.outputs[start["id"]] = ins
-        spec_id = {"START": start["id"], "END": end["id"]}
-        nodes = [start]
+        steps: dict[str, dict[str, Any]] = {}
         for n in wf.nodes:
             if n.disabled:
                 self.report.append(f"Step '{n.name}' is turned off and is not exported.")
                 continue
-            comp = self.node(n, models.get(wired.get(n.id, "")))
-            spec_id[n.id] = comp["id"]
-            nodes.append(comp)
-        nodes.append(end)
+            steps[n.id] = self.node(n, models.get(wired.get(n.id, "")))
+        # the conversation is implicit in Agent Spec (agents read and write it), not a flow input or output
+        channels = [c for c in wf.state.channels if c.reducer != "add_messages"]
+        first = self.read_first(steps)  # a step needs it from the caller, whatever the field's setting says
+        asked = wf.settings.input_channels or []
+        ins, given = [], []
+        for c in channels:
+            if c.io == "in" or c.name in first or (c.io == "inout" and c.name in asked):
+                ins.append(c.name)
+                missing = {"default": _empty(c.type) if c.default is None else c.default}
+                given.append({**self.channel_type(c.name),
+                              **(missing if c.io == "private" or c.default is not None else {})})  # fmt: skip
+        written = {name for names in self.outputs.values() for name in names}
+        outs = [c.name for c in channels if c.io == "out"] or [
+            c.name for c in channels if c.io == "inout" and c.name in written
+        ]
+        if wf.settings.output_channels:
+            outs = [c for c in wf.settings.output_channels if c in {c.name for c in channels}]
+        start = self.comp("StartNode", "START", "start", inputs=given, outputs=given, branches=["next"])
+        # a path may end without writing every output: each gets a default so runtimes accept the flow (S22)
+        ends = [{**self.channel_type(c), "default": _empty(self.channel_type(c))} for c in outs]
+        end = self.comp("EndNode", "END", "end", inputs=ends, outputs=ends, branches=[], branch_name="next")
+        self.outputs = {start["id"]: ins, **self.outputs}
+        spec_id = {"START": start["id"], "END": end["id"], **{i: comp["id"] for i, comp in steps.items()}}
+        nodes = [start, *steps.values(), end]
         by_id = {c["id"]: c for c in nodes}
         for sid, names in self.outputs.items():
             for name in names:
@@ -363,12 +394,16 @@ def _empty(schema: dict[str, Any]) -> Any:
 
 
 def _equals(when: str) -> tuple[str, str] | None:
-    """(field, value) of a rule `state.field == "value"`, its quotes and backslashes unescaped (None: another rule)."""
+    """(field, value) of a rule `state.field == "value"` (or `'value'`), its quotes and backslashes unescaped (None:
+    another rule)."""
     m = _EQUALS.match(when)
     if not m:
         return None
+    text = m.group(2)
+    if text[0] == "'":  # the same value in double quotes
+        text = '"' + re.sub(r"\\(.)|(\")", lambda c: "'" if c[1] == "'" else '\\"' if c[2] else c[0], text[1:-1]) + '"'
     try:
-        return m.group(1), json.loads(m.group(2))
+        return m.group(1), json.loads(text)
     except json.JSONDecodeError:  # an escape CEL has and JSON lacks (\x41, \'): leave the rule as it is
         return None
 

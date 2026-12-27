@@ -11,7 +11,7 @@ import warnings
 from collections import OrderedDict
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
 
@@ -54,6 +54,14 @@ STREAM_MODES = ["tasks", "updates", "messages", "custom"]
 warnings.filterwarnings("ignore", message=".*langchain.mcp.*beta.*")  # surfaced as I010 diagnostics instead
 
 
+@dataclass
+class _Graph:
+    resources: Any  # kept alive: the key has its id
+    graph: Any
+    plan: Any
+    tools: list[object]  # which lists of its MCP servers' tools it was built with (`Resources.mcp_lists`)
+
+
 class LangChainAdapter:
     id = "langchain"
     manifest = all_manifests()["langchain"]
@@ -63,8 +71,8 @@ class LangChainAdapter:
         self.memory_embedding: MemoryEmbedding | None = (
             None  # set before `persistence`: long-term memory's semantic index
         )
-        # (IR, resources, workspace, secrets) -> (resources, graph, run warnings from building it: MCP tool drift)
-        self._graphs: OrderedDict[tuple[str, int, str, str, str], tuple[Any, Any, list[dict[str, Any]]]] = OrderedDict()
+        # (IR, resources, workspace, secrets) -> the graph built from them
+        self._graphs: OrderedDict[tuple[str, int, str, str, str], _Graph] = OrderedDict()
         self._cache_size = graph_cache_size
         self._shared = self.new_resources()
 
@@ -110,17 +118,23 @@ class LangChainAdapter:
             raise RuntimeError("persistence is not open; use `async with adapter.persistence(url)`")
         return self._p
 
-    async def graph(self, wf: Workflow, resources: ac.Resources) -> Any:
-        """Compiled graph for (IR, resources), cached: rebuilding per run is wasteful for real models."""
+    async def graph(self, wf: Workflow, resources: ac.Resources, *, reading: bool = False) -> Any:
+        """Compiled graph for (IR, resources), cached: rebuilding per run is wasteful for real models. Its MCP servers'
+        tools are looked at again when they were read a while ago (`Resources.load_mcp`), and the graph is built anew
+        when they changed; `reading` a conversation's state calls no tool, so it does not ask."""
         key = _graph_key(wf, resources)
-        if key in self._graphs:
-            self._graphs.move_to_end(key)
-            return self._graphs[key][1]
+        if (kept := self._graphs.get(key)) is not None:
+            if not reading:
+                await prepare(kept.plan, resources)
+            if reading or resources.mcp_lists(_mcp_servers(kept.plan)) == kept.tools:
+                self._graphs.move_to_end(key)
+                return kept.graph
         p = self._persist()
         plan = lower(wf, _registry(resources))
         await prepare(plan, resources)  # MCP tool discovery happens before the (synchronous) build
         graph = build_from_plan(plan, resources, checkpointer=p.checkpointer, store=p.store)
-        self._graphs[key] = (resources, graph, _mcp_warnings(plan, resources))
+        self._graphs[key] = _Graph(resources, graph, plan, resources.mcp_lists(_mcp_servers(plan)))
+        self._graphs.move_to_end(key)
         if len(self._graphs) > self._cache_size:
             self._graphs.popitem(last=False)
         return graph
@@ -128,7 +142,7 @@ class LangChainAdapter:
     def _graph_warnings(self, wf: Workflow, resources: ac.Resources) -> list[dict[str, Any]]:
         """The warnings every run of the cached graph carries (MCP tools that pinning left out)."""
         entry = self._graphs.get(_graph_key(wf, resources))
-        return entry[2] if entry is not None else []
+        return _mcp_warnings(entry.plan, resources) if entry is not None else []
 
     async def _read_graph(self, wf: Workflow, resources: ac.Resources) -> Any:
         """A graph to read or edit a conversation's state with: the run's own when it can be built, else one whose
@@ -136,12 +150,12 @@ class LangChainAdapter:
         (reading state needs only the checkpointer). Opening a conversation no longer fails because a tool server is
         down (R-5). The fallback is never cached, so runs never see it."""
         try:
-            return await self.graph(wf, resources)
+            return await self.graph(wf, resources, reading=True)
         except Exception:  # noqa: BLE001 - an MCP server down, its address refused, a connector gone: without its tools
             logging.getLogger(__name__).warning("reading %s without the tools that could not be loaded", wf.id)
         plan = lower(wf, _registry(resources))
         reader = copy.copy(resources)
-        reader.reading, reader._mcp = True, dict(resources._mcp)
+        reader.reading, reader._mcp, reader._mcp_read = True, dict(resources._mcp), dict(resources._mcp_read)
         for pr in plan.mcp:
             try:
                 await reader.load_mcp(pr.resource.name, pr.resource.config)
@@ -569,7 +583,11 @@ def _graph_key(wf: Workflow, resources: ac.Resources) -> tuple[str, int, str, st
 
 
 def _mcp_warnings(plan: Any, resources: ac.Resources) -> list[dict[str, Any]]:
-    return resources.mcp_warnings([(pr.resource.name, pr.resource.config) for pr in plan.mcp])
+    return resources.mcp_warnings(_mcp_servers(plan))
+
+
+def _mcp_servers(plan: Any) -> list[tuple[str, dict[str, Any]]]:
+    return [(pr.resource.name, pr.resource.config) for pr in plan.mcp]
 
 
 def _registry(resources: Any) -> Any:

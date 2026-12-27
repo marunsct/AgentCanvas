@@ -715,6 +715,8 @@
  "inbox.card.reason": "Grund (geht bei Ablehnung an den Agenten)",
  "inbox.card.reasonLabel": "Grund der Ablehnung",
  "inbox.card.reject": "Ablehnen",
+ "inbox.card.askedBy": "Gefragt vom Werkzeug „{tool}“",
+ "inbox.card.decline": "Nicht antworten",
  "inbox.card.sendAnswer": "Antwort senden",
  "inbox.card.toolHint": "Genehmigen Sie, bearbeiten Sie die Argumente oder lehnen Sie mit einer Begründung ab, die der Agent liest.",
  "inbox.card.toolTitle": "Ein Agent möchte ein Werkzeug nutzen",

@@ -82,6 +82,7 @@ class SecretService:
         # `read_references`, when each project's references are to be read again (monotonic)
         self.pending: list[tuple[str, str, str, str, str]] = []
         self.ref_due: dict[str, float] = {}
+        self.key_due: dict[str, float] = {}  # project id -> when what its organisation's data key decrypted is too old
 
     async def names(self, project_id: str) -> list[Secret]:
         """Every value's row (names, environments; never values), by name, every environment's first."""
@@ -188,6 +189,8 @@ class SecretService:
                 self.key_errors[org_id] = f"{type(exc).__name__}: {exc}"
                 self.unreadable.add(row.project_id)
                 continue
+            if row.org_key:  # what is decrypted with the data key is good for as long as the data key is
+                self.key_due[row.project_id] = self.keys.due(org_id)
             try:
                 value = f.decrypt(row.ciphertext or b"").decode()
             except InvalidToken:  # encrypted with another key: unusable, never crash startup
@@ -246,7 +249,9 @@ class SecretCache:
     checked for the run's project when a run starts, and for every project every `interval_s` (what the API lists
     and masks). A project whose secrets name references (`refs`, SEC-7b) is also reloaded once a value read from a
     secret manager is due to be read again (`AGENTCANVAS_SECRET_REF_TTL_S`); the values read are held, and masked,
-    like decrypted ones."""
+    like decrypted ones. Decrypted values are held no longer than the data key that decrypted them
+    (`AGENTCANVAS_KMS_CACHE_S`): the key is then unwrapped again, once per
+    organisation, and when that is refused (a revoked key) the values are dropped until access is restored."""
 
     def __init__(
         self, db: Any, keyring: Callable[[], Keyring], cache: dict[str, dict[str, str]], interval_s: float = 10.0,
@@ -263,16 +268,20 @@ class SecretCache:
         self._masked: Prepared | None = None  # every value's encoded forms, ready to mask with; None: to work out
         self._masked_count = 0  # how many values `_masked` was worked out from
         self._task: asyncio.Task | None = None
+        self.key_due: dict[str, float] = {}  # project id -> when its values are too old to use without asking the key
+        self.refused: set[str] = set()  # projects whose secrets the organisation's key keeps unreadable just now
         self._reported: set[str] = set()  # organisations whose unreadable data key was logged
 
     async def sync(self) -> None:
-        """Reload the projects whose secrets changed since they were read (every project at startup). A project
-        whose organisation's data key cannot be unwrapped is left as it was and tried again on the next sync."""
+        """Reload the projects whose secrets changed since they were read (every project at startup), or whose values
+        are as old as they may be. A project whose organisation's data key cannot be unwrapped has no secrets, and is
+        tried again on the next sync."""
         async with self.db.sessionmaker() as s:
             rows = (await s.execute(select(Project.id, Project.secrets_version))).all()
             versions: dict[str, int] = {project_id: version for project_id, version in rows}
-            for gone in [p for p in self.ref_due if p not in versions]:  # a deleted project's references
-                del self.ref_due[gone]
+            for due in (self.ref_due, self.key_due):
+                for gone in [p for p in due if p not in versions]:  # a deleted project's
+                    del due[gone]
             stale = [p for p, v in versions.items() if self.versions.get(p) != v or self._due(p)]
             if not stale:
                 return
@@ -283,18 +292,34 @@ class SecretCache:
         await svc.read_references(values)  # the database connection is back in the pool meanwhile
         self._report(svc)
         for project_id in stale:
-            if project_id not in svc.unreadable:
-                self._set(project_id, versions[project_id], values.get(project_id, {}), variables.get(project_id, {}))
-                self._due_at(project_id, svc)
+            self._read(project_id, versions[project_id], values.get(project_id, {}), variables.get(project_id, {}), svc)
+
+    def _read(self, project_id: str, version: int, values: Scoped, variables: Scoped, svc: SecretService) -> None:
+        """Take over what was read, or nothing when the organisation's data key was refused (tried again next time)."""
+        refused = project_id in svc.unreadable
+        self._set(project_id, version, {} if refused else values, variables)
+        if refused:
+            self.versions.pop(project_id, None)
+            self.refused.add(project_id)
+        else:
+            self.refused.discard(project_id)
+        self._due_at(project_id, svc)
 
     def _due(self, project_id: str) -> bool:
-        return self.ref_due.get(project_id, math.inf) <= time.monotonic()
+        now = time.monotonic()
+        return self.ref_due.get(project_id, math.inf) <= now or self.key_due.get(project_id, math.inf) <= now
 
     def _due_at(self, project_id: str, svc: SecretService) -> None:
-        if project_id in svc.ref_due:
-            self.ref_due[project_id] = svc.ref_due[project_id]
-        else:
-            self.ref_due.pop(project_id, None)
+        for mine, read in ((self.ref_due, svc.ref_due), (self.key_due, svc.key_due)):
+            if read.get(project_id, math.inf) < math.inf:
+                mine[project_id] = read[project_id]
+            else:
+                mine.pop(project_id, None)
+
+    def _wait(self) -> float:
+        """Until the next look: `interval_s`, or sooner when a project's values become too old."""
+        first = min(self.key_due.values(), default=math.inf) - time.monotonic()
+        return min(self.interval_s, max(first, 1.0))
 
     def _report(self, svc: SecretService) -> None:
         for org_id, why in svc.key_errors.items():
@@ -318,7 +343,7 @@ class SecretCache:
 
     async def _loop(self) -> None:
         while True:
-            await asyncio.sleep(self.interval_s)
+            await asyncio.sleep(self._wait())
             try:
                 with observability.job_round("secrets"):
                     await self.sync()
@@ -337,9 +362,7 @@ class SecretCache:
             variables = (await variable_values(s, project_id)).get(project_id, {})
         await svc.read_references(scoped)
         self._report(svc)
-        if project_id not in svc.unreadable:
-            self._set(project_id, version, scoped.get(project_id, {}), variables)
-            self._due_at(project_id, svc)
+        self._read(project_id, version, scoped.get(project_id, {}), variables, svc)
 
     def _set(self, project_id: str, version: int, values: Scoped, variables: Scoped | None = None) -> None:
         current = self.cache.setdefault(project_id, {})

@@ -15,11 +15,13 @@ import asyncio
 import copy
 import functools
 import hashlib
+import importlib
 import inspect
 import json
 import operator
 import os
 import re
+import time
 import warnings
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Sequence
@@ -50,7 +52,7 @@ from langchain_core.messages import AnyMessage, BaseMessage, HumanMessage
 from langchain_core.tools import BaseTool, StructuredTool, ToolException
 from langgraph.channels import DeltaChannel
 from langgraph.config import get_config, get_stream_writer
-from langgraph.errors import NodeError
+from langgraph.errors import GraphBubbleUp, NodeError
 from langgraph.graph import StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.runtime import Runtime
@@ -404,6 +406,27 @@ def has_provider_key(provider: str, params: dict[str, Any], secrets: dict[str, s
 class MissingKey(ValueError):
     """A keyed provider's model with no key anywhere (W033 says so before a run)."""
 
+    ends_run = True
+
+
+class SecretsRefused(PermissionError):
+    """The organisation's encryption key keeps the project's secrets unreadable (BYOK)."""
+
+    ends_run = True
+
+
+def ends_run(exc: BaseException | None) -> bool:
+    """Whether an exception ends the run wherever it comes up, also inside a tool: a pause, or one of our own rules (a
+    budget or spending cap, a guard that cannot be asked, an address or secret refused), whose classes carry
+    `ends_run = True`. Anything else a tool raises is that tool's error, for the agent to read."""
+    seen: set[int] = set()
+    while exc is not None and id(exc) not in seen:  # a client library may wrap ours in one of its own
+        if isinstance(exc, GraphBubbleUp) or getattr(exc, "ends_run", False) is True:
+            return True
+        seen.add(id(exc))
+        exc = exc.__cause__
+    return False
+
 
 def missing_key_message(model: str, key: str) -> str:
     """The error for a model whose provider's key is nowhere (run errors' help matches its wording)."""
@@ -479,18 +502,22 @@ def private_address(url: str | None) -> bool:
     return ip.is_private or ip.is_loopback or ip.is_link_local
 
 
+# LangChain integration -> the SDK whose `Timeout` its client takes: each SDK names the HTTP library it uses (httpx, or
+# httpx2 for OpenAI's since version 3), and refuses the other one's. The integrations not listed take only seconds.
+TIMEOUT_SDK = {"ollama": "httpx", "openai": "openai", "azure_openai": "openai", "deepseek": "openai", "xai": "openai",
+               "groq": "groq"}  # fmt: skip
+
+
 def call_timeouts(model: str, model_id: str, args: dict[str, Any]) -> dict[str, Any]:
     """`init_chat_model` arguments (for `model`, built as `model_id`) with the time limits of a local model."""
-    import httpx
-
     provider = model.partition(":")[0]
     if provider not in LOCAL_PROVIDERS and not private_address(args.get("base_url")):
         return args
-    seconds = args.get("timeout")
-    if isinstance(seconds, httpx.Timeout):
+    seconds, sdk = args.get("timeout"), TIMEOUT_SDK.get(model_id.partition(":")[0])
+    if sdk is None or not isinstance(seconds, int | float | None):
         return args
-    answer = float(seconds) if isinstance(seconds, int | float) and seconds > 0 else None
-    limit = httpx.Timeout(answer, connect=min(CONNECT_TIMEOUT_S, answer or CONNECT_TIMEOUT_S))
+    answer = float(seconds) if seconds and seconds > 0 else None
+    limit = importlib.import_module(sdk).Timeout(answer, connect=min(CONNECT_TIMEOUT_S, answer or CONNECT_TIMEOUT_S))
     if model_id.partition(":")[0] == "ollama":  # ChatOllama ignores `timeout`: its HTTP client takes it
         rest = {k: v for k, v in args.items() if k != "timeout"}
         return {**rest, "client_kwargs": {"timeout": limit, **(args.get("client_kwargs") or {})}}
@@ -617,6 +644,7 @@ def knowledge_embedder(
         else:
             params[k] = v
     model_id, params = chat_model_args(model, params, secrets)
+    params.pop("stream_usage", None)  # a chat model's: an embeddings client sends what it does not know to the server
     if model.partition(":")[0] in OPENAI_COMPATIBLE:  # LM Studio and the like take text, not OpenAI's token ids
         params.setdefault("check_embedding_ctx_length", False)
     if public_only:
@@ -664,6 +692,7 @@ class Resources:
         self.client_context: list[dict[str, str]] = []
         # hosted edition: tools and agents reach public addresses only, whatever allow_private_network says
         self.public_only = False
+        self.secrets_refused: Callable[[], bool] = lambda: False  # the organisation's key keeps them unreadable (BYOK)
         self.reading = False  # only builds a graph to read saved state: a connector that is gone has no tools
         # set by the server in its other editions: models and MCP servers at any address but a metadata one (M2)
         self.guard_metadata = False
@@ -672,6 +701,7 @@ class Resources:
         self._cache: OrderedDict[str, Any] = OrderedDict()  # model clients, least recently used first
         self.answers = AnswerCache()  # models' cached answers (S26), shared by this project's runs
         self._mcp: dict[tuple[str, str], list[BaseTool]] = {}
+        self._mcp_read: dict[tuple[str, str], tuple[float, object]] = {}  # when each list was read, and which one it is
         # deployment and trigger runs: MCP servers offer only the tools pinned at publish, unchanged (`pinned`)
         self.pin_mcp = False
         self._mcp_drift: dict[tuple[str, str], dict[str, Any] | None] = {}  # what pinning left out, per loaded server
@@ -770,6 +800,8 @@ class Resources:
             found = [tagged(t, name, in_place=True) for t in found]
         else:
             found = tagged(as_tool(found), name)
+        if (guards := getattr(self, "guards", None)) is not None and hasattr(guards, "tool_result"):
+            found = [guarded_tool(t, guards) for t in found] if isinstance(found, list) else guarded_tool(found, guards)
         if self.dry_run is None or name in self._replays:  # a replay never runs the real tool: keep its recorded output
             return found
         if isinstance(found, list):  # MCP: also the live `destructive_hint`, in case "Browse tools" is stale or unused
@@ -784,7 +816,8 @@ class Resources:
             return self
         if getattr(self, "_pinned", None) is None:
             clone = copy.copy(self)  # the same secrets, clients and caches; its own MCP tool lists
-            clone.pin_mcp, clone._mcp, clone._mcp_drift, clone._pinned = True, {}, {}, None
+            clone.pin_mcp, clone._mcp, clone._mcp_read, clone._mcp_drift = True, {}, {}, {}
+            clone._pinned = None
             self._pinned = clone
         assert self._pinned is not None
         return self._pinned
@@ -909,13 +942,21 @@ class Resources:
         return clone
 
     async def load_mcp(self, name: str, config: dict[str, Any], *, refresh: bool = False) -> list[BaseTool]:
-        """Discover an MCP server's tools (network I/O, so it happens before the synchronous graph build)."""
+        """Discover an MCP server's tools (network I/O, so it happens before the synchronous graph build). A list is
+        used for `MCP_TOOLS_TTL_S`, then read again: a server that changes a tool while this process runs is noticed by
+        the next run, and one that cannot be asked fails it. An unchanged list keeps its tools (and the graphs built
+        with them)."""
         if name in self._replays:  # replayed: the recorded tools stand in, the server is not contacted
             return replay_stubs(name, ReplayQueue(self._replays[name]))
         key = (name, self._key(config))
-        if refresh or key not in self._mcp:
+        read_at, which = self._mcp_read.get(key, (float("-inf"), object()))
+        if refresh or key not in self._mcp or time.monotonic() - read_at >= MCP_TOOLS_TTL_S:
             for old in [k for k in self._mcp if k[0] == name and k != key]:  # its tools under an older key or config
-                del self._mcp[old]
+                if time.monotonic() - self._mcp_read.get(old, (float("-inf"), None))[0] >= 10 * MCP_TOOLS_TTL_S:
+                    del self._mcp[old]  # not another workflow's, in use beside this one
+                    self._mcp_read.pop(old, None)
+                elif refresh:  # "Browse tools": the next run reads its own list again as well
+                    self._mcp_read[old] = (float("-inf"), self._mcp_read[old][1])
             target = self._overrides.get(name)
             local = config.get("transport", "http") == "stdio"
             if target is None and local and (self.mcp_sandbox is not None or self.public_only):
@@ -934,8 +975,17 @@ class Resources:
             if self.pin_mcp:
                 tools, drift = pin_mcp_tools(name, config, tools)  # raises McpToolDrift when set to fail the run
                 self._mcp_drift[key] = drift
-            self._mcp[key] = tools
+            before = self._mcp.get(key)
+            if before is None or [(t.name, mcp_tool_hash(t)) for t in before] != [
+                (t.name, mcp_tool_hash(t)) for t in tools
+            ]:
+                self._mcp[key], which = tools, object()
+            self._mcp_read[key] = (time.monotonic(), which)
         return self._mcp[key]
+
+    def mcp_lists(self, servers: Sequence[tuple[str, dict[str, Any]]]) -> list[object]:
+        """Which list of tools each of these (name, config) MCP servers has now: another one once its tools changed."""
+        return [self._mcp_read.get((name, self._key(config)), (0.0, None))[1] for name, config in servers]
 
     def middleware(
         self,
@@ -963,6 +1013,9 @@ class Resources:
         if isinstance(value, dict) and "$secret" in value:
             key = value["$secret"]
             if key not in self._secrets:
+                if self.secrets_refused():
+                    raise SecretsRefused(f"secret '{key}' cannot be read: the organisation's encryption key is not "
+                                         "available (has the server's access to it been revoked?)")  # fmt: skip
                 raise KeyError(f"secret '{key}' is not set for this project{self._where()}")
             return self._secrets[key]
         if isinstance(value, dict) and isinstance(value.get("$var"), str) and len(value) == 1:
@@ -1015,6 +1068,118 @@ def tagged(t: Any, resource: str, *, in_place: bool = False) -> Any:
         t.metadata = metadata
         return t
     return t.model_copy(update={"metadata": metadata})
+
+
+async def through_guards(guards: Any, content: Any, artifact: Any) -> tuple[Any, Any, str | None]:
+    """What a tool answered, through the organisation's tool-result guards (`guards.tool_result`): (content, artifact,
+    the guard that blocked it or None). The artifact is the same answer once more, for programs (an MCP tool's
+    structured content), so it is checked with the content and hidden or withheld with it."""
+    if artifact is None:
+        out, blocked = await guards.tool_result(content)
+        return out, None, blocked
+    from agentcanvas.adapters.langchain.events import jsonable
+
+    value = {"content": content, "artifact": jsonable(artifact)}
+    out, blocked = await guards.tool_result(value)
+    if blocked:
+        return content, None, blocked
+    return out["content"], artifact if out["artifact"] == value["artifact"] else out["artifact"], None
+
+
+def withheld(guard: str) -> str:
+    """What the agent reads instead of an answer a guard blocked (as `adapters/toolguard.py`, which exports lack)."""
+    return f"[withheld: this tool's answer broke your organisation's safety rule '{guard}']"
+
+
+class Withheld(ToolException):
+    """A guard blocked or changed what a tool answered: its text is what the agent reads instead. `failed`: the answer
+    was the tool's error."""
+
+    def __init__(self, note: str, *, failed: bool = False):
+        super().__init__(note)
+        self.failed = failed
+
+
+def guarded_tool(t: Any, guards: Any) -> Any:
+    """The tool (a copy) whose answer, artifact and errors pass the organisation's guards for tool results inside the
+    call: what the run's events, traces, callbacks, stored messages and the agent get is what the guards let through."""
+    if not isinstance(t, BaseTool):
+        return t
+    from langchain_core.messages import ToolMessage
+
+    passed = getattr(guards, "passed", lambda _value: None)  # the agent's middleware need not check it once more
+    handle, inner = t.handle_tool_error, t._arun
+
+    async def told(message: Any) -> Any:
+        if not isinstance(message, ToolMessage):
+            return message
+        content, artifact, blocked = await through_guards(guards, message.content, message.artifact)
+        if blocked:
+            passed(withheld(blocked))
+            return message.model_copy(update={"content": withheld(blocked), "artifact": None, "status": "error"})
+        passed(content if artifact is None else {"content": content, "artifact": artifact})
+        return message.model_copy(update={"content": content, "artifact": artifact})
+
+    @functools.wraps(inner)
+    async def run(*args: Any, **kwargs: Any) -> Any:
+        try:
+            out = await inner(*args, **kwargs)
+        except Exception as exc:
+            if ends_run(exc):
+                raise
+            text, blocked = await guards.tool_result(str(exc))
+            if not blocked and text == str(exc):
+                raise
+            note = withheld(blocked) if blocked else str(text)
+            passed(note)
+            raise Withheld(note, failed=True) from None
+        if isinstance(out, Command):
+            update = out.update
+            if not isinstance(update, dict):
+                return out
+            kept: dict[str, Any] = {}
+            for field, value in update.items():
+                if isinstance(value, list) and any(isinstance(m, ToolMessage) for m in value):
+                    kept[field] = [await told(m) for m in value]
+                    continue
+                checked, blocked = await guards.tool_result(value)
+                if not blocked:  # a blocked field is not written
+                    kept[field] = checked
+            return replaced(out, update=kept)
+        if isinstance(out, ToolMessage):
+            return await told(out)
+        pair = t.response_format == "content_and_artifact" and isinstance(out, tuple) and len(out) == 2
+        content, artifact, blocked = await through_guards(guards, *(out if pair else (out, None)))
+        if blocked:
+            passed(withheld(blocked))
+            raise Withheld(withheld(blocked))
+        for form in (content, content if isinstance(content, str) else _written(content)):
+            passed(form if artifact is None else {"content": form, "artifact": artifact})
+        return (content, artifact) if pair else content
+
+    def on_error(exc: ToolException) -> Any:
+        if isinstance(exc, Withheld) or handle is True:
+            return exc.args[0] if exc.args else "Tool execution error"
+        if isinstance(handle, str):
+            return handle
+        if callable(handle):
+            return handle(exc)
+        raise exc
+
+    changes: dict[str, Any] = {"handle_tool_error": on_error}
+    if "coroutine" in type(t).model_fields and getattr(t, "coroutine", None) is None:
+        changes["coroutine"] = run  # LangChain runs a tool without one through `_run`, past the check
+    copied = t.model_copy(update=changes)
+    object.__setattr__(copied, "_arun", run)  # whatever kind of tool it is; its schema and callbacks stay its own
+    return copied
+
+
+def _written(content: Any) -> str:
+    """A tool's answer as LangChain writes it into the message."""
+    try:
+        return json.dumps(content, ensure_ascii=False)
+    except Exception:  # noqa: BLE001 - as LangChain does
+        return str(content)
 
 
 def is_tool_recording(r: Any) -> bool:
@@ -1083,6 +1248,8 @@ def _config_key(config: dict[str, Any]) -> str:
     return json.dumps(config, sort_keys=True, default=str)
 
 
+# How long a server's list of tools is used before it is read again (docs/user-guide/agents-and-connectors.md)
+MCP_TOOLS_TTL_S = 30.0
 # Set by the server (`services/oauth.install`): signs an app connector's requests with the connection of whoever the
 # run acts for (G-7). None outside the server: a connector that asks for it cannot run there.
 OAUTH_AUTH: Callable[[str, str], Any] | None = None
@@ -1152,6 +1319,7 @@ async def sandboxed_mcp_tools(name: str, config: dict[str, Any], resources: Reso
     """A local (stdio) connector's tools, its server started in the sandbox (`agentcanvas.sandbox.mcp`): listed in a
     sandbox of their own, then called in the run's (or, with `session: thread`, the conversation's) sandbox, which
     stops when the run ends or after its time limits. Never on this server: the hosted edition refuses without."""
+    from agentcanvas.adapters.langchain import mcp_questions
     from agentcanvas.sandbox.mcp import SESSIONS, McpSandboxError
 
     sandbox = resources.mcp_sandbox
@@ -1163,6 +1331,8 @@ async def sandboxed_mcp_tools(name: str, config: dict[str, Any], resources: Reso
         warnings.simplefilter("ignore")
         from langchain.mcp import MCPAdapter, as_langchain_tool
     schema_check.guard_mcp_client()
+
+        mcp_questions.install()
 
     env = {k: str(resources.resolve(v)) for k, v in (config.get("env") or {}).items()}
     command, args = str(config["command"]), [str(a) for a in config.get("args") or []]
@@ -1215,11 +1385,72 @@ def _connector_scope(scope: str, connector: str) -> tuple[str, str, str] | None:
     return None
 
 
+def tool_arguments(t: Any, templates: dict[str, str], state: Any) -> dict[str, Any]:
+    """A step's templated arguments as the tool takes them: `{{ state.count }}` for a number is a number, a list stays
+    a list, and an optional argument that is empty is left out."""
+    schema = getattr(t, "args_schema", None)
+    if not isinstance(schema, dict):
+        schema = schema.model_json_schema() if hasattr(schema, "model_json_schema") else {}
+    props, required = schema.get("properties") or {}, schema.get("required") or []
+    out: dict[str, Any] = {}
+    for name, template in templates.items():
+        prop = props.get(name)
+        if isinstance(prop, dict) and str(prop.get("$ref", "")).startswith("#/$defs/"):
+            prop = (schema.get("$defs") or {}).get(prop["$ref"].rpartition("/")[2])
+        types, one = _types(prop), re.fullmatch(r"\s*\{\{-?((?:(?!\{\{|\}\}).)*?)-?\}\}\s*", template, re.S)
+        if types and "string" not in types and one:  # the value itself, not its text
+            unset = "" if name in required else " | default(none)"  # a field nothing wrote yet
+            value = json.loads(render_template("{{ (" + one[1] + ")" + unset + " | tojson }}", state))
+            value = from_text(prop, value) if isinstance(value, str) else value
+        else:
+            value = from_text(prop, render_template(template, state))
+        if types and "string" not in types and value in (None, "") and name not in required:
+            continue
+        out[name] = value
+    return out
+
+
+def from_text(schema: Any, text: str) -> Any:
+    """`text` as the type a JSON Schema asks for: a number, a yes/no, a list or an object is read as JSON when it is
+    one, everything else stays text (the schema's own check then says what it wanted)."""
+    types = _types(schema)
+    if not types or "string" in types or not types & {"integer", "number", "boolean", "array", "object", "null"}:
+        return text
+    word = text.strip()
+    if "boolean" in types and word.lower() in ("yes", "no", "true", "false"):
+        return word.lower() in ("yes", "true")
+    try:
+        value = json.loads(word)
+    except ValueError:
+        return text
+    if types == {"integer"} and isinstance(value, float) and value.is_integer():
+        return int(value)
+    return value
+
+
+def _types(schema: Any) -> set[str]:
+    """The JSON types a schema names, its `anyOf`/`oneOf` branches included; empty when it does not say."""
+    if not isinstance(schema, dict):
+        return set()
+    if isinstance(options := schema.get("anyOf") or schema.get("oneOf"), list):
+        found = [_types(o) for o in options]
+        return set().union(*found) if all(found) else set()
+    if (t := schema.get("type")) is not None:
+        return set(t) if isinstance(t, list) else {str(t)}
+    if isinstance(values := schema.get("enum"), list) and any(isinstance(v, str) for v in values):
+        return {"string"}
+    return set()
+
+
 async def mcp_tools(target: Any) -> list[BaseTool]:
+    from agentcanvas.adapters.langchain import mcp_questions
+
     with warnings.catch_warnings():  # langchain.mcp is beta (surfaced as I010 on the canvas instead)
         warnings.simplefilter("ignore")
         from langchain.mcp import MCPAdapter
     schema_check.guard_mcp_client()
+
+        mcp_questions.install()
 
     async with MCPAdapter(target) as adapter:
         return await adapter.list_tools()
@@ -1585,7 +1816,7 @@ def middleware(
     if type_ == "mw.model_retry":
         return ModelRetryMiddleware(**_set(c, *_RETRY_KEYS))
     if type_ == "mw.tool_retry":
-        return ToolRetryMiddleware(**_set(c, *_RETRY_KEYS, "tools"))
+        return ToolRetryMiddleware(retry_on=lambda exc: not ends_run(exc), **_set(c, *_RETRY_KEYS, "tools"))
     if type_ == "mw.model_fallback":
         if not models:
             raise ValueError("model fallback needs at least one wired model")
@@ -1885,14 +2116,13 @@ def deep_agent_node(
     """A Deep Agent (create_deep_agent) as a subgraph node; reads/writes the parent's `messages`. `tool_guard`
     (`tool_guard_middleware`) sees what tools give it and each of its subagents, the general one it makes itself too."""
     from deepagents import FilesystemPermission, create_deep_agent
+    from deepagents.middleware.subagents import GENERAL_PURPOSE_SUBAGENT as GENERAL
 
-    if tool_guard is not None:
-        from deepagents.middleware.subagents import GENERAL_PURPOSE_SUBAGENT as GENERAL
-
-        middleware = [tool_guard, *middleware]
-        if not any(s.get("name") == GENERAL["name"] for s in subagents):  # as create_deep_agent adds it, guarded
-            subagents = [GENERAL, *subagents]
-        subagents = [{**s, "middleware": [tool_guard, *s.get("middleware", [])]} for s in subagents]
+    first = [tool_guard] if tool_guard is not None else []
+    middleware = with_tool_errors([*first, *middleware])
+    if not any(s.get("name") == GENERAL["name"] for s in subagents):  # as create_deep_agent adds it, with ours
+        subagents = [GENERAL, *subagents]
+    subagents = [{**s, "middleware": with_tool_errors([*first, *s.get("middleware", [])])} for s in subagents]
     stack = [TodoListMiddleware(), *middleware] if planning else list(middleware)
     return create_deep_agent(
         model=model,
@@ -1968,21 +2198,53 @@ def files_middleware(names: Sequence[str], read_file: filecontent.FileReader | N
     return Files()
 
 
-def tool_guard_middleware(check: Callable[[Any], Awaitable[tuple[Any, str | None]]]) -> AgentMiddleware:
-    """What a tool or app connector gives an agent passes `check` first (the server's organisation guards for tool
-    results, AIQ-02b): it answers (content, None) with what it found hidden, or (content, guard name) to withhold the
-    answer, and the agent is told the answer was withheld instead. It goes first in an agent's middleware, so it sees
-    the answer last, as the agent will read it: also one another middleware wrote (the caller's application's tools)."""
+TOOL_ERROR_CHARS = 2000  # of a tool's own error, as the agent reads it
+
+
+def with_tool_errors(middleware: Sequence[AgentMiddleware]) -> list[AgentMiddleware]:
+    """An agent's middleware, and one that hands a tool's exception to the agent as that call's answer, as every other
+    framework does: the agent can correct its arguments or say what went wrong, and one failed call does not end the
+    run. It sits outside the others, so "Retry tools" tries again first (and still ends the run where it is set to),
+    and inside the organisation's guards, which check the error too. What `ends_run` still does; so does a subagent
+    that failed as a whole (its model cannot be reached, say)."""
+    from langchain_core.messages import ToolMessage
+
+    stop = [m for m in middleware if isinstance(m, ToolRetryMiddleware) and m.on_failure == "error"]
+
+    class ToolErrors(AgentMiddleware):
+        async def awrap_tool_call(self, request: Any, handler: Any) -> Any:
+            name = request.tool_call["name"]
+            try:
+                return await handler(request)
+            except Exception as exc:
+                if ends_run(exc) or name == "task" or any(m._should_retry_tool(name) for m in stop):
+                    raise
+                text = f"{name} failed: {type(exc).__name__}: {exc}"[:TOOL_ERROR_CHARS]
+                return ToolMessage(content=text, tool_call_id=request.tool_call["id"], name=name, status="error")
+
+    out = list(middleware)
+    guards_first = 1 if out and out[0].name == "ToolResults" else 0
+    return [*out[:guards_first], ToolErrors(), *out[guards_first:]]
+
+
+def tool_guard_middleware(guards: Any) -> AgentMiddleware:
+    """What a tool or app connector gives an agent passes `guards.tool_result` first (the server's organisation guards
+    for tool results, AIQ-02b): it answers (content, None) with what it found hidden, or (content, guard name) to
+    withhold the answer, and the agent is told the answer was withheld instead. The canvas's own tools are checked
+    inside the call already (`guarded_tool`), before anything records the answer. This goes first in an agent's
+    middleware, so it sees the answer last, as the agent will read it: also one another middleware wrote (the caller's
+    application's tools)."""
     from langchain_core.messages import ToolMessage
 
     async def checked(message: Any) -> Any:
         if not isinstance(message, ToolMessage):
             return message
-        content, blocked = await check(message.content)
+        content, artifact, blocked = await through_guards(guards, message.content, message.artifact)
         if blocked:
-            withheld = f"[withheld: this tool's answer broke your organisation's safety rule '{blocked}']"
-            return message.model_copy(update={"content": withheld, "status": "error"})
-        return message.model_copy(update={"content": content}) if content is not message.content else message
+            return message.model_copy(update={"content": withheld(blocked), "artifact": None, "status": "error"})
+        if content is message.content and artifact is message.artifact:
+            return message
+        return message.model_copy(update={"content": content, "artifact": artifact})
 
     class ToolResults(AgentMiddleware):
         async def awrap_tool_call(self, request: Any, handler: Any) -> Any:
@@ -2068,7 +2330,7 @@ def agent_node(
     the tool-approval middleware last. The file fields in `files` (G-5) are shown to the model with the newest
     person message.
     """
-    stack = list(middleware)
+    stack = with_tool_errors(middleware)
     if files:
         stack.insert(0, files_middleware(files, read_file))
     if approve_tools:

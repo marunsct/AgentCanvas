@@ -151,6 +151,20 @@ describe("what is sent back", () => {
     expect(sent).toHaveBeenCalledWith({ size: "M" });
   });
 
+  it("shows a connector's question as its form, says who asks, and can leave it unanswered", () => {
+    const onDecide = vi.fn();
+    const schema = { type: "object", properties: { seat: { type: "integer", title: "Seat" } }, required: ["seat"] };
+    render(<DecisionCard onDecide={onDecide} intr={{ id: "i", kind: "input", payload: {
+      kind: "input", prompt: "Which seat?", asked_by: "book", can_decline: true, response_schema: schema } }} />);
+    expect(screen.getByText("Asked by the tool “book”")).toBeTruthy();
+    expect(screen.queryByTestId("decision-value")).toBeNull();
+    fireEvent.change(screen.getByLabelText(/Seat/), { target: { value: "7" } });
+    fireEvent.submit(screen.getByLabelText(/Seat/).closest("form")!);
+    expect(onDecide).toHaveBeenLastCalledWith({ seat: 7 });
+    fireEvent.click(screen.getByRole("button", { name: "Do not answer" }));
+    expect(onDecide).toHaveBeenLastCalledWith({ action: "decline" });
+  });
+
   it("sends no empty answer", () => {
     const sent = card({ kind: "input", prompt: "Which?" }, "input");
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Send answer" }).disabled).toBe(true);

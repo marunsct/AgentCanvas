@@ -38,7 +38,10 @@ class AdkWorker(CrewWorker):
     label = "Google ADK"
     package = "google_adk"
     files = WORKER_FILES
-    extra_env: ClassVar[dict[str, str]] = {"ADK_DISABLE_TELEMETRY": "true", "LITELLM_LOG": "ERROR"}
+    extra_env: ClassVar[dict[str, str]] = {
+        "ADK_DISABLE_TELEMETRY": "true", "LITELLM_LOG": "ERROR",
+        "LITELLM_LOCAL_MODEL_COST_MAP": "True", "LITELLM_LOCAL_ANTHROPIC_BETA_HEADERS": "True",
+    }  # fmt: skip
 
 
 class GoogleADKAdapter(CrewAIAdapter):

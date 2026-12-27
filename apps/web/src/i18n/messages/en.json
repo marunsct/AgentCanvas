@@ -715,6 +715,8 @@
  "inbox.card.reason": "Reason (sent to the agent when rejecting)",
  "inbox.card.reasonLabel": "rejection reason",
  "inbox.card.reject": "Reject",
+ "inbox.card.askedBy": "Asked by the tool “{tool}”",
+ "inbox.card.decline": "Do not answer",
  "inbox.card.sendAnswer": "Send answer",
  "inbox.card.toolHint": "Approve, edit the arguments, or reject with a reason the agent reads.",
  "inbox.card.toolTitle": "An agent wants to use a tool",

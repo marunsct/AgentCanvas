@@ -537,6 +537,60 @@ async def test_web_pages_are_fetched_safely(app, api_client):
     assert (await api_client.post(f"{k}/documents/url", json={"url": "https://shop.example/gone"})).status_code == 422
 
 
+NOTE = "Öffnungszeiten: 9–17 Uhr, Kaffee 2 €, “fragen”"  # noqa: RUF001
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "cp1252", "utf-16", "utf-16-be", "utf-32"])
+def test_text_files_are_read_in_the_encoding_they_were_written_in(encoding):
+    data = NOTE.encode(encoding)
+    if encoding == "utf-16-be":  # Python writes no byte order mark for it, Windows does
+        data = b"\xfe\xff" + data
+    assert kn.extract("hours.txt", data) == ("hours", NOTE)
+    assert kn.extract("hours.md", data)[1] == NOTE and kn.extract("hours.html", data)[1] == NOTE
+
+
+def test_a_damaged_character_and_a_binary_file():
+    damaged = "Größe, Maß, Süd".encode() + b" \xff"
+    assert kn.extract("a.txt", damaged)[1] == "Größe, Maß, Süd \ufffd"  # still UTF-8
+    for data in (b"\x7fELF\x00\x01", b"text\x00more"):
+        with pytest.raises(kn.InvalidInput, match="binary"):
+            kn.extract("a.txt", data)
+
+
+@pytest.mark.parametrize(("header", "head", "encoding"), [
+    ("text/html; charset=shift_jis", "", "shift_jis"),
+    ("text/html", '<meta charset="shift_jis">', "shift_jis"),
+    ("text/html", '<meta http-equiv="Content-Type" content="text/html; charset=iso-8859-2">', "iso-8859-2"),
+    ("text/html; charset=iso-8859-1", "", "cp1252"),
+    ("text/html", '<meta charset="utf-16">', "utf-8"),
+    ("text/html; charset=nonsense", "", "utf-8"),
+    ("text/html; charset=base64", "", "utf-8"),
+    ("text/html", "", "cp1252"),
+])  # fmt: skip
+async def test_a_web_page_is_read_in_the_encoding_it_names(header, head, encoding):
+    text = {"shift_jis": "営業時間は九時から", "iso-8859-2": "Zażółć gęślą jaźń"}.get(encoding, NOTE)
+    page = f"<html><head>{head}<title>Hours</title></head><body><p>{text}</p></body></html>".encode(encoding)
+    site = httpx.MockTransport(lambda _r: httpx.Response(200, content=page, headers={"content-type": header}))
+    assert (await kn.fetch_url("https://shop.example/hours", site))[1:] == ("Hours", text)
+
+
+@pytest.mark.parametrize(("error", "says"), [
+    (httpx.ReadTimeout("slow"), "slow.example did not answer within"),
+    (httpx.ConnectTimeout("slow"), "slow.example did not answer within"),
+    (httpx.ConnectError("refused"), "slow.example could not be read"),
+    (httpx.RemoteProtocolError("cut off"), "slow.example could not be read"),
+])  # fmt: skip
+async def test_a_page_that_does_not_answer_is_said_not_a_server_error(app, api_client, error, says):
+    kb = await new_kb(api_client, "slow")
+
+    def serve(request: httpx.Request) -> httpx.Response:
+        raise error
+
+    app.state.knowledge_transport = httpx.MockTransport(serve)
+    r = await api_client.post(f"/v1/knowledge/{kb['id']}/documents/url", json={"url": "https://slow.example/a"})
+    assert r.status_code == 422 and says in r.json()["detail"], r.text
+
+
 async def test_viewers_search_but_do_not_change(app, api_client):
     from agentcanvas.api.deps import CurrentUser, current_user
 

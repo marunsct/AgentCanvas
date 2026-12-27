@@ -20,22 +20,27 @@ from pathlib import Path
 from typing import Any
 
 HERE = Path(__file__).resolve().parent
+OPENAI = "https://api.openai.com/v1"
 
 
 # ------------------------------------------------------------------ the flow ----
 def load(path: Path | None = None) -> dict[str, Any]:
-    """The flow, with each model's address and key filled in (`MODEL_BASE_URL` sends every model to one server)."""
+    """The flow, with each model's address and key filled in (`MODEL_BASE_URL` sends every model to one server). A
+    model that has an address of its own is only ever called there, with its own key."""
     doc = json.loads((path or HERE / "flow.json").read_text())
     models = json.loads((HERE / "models.json").read_text())
     for comp in _components(doc):
         where = models.get(comp.get("id", ""))
         if where is None:
             continue
-        base = os.environ.get("MODEL_BASE_URL")
-        if base:  # e.g. the tests' fake model server, or a local proxy
-            comp["component_type"] = "OpenAiCompatibleConfig"
-        comp["url"] = base or where["url"] or comp.get("url") or None
-        comp["api_key"] = os.environ.get(where["key_env"]) or os.environ.get("MODEL_API_KEY") or "not-needed"
+        base = os.environ.get("MODEL_BASE_URL")  # e.g. the tests' fake model server, or a local proxy
+        url = base or where["url"] or comp.get("url")
+        if not url:
+            raise ValueError(f"the model '{comp.get('name')}' has no address: set its url in models.json")
+        if base or (comp["component_type"] == "OpenAiConfig" and url.rstrip("/") != OPENAI):
+            comp["component_type"] = "OpenAiCompatibleConfig"  # loaders send an OpenAiConfig to OpenAI, whatever url
+        comp["url"] = url
+        comp["api_key"] = os.environ.get(where["key_env"]) or "not-needed"
     return doc
 
 
@@ -207,6 +212,18 @@ def questions_shown(doc: dict[str, Any]) -> dict[str, Any]:
     return doc
 
 
+def one_model(doc: dict[str, Any]) -> list[dict[str, Any]]:
+    """The flow's models. The generated OpenAI Agents code has one client for all of them, so they must share their
+    address and key: otherwise one model's prompts would go to another's server."""
+    models = [c for c in _components(doc) if c.get("component_type", "").endswith("Config") and "model_id" in c]
+    if len({(m.get("url"), m.get("api_key")) for m in models}) > 1:
+        raise ValueError(
+            "the models have different addresses or keys, and the generated code uses one for all of them: "
+            "use one in models.json, or set MODEL_BASE_URL"
+        )
+    return models
+
+
 def _openai_agents(doc: dict[str, Any], inputs: dict[str, Any], message: str, answer: Callable[[str], str]) -> dict:
     import asyncio
 
@@ -214,7 +231,7 @@ def _openai_agents(doc: dict[str, Any], inputs: dict[str, Any], message: str, an
     from openai import AsyncOpenAI
     from pyagentspec.adapters.openaiagents import AgentSpecLoader
 
-    models = [c for c in _components(doc) if c.get("component_type", "").endswith("Config") and "model_id" in c]
+    models = one_model(doc)
     if models:  # the generated code names models only: one client for all of them
         url = models[0].get("url")
         if url and models[0]["component_type"] == "OllamaConfig" and not url.rstrip("/").endswith("/v1"):

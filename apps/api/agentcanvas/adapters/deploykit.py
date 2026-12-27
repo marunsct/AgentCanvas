@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -420,6 +421,19 @@ def _example(wf: Workflow, cases: list[dict[str, Any]]) -> dict[str, Any]:
     return out
 
 
+def first_run(wf: Workflow, pkg: str, cases: list[dict[str, Any]]) -> str:
+    """The commands that run an exported Python project once, as its README gives them (`src/` holds the packages, and
+    is not installed: PYTHONPATH names it)."""
+    request = json.dumps({"input": _example(wf, cases)}, ensure_ascii=False)
+    if len(request) > 400:  # a long saved case is in tests/test_cases.json
+        request = json.dumps({"input": _example(wf, [])}, ensure_ascii=False)
+    return f"""```bash
+uv sync
+cp .env.example .env    # then fill in your keys (or DEMO_MODE=true: made-up replies, no keys)
+PYTHONPATH=src uv run python -m {pkg} {shlex.quote(request)}
+```"""
+
+
 def facts(
     wf: Workflow, pkg: str, version: str, cases: list[dict[str, Any]] | None = None, stack: Stack | None = None
 ) -> Facts:
@@ -438,7 +452,7 @@ def facts(
             provider = model.partition(":")[0]
             f.models.append({"resource": r.name, "model": model, "config": cfg})
             secret_key = _secret_names(cfg.get("api_key"))
-            if provider in PROVIDER_KEYS and not secret_key:
+            if provider in PROVIDER_KEYS and not secret_key and not cfg.get("base_url"):  # never to another address
                 var, label = PROVIDER_KEYS[provider]
                 env.setdefault(var, {"name": var, "kind": "model_key", "required": True,
                                      "where": f"an API key from your {label} account"})  # fmt: skip

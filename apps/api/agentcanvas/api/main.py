@@ -344,6 +344,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 db, lambda: app.state.keyring, projects_.secrets, environments=projects_.environment_secrets,
                 variables=projects_.variables, on_change=projects_.values_changed, refs=app.state.secret_refs,
             )  # fmt: skip
+            projects_.refused = app.state.secrets.refused
             masking.provider = app.state.secrets.masked  # traces: each secret and its encoded forms (S-9)
             masking.install_langsmith()
             await app.state.secrets.sync()

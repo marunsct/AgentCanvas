@@ -39,6 +39,7 @@ class FakeWorld:
         self.refresh: dict[str, str] = {}
         self.revoked: list[str] = []
         self.registrations: list[dict[str, Any]] = []
+        self.forgotten: set[str] = set()  # client ids it registered and no longer knows
         self.refreshes = 0
         self.calls: list[tuple[str, str]] = []
         self.n = 0
@@ -52,6 +53,7 @@ class FakeWorld:
         q = dict(parse_qsl(parts.query))
         assert q["response_type"] == "code" and q["code_challenge_method"] == "S256", q
         assert q["resource"] == MCP and q["redirect_uri"].endswith("/oauth/callback"), q
+        assert q["client_id"] not in self.forgotten, "invalid_client, shown in the person's browser"
         code = "code_" + secrets.token_hex(8)
         self.codes[code] = {"challenge": q["code_challenge"], "client_id": q["client_id"],
                             "redirect_uri": q["redirect_uri"], "resource": q["resource"], "who": who}  # fmt: skip
@@ -141,6 +143,8 @@ class FakeWorld:
         return 404, {}, {"error": "not_found", "path": f"{host}{path}"}
 
     def token(self, f: dict[str, str]):
+        if f.get("client_id") in self.forgotten:
+            return 401, {}, {"error": "invalid_client", "error_description": "unknown client"}
         if f.get("grant_type") == "authorization_code":
             c = self.codes.pop(f.get("code", ""), None)  # a code works once
             if c is None:

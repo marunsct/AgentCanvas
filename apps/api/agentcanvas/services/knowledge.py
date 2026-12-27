@@ -21,10 +21,12 @@ left it are removed. Every fetch keeps the private-address refusal of `fetch_url
 from __future__ import annotations
 
 import asyncio
+import codecs
 import hashlib
 import html.parser
 import io
 import json
+import re
 import socket
 from array import array
 from collections import OrderedDict
@@ -204,6 +206,37 @@ def _ocr_blank_pages(name: str, data: bytes, pages: list[str]) -> list[str]:
     return out
 
 
+BOMS = ((codecs.BOM_UTF8, "utf-8"), (codecs.BOM_UTF32_LE, "utf-32-le"), (codecs.BOM_UTF32_BE, "utf-32-be"),
+        (codecs.BOM_UTF16_LE, "utf-16-le"), (codecs.BOM_UTF16_BE, "utf-16-be"))  # fmt: skip
+_CHARSET = re.compile(rb"""<meta[^>]{0,200}?charset\s*=\s*["']?\s*([A-Za-z0-9_:.-]{1,40})""", re.I)
+
+
+def decode_text(data: bytes, encoding: str | None = None, meta: bool = False) -> str:
+    """The text of a file, whatever wrote it. In this order: the byte order mark Windows programs begin a file with
+    ("Unicode" in Notepad is UTF-16), the `encoding` a web server named, the one the page names itself (`meta`),
+    UTF-8, and else Windows-1252, the usual one of older files in Western languages. Mostly UTF-8 with a few damaged
+    characters stays UTF-8. Never fails: what cannot be read becomes \ufffd."""
+    for mark, found in BOMS:
+        if data.startswith(mark):
+            return data[len(mark) :].decode(found, errors="replace")
+    named = _CHARSET.search(data[:4096]) if meta and not encoding else None
+    declared = encoding or (named.group(1).decode("ascii") if named else None)
+    if declared:
+        try:
+            codec = codecs.lookup(declared).name
+            if codec in ("iso8859-1", "ascii"):  # as browsers do: what says so is Windows-1252 as a rule
+                codec = "cp1252"
+            if codec != "utf-8" and not (named and codec.startswith("utf-16")):  # its own tag was read as ASCII
+                return data.decode(codec, errors="replace")
+        except (LookupError, UnicodeError):  # not an encoding of text, or one unknown here: as if it named none
+            pass
+    text = data.decode("utf-8", errors="replace")
+    damaged = text.count("\ufffd")
+    if damaged and damaged >= sum(c > "\x7f" for c in text) - damaged:
+        return data.decode("cp1252", errors="replace")
+    return text
+
+
 def extract(name: str, data: bytes) -> tuple[str, str]:
     """(title, text) of an uploaded file; PDF pages are separated by form feeds (\\f)."""
     suffix = Path(name).suffix.lower()
@@ -256,9 +289,9 @@ def extract(name: str, data: bytes) -> tuple[str, str]:
         raise
     except Exception as exc:  # noqa: BLE001 - any parser failure is the file's problem
         raise InvalidInput(f"'{name}' could not be read: {exc}") from None
-    if b"\x00" in data[:8192]:
+    text = decode_text(data, meta=suffix in (".html", ".htm"))
+    if "\x00" in text[:8192]:
         raise InvalidInput(f"'{name}' looks like a binary file, not text")
-    text = data.decode("utf-8-sig", errors="replace")  # Windows editors start a file with a byte order mark
     if suffix in (".html", ".htm"):
         title, body = html_text(text)
         return (title or stem), body
@@ -305,22 +338,27 @@ async def _get(url: str, transport: Any = None) -> tuple[str, str, str | None, b
             headers["Host"] = parts.netloc.rsplit("@", 1)[-1]
             extensions["sni_hostname"] = parts.hostname
             target = parts._replace(netloc=f"[{ip}]:{port}" if ":" in ip else f"{ip}:{port}").geturl()
-        async with (
-            httpx.AsyncClient(timeout=URL_TIMEOUT_S, transport=transport) as client,
-            client.stream("GET", target, headers=headers, extensions=extensions or None) as r,
-        ):
-            if r.status_code in (301, 302, 303, 307, 308) and r.headers.get("location"):
-                current = urljoin(current, r.headers["location"])
-                continue
-            if r.status_code >= 400:
-                raise InvalidInput(f"{parts.hostname} answered HTTP {r.status_code}")
-            body = bytearray()
-            async for piece in r.aiter_bytes():
-                body.extend(piece)
-                if len(body) > MAX_PAGE_BYTES:
-                    raise InvalidInput(f"'{current}' is larger than {MAX_PAGE_BYTES // (1024 * 1024)} MB")
-            kind = r.headers.get("content-type", "").split(";")[0].strip().lower()
-            return current, kind, r.encoding, bytes(body)
+        try:
+            async with (
+                httpx.AsyncClient(timeout=URL_TIMEOUT_S, transport=transport) as client,
+                client.stream("GET", target, headers=headers, extensions=extensions or None) as r,
+            ):
+                if r.status_code in (301, 302, 303, 307, 308) and r.headers.get("location"):
+                    current = urljoin(current, r.headers["location"])
+                    continue
+                if r.status_code >= 400:
+                    raise InvalidInput(f"{parts.hostname} answered HTTP {r.status_code}")
+                body = bytearray()
+                async for piece in r.aiter_bytes():
+                    body.extend(piece)
+                    if len(body) > MAX_PAGE_BYTES:
+                        raise InvalidInput(f"'{current}' is larger than {MAX_PAGE_BYTES // (1024 * 1024)} MB")
+                kind = r.headers.get("content-type", "").split(";")[0].strip().lower()
+                return current, kind, r.charset_encoding, bytes(body)
+        except httpx.TimeoutException:
+            raise InvalidInput(f"{parts.hostname} did not answer within {URL_TIMEOUT_S:g} seconds") from None
+        except (httpx.HTTPError, httpx.InvalidURL) as exc:
+            raise InvalidInput(f"{parts.hostname} could not be read ({type(exc).__name__}): is it online?") from None
     raise InvalidInput(f"'{url}' redirects too many times")
 
 
@@ -335,9 +373,9 @@ async def fetch_url(url: str, transport: Any = None) -> tuple[str, str, str]:
     elif kind.endswith("wordprocessingml.document"):
         title, text = await asyncio.to_thread(extract, "page.docx", body)
     elif kind in ("text/html", "application/xhtml+xml") or not kind:
-        title, text = await asyncio.to_thread(html_text, body.decode(encoding or "utf-8", errors="replace"))
+        title, text = await asyncio.to_thread(html_text, decode_text(body, encoding, meta=True))
     elif kind.startswith("text/") or kind in ("application/json",):
-        title, text = name, body.decode(encoding or "utf-8", errors="replace")
+        title, text = name, decode_text(body, encoding)
     else:
         raise InvalidInput(f"'{current}' is {kind}, not a page or document")
     return current, (title or parts.hostname or name), text

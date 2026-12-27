@@ -260,7 +260,7 @@ def build_from_plan(plan: Plan, resources: ac.Resources, checkpointer=None, stor
     org_guards = getattr(resources, "guards", None)
     tool_guard = None
     if org_guards is not None and hasattr(org_guards, "tool_result"):
-        tool_guard = ac.tool_guard_middleware(org_guards.tool_result)
+        tool_guard = ac.tool_guard_middleware(org_guards)
     first = [tool_guard] if tool_guard is not None else []
 
     async def outside(content: Any) -> Any:
