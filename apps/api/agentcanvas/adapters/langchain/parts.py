@@ -331,9 +331,9 @@ def check_answer(schema: dict[str, Any] | None, answer: Any) -> Any:
             data = json.loads(data)
         except ValueError:
             raise ValueError("it answered in plain text, not the structured output its contract promises") from None
-    import jsonschema
+    from agentcanvas import schema_check
 
-    errors = sorted(jsonschema.Draft202012Validator(schema).iter_errors(data), key=lambda e: list(e.path))
+    errors = sorted(schema_check.errors(schema, data), key=lambda e: list(e.path))
     if errors:
         e = errors[0]
         where = "/".join(str(p) for p in e.path) or "the answer"

@@ -5,6 +5,8 @@ import { useState } from "react";
 import { maturaMode } from "../api/auth";
 import { apiDownload, apiFetch } from "../api/client";
 import { orgPortalUrl, useMe, usePermission } from "../api/session";
+import { msg, useT } from "../i18n";
+import { CopyText } from "../release/CopyText";
 import { latestError } from "../settings/latest";
 import { roleOptions, useRoles } from "../settings/OrgRoles";
 import { QueryStatus } from "../ui/QueryStatus";
@@ -20,12 +22,20 @@ const ROLES: { role: string; what: string }[] = [
   { role: "admin", what: "also manages members" },
 ];
 
+/** What an invitation did (message key): it waits for a first sign-in, for the person's yes, or for nothing. */
+function howInvited(m: Member): string {
+  if (m.invited) return msg("members.invited");
+  return m.accepted ? msg("members.added") : msg("members.invitedElsewhere");
+}
+
 export function MembersPage() {
+  const t = useT();
   const qc = useQueryClient();
   const members = useQuery({ queryKey: ["members"], queryFn: () => apiFetch<Member[]>("/org/members") });
   const [email, setEmail] = useState("");
   const [role, setRole] = useState("builder");
   const choices = roleOptions(useRoles().data);
+  const [invited, setInvited] = useState<Member | null>(null);
   const done = () => void qc.invalidateQueries({ queryKey: ["members"] });
   const set = useMutation({
     mutationFn: (body: { email: string; role: string }) => apiFetch<Member>("/org/members", { method: "PUT", json: body }),
@@ -43,7 +53,8 @@ export function MembersPage() {
         body: `Their role is ${has}. Change it to ${role}?`, confirm: "Change the role",
       }))) return;
     }
-    set.mutate({ email: to, role }, { onSuccess: () => toast(there ? `${to} is now ${role}` : `Invited ${to} as ${role}`) });
+    setInvited(null);
+    set.mutate({ email: to, role }, { onSuccess: (m) => { if (there) toast(`${to} is now ${role}`); else setInvited(m); } });
   };
   const remove = useMutation({
     mutationFn: (id: string) => apiFetch(`/org/members/${id}`, { method: "DELETE" }),
@@ -107,6 +118,12 @@ export function MembersPage() {
           </select>
           <button type="submit" className="primary" disabled={set.isPending}>Invite</button>
         </form>
+      )}
+      {invited && (
+        <div className="small" role="status" data-testid="invited">
+          <p>{t(howInvited(invited), { email: invited.email, role: invited.custom_role ?? invited.role })}</p>
+          <CopyText text={`${location.origin}/`} label={t("members.signInAddress")} />
+        </div>
       )}
       {error && <p className="error-text" role="alert">{error.message}</p>}
       <QueryStatus q={members} what="members" />

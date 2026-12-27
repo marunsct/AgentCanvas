@@ -116,6 +116,10 @@ def _field(spec: str, lo: int, hi: int, names: dict[str, int]) -> set[int]:
             a, b = lo, hi
         elif "-" in rng:
             a, b = (num(x) for x in rng.split("-", 1))
+            if a > b == 0 and hi == 7:  # FRI-SUN: Sunday, 0 and 7, ends the week here
+                b = 7
+            if a > b:
+                raise ValueError(f"'{part}' runs backwards: write it in two parts, e.g. SAT,SUN-MON or 22-23,0-6")
         else:
             a = num(rng)
             b = hi if step_s else a
@@ -300,8 +304,9 @@ class FormConfig(BaseModel):
         default=None, description="field -> a line shown under it, for the person who fills it in; null (a form "
         "made before this setting): the data fields' own descriptions",
     )  # fmt: skip
-    inputs: dict[str, Literal["line", "email", "text"]] = Field(
-        default_factory=dict, description="text fields -> what is typed: one line, an e-mail address, or a longer text "
+    inputs: dict[str, Literal["line", "email", "date", "text"]] = Field(
+        default_factory=dict, description="text fields -> what is typed: one line, an e-mail address, a date, or a "
+        "longer text "
         "(the default)",
     )  # fmt: skip
     required: list[str] = Field(
@@ -442,6 +447,7 @@ def map_input(
 
 # headers a sample or a mapping never sees: credentials and the signatures themselves
 _PRIVATE_HEADER = re.compile(r"authorization|cookie|signature|hmac|token|secret|api-key|x-forwarded|x-real-ip", re.I)
+SEEN = "this webhook delivery was already received"
 SAMPLE_TTL = timedelta(hours=24)
 LISTEN_FOR = timedelta(minutes=10)
 SAMPLE_BYTES = 64 * 1024
@@ -999,12 +1005,19 @@ class TriggerService:
     async def claim_delivery(self, trig: Trigger, signature: str, window_s: int = 2 * TOLERANCE_S) -> str:
         """Refuse a replay: each delivery starts one run. AgentCanvas's own signature covers the timestamp, so a
         signature is remembered for twice the tolerance (older deliveries are refused as stale); an app's delivery
-        id for a day. Remembered in the events' dedup table, so every replica sees it; returns the claim's id."""
+        id for a day, or as long as the app may send it again. Remembered in the events' dedup table, so every
+        replica sees it; returns the claim's id."""
         project_id = await self.s.scalar(select(WorkflowRow.project_id).where(WorkflowRow.id == trig.workflow_id))
         if project_id is None:  # not a replay: there is nothing left to run
             raise NotFound("the workflow of this webhook no longer exists")
         handler = f"webhook:{trig.id}" if window_s == 2 * TOLERANCE_S else f"webhook:{trig.id}:{window_s}s"
         cutoff = datetime.now(UTC) - timedelta(seconds=window_s)
+        seen = select(EventDedup.id).where(  # also by a server that remembered it for another time
+            EventDedup.project_id == project_id, EventDedup.value == signature.strip(),
+            EventDedup.handler.startswith(f"webhook:{trig.id}:", autoescape=True), EventDedup.created_at >= cutoff,
+        )  # fmt: skip
+        if await self.s.scalar(seen.limit(1)):
+            raise Conflict(SEEN)
         await self.s.execute(
             delete(EventDedup).where(
                 EventDedup.project_id == project_id, EventDedup.handler == handler, EventDedup.created_at < cutoff
@@ -1018,7 +1031,7 @@ class TriggerService:
             await self.s.commit()
         except IntegrityError:
             await self.s.rollback()
-            raise Conflict("this webhook delivery was already received") from None
+            raise Conflict(SEEN) from None
         return claim.id
 
     async def release_delivery(self, claim_id: str) -> None:

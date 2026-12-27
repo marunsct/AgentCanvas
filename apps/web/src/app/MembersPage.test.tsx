@@ -21,7 +21,10 @@ afterEach(() => { cleanup(); apiFetch.mockReset(); apiDownload.mockReset(); for 
 const ana = { user_id: "usr_ana", email: "ana@example.com", display_name: "Ana", role: "builder", invited: false, accepted: true, deactivated: false };
 
 async function renderIt() {
-  apiFetch.mockImplementation(async (path: string) => (path === "/org/members" ? [ana] : { account_erased: true }));
+  apiFetch.mockImplementation(async (path: string, init?: { method?: string; json?: { email: string; role: string } }) =>
+    path !== "/org/members" ? { account_erased: true }
+      : init?.method === "PUT" ? { ...ana, user_id: "usr_new", display_name: null, ...init.json, invited: !init.json!.email.startsWith("known"), accepted: true }
+        : [ana]);
   await act(async () => {
     render(<QueryClientProvider client={new QueryClient({ defaultOptions: { mutations: { retry: false } } })}><MembersPage /></QueryClientProvider>);
   });
@@ -97,7 +100,11 @@ describe("Members: inviting", () => {
     expect(sent()).toEqual([]);
     await invite("bo@example.com", "viewer");
     expect(sent()).toEqual([{ email: "bo@example.com", role: "viewer" }]);
-    expect(dialog.toast).toHaveBeenCalledWith("Invited bo@example.com as viewer");
+    const said = await screen.findByTestId("invited"); // it stays: the address in it is to be passed on
+    expect(said.textContent).toContain("bo@example.com is invited as viewer. No e-mail was sent: pass this address on to them.");
+    expect(said.querySelector("code")?.textContent).toBe(`${location.origin}/`);
+    await invite("known@example.com", "viewer"); // has an account here already
+    expect(screen.getByTestId("invited").textContent).toContain("known@example.com is a member now, as viewer. No e-mail was sent");
     expect(dialog.confirmDialog).not.toHaveBeenCalled();
     // an address without a domain name is a typing mistake
     const box = screen.getByLabelText("email") as HTMLInputElement;

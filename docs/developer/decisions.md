@@ -42,7 +42,34 @@ The run error is seen by more people than the run's data. Reverse: `ExpressionEr
 - Google Sheets steps that hold a bare `Q4` are warned about (W038), not changed: the person may have meant the cell.
 - HubSpot: `/oauth/2026-09/token`, from its newest documentation; its migration guide names an older one.
 
-### PT-7: smaller choices in the web app
+### PT-7: schemas and patterns other people write
+- One checker for all of them (`schema_check.py`, also in the exports). Patterns run on RE2, which cannot hang. Lookarounds and
+  backreferences run only where they are provably short; others are refused on save (E004) or when used. What cannot be
+  checked is never valid. One second per value.
+- A pattern in an imported OpenAPI file that we cannot check is dropped: the service checks it.
+- For the answers of MCP servers a private method of the `mcp` package is replaced; a test notices when it disappears.
+- Not refused on save, only when used: the types of data fields and the schema files of events.
+- TypeScript exports read 1.0 as whole and round whole numbers above 2^53, as JavaScript does.
+
+### PT-8: an approval must be read
+- E135 is an error in the editor, on publishing and for exports, but not for a version that is published already, in any
+  framework (`build_errors`): an update must not stop running workflows. The changelog asks people to look at them.
+- Any step between the approval and the action that reads the decision counts, also an AI step or a script: we cannot see
+  what it does with it. An action that shows the decision itself is a message about the decision.
+- The Copilot's extra question costs one model call for each answer in Build mode that proposed nothing and asked nothing.
+  In Ask mode there is none.
+
+### PT-9: messages, triggers and sign-in
+- Who asked is kept in the run's labels. A claimed address can only refuse, never allow. Visitors of forms and share links
+  are anonymous and cannot be recognised (documented).
+- A caller that answers a pause through `resume` is called back only if it asks for that.
+- Only named app presets answer 200 to a repeat; our own signed webhooks keep the documented 409.
+- An e-mail trigger's list of mails that started nothing: the last ten, seven days, encrypted, for builders only.
+- No invitation e-mail is sent: the product has none; the page says so.
+- Answers to a form are checked in forms, apps and share links; runs started over the API stay unchecked (documented).
+- The rest of a refused SCIM request, such as switching the person off, still applies.
+
+### PT-10: smaller choices in the web app
 - Pages with several actions show the error of the last action only.
 - "Copy" of everything leaves out the arrows from Start and to Finish, as those two are not copied.
 - Event streams end lines only at CR and LF.

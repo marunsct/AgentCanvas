@@ -487,3 +487,42 @@ async def test_a_new_model_without_a_key_is_refused_once_when_the_project_has_it
     assert out["ok"] and len(ctx.workflow.resources) == 1, out  # sent again: the person named it
     ctx = ToolContext(Workflow(id="wf_q", name="q"), default_registry(), {}, check)  # no model of its own to use
     assert (await run_tool(ctx, "propose_changes", add("a"), ["propose_changes"]))["ok"]
+
+
+async def test_a_turn_that_says_done_and_proposed_nothing_is_asked_once_more(app, api_client):
+    """6 of 32 turns with a local model: "Done, accept the proposal", with no proposal there."""
+    wf_id = (await new_workflow(api_client))["id"]
+    seen = recorded(
+        app, "Done. Accept the proposal.", call("propose_changes", summary="Add a greeter", commands=GREETER), "Added."
+    )
+    events = await ask(api_client, wf_id, "make a greeter")
+    assert of(events, "proposal") and not of(events, "error")
+    assert seen[1][-1].content == service.NUDGE_NOTHING
+    last = (await api_client.get(f"/v1/workflows/{wf_id}/copilot")).json()["messages"][-1]
+    assert "unchanged" not in last
+
+
+async def test_an_answer_to_a_question_is_kept_and_says_that_nothing_was_proposed(app, api_client):
+    wf_id = (await new_workflow(api_client))["id"]
+    seen = recorded(app, "It greets people.", "As I said, it greets people.")
+    events = await ask(api_client, wf_id, "what does it do?")
+    assert [t["text"] for t in of(events, "text")] == ["It greets people."] and len(seen) == 2
+    assert "As I said" not in "".join(t["text"] for t in of(events, "text_delta"))
+    last = (await api_client.get(f"/v1/workflows/{wf_id}/copilot")).json()["messages"][-1]
+    assert last["content"] == "It greets people." and last["unchanged"] is True
+
+
+async def test_a_question_back_to_the_person_is_an_answer(app, api_client):
+    wf_id = (await new_workflow(api_client))["id"]
+    seen = recorded(app, "Who should get the e-mail?", "Never asked for.")
+    await ask(api_client, wf_id, "send an e-mail every morning")
+    assert len(seen) == 1
+    last = (await api_client.get(f"/v1/workflows/{wf_id}/copilot")).json()["messages"][-1]
+    assert "unchanged" not in last
+
+
+async def test_asking_once_more_cannot_spoil_an_answer(app, api_client):
+    wf_id = (await new_workflow(api_client))["id"]
+    script(app, "It greets people.")  # the second call fails: the script has no more replies
+    events = await ask(api_client, wf_id, "what does it do?")
+    assert not of(events, "error") and of(events, "text")[-1]["text"] == "It greets people."

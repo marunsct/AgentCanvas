@@ -67,6 +67,12 @@ function redirectedMomentsAgo(): boolean {
   return false;
 }
 
+/** The person asks to sign in themselves (they signed out, or press "Try again"): the guard stops only a page that
+ * sends itself round. */
+export function letSignIn(): void {
+  try { sessionStorage.removeItem(LAST_REDIRECT); } catch { /* storage blocked */ }
+}
+
 /** Cookie sessions: end this session at the API; returns where the browser goes next (the provider's sign-out). */
 async function endCookieSession(): Promise<string> {
   try {
@@ -246,6 +252,7 @@ export function stepUp(acrValues?: string | null): boolean {
 
 /** Sign out at the identity provider; providers without an end-session endpoint just forget the local session. */
 export async function signOut(): Promise<void> {
+  letSignIn();
   if (cookieMode) {
     forgetSessionData();
     location.assign(await endCookieSession());
@@ -263,6 +270,7 @@ export async function signOut(): Promise<void> {
 
 /** Forget this account and let the user pick another at the identity provider. */
 export async function switchAccount(): Promise<void> {
+  letSignIn();
   if (cookieMode) {
     forgetSessionData();
     await endCookieSession();

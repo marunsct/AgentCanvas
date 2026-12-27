@@ -13,8 +13,9 @@ Three ways, pick the one that matches the request:
   approved).
 - **Approve a value**: a `core.approval` step after the step that drafts it. `show` is the data field the person
   sees (and may edit); `also_show` lists the fields they need to judge it (the customer's message a draft answers):
-  always name them, a draft alone cannot be judged. `output` gets true or false. Route on it with a router
-  (`state.approved == true`).
+  always name them, a draft alone cannot be judged. `output` gets true or false, and **does nothing by itself**:
+  the flow goes on after a rejection too. Always put a router right after it (`state.approved == true`) that leads to
+  the step that sends, and send the other path to END or back to the drafting step (E135 otherwise).
 - **Ask for an answer**: `core.human_input` with a `prompt` and optionally a `response_schema`; the answer is written
   to `output`.
 

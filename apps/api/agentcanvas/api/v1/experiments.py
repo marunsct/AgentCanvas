@@ -274,7 +274,7 @@ async def start_red_team(
     return await _start(
         wf_id,
         ExperimentIn(
-            name=body.name or f"Red team {datetime.now().strftime('%Y-%m-%d %H:%M')}", dataset_id=made.dataset_id,
+            name=body.name or f"Red team {red_teaming.stamp()}", dataset_id=made.dataset_id,
             evaluator_ids=[made.evaluator.id], targets=body.targets, concurrency=body.concurrency,
         ),
         request, session, svc, user, red_team=made.coverage,

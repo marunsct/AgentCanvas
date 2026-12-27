@@ -76,6 +76,7 @@ class Proposal:
 
 KnowledgeLister = Callable[[], Awaitable[list[dict[str, Any]]]]
 GoLiveReader = Callable[[], Awaitable[dict[str, Any]]]  # the saved draft's Go-live checklist (services/go_live.py)
+FileUsers = Callable[[str], Awaitable[list[str]]]  # a workspace path -> the other workflows' names
 # the workflow as an export gets it (`WorkflowService.for_export`): the project's model where a block follows it
 Exporter = Callable[[Workflow], Awaitable[Workflow]]
 
@@ -99,6 +100,7 @@ class ToolContext:
     carried: dict[str, Any] | None = None  # the open proposal this turn started from: its id and what it added
     knowledge: KnowledgeLister | None = None  # the project's knowledge bases: names, counts, model; never contents
     go_live: GoLiveReader | None = None  # what is left before the workflow goes live (HELP-8)
+    file_users: FileUsers | None = None  # which other workflows of the project run the code of a workspace file
     apps: AppsAccess | None = None  # the project's connections and the organisation's business apps (FIX-10)
     exported: Exporter | None = None  # export_plan reads the workflow as the Export box would export it
     keyless_told: bool = False  # a model with no key here was refused once this turn (`_keyless`)
@@ -380,8 +382,8 @@ def _without_gone(wf: Workflow, commands: list[Command]) -> list[Command]:
 
 
 def _command_errors(exc: ValidationError) -> str:
-    """What is wrong with the commands, with the settings a policy takes: a model that wrote `"timeout": 30` was only
-    told that a dictionary was expected, and guessed the names in it one try at a time."""
+    """What is wrong with the commands, with the settings a policy takes: a model that wrote `"timeout": "30 s"` was
+    only told that a dictionary was expected, and guessed the names in it one try at a time."""
     out = []
     for e in exc.errors()[:8]:
         text = f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}"
@@ -908,6 +910,11 @@ async def read_workspace_file(ctx: ToolContext, args: dict[str, Any]) -> dict[st
     return {"ok": True, "path": path, "content": text[:MAX_READ], "truncated": len(text) > MAX_READ}
 
 
+def _quoted(names: list[str]) -> str:
+    more = f" and {len(names) - 3} more" if len(names) > 3 else ""
+    return ", ".join(f"'{n}'" for n in names[:3]) + more
+
+
 async def propose_file(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     """A new or changed workspace file, part of the proposal: written (as one commit, credited to the person who
     accepts) only when the person accepts it."""
@@ -923,9 +930,18 @@ async def propose_file(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]
         before = None
     except WorkspaceError as exc:
         return {"ok": False, "error": str(exc)}
+    users = await ctx.file_users(path) if before is not None and before != content and ctx.file_users else []
+    if users and not args.get("shared"):  # two workflows each with a scripts/parse_invoice.py: the older one broke
+        return {
+            "ok": False, "used_by": users,
+            "error": f"{path} exists and {_quoted(users)} runs it too: your change would change that workflow. Use "
+            "another file name; only if the person asked to change the shared code, send it again with shared: true",
+        }  # fmt: skip
     problems = await asyncio.to_thread(ctx.workspace.lint, path, content)
     ctx.proposal.files = [f for f in ctx.proposal.files if f["path"] != path]  # the latest version of a file wins
-    ctx.proposal.files.append({"path": path, "content": content, "before": before})
+    ctx.proposal.files.append(
+        {"path": path, "content": content, "before": before, **({"used_by": users} if users else {})}
+    )
     if summary := " ".join(str(args.get("summary") or "").split()):
         ctx.proposal.summary.append(summary[:200])
     found = [f"line {d['line']}: {d['code']} {d['message']}" for d in problems[:20] if d["code"] != UNCHECKED]
@@ -1255,6 +1271,7 @@ TOOLS: dict[str, Tool] = {
                     "path": {"type": "string"},
                     "content": {"type": "string"},
                     "summary": {"type": "string", "description": "what the file does, in a few words"},
+                    "shared": {"type": "boolean", "description": "change it though another workflow runs it too"},
                 },
                 "required": ["path", "content"],
             },

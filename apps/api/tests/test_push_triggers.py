@@ -9,6 +9,7 @@ import hashlib
 import hmac
 import json
 import time
+from urllib.parse import urlencode
 
 import pytest
 from connector_kit import ALICE, cclient, enable, settings  # noqa: F401 - fixtures
@@ -86,7 +87,24 @@ async def test_a_github_issue_starts_a_run_at_once_with_the_polled_item(app, ccl
     # delivered again: once is enough
     again = await send(cclient, trig, secret, {"action": "opened", "issue": ISSUE, "repository": REPO},
                        **{"X-GitHub-Event": "issues", "X-GitHub-Delivery": "d1"})  # fmt: skip
-    assert again.status_code == 409
+    assert again.status_code == 200 and again.json()["duplicate"]
+
+
+async def test_a_github_event_sent_as_a_form_starts_its_run_too(app, cclient, wf):  # noqa: F811
+    """GitHub's page for a new webhook has "application/x-www-form-urlencoded" chosen."""
+    await enable(cclient, "github")
+    trig, secret = await make(cclient, wf, GITHUB, "{{ body.title }} by {{ body.user.login }}")
+    event = json.dumps({"action": "opened", "issue": ISSUE, "repository": REPO})
+    raw = urlencode({"payload": event}).encode()
+    headers = {"Content-Type": "application/x-www-form-urlencoded", "X-GitHub-Event": "issues",
+               "X-GitHub-Delivery": "f1", "X-Hub-Signature-256": "sha256=" + mac(secret, raw).hex()}  # fmt: skip
+    r = await cclient.post(trig["url"], content=raw, headers=headers)
+    assert r.status_code == 202, r.text
+    assert await finished(app, api=cclient, run_ids=[r.json()["run_id"]]) == ["Hello Broken by octocat"]
+    odd = urlencode({"payload": "{not json"}).encode()
+    headers |= {"X-GitHub-Delivery": "f2", "X-Hub-Signature-256": "sha256=" + mac(secret, odd).hex()}
+    r = await cclient.post(trig["url"], content=odd, headers=headers)
+    assert r.status_code == 202 and r.json()["run_id"] is None and r.json()["ignored"]
 
 
 async def test_what_is_not_the_event_is_answered_and_starts_nothing(app, cclient, wf):  # noqa: F811

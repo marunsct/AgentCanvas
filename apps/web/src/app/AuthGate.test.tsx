@@ -67,3 +67,16 @@ describe("AuthGate while the organisation is being deleted", () => {
     expect(screen.queryByRole("button", { name: "Take the deletion back" })).toBeNull();
   });
 });
+
+describe("AuthGate without a session", () => {
+  it("says so in plain words, and Try again signs in at once", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ detail: "sign in: open /api/v1/auth/login, or send Authorization: Bearer <token>" }, 401)));
+    await open();
+    expect((await screen.findByRole("alert")).textContent).toContain("You are not signed in.");
+    expect(screen.queryByText(/Bearer/)).toBeNull();
+    sessionStorage.setItem("agentcanvas.signin.redirected_at", String(Date.now())); // the page redirected moments ago
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(sessionStorage.getItem("agentcanvas.signin.redirected_at")).toBeNull();
+    expect(location.assign).toHaveBeenCalledWith("/");
+  });
+});

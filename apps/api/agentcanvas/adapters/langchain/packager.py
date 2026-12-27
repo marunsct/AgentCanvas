@@ -77,6 +77,7 @@ RUNTIME_FILES = [
     "registry/models.json",  # which models take sampling settings (`sampling.py`)
     "safe_regex.py",
     "sampling.py",
+    "schema_check.py",  # answers and data against the schemas a workflow holds
     "sandbox/child.mjs",  # JavaScript code steps, each call in a Node.js process (`nodes.node_script`)
     "sdk.py",
     "security/__init__.py",

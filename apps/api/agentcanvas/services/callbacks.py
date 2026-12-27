@@ -12,6 +12,9 @@ URL is sent the run's result, the same JSON `GET /v1/deployments/{id}/runs/{run_
   (services/outbox.py, shared with event webhooks and run messages): a conditional update gives each attempt to one
   server. A failure (no answer, not 2xx) is tried again after growing pauses, `MAX_ATTEMPTS` times in all, and
   every attempt's outcome is kept on the row.
+- **Again when a paused run went on:** a run that ends at a pause calls back `interrupted`; once someone answers the
+  pause, the run that goes on calls back at the same address when it ends (`first_run_id` names the one the caller
+  started). Not when the caller answered through the API itself: it has that run's result.
 - A deployment has no callback secret until a builder creates one; until then a run asking for a callback is refused.
 """
 
@@ -31,7 +34,7 @@ from agentcanvas.db.repositories import ScopeRepo
 from agentcanvas.errors import InvalidInput
 from agentcanvas.log import get_logger
 from agentcanvas.security.kms import Keyring
-from agentcanvas.services import outbox
+from agentcanvas.services import continuations, outbox
 from agentcanvas.services.outbox import ClientFactory, OutboxJob, Outcome
 from agentcanvas.services.run_results import ResultRepo
 
@@ -88,10 +91,13 @@ async def require_secret(session: AsyncSession, dep: Deployment) -> None:
         )
 
 
-def body_of(run_id: str, dep_id: str, result: dict[str, Any]) -> bytes:
+def body_of(run_id: str, dep_id: str, result: dict[str, Any], first_run: str | None = None) -> bytes:
     """What a callback sends: the run's result as GET answers it, and which deployment and run it is about (a run a
-    restart stopped is reported with the run that continued it: `run_id` stays the one the caller holds)."""
+    restart stopped is reported with the run that continued it: `run_id` stays the one the caller holds). `first_run`:
+    the run the caller started, when this one goes on from its pause."""
     payload = {"type": "run.finished", "deployment_id": dep_id, **result, "run_id": run_id}
+    if first_run and first_run != run_id:
+        payload["first_run_id"] = first_run
     if result["run_id"] != run_id:
         payload["continued_as"] = result["run_id"]
     return json.dumps(payload, separators=(",", ":"), ensure_ascii=False, default=str).encode()
@@ -154,11 +160,13 @@ class CallbackJob(OutboxJob):
             url, dep_id = row.url, row.deployment_id
             result = await ResultRepo(s, self.runner).of(key, dep_id)
             secret = await _secret(s, self.keyring, dep_id)
+            run = await s.get(Run, key)
+            first = continuations.first_of(run.id, run.labels, run.queue_key) if run is not None else None
         if result is None:
             return Outcome(error="the run was deleted", final=True)
         if secret is None:
             return Outcome(error="the deployment has no callback secret any more", final=True)
-        body = body_of(key, dep_id, asdict(result))
+        body = body_of(key, dep_id, asdict(result), first)
         outcome = await outbox.signed_post(client_factory(self.public_only), url, body, secret, key, "run callback")
         if outcome.error and attempt >= MAX_ATTEMPTS:
             log.warning("callback.failed", run_id=key, attempts=attempt, error=outcome.error)

@@ -139,7 +139,11 @@ published workflow so does its caller. Fill it in to send the decision to partic
   A2A cannot approve its own action.
 - **Not the person who started the run**: four eyes for this one step, whatever the organisation's setting. The
   caller of a published workflow started its run, so this also keeps the caller from answering (the two boxes
-  together are an error, E037).
+  together are an error, E037). Who started a run is also known when nobody signed in here did: the person who wrote
+  the message in [Slack or Teams](channels.md), who sent the e-mail an e-mail trigger took, or the `user_id` the
+  published API was called with, when that is the address of one of your members. A visitor of a form or a share link
+  is nobody the server knows, so the rule cannot recognise a member who filled it in: name the people who decide
+  instead. When a chat app does not say who wrote, nobody may decide the item: start the run again.
 - **If nobody decides in time, escalate to** a role, after **Escalate after (hours)** or, left empty, when the
   approval would expire (the operator's `AGENTCANVAS_APPROVAL_EXPIRY_DAYS`, 90 days). Members with that role may then
   decide it as well, the Inbox lists it with them (*Decided by: admin role; lee@example.com*), they are notified

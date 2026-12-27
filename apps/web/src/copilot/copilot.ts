@@ -38,7 +38,7 @@ export interface ProposedTest { name: string; input: Record<string, unknown>; ex
 export interface ProposedTrigger { kind: string; title: string; config?: Record<string, unknown> }
 
 /** A workspace file the Copilot wrote: written (one commit, credited to whoever accepts) only when accepted. */
-export interface ProposedFile { path: string; content: string; before: string | null }
+export interface ProposedFile { path: string; content: string; before: string | null; used_by?: string[] }
 
 export interface Proposal {
   id: string;
@@ -59,7 +59,7 @@ export interface Proposal {
 }
 
 export interface ChatMessage {
-  role: "user" | "assistant"; content: string; proposal_id?: string; mode?: Mode; stopped?: boolean;
+  role: "user" | "assistant"; content: string; proposal_id?: string; mode?: Mode; stopped?: boolean; unchanged?: boolean;
   usage?: Usage; cost_usd?: number | null; model?: string; // an answer's own
   sources?: { page: string; section: string }[]; // the guide sections the answer read
 }

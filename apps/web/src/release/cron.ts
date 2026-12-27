@@ -110,6 +110,7 @@ export function parseCron(expr: string): Fields | string {
       if (rng === "*") [a, b] = [lo, hi];
       else if (rng.includes("-")) [a, b] = /^[^-]+-[^-]+$/.test(rng) ? (rng.split("-").map(num) as [number, number]) : [NaN, NaN];
       else { a = num(rng); b = stepS === undefined ? a : hi; }
+      if (i === 4 && b === 0 && a > 0) b = 7; // FRI-SUN: Sunday, 0 and 7, ends the week here
       if (!Number.isInteger(step) || step < 1 || !(lo <= a && a <= b && b <= hi)) return t("cron.wrong.value", { value: part, lo, hi });
       for (let x = a; x <= b; x += step) set.add(i === 4 ? x % 7 : x);
     }

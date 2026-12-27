@@ -32,6 +32,33 @@ independent stand-ins of the hosted products) and an end user with a real local 
   written as text, form fields as objects with labels, a time limit as a plain number. In four everyday requests to a local
   model, refused calls fell from 21 to 6.
 
+#### Approvals, checks and the Copilot
+- **An e-mail went out though the person pressed Reject**, when no step read the decision; the Copilot built such workflows.
+  That is an error now (E135), and Go live says so. **Workflows that are published already keep running as they are: open
+  those with an approval once and look for E135.**
+- A condition or a template with a function or filter there is not (`toLowerCase()`, `|date`) is an error in the editor;
+  it said "No problems" and every run failed.
+- The Copilot no longer answers "Done, accept the proposal" with nothing proposed: it is asked once more, and an answer
+  without a proposal says so.
+- The Copilot does not change a script that another workflow runs too, unless it is told to; the proposal names that one.
+
+#### Messages, triggers and sign-in
+- **The person who asked in Slack, Teams, by e-mail or through the API could approve their own request**, in a step that
+  excludes the person who asked. Now they cannot; someone in a chat whom we cannot identify may not decide there either.
+- A paused API run names the run that continued it (`continued_as`, `continued_status`), and the callback comes again with
+  the outcome.
+- E-mail triggers keep forwarded text, table cells, link addresses and older character sets, recognise newsletters, and
+  list the mails that started nothing, with the reason. Folders and passwords may have umlauts; so may domains.
+- Webhooks of named apps get 200 when a message is repeated, and repeats are remembered for four days.
+- Instant GitHub triggers accept GitHub's usual form encoding.
+- Our notices carry a date, an id and a mark that they are automatic.
+- Slack and Teams bots say that files are not read; an old error clears after the next message that goes out.
+- Signing in again at once after signing out works.
+- Inviting someone says that no e-mail was sent, and shows the address to pass on.
+- Forms offer choices and date boxes, and refuse other answers.
+- SCIM refuses a new address for someone who has signed in (409). Invited people who never signed in are not asked to
+  approve and cannot decide.
+
 #### App connectors
 - A field named `items`, `keys` or `values` is read as the field; a list from an app came out as program text.
 - Google Sheets, Add a row: the sheet chosen from the list gets the row, also one named like a cell (Q4). **Steps set up
@@ -53,7 +80,18 @@ independent stand-ins of the hosted products) and an end user with a real local 
 - A run whose stream is cut is still followed and can be stopped. Text with Unicode line separators is read whole.
 - Tokens, service accounts, schedules, wait steps, uploads and downloads: smaller corrections.
 
+#### Security
+- **A `$ref` with an address in a JSON Schema made the server fetch it**, past the address checks, also `file://`. Anyone who
+  may edit a workflow could write one, and so could an imported OpenAPI file or an MCP server. Nothing is fetched any more.
+- A pattern in a JSON Schema can no longer stop the server; one that cannot be checked is refused when it is saved, or
+  counts as not valid.
+- One template or condition builds at most 200 MB in all.
+
 #### Server
+- Conditions compare and compute with whole and decimal numbers together: `score >= 0.8` failed the run when the score was
+  exactly 1. `3 / 2.0` is 1.5 (it was 1); `7 / 2` stays 3.
+- Schedules accept `FRI-SUN`. Red-team runs are named in UTC. A refused fork leaves no conversation behind.
+- A personal data export holds every memory; it stopped at 10,000.
 - Templates: width, precision, repeat and filters are checked before the text is made; one could take gigabytes.
 - Postmark: a sender's display name can no longer pass as an allowed address.
 - Guards: an organisation's own pattern hides every match, however many, and what overlapping Presidio findings cover.

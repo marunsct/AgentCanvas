@@ -887,6 +887,37 @@
       },
       "ApiResult": {
         "properties": {
+          "continued_as": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "for a paused run whose pause was answered since: the id of the run that went on from it (the newest, when it paused again), which GET answers too",
+            "title": "Continued As"
+          },
+          "continued_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "success",
+                  "interrupted",
+                  "error",
+                  "cancelled",
+                  "running"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "how the run named in `continued_as` is",
+            "title": "Continued Status"
+          },
           "error": {
             "anyOf": [
               {
@@ -33538,6 +33569,49 @@
         "title": "Skipped",
         "type": "object"
       },
+      "SkippedMail": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "sender": {
+            "description": "the address in its From line (empty: it was too large to read)",
+            "title": "Sender",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "why": {
+            "description": "automatic: an auto-reply, a bounce or a mailing list; sender: not one the trigger takes mail from; too_large: not read; held: new runs were on hold; refused: the run could not start (`detail`)",
+            "enum": [
+              "automatic",
+              "sender",
+              "too_large",
+              "held",
+              "refused"
+            ],
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "sender",
+          "subject",
+          "why",
+          "detail"
+        ],
+        "title": "SkippedMail",
+        "type": "object"
+      },
       "SlackIn": {
         "properties": {
           "approvals": {
@@ -38252,6 +38326,14 @@
             "description": "a secret address (auth=token): the path to POST, once",
             "title": "Secret Url"
           },
+          "skipped_mail": {
+            "description": "e-mail: the last e-mails that did not start a run and why, newest first (at most 10, for a week), for builders only",
+            "items": {
+              "$ref": "#/components/schemas/SkippedMail"
+            },
+            "title": "Skipped Mail",
+            "type": "array"
+          },
           "url": {
             "anyOf": [
               {
@@ -38324,7 +38406,7 @@
                 "type": "null"
               }
             ],
-            "description": "text fields: line, email or text (a longer text, also when none is set)",
+            "description": "text fields: line, email, date or text (a longer text, also when none is set)",
             "title": "Input"
           },
           "label": {
@@ -38621,6 +38703,14 @@
             "description": "webhooks: it has what it checks deliveries with",
             "title": "Secret Set",
             "type": "boolean"
+          },
+          "skipped_mail": {
+            "description": "e-mail: the last e-mails that did not start a run and why, newest first (at most 10, for a week), for builders only",
+            "items": {
+              "$ref": "#/components/schemas/SkippedMail"
+            },
+            "title": "Skipped Mail",
+            "type": "array"
           },
           "url": {
             "anyOf": [
@@ -41217,6 +41307,22 @@
             "schema": {
               "title": "Group Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "excludedAttributes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Excludedattributes"
             }
           }
         ],
@@ -52681,7 +52787,7 @@
     },
     "/v1/deployments/{dep_id}/runs/{run_id}": {
       "get": {
-        "description": "A run of this deployment: `running` while it works (or waits for a run slot), then its output, the pauses it\nwaits for, or its error. Any server answers; a run another deployment made (or, signed in, another person) is not\nfound.",
+        "description": "A run of this deployment: `running` while it works (or waits for a run slot), then its output, the pauses it\nwaits for, or its error. A paused run stays `interrupted`; once its pause is answered, `continued_as` names the\nrun that went on: read that one for the final output. Any server answers; a run another deployment made (or,\nsigned in, another person) is not found.",
         "operationId": "api_run_get_v1_deployments__dep_id__runs__run_id__get",
         "parameters": [
           {
@@ -55796,7 +55902,7 @@
     },
     "/v1/hooks/{trigger_id}": {
       "post": {
-        "description": "Start a run from a webhook delivery signed by AgentCanvas's signature or by the sending app's own (401 on a\nbad, stale or missing signature, before anything else happens; 409 for a delivery already received).",
+        "description": "Start a run from a webhook delivery signed by AgentCanvas's signature or by the sending app's own (401 on a\nbad, stale or missing signature, before anything else happens). A delivery already received starts nothing: 409,\nor, for an app that takes that for a failure and sends it again, 200 with `duplicate: true`. Mailgun and Postmark\ntake only 200 for received, so that is what they get instead of 202.",
         "operationId": "webhook_v1_hooks__trigger_id__post",
         "parameters": [
           {

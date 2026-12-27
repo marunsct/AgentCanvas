@@ -4,7 +4,8 @@ MCP tasks.
 The server that ran the run answers from its memory while it still holds the run; any other server (or the same one
 once the run left its memory) answers from the run's row, which keeps the answer and the pauses whole
 (`Run.output`, `Run.interrupts`). A run stopped by a server restart continues as a new run on the same conversation
-(services/redeploy.py): its result is the one of the run that continues it.
+(services/redeploy.py): its result is the one of the run that continues it. A run that paused keeps its own result,
+and names the run that went on once the pause was answered (services/continuations.py).
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.db.models import InterruptTask, Run, Thread
 from agentcanvas.runtime.streaming import caller_output
+from agentcanvas.services import continuations
 from agentcanvas.services.disclosure import generated_by
 
 Status = Literal["success", "interrupted", "error", "cancelled", "running"]
@@ -32,6 +34,9 @@ class RunResult:
     output: dict[str, Any] | None = None
     interrupts: list[dict[str, Any]] = field(default_factory=list)
     error: str | None = None
+    # paused, and answered since: the run that goes on from it (the newest), and how that one is
+    continued_as: str | None = None
+    continued_status: Status | None = None
     # the output is AI-generated, and by which models (AI Act Art. 50): the same on every server and in callbacks
     generated_by: dict[str, Any] = field(default_factory=lambda: generated_by([]).model_dump())
 
@@ -67,6 +72,13 @@ class ResultRepo:
             return None
         if row.status == "interrupted" and row.error is not None:  # stopped by a restart, not paused for a person
             row = await self._continuation(row) or row
+        res = await self._read(row)
+        if res.status == "interrupted" and (later := await continuations.latest(self.s, row.id)) is not None:
+            res.continued_as, res.continued_status = later.run_id, later.status  # type: ignore[assignment]
+        return res
+
+    async def _read(self, row: Any) -> RunResult:
+        """The run's own result, from this server's memory or its row."""
         h = self.runner.handles.get(row.id)
         if h is not None:
             if not h.done.is_set():

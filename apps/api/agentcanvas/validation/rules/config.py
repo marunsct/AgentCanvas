@@ -4,31 +4,46 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator
-from functools import cache
+from datetime import date, datetime, time, timedelta
 
-from jinja2 import TemplateSyntaxError
+from jinja2 import TemplateSyntaxError, meta, nodes
 from jinja2.sandbox import SandboxedEnvironment
-from jsonschema import Draft202012Validator
 
+from agentcanvas import schema_check
 from agentcanvas.expr import ExpressionError, check_condition
 from agentcanvas.ir.models import SECRET_NAME
 from agentcanvas.validation.analysis import SECRET_PATTERNS, iter_formatted, iter_strings, plain_secrets
 from agentcanvas.validation.engine import Diagnostic, ValidationContext, error, rule, warning
 
 _jinja = SandboxedEnvironment()
+# what a value in a template can be asked for: `{{ state.name.upper() }}`
+_METHODS = {
+    n for t in (str, bytes, int, float, list, tuple, dict, set, date, datetime, time, timedelta) for n in dir(t)
+}
+_GLOBALS = set(_jinja.globals) - {"lipsum"}  # runs leave it out (`expr`)
+_LOOP = {"caller", "super", "loop", "varargs", "kwargs"}
 
 
-@cache
-def _validator(schema_json: str) -> Draft202012Validator:
-    import json
+def _unknown_in_template(tree: nodes.Template) -> str | None:
+    """A filter, a test, a function or a method templates do not have. The first two stop a run even where a value is
+    missing; a method no kind of value has can never work."""
+    for f in tree.find_all((nodes.Filter, nodes.Test)):
+        kind, known = ("filter", _jinja.filters) if isinstance(f, nodes.Filter) else ("test", _jinja.tests)
+        if f.name not in known:
+            return f"templates have no {kind} '{f.name}'"
+    calls = list(tree.find_all(nodes.Call))
+    undeclared = meta.find_undeclared_variables(tree) if calls else set()
+    for call in calls:
+        if isinstance(call.node, nodes.Name) and call.node.name in undeclared - _GLOBALS - _LOOP:
+            return f"templates have no {call.node.name}()"
+        if isinstance(call.node, nodes.Getattr) and call.node.attr not in _METHODS and not _of_jinja(call.node.node):
+            return f"templates have no .{call.node.attr}()"
+    return None
 
-    return Draft202012Validator(json.loads(schema_json))
 
-
-def _schema_key(schema: dict) -> str:
-    import json
-
-    return json.dumps(schema, sort_keys=True)
+def _of_jinja(node: nodes.Node) -> bool:
+    """`loop.cycle(…)`, `ns.x()`: a helper of the template language itself, not a value of the run."""
+    return isinstance(node, nodes.Name) and node.name not in ("state", "args", "input", "item")
 
 
 def _label(schema: dict, at: list) -> str:
@@ -51,8 +66,8 @@ def config_matches_schema(ctx: ValidationContext) -> Iterator[Diagnostic]:
         m = ctx.manifest(el)
         if m is None:
             continue
-        v = _validator(_schema_key(m.config_schema))
-        for err in sorted(v.iter_errors(el.config), key=lambda e: list(e.absolute_path)):
+        # an organisation's own connector brings the schema of its steps with it
+        for err in sorted(schema_check.errors(m.config_schema, el.config), key=lambda e: list(e.absolute_path)):
             at = list(err.absolute_path)
             missing = err.validator == "required"
             if missing:  # one error per name; the setting is the one that is not there, not the object around it
@@ -69,8 +84,6 @@ def config_matches_schema(ctx: ValidationContext) -> Iterator[Diagnostic]:
 @rule
 def embedded_schemas(ctx: ValidationContext) -> Iterator[Diagnostic]:
     """Config values with format `json_schema` (structured output, input forms) must be valid JSON Schemas."""
-    from jsonschema.exceptions import SchemaError
-
     for el in [*ctx.wf.nodes, *ctx.wf.resources]:
         m = ctx.manifest(el)
         if m is None:
@@ -79,12 +92,10 @@ def embedded_schemas(ctx: ValidationContext) -> Iterator[Diagnostic]:
             value = el.config.get(key)
             if prop.get("format") != "json_schema" or not isinstance(value, dict) or not value:
                 continue
-            try:
-                Draft202012Validator.check_schema(value)
-            except SchemaError as exc:
+            if why := schema_check.problem(value):
                 yield error(
                     "E004",
-                    f"'{el.name}': {key} is not a valid JSON Schema: {exc.message}",
+                    f"'{el.name}': {key} is not a valid JSON Schema: {why}",
                     node_id=el.id,
                     path=f"config.{key}",
                 )
@@ -111,9 +122,11 @@ def expressions_compile(ctx: ValidationContext) -> Iterator[Diagnostic]:
                     yield error("E013", f"'{el.name}': {exc}", node_id=el.id, path=path)
             elif fmt in ("prompt", "template", "url_template"):
                 try:
-                    _jinja.parse(value)
+                    unknown = _unknown_in_template(_jinja.parse(value))
                 except TemplateSyntaxError as exc:
-                    yield error("E014", f"'{el.name}': template error: {exc.message}", node_id=el.id, path=path)
+                    unknown = exc.message
+                if unknown:
+                    yield error("E014", f"'{el.name}': template error: {unknown}", node_id=el.id, path=path)
 
 
 @rule

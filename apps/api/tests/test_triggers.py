@@ -33,6 +33,10 @@ def test_cron_matching():
     assert both.matches(at("2026-10-01T12:00")) and both.matches(at("2026-10-05T12:00"))
     assert not both.matches(at("2026-10-06T12:00"))
     assert Cron("15,45 * * * *").matches(at("2026-01-01T03:45"))
+    assert Cron("0 9 * * FRI-SUN").fields[4] == Cron("0 9 * * 5-7").fields[4] == {5, 6, 0}
+    for backwards in ("0 9 * * SAT-MON", "0 22-6 * * *", "0 22-0 * * *"):
+        with pytest.raises(ValueError, match="runs backwards: write it in two parts"):
+            Cron(backwards)
     for bad in ("* * * *", "61 * * * *", "*/0 * * * *", "5-1 * * * *"):
         with pytest.raises(ValueError):
             Cron(bad)

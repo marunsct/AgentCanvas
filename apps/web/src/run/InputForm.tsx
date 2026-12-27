@@ -141,6 +141,9 @@ const HINT: Partial<Record<FieldKind, string>> = {
   list: msg("input.hint.list"), object: msg("input.hint.object"), message: msg("input.hint.message"),
 };
 
+/** What the browser's date and time box can show: a time with a zone (a sample's) is edited as text. */
+const LOCAL_TIME = /^$|^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d{1,3})?)?$/;
+
 /** Beside the name of a field that must be filled in (the field itself tells a screen reader). */
 const NEEDED = <span aria-hidden="true"> *</span>;
 
@@ -163,15 +166,23 @@ function InputFieldView({ id, f, draft, error, onChange }: { id: string; f: Inpu
     );
   }
   const value = String(draft);
-  const hint = HINT[f.kind];
+  const hint = f.options ? (f.kind === "lines" ? t("input.hint.choices", { choices: f.options.join(", ") }) : null) : HINT[f.kind] && t(HINT[f.kind]!);
   const lines = value.split("\n").length;
   const json = f.kind === "list" || f.kind === "object";
   const placeholder = f.kind === "object" && f.properties?.length ? `{ ${f.properties.map((p) => `"${p}": …`).join(", ")} }` : undefined;
   return (
     <div className="run-field">
-      <label htmlFor={id}>{f.label ?? f.name}{f.required && NEEDED}{hint && <span className="muted"> · {t(hint)}</span>}</label>
-      {f.kind === "number" || f.kind === "integer" ? (
+      <label htmlFor={id}>{f.label ?? f.name}{f.required && NEEDED}{hint && <span className="muted"> · {hint}</span>}</label>
+      {f.options && f.kind !== "lines" ? (
+        <select id={id} required={f.required} value={value} aria-invalid={Boolean(error) || undefined} aria-describedby={help} onChange={(e) => onChange(e.target.value)}>
+          <option value="">{t("input.choose")}</option>
+          {f.options.map((o) => <option key={String(o)} value={String(o)}>{String(o)}</option>)}
+        </select>
+      ) : f.kind === "number" || f.kind === "integer" ? (
         <input id={id} required={f.required} type="number" step={f.kind === "integer" ? 1 : "any"} value={value} aria-invalid={Boolean(error) || undefined}
+          aria-describedby={help} onChange={(e) => onChange(e.target.value)} />
+      ) : f.kind === "string" && (f.input === "date" || (f.input === "datetime" && LOCAL_TIME.test(value))) ? (
+        <input id={id} required={f.required} type={f.input === "date" ? "date" : "datetime-local"} value={value} aria-invalid={Boolean(error) || undefined}
           aria-describedby={help} onChange={(e) => onChange(e.target.value)} />
       ) : f.kind === "string" && f.input && lines === 1 ? (
         <input id={id} required={f.required} type={f.input === "email" ? "email" : "text"} autoComplete={f.input === "email" ? "email" : undefined} value={value}

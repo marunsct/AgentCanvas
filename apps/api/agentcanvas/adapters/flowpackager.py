@@ -43,6 +43,7 @@ from agentcanvas.workspace import bundle
 
 API_ROOT = Path(__file__).parents[1]  # the `agentcanvas` package directory
 PINNED = ["jsonschema", "cel-python", "jinja2"]
+VENDORED = ["expr.py", "knowledge_search.py", "schema_check.py", "adapters/supersteps.py"]
 
 
 @dataclass
@@ -630,7 +631,7 @@ def package(
         "tests/test_cases.json": json.dumps(cases, indent=2) + "\n",
     }
     files.update(kit)  # the service, its deploy files and guides (its .env.example says every setting)
-    for rel in ["expr.py", "knowledge_search.py", "adapters/supersteps.py", f"adapters/{framework}/runtime.py"]:
+    for rel in [*VENDORED, f"adapters/{framework}/runtime.py"]:
         files[f"src/agentcanvas/{rel}"] = (API_ROOT / rel).read_bytes()
     if actionkit.acting(wf):  # steps that act: our code for them, with its address checks
         files.update(actionkit.files())

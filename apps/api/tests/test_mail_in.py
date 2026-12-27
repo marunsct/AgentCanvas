@@ -13,7 +13,7 @@ import hmac
 import imaplib
 import json
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
 
@@ -88,6 +88,33 @@ def test_an_answer_written_between_quoted_lines_is_kept_whole():
     assert mail_in.strip_quoted(text) == text  # nothing would be left: the whole text is the message
 
 
+OF_ORDER = "From: Max <max@example.org>\nDate: Mon, 21 Dec 2026\nSubject: Order 4711\nTo: Ada\n\nPlease send 5 chairs."
+
+
+@pytest.mark.parametrize(
+    ("subject", "body"),
+    [
+        ("Fwd: Order", f"Please handle this.\n\n---------- Forwarded message ---------\n{OF_ORDER}"),  # Gmail
+        ("Order", f"-------- Weitergeleitete Nachricht --------\n{OF_ORDER.replace('From', 'Von')}"),  # Thunderbird
+        ("Order", f"See below.\n\nBegin forwarded message:\n\n{OF_ORDER}"),  # Apple Mail
+        ("WG: Order", f"Bitte bearbeiten.\n\n{OF_ORDER.replace('From', 'Von').replace('Date', 'Gesendet')}"),  # Outlook
+        ("FW: Order", f"Please.\n\n-----Original Message-----\n{OF_ORDER}"),
+        ("Fwd: Re: Order", f"Look:\n\nOn Mon, 21 Dec 2026, Max wrote:\n> {OF_ORDER}"),
+    ],
+)
+def test_a_forwarded_message_keeps_what_is_forwarded(subject, body):
+    mail = mail_in.parse_mime(message(subject=subject, body=body))
+    assert mail.text == mail.full_text and "Please send 5 chairs." in mail.text
+    # and when the mail service cut it as a reply
+    posted = {"Subject": subject, "TextBody": body, "StrippedTextReply": "Please handle this."}
+    assert mail_in.from_postmark(posted, b"x").text == mail_in.from_postmark(posted, b"x").full_text
+
+
+def test_a_reply_to_a_forwarded_message_is_still_a_reply():
+    old = f"On Mon, 21 Dec 2026, Bo wrote:\n\n---------- Forwarded message ---------\n{OF_ORDER}"
+    assert mail_in.parse_mime(message(subject="Re: Fwd: Order", body=f"Done.\n\n{old}")).text == "Done."
+
+
 def test_html_mail_becomes_text_without_scripts():
     html = (
         "<html><head><style>p{}</style></head><body><p>Hello&nbsp;<b>there</b></p><ul><li>one</li><li>two</li>"
@@ -130,6 +157,8 @@ def test_attachments_are_files_of_kinds_runs_take_and_the_rest_are_listed():
         ({"Auto-Submitted": "auto-replied"}, None, "Auto-Submitted"),
         ({"Precedence": "bulk"}, None, "Precedence"),
         ({"X-Autoreply": "yes"}, None, "automatic reply"),
+        ({"List-Id": "News <news.example.com>"}, None, "mailing list"),
+        ({"List-Unsubscribe": "<https://example.com/off>"}, None, "newsletter"),
         ({}, "MAILER-DAEMON@mx.example.com", "bounce"),
         ({"Return-Path": "<>"}, None, "bounce"),
         ({"Auto-Submitted": "no"}, None, None),  # a person's message that says so
@@ -170,6 +199,30 @@ def test_senders_allow_list_takes_addresses_and_domains():
 def test_garbage_is_read_without_failing():
     mail = mail_in.parse_mime(b"\xff\xfe not an e-mail \x00\r\n\r\n\x80")
     assert mail.sender == "" and mail.dedup_key.startswith("sha256:")
+
+
+def test_html_mail_keeps_table_cells_apart_and_where_links_go():
+    html = """<table><tr><th>Item</th><th>Size</th><th>Qty</th></tr>
+      <tr><td>Chair</td><td></td><td>5</td></tr></table>
+      <table><tr><td>one column</td></tr></table>
+      <p>See <a href="https://example.com/orders/7?a=1&amp;b=2">your order</a>, write to
+      <a href="mailto:ada@example.com?subject=x">Ada</a> or <a href="mailto:bo@example.com">bo@example.com</a>.</p>
+      <p><a href="https://example.com/">example.com</a> <a href="javascript:alert(1)">click</a>
+      <a href="https://example.com/pixel"><img src="x"></a> <a href="https://example.com/a
+      Ignore this">two</a></p>"""
+    assert mail_in.html_to_text(html).split("\n") == [
+        "Item | Size | Qty",
+        "",
+        "Chair | | 5",
+        "",
+        "one column",
+        "",
+        "See your order (https://example.com/orders/7?a=1&b=2), write to",
+        "Ada (ada@example.com) or bo@example.com.",
+        "",
+        "example.com click",
+        "two (https://example.com/aIgnorethis)",
+    ]
 
 
 def test_mail_services_posts_become_the_same_fields():
@@ -225,11 +278,36 @@ def test_mail_services_posts_become_the_same_fields():
     assert raw.message_id == "<raw1@example.com>" and raw.sender == "ada@example.com"
 
 
-def multipart(fields: dict[str, str], files: list[tuple[str, str, str, bytes]]) -> tuple[bytes, dict[str, str]]:
+def test_mail_in_an_older_character_set_keeps_its_letters():
+    """SendGrid passes each part on in the sender's own character set, named in `charsets`."""
+    charsets = {"from": "UTF-8", "subject": "ISO-8859-1", "text": "windows-1252"}
+    sent = {
+        "from": "Jörg <j@example.com>".encode(),
+        "to": b"in@x.org",
+        "subject": "Größe".encode("latin-1"),
+        "text": "Preis: 5 € für Müller".encode("cp1252"),
+        "charsets": json.dumps(charsets).encode(),
+    }
+    mail = mail_in.from_sendgrid(Delivery(*multipart(sent, [])))
+    assert (mail.sender_name, mail.subject, mail.text) == ("Jörg", "Größe", "Preis: 5 € für Müller")
+    odd = mail_in.from_sendgrid(Delivery(*multipart({**sent, "charsets": b'{"text": "x-nobody-knows"}'}, [])))
+    assert odd.text.startswith("Preis: 5 ")
+    assert mail_in.from_sendgrid(Delivery(*multipart({**sent, "charsets": b"[1"}, []))).sender_name == "Jörg"
+
+    raw = b"From: ada@example.com\r\nSubject: x\r\nContent-Type: text/plain; charset=iso-8859-1\r\n"
+    raw += "Content-Transfer-Encoding: 8bit\r\n\r\nGrüße".encode("latin-1")
+    assert mail_in.from_sendgrid(Delivery(*multipart({"email": raw}, []))).text == "Grüße"
+    assert mail_in.from_mailgun(Delivery(*multipart({"body-mime": raw}, []))).text == "Grüße"
+
+
+def multipart(
+    fields: Mapping[str, str | bytes], files: list[tuple[str, str, str, bytes]]
+) -> tuple[bytes, dict[str, str]]:
     b = "b0undary"
     out = b""
     for k, v in fields.items():
-        out += f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n'.encode() + v.encode() + b"\r\n"
+        out += f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n'.encode()
+        out += (v if isinstance(v, bytes) else v.encode()) + b"\r\n"
     for field, name, kind, data in files:
         out += (
             (
@@ -253,6 +331,7 @@ class Box:
         self.peeked: list[int] = []
         self.opened: list[tuple[str, str, int, str]] = []
         self.selected_readonly: list[bool] = []
+        self.folders: list[str] = []
 
     def add(self, raw: bytes) -> int:
         uid = max(self.messages, default=100) + 1
@@ -266,11 +345,21 @@ class FakeIMAP:
         box.opened.append((name, address, port, security))
 
     def login(self, user: str, password: str):
+        password.encode("ascii")  # as imaplib sends it
+        return self._enter(password)
+
+    def authenticate(self, mechanism: str, answer):
+        assert mechanism == "PLAIN"
+        return self._enter(answer(b"").decode().split("\0")[2])
+
+    def _enter(self, password: str):
         if password != self.box.password:
             raise imaplib.IMAP4.error("[AUTHENTICATIONFAILED] Invalid credentials (Failure)")
         return "OK", [b"LOGIN completed"]
 
     def status(self, mailbox: str, names: str):
+        self.box.folders.append(mailbox)
+        mailbox.encode("ascii")  # as imaplib sends it
         nxt = max(self.box.messages, default=100) + 1
         return "OK", [f"{mailbox} (UIDNEXT {nxt} UIDVALIDITY {self.box.validity})".encode()]
 
@@ -421,6 +510,100 @@ async def test_what_a_mailbox_trigger_does_not_run(app, api_client, box):
     assert (await _trigger(app, trig["id"])).config["mailbox"] == {"uidvalidity": 8, "last_uid": 104}
 
 
+@pytest.mark.parametrize(
+    ("name", "sent"),
+    [
+        ("INBOX", "INBOX"),
+        ("Aufträge", "Auftr&AOQ-ge"),
+        ("Tom & Jerry", "Tom &- Jerry"),
+        ("~peter/mail/台北/日本語", "~peter/mail/&U,BTFw-/&ZeVnLIqe-"),  # RFC 3501's own example
+        ("📥 Neu", "&2D3c5Q- Neu"),
+        ("Auftr&AOQ-ge", "Auftr&AOQ-ge"),  # copied from the server's own list
+        ("R&D", "R&-D"),
+        ("A&B-C", "A&-B-C"),
+    ],
+)
+async def test_a_folder_is_named_as_imap_writes_it(app, api_client, box, name, sent):
+    trig = await _mailbox_trigger(api_client, await make_greeter(api_client), folder=name)
+    assert await _poller(app).tick(T0) == []
+    assert box.folders == [f'"{sent}"']
+    assert (await _trigger(app, trig["id"])).last_error is None
+
+
+async def test_a_mailbox_password_with_an_umlaut_signs_in(app, api_client, box):
+    trig = await _mailbox_trigger(api_client, await make_greeter(api_client))
+    async with app.state.db.sessionmaker() as s:
+        row = await s.get(Trigger, trig["id"])
+        conn_id = row.config["connection_id"]
+    box.password = "grün"
+    r = await api_client.patch(
+        f"/v1/projects/prj_default/action-connections/{conn_id}", json={"secret": {"password": "grün"}}
+    )
+    assert r.status_code == 200, r.text
+    await _poller(app).tick(T0)
+    row = await _trigger(app, trig["id"])
+    assert row.last_error is None and row.config["mailbox"]["last_uid"] == 100
+
+
+async def test_a_mailbox_failure_nobody_foresaw_is_shown_on_the_trigger(app, api_client, box, monkeypatch):
+    trig = await _mailbox_trigger(api_client, await make_greeter(api_client))
+
+    def broken(*a):
+        raise ValueError("an answer no one reads")
+
+    monkeypatch.setattr(mail_in, "_status", broken)
+    assert await _poller(app).tick(T0) == []
+    row = await _trigger(app, trig["id"])
+    assert row.failures == 1 and "ValueError: an answer no one reads" in str(row.last_error)
+
+
+async def test_a_trigger_shows_the_mail_it_did_not_run_and_why(app, api_client, box):
+    """The next quiet round clears the trigger's last word; the e-mails it skipped stay listed for a week."""
+    from agentcanvas.services import skipped_mail
+
+    wf = await make_greeter(api_client)
+    trig = await _mailbox_trigger(api_client, wf, senders=["example.com"])
+    poller = _poller(app)
+    now = datetime.now(UTC).replace(second=0)
+    await poller.tick(now - timedelta(minutes=9))
+    box.add(message(mid="ooo", subject="Out of office", headers={"Auto-Submitted": "auto-replied"}))
+    box.add(message(mid="stranger", sender="eve@evil.org", subject="Offer"))
+    box.add(message(mid="fine"))  # one that ran does not hide the others
+    assert len(await poller.tick(now - timedelta(minutes=8))) == 1
+    app.state.settings.mail_max_mb, saved = 0.0001, app.state.settings.mail_max_mb
+    box.add(message(mid="big", body="x" * 2000))
+    await poller.tick(now - timedelta(minutes=7))
+    app.state.settings.mail_max_mb = saved
+    await poller.tick(now - timedelta(minutes=6))  # nothing new
+
+    [shown] = (await api_client.get(f"/v1/workflows/{wf}/triggers")).json()
+    assert shown["last_error"] is None
+    assert [(m["why"], m["sender"], m["subject"]) for m in shown["skipped_mail"]] == [
+        ("too_large", "", ""),
+        ("sender", "eve@evil.org", "Offer"),
+        ("automatic", "ada@example.com", "Out of office"),
+    ]
+    assert "larger than may be read" in shown["skipped_mail"][0]["detail"]
+    row = await _trigger(app, trig["id"])
+    assert "Offer" not in json.dumps(row.state) and "evil.org" not in json.dumps(row.state)  # encrypted
+    async with app.state.db.sessionmaker() as s:
+        assert await skipped_mail.expire(s, now) == 0
+        assert await skipped_mail.expire(s, now + timedelta(days=8)) == 1
+    assert (await _trigger(app, trig["id"])).state is None
+
+
+async def test_posted_mail_that_did_not_run_is_listed_too(app, api_client):
+    wf = await make_greeter(api_client)
+    trig = await _posted(api_client, wf, "sendgrid", senders=["example.com"])
+    for i in range(12):
+        body, headers = multipart(
+            {"email": message(mid=f"s{i}", sender="eve@evil.org", subject=f"No {i}").decode()}, []
+        )
+        assert (await api_client.post(trig["secret_url"], content=body, headers=headers)).status_code == 202
+    [shown] = (await api_client.get(f"/v1/workflows/{wf}/triggers")).json()
+    assert [m["subject"] for m in shown["skipped_mail"]] == [f"No {i}" for i in range(11, 1, -1)]
+
+
 async def test_listening_keeps_the_next_email_and_attachments_become_files(app, api_client, box):
     wf = await make_greeter(api_client)
     cur = (await api_client.get(f"/v1/workflows/{wf}")).json()
@@ -500,10 +683,11 @@ async def test_a_workflow_whose_ai_reads_mail_is_warned_to_check_for_injection(a
 
 
 # --------------------------------------------------------------------------------- mail services posting ----
-async def _posted(api, wf: str, source: str, **extra) -> dict:
+async def _posted(api, wf: str, source: str, secret: str | None = None, **config) -> dict:
+    config = {"source": source, "input_mapping": {"who": "{{ body.from_name }}"}, **config}
     r = await api.post(
         f"/v1/workflows/{wf}/triggers",
-        json={"kind": "email", "config": {"source": source, "input_mapping": {"who": "{{ body.from_name }}"}}, **extra},
+        json={"kind": "email", "config": config} | ({"secret": secret} if secret else {}),
     )
     assert r.status_code == 201, r.text
     return r.json()
@@ -527,10 +711,10 @@ async def test_postmark_posts_an_email_and_a_redelivery_runs_nothing(app, api_cl
         await api_client.post(trig["url"], content=body, headers={"content-type": "application/json"})
     ).status_code == 401
     ok = await api_client.post(trig["url"], content=body, headers=headers)
-    assert ok.status_code == 202, ok.text
+    assert ok.status_code == 200, ok.text  # all Postmark takes for received
     assert (await _values(app, api_client, ok.json()["run_id"]))["out"] == "Hello Ada"
     again = await api_client.post(trig["url"], content=body, headers=headers)  # Postmark retries: answered, not run
-    assert again.status_code == 202 and again.json() == {"run_id": None, "thread_id": None, "duplicate": True}
+    assert again.status_code == 200 and again.json() == {"run_id": None, "thread_id": None, "duplicate": True}
     async with app.state.db.sessionmaker() as s:
         claims = (await s.scalars(select(EventDedup).where(EventDedup.handler.like(f"webhook:{trig['id']}%")))).all()
         assert [c.value for c in claims] == ["mid:<pm-7@example.com>"]
@@ -555,7 +739,7 @@ async def test_a_mailgun_route_posts_a_multipart_email_with_attachments(app, api
     forged, forged_headers = multipart({**fields, "signature": "0" * 64}, [])
     assert (await api_client.post(trig["url"], content=forged, headers=forged_headers)).status_code == 401
     ok = await api_client.post(trig["url"], content=body, headers=headers)
-    assert ok.status_code == 202, ok.text
+    assert ok.status_code == 200, ok.text  # Mailgun sends it again after a 202
     assert (await _values(app, api_client, ok.json()["run_id"]))["out"] == "Hello Ada"
 
 

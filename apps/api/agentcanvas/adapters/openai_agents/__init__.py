@@ -57,9 +57,9 @@ class OpenAIAgentsAdapter:
 
     def generate(self, wf: Workflow, registry: Any = None) -> str:
         """The workflow as an OpenAI Agents SDK flow (a Python module)."""
-        from agentcanvas.validation import validate
+        from agentcanvas.validation import build_errors, validate
 
-        errors = [d.model_dump() for d in validate(wf, registry or default_registry()) if d.severity == "error"]
+        errors = [d.model_dump() for d in build_errors(validate(wf, registry or default_registry()))]
         if wf.framework != self.id:  # the validator checks the blocks against the workflow's own framework only
             errors += self._blocked(wf)
         if errors:

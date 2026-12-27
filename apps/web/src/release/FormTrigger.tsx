@@ -13,7 +13,7 @@ import { CopyText } from "./CopyText";
 export type FormDraft = {
   title: string; description: string; fields: string[]; labels: Record<string, string>;
   help: Record<string, string>; // a line under a field, for the person who fills it in
-  inputs: Record<string, string>; // a text field -> line, email or text
+  inputs: Record<string, string>; // a text field -> line, email, date or text
   required: string[]; // the fields that must be filled in
   submit_label: string; success_message: string;
   status_page: boolean; // the visitor gets a page that says how it went
@@ -97,11 +97,13 @@ function FormSettings({ draft, onChange, fields, outputs }: {
                     value={draft.labels[f.name] ?? ""} onChange={(e) => set({ labels: { ...draft.labels, [f.name]: e.target.value } })} /></td>
                   <td><input type="checkbox" aria-label={t("formBuilder.requiredFor", { field: f.name })} disabled={!on} checked={draft.required.includes(f.name)}
                     onChange={() => set({ required: draft.required.includes(f.name) ? draft.required.filter((n) => n !== f.name) : [...draft.required, f.name] })} /></td>
-                  <td>{f.kind === "string" && (
+                  <td>{f.options ? <span className="small">{t("formBuilder.input.choices", { choices: f.options.join(", ") })}</span>
+                    : f.input === "date" || f.input === "datetime" ? <span className="small">{t("formBuilder.input.date")}</span> : f.kind === "string" && (
                     <select aria-label={t("formBuilder.inputFor", { field: f.name })} disabled={!on} value={draft.inputs[f.name] ?? "text"}
                       onChange={(e) => set({ inputs: { ...draft.inputs, [f.name]: e.target.value } })}>
                       <option value="line">{t("formBuilder.input.line")}</option>
                       <option value="email">{t("formBuilder.input.email")}</option>
+                      <option value="date">{t("formBuilder.input.date")}</option>
                       <option value="text">{t("formBuilder.input.text")}</option>
                     </select>
                   )}</td>
