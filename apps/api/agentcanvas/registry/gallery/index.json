@@ -14,13 +14,13 @@
         "send email"
       ],
       "pack_url": "email-reply.acpack",
-      "sha256": "e313783e515cf3486a6107f24d815c73e00a2ed67610eb641132b0232795a44a",
-      "size": 2731,
+      "sha256": "7c0d12075a720f0a131d7b3a50f70ed1fdbf4afdf408e5f9c1bccdda95ac94dd",
+      "size": 2927,
       "needs": {
         "models": [
           "anthropic:claude-sonnet-5-5"
         ],
-        "approvals": 1,
+        "approvals": 2,
         "actions": [
           "sends an e-mail (after a person approves)"
         ],
@@ -45,14 +45,14 @@
         "send email"
       ],
       "pack_url": "event-support-inbox.acpack",
-      "sha256": "eeecd238e229684887dc98796770b7d974d555c07bb5bbdea64889d4d74b3c0d",
-      "size": 7759,
+      "sha256": "907272acd773dd7c0d84b26896b6aca6dfaaa0888b27802eef05e0a23ac5e268",
+      "size": 7890,
       "needs": {
         "models": [
           "anthropic:claude-haiku-5-5",
           "anthropic:claude-sonnet-5-5"
         ],
-        "approvals": 3,
+        "approvals": 4,
         "actions": [
           "sends an e-mail (after a person approves)",
           "adds a row to the table 'Support log' (after a person approves)"
@@ -91,7 +91,7 @@
     {
       "id": "folder-digest",
       "name": "Shared folder digest",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "description": "Each week (or day) an agent looks at a shared Google Drive folder, reads the files that changed and writes a short digest: what is new, what was decided, what needs someone. A person approves it, then it is posted to a Slack channel. An admin switches Google Drive and Slack on in Settings › Connectors.",
       "author": "AgentCanvas",
       "category": "Operations",
@@ -103,13 +103,13 @@
         "human approval"
       ],
       "pack_url": "folder-digest.acpack",
-      "sha256": "cac6dd307b76fe5463bed9cf8a1b214efd616fec1fe9c7b1c815f2b8e91a915e",
-      "size": 4395,
+      "sha256": "b9e3064280c35db6d39b8e881fb39bd48b72f894e4909a38f7d4faaf8a9e91b8",
+      "size": 4639,
       "needs": {
         "models": [
           "anthropic:claude-haiku-5-5"
         ],
-        "approvals": 1,
+        "approvals": 2,
         "actions": [
           "Slack: post a message (after a person approves)"
         ],
@@ -223,8 +223,8 @@
         "web API"
       ],
       "pack_url": "lead-scoring-pro.acpack",
-      "sha256": "2eb5cb3c3f26564043e604887db53be621441f423f2312bb5df80246a3b8c0bf",
-      "size": 9132,
+      "sha256": "0db5ffd1b79c0446c87c559b27be62f6afc7ac2778b42267929773ba4e563c8c",
+      "size": 9237,
       "needs": {
         "models": [
           "anthropic:claude-sonnet-5-5",
@@ -263,13 +263,13 @@
         "send email"
       ],
       "pack_url": "meeting-notes.acpack",
-      "sha256": "93fe3e4d74f034e09f4e14b4e6e04053f25c6a148b788719cfc2e6ae4b0954fd",
-      "size": 3252,
+      "sha256": "4b87691c582eecd7a77218dc7a03049c192c720726b74b1d5f7a9c22caac9aba",
+      "size": 3439,
       "needs": {
         "models": [
           "anthropic:claude-haiku-5-5"
         ],
-        "approvals": 1,
+        "approvals": 2,
         "actions": [
           "sends an e-mail (after a person approves)"
         ],
@@ -292,13 +292,13 @@
         "send email"
       ],
       "pack_url": "quote-follow-up.acpack",
-      "sha256": "a09970ac2d5d525d54aa61808593b0c9feb87fd509e59b0eba54b125ff2631c0",
-      "size": 2898,
+      "sha256": "7f31d7ef7805111f4589d57868a49b3e83e206c8ff28161b502b27f66f2a1445",
+      "size": 3070,
       "needs": {
         "models": [
           "anthropic:claude-sonnet-5-5"
         ],
-        "approvals": 1,
+        "approvals": 2,
         "actions": [
           "sends an e-mail (after a person approves)"
         ],

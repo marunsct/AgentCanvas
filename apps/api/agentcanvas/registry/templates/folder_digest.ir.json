@@ -128,6 +128,31 @@
   ],
   "nodes": [
     {
+      "id": "n_known",
+      "type": "core.router",
+      "name": "recipient_given",
+      "label": "Channel given?",
+      "config": {
+        "cases": [
+          {
+            "when": "has(state.slack_channel) && state.slack_channel != null && state.slack_channel.matches(r\"[^\\s]\")",
+            "route": "yes"
+          }
+        ],
+        "default": "no"
+      }
+    },
+    {
+      "id": "n_who",
+      "type": "core.human_input",
+      "name": "ask_for_channel",
+      "label": "Ask for the channel",
+      "config": {
+        "prompt": "Where should the digest be posted? Type the Slack channel's ID, such as C0123456789 (in Slack: the channel's details, at the bottom).",
+        "output": "slack_channel"
+      }
+    },
+    {
       "id": "n_since",
       "type": "core.script",
       "name": "find_the_days",
@@ -183,6 +208,10 @@
       "label": "Review the digest",
       "config": {
         "show": "digest",
+        "also_show": [
+          "slack_channel",
+          "period"
+        ],
         "output": "approved"
       }
     },
@@ -226,7 +255,39 @@
         "node": "START"
       },
       "target": {
+        "node": "n_known"
+      }
+    },
+    {
+      "id": "e_known",
+      "kind": "flow",
+      "source": {
+        "node": "n_known",
+        "port": "route:yes"
+      },
+      "target": {
         "node": "n_since"
+      }
+    },
+    {
+      "id": "e_who",
+      "kind": "flow",
+      "source": {
+        "node": "n_known",
+        "port": "route:no"
+      },
+      "target": {
+        "node": "n_who"
+      }
+    },
+    {
+      "id": "e_asked",
+      "kind": "flow",
+      "source": {
+        "node": "n_who"
+      },
+      "target": {
+        "node": "n_known"
       }
     },
     {

@@ -10,11 +10,13 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
+from test_templates import demo_resources
 
 from agentcanvas.expr import eval_condition, render_template
 from agentcanvas.services import recipes
 from agentcanvas.services.workflows import TEMPLATES
 
+P = "/v1/projects/prj_default"
 DEMO = TEMPLATES.parents[2] / "examples" / "support_triage.ir.json"
 
 
@@ -158,3 +160,73 @@ def test_the_invoice_fields_may_all_be_missing():
     config = next(_nodes(DOCS["data_extraction"]))["config"]
     fields = config["response_format"]["properties"].values()
     assert all("null" in f["type"] for f in fields) and "to null" in config["system_prompt"]
+
+
+def _recipients(name: str) -> set[str]:
+    """The data fields that say where a step sends to."""
+    found: set[str] = set()
+    for n in _nodes(DOCS[name]):
+        config = {**n["config"], **(n["config"].get("arguments") or {})}
+        if n["type"].startswith(("action.", "connector.")):
+            for key in ("to", "channel", "channel_id"):
+                found |= set(re.findall(r"state\.(\w+)", str(config.get(key) or "")))
+    return found
+
+
+@pytest.mark.parametrize("name", DOCS)
+def test_whoever_approves_sees_where_it_goes(name):
+    """The follow-up of a meeting was approved without a word on who gets it."""
+    for n in _nodes(DOCS[name]):
+        if n["type"] == "core.approval":
+            shown = {n["config"]["show"], *n["config"].get("also_show", [])}
+            assert _recipients(name) <= shown, n["name"]
+
+
+NOBODY = {  # template -> its input without the recipient, the recipient's field and one to answer with
+    "email_reply": ({"email": "Where is my order?", "subject": "Order"}, "customer_email", "jo@example.com"),
+    "meeting_notes": ({"transcript": "Ben: I'll do it.", "attendees": ""}, "attendees", "ben@example.com"),
+    "quote_follow_up": ({"request": "Twenty notebooks", "customer": " "}, "customer", "ana@example.com"),
+    "folder_digest": ({"folder_id": "1AbC", "days": "7"}, "slack_channel", "C0123456789"),
+    "event_support_inbox": ({"subject": "Late", "email": "Where is AB-482913?"}, "sender", "jo@example.com"),
+}
+
+
+def test_every_template_that_sends_to_an_address_of_its_input_is_tried_without_one():
+    asks = {t for t in DOCS if any(n["type"] == "core.approval" for n in _nodes(DOCS[t])) and _recipients(t)}
+    assert asks == {*NOBODY, "lead_scoring_pro", "wizard approve_requests"}  # its form requires the address
+
+
+@pytest.mark.parametrize("name", NOBODY)
+async def test_a_missing_recipient_is_asked_for_before_anyone_approves(app, api_client, name):
+    """An empty To failed after a person had read and approved the text: their decision was lost."""
+    demo = demo_resources(app)
+    app.state.resources_factory = lambda thread_id, wf: demo
+    given, field, answer = NOBODY[name]
+    wf = (await api_client.post(f"{P}/workflows", json={"name": name, "template": name})).json()
+
+    async def step(path: str, body: dict[str, Any]) -> dict[str, Any]:
+        text = (await api_client.post(path, json={**body, "dry_run": True, "mode": "debug"})).text
+        return [json.loads(line[6:]) for line in text.splitlines() if line.startswith("data: ")][-1]
+
+    last = await step(f"/v1/workflows/{wf['id']}/runs/stream", {"input": given})
+    asked = last["interrupts"][0]["payload"]
+    assert asked["kind"] == "input" and "ype the" in asked["prompt"], asked
+    again = await step(f"/v1/threads/{last['threadId']}/resume", {"value": " "})
+    assert again["interrupts"][0]["payload"]["kind"] == "input"
+    then = await step(f"/v1/threads/{last['threadId']}/resume", {"value": answer})
+    seen = then["interrupts"][0]["payload"]
+    assert seen["kind"] == "approval" and seen["about"][field] == answer, seen
+    done = await step(f"/v1/threads/{last['threadId']}/resume", {"value": {"approved": True}})
+    assert done["type"] == "RUN_FINISHED", done  # nothing else that was left out stops it after the decision
+
+
+async def test_a_hot_lead_without_an_address_gets_no_draft_nobody_can_send(app, api_client):
+    demo = demo_resources(app)
+    app.state.resources_factory = lambda thread_id, wf: demo
+    lead = {**DOCS["lead_scoring_pro"]["metadata"]["gallery"]["sample_input"]["lead"], "email": ""}
+    wf = (await api_client.post(f"{P}/workflows", json={"name": "Leads", "template": "lead_scoring_pro"})).json()
+    body = {"input": {"lead": lead}, "dry_run": True, "mode": "debug"}
+    text = (await api_client.post(f"/v1/workflows/{wf['id']}/runs/stream", json=body)).text
+    last = [json.loads(line[6:]) for line in text.splitlines() if line.startswith("data: ")][-1]
+    assert last["type"] == "RUN_FINISHED" and not last.get("interrupts"), last
+    assert "without an e-mail address" in last["output"]["next_step"]

@@ -189,7 +189,7 @@
       "config": {
         "cases": [
           {
-            "when": "state.tier == \"hot\"",
+            "when": "state.tier == \"hot\" && has(state.lead.email) && state.lead.email != null && state.lead.email.contains(\"@\")",
             "route": "hot"
           }
         ],
@@ -292,7 +292,7 @@
       "label": "Add to nurture list",
       "config": {
         "values": {
-          "next_step": "{{ state.tier | capitalize }} lead ({{ state.score }}/100): added to the nurture sequence, no email drafted."
+          "next_step": "{% if state.tier == 'hot' %}Hot lead ({{ state.score }}/100) without an e-mail address: reach them another way, no email drafted.{% else %}{{ state.tier | capitalize }} lead ({{ state.score }}/100): added to the nurture sequence, no email drafted.{% endif %}"
         }
       }
     },
@@ -307,7 +307,7 @@
         "connection": "CRM",
         "body": {
           "name": "{{ state.lead.name }}",
-          "email": "{{ state.lead.email }}",
+          "email": "{{ state.lead.email or '' }}",
           "company": "{{ state.lead.company }}",
           "score": "{{ state.score }}",
           "tier": "{{ state.tier }}"

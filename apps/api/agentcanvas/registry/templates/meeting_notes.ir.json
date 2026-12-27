@@ -69,6 +69,31 @@
   ],
   "nodes": [
     {
+      "id": "n_known",
+      "type": "core.router",
+      "name": "recipient_given",
+      "label": "Attendees given?",
+      "config": {
+        "cases": [
+          {
+            "when": "has(state.attendees) && state.attendees != null && state.attendees.contains(\"@\")",
+            "route": "yes"
+          }
+        ],
+        "default": "no"
+      }
+    },
+    {
+      "id": "n_who",
+      "type": "core.human_input",
+      "name": "ask_for_attendees",
+      "label": "Ask for the attendees",
+      "config": {
+        "prompt": "Who gets the follow-up? Type the attendees' e-mail addresses, separated by commas.",
+        "output": "attendees"
+      }
+    },
+    {
       "id": "n_brief",
       "type": "core.set",
       "name": "hand_over",
@@ -162,6 +187,9 @@
       "label": "Review the follow-up",
       "config": {
         "show": "follow_up_email",
+        "also_show": [
+          "attendees"
+        ],
         "output": "approved"
       }
     },
@@ -201,7 +229,39 @@
         "node": "START"
       },
       "target": {
+        "node": "n_known"
+      }
+    },
+    {
+      "id": "e_known",
+      "kind": "flow",
+      "source": {
+        "node": "n_known",
+        "port": "route:yes"
+      },
+      "target": {
         "node": "n_brief"
+      }
+    },
+    {
+      "id": "e_who",
+      "kind": "flow",
+      "source": {
+        "node": "n_known",
+        "port": "route:no"
+      },
+      "target": {
+        "node": "n_who"
+      }
+    },
+    {
+      "id": "e_asked",
+      "kind": "flow",
+      "source": {
+        "node": "n_who"
+      },
+      "target": {
+        "node": "n_known"
       }
     },
     {
