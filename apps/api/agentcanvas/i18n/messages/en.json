@@ -94,6 +94,7 @@
  "form.thanks": "Thank you. We have received your answers.",
  "format.datetime": "%Y-%m-%d %H:%M UTC",
  "golive.ai_notice.approved": "A person approves what the AI writes before anyone outside sees it.",
+ "golive.ai_notice.fixed": "Nothing an AI wrote is sent to people outside.",
  "golive.ai_notice.none": "Nobody outside sees what the AI writes.",
  "golive.ai_notice.pages": "Its chat page, app and Slack or Teams bot always tell people they are talking to an AI.",
  "golive.ai_notice.title": "People know an AI is involved",

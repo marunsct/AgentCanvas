@@ -94,6 +94,7 @@
  "form.thanks": "Vielen Dank. Wir haben Ihre Antworten erhalten.",
  "format.datetime": "%d.%m.%Y %H:%M UTC",
  "golive.ai_notice.approved": "Ein Mensch genehmigt, was die KI schreibt, bevor es jemand außerhalb sieht.",
+ "golive.ai_notice.fixed": "Nichts, was eine KI geschrieben hat, geht an Menschen außerhalb.",
  "golive.ai_notice.none": "Niemand außerhalb sieht, was die KI schreibt.",
  "golive.ai_notice.pages": "Chatseite, App und Slack- oder Teams-Bot sagen immer, dass man mit einer KI spricht.",
  "golive.ai_notice.title": "Die Menschen wissen, dass eine KI beteiligt ist",
