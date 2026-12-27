@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 from datetime import date, datetime, time, timedelta
+from typing import Any
 
 from jinja2 import TemplateSyntaxError, meta, nodes
 from jinja2.sandbox import SandboxedEnvironment
@@ -60,6 +61,10 @@ def _label(schema: dict, at: list) -> str:
     return ", ".join(parts)
 
 
+def _names(required: Any) -> list[str]:
+    return [str(n) for n in required]
+
+
 @rule
 def config_matches_schema(ctx: ValidationContext) -> Iterator[Diagnostic]:
     for el in [*ctx.wf.nodes, *ctx.wf.resources]:
@@ -71,7 +76,7 @@ def config_matches_schema(ctx: ValidationContext) -> Iterator[Diagnostic]:
             at = list(err.absolute_path)
             missing = err.validator == "required"
             if missing:  # one error per name; the setting is the one that is not there, not the object around it
-                at.append(next(p for p in err.validator_value if err.message.startswith(repr(p))))
+                at.append(next(p for p in _names(err.validator_value) if err.message.startswith(repr(p))))
             path = "config" + "".join(f"[{p}]" if isinstance(p, int) else f".{p}" for p in at)
             label = _label(m.config_schema, at)
             if missing or (err.instance == "" and err.validator in ("minLength", "pattern")):

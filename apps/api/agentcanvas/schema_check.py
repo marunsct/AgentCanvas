@@ -233,6 +233,7 @@ class _Pattern:
             while len(items) > 1 and items[1][0] in (sre.ASSERT, sre.ASSERT_NOT) and items[1][1][0] == 1:
                 op, av = items.pop(1)  # `^(?=a)(?!b)c` is: ^a is found, ^b is not, ^c is
                 ahead.append(([items[0], *av[1]], op is sre.ASSERT))
+        assert re2 is not None  # `__init__` asked
         try:
             parts = [(writer.seq(p, flags, True), found) for p, found in ahead]
             rest = writer.seq(items, flags, True)
@@ -252,7 +253,7 @@ class _Pattern:
         """Raise unless Python's `re` surely ends soon on `n` characters."""
         ways, aside = _ways(self.parsed, n)
         starts = 1 if self.full or _anchored(self.parsed) else n + 1
-        if (ways + aside) * starts > MAX_WAYS:
+        if not (ways + aside) * starts <= MAX_WAYS:  # also "not a number": infinitely many ways, none of them aside
             raise Unchecked(
                 f"the pattern '{self.shown()}' could take too long on a text of {n} characters: write it without "
                 "lookaround or backreferences, or with fewer repeats inside each other"
@@ -445,7 +446,7 @@ def errors(
         why = f"its schema is not a valid JSON Schema ({type(exc).__name__})"
     finally:
         _ends.at, _ends.limit, _ends.patterns = outer
-    return [ValidationError(f"it cannot be checked: {why}", instance=None, schema=None)]
+    return [ValidationError(f"it cannot be checked: {why}", instance=None)]
 
 
 def first(schema: Any, data: Any) -> ValidationError | None:
