@@ -285,10 +285,11 @@ async def run_once(
 def main(arg: str) -> None:
     checks.load_env()  # .env, as the service reads it
     req = json.loads(arg or "{{}}")
+    scripted = req.get("mocks")  # {{}} too: a test, which sends nothing
     asyncio.run(
         run_once(
             req.get("input"), thread_id=req.get("thread_id", "t1"), resume=req.get("resume", _NONE),
-            mocks=req.get("mocks") or (checks.KIT["demo_mocks"] if checks.demo() else None),
+            mocks=scripted if scripted is not None else checks.KIT["demo_mocks"] if checks.demo() else None,
         )
     )
 
