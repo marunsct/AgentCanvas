@@ -61,6 +61,8 @@ independent stand-ins of the hosted products) and an end user with a real local 
 
 #### Releases, evaluation and backups
 - A blank reason no longer publishes over a failed gate.
+- A run whose server is killed before its first step starts again with its input; it failed with "Received no input for
+  __start__".
 - Spending caps count runs that follow each other quickly at once.
 - SQLite backups hold paused runs and conversations too, and verifying one reports what is missing.
 - Drift alerts notice a burst of bad runs within a minute.
