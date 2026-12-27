@@ -59,6 +59,13 @@ describe("the run input form", () => {
     expect(session.startRun).toHaveBeenCalledWith({ question: "Which energy grows fastest?", topics: ["tea", "coffee"] }, { continueThread: false });
   });
 
+  it("shows the result above what the steps wrote on the way", () => {
+    useRun.setState({ finalOutput: { answer: "42" }, output: { n1: "First I thought a lot." } });
+    mount();
+    const steps = screen.getByRole("heading", { name: "Streamed output" });
+    expect(screen.getByTestId("run-output").compareDocumentPosition(steps)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
   it("brings the result, or the question of a paused run, into view when the run stops", () => {
     const seen: string[] = [];
     Element.prototype.scrollIntoView = function (this: Element) { seen.push(this.getAttribute("data-testid") ?? ""); }; // jsdom has none
