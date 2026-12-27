@@ -559,6 +559,8 @@ export interface BatchOut {
   id: string;
   /** the uploaded file's name */
   name: string;
+  /** of the rows in error, those whose run never started: they did nothing, so a retry is safe */
+  never_started?: number;
   /** why its rows wait, or why it stopped */
   note?: string | null;
   /** the member whose runs these are */
@@ -5743,6 +5745,11 @@ export interface RetiringUseOut {
   project_name: string;
   workflow_id: string;
   workflow_name: string;
+}
+
+export interface RetryIn {
+  /** also the rows whose run started and failed: what their steps did before the error (a message sent, a record written) is done again */
+  repeat_started?: boolean;
 }
 
 export interface RetryPolicySpec {

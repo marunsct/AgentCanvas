@@ -11,6 +11,9 @@ manifest last, and the oldest backups past `AGENTCANVAS_BACKUP_KEEP` of the same
 before upgrades never push out the nightly ones, which have no label. Prints what it wrote as JSON;
 exits 1 when anything failed (the backup is then incomplete: no manifest, and the next run deletes its files).
 
+With SQLite an installation is two files, the database and the conversations' saved state beside it: both are copied as
+they were at one instant, also while the server runs (`snapshot`).
+
 The dump and the workspaces are taken one after the other, not at one instant: a workspace saved in between may be
 newer than the dump. Files people attached (`AGENTCANVAS_BLOB_STORE` fs or s3) are not copied: keep that bucket
 versioned and replicated (docs/user-guide/disaster-recovery.md).
@@ -34,12 +37,14 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
 
+from agentcanvas.db.session import checkpoints_beside
 from agentcanvas.ops import archive
-from agentcanvas.ops.archive import DUMP, MANIFEST, WORKSPACES, BackupError, Manifest, Target
+from agentcanvas.ops.archive import CHECKPOINTS, DUMP, MANIFEST, WORKSPACES, BackupError, Manifest, Target
 from agentcanvas.settings import Settings
 from agentcanvas.storage import blob
 
 PG_TIMEOUT_S = 6 * 3600
+LOCK_WAIT_S, LOCK_TRIES = 10.0, 6  # for a SQLite file's write lock, which the server holds for moments
 
 
 def owner_url(settings: Settings) -> str:
@@ -61,18 +66,65 @@ def sqlite_path(url: str) -> Path:
     return Path(make_url(url).database or "")
 
 
-def dump_database(url: str, out: Path) -> str:
-    """The database into `out`; returns its kind."""
-    if url.startswith("sqlite"):
-        src = sqlite3.connect(sqlite_path(url))
+def snapshot(files: list[tuple[Path, Path]]) -> None:
+    """Copy SQLite files, (file, copy) each, as they all were at one instant, while a server writes to them: with
+    every file's write lock held for a moment, a reader of each begins, and the copies are made from what those see.
+    So a run is never in one copy and missing from the other; the server only waits for that moment."""
+    readers: list[sqlite3.Connection] = []
+    for attempt in range(LOCK_TRIES):
         try:
+            readers = _readers([src for src, _ in files])
+            break
+        except sqlite3.OperationalError as exc:
+            if "locked" not in str(exc) or attempt == LOCK_TRIES - 1:
+                raise BackupError(f"the database cannot be read as one with its conversations: {exc}") from exc
+    try:
+        for reader, (_, out) in zip(readers, files, strict=True):
             dst = sqlite3.connect(out)
-            with dst:
-                src.backup(dst)
-            dst.close()
-        finally:
-            src.close()
-        return "sqlite"
+            try:
+                reader.backup(dst)
+            finally:
+                dst.close()
+    except sqlite3.Error as exc:
+        raise BackupError(f"the database could not be copied: {exc}") from exc
+    finally:
+        for reader in readers:
+            reader.close()
+
+
+def _readers(paths: list[Path]) -> list[sqlite3.Connection]:
+    """A connection to each file, in a read transaction; all of them began while nothing could be written to any."""
+    writers: list[sqlite3.Connection] = []
+    readers: list[sqlite3.Connection] = []
+    try:
+        for path in paths:
+            writers.append(sqlite3.connect(path, timeout=LOCK_WAIT_S, isolation_level=None, check_same_thread=False))
+            writers[-1].execute("BEGIN IMMEDIATE")
+        for path in paths:
+            readers.append(sqlite3.connect(path, timeout=LOCK_WAIT_S, isolation_level=None, check_same_thread=False))
+            readers[-1].execute("BEGIN")
+            readers[-1].execute("SELECT count(*) FROM sqlite_master").fetchone()
+        return readers
+    except BaseException:
+        for reader in readers:
+            reader.close()
+        raise
+    finally:
+        for writer in writers:
+            writer.close()  # nothing was written: the lock goes
+
+
+def dump_database(url: str, out: Path, checkpoints: Path) -> tuple[str, str]:
+    """The database into `out` and, with SQLite, the conversations' saved state into `checkpoints`; returns the
+    database's kind and where that state is (`Manifest.conversations`)."""
+    if url.startswith("sqlite"):
+        main = sqlite_path(url)
+        if not main.is_file():
+            raise BackupError(f"there is no database file {main} (DATABASE_URL)")
+        beside = checkpoints_beside(main)
+        files = [(main, out)] + ([(beside, checkpoints)] if beside.is_file() else [])
+        snapshot(files)
+        return "sqlite", "file" if len(files) == 2 else "none"
     if shutil.which("pg_dump") is None:
         raise BackupError(
             "pg_dump is not on the PATH: install the Postgres client, or pass --dump with a dump made by it"
@@ -84,7 +136,7 @@ def dump_database(url: str, out: Path) -> str:
     )  # fmt: skip
     if done.returncode != 0:
         raise BackupError(f"pg_dump failed: {done.stderr.strip()[-500:]}")
-    return "postgresql"
+    return "postgresql", "database"
 
 
 async def facts(db: Any, *, heads: bool) -> dict[str, Any]:
@@ -127,12 +179,15 @@ async def run(
     try:
         with tempfile.TemporaryDirectory(prefix="ac-backup-") as tmp:
             work = Path(tmp)
-            dump_file = work / f"{name}{DUMP}"
+            dump_file, state_file = work / f"{name}{DUMP}", work / f"{name}{CHECKPOINTS}"
             if dump is not None:
                 await asyncio.to_thread(_link_or_copy, dump, dump_file)
-                kind = "sqlite" if url.startswith("sqlite") else "postgresql"
+                kind, state = ("sqlite", "") if url.startswith("sqlite") else ("postgresql", "database")
+                if kind == "sqlite" and (beside := checkpoints_beside(dump)).is_file():  # copied together, by hand
+                    await asyncio.to_thread(_link_or_copy, beside, state_file)
+                    state = "file"
             else:
-                kind = await asyncio.to_thread(dump_database, url, dump_file)
+                kind, state = await asyncio.to_thread(dump_database, url, dump_file, state_file)
             known = await facts(db, heads=settings.workspace_storage == "object")
             ws_file = work / f"{name}{WORKSPACES}"
             if settings.workspace_storage == "object":
@@ -150,15 +205,17 @@ async def run(
                 ws_kind = "volume"
             else:
                 projects, ws_kind = 0, "none"
-            files = [dump_file] + ([ws_file] if ws_kind != "none" else [])
+            files = [dump_file, *([state_file] if state == "file" else []), *([ws_file] if ws_kind != "none" else [])]
             manifest = Manifest(
                 name=name, created=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"), version=version.VERSION,
                 alembic_revision=known["revision"], database=kind, workspaces=ws_kind,
                 files={f.name: {"bytes": f.stat().st_size, "sha256": archive.sha256_of(f)} for f in files},
                 keys={**archive.server_keys(settings), "data_keys_wrapped_by": known["wrapped_by"],
                       "organisation_keys": known["own_keys"]},
-                blob_store=settings.blob_store,
+                blob_store=settings.blob_store, conversations=state,
             )  # fmt: skip
+            if manifest.lacks:
+                print(f"incomplete: {manifest.lacks}", file=sys.stderr)
             await _tidy(target)
             for f in files:
                 await target.put_file(f.name, f)
@@ -166,6 +223,7 @@ async def run(
         deleted = await prune(target, keep or settings.backup_keep, label, known["revision"])
         return {
             "backup": name, "target": target.where, "database": kind, "alembic_revision": known["revision"],
+            "conversations": state,
             "workspaces": ws_kind, "projects": projects, "bytes": sum(int(f["bytes"]) for f in manifest.files.values()),
             "deleted": deleted,
         }  # fmt: skip

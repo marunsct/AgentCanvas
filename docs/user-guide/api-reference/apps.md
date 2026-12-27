@@ -2,7 +2,7 @@
 
 # API reference: apps
 
-The 21 endpoints of this area, as the server of this release describes them. What every call has in common (addresses, sign-in, errors, pages, retries, rate limits) is in [API conventions](../api.md); the [index](index.md) lists the other areas.
+The 22 endpoints of this area, as the server of this release describes them. What every call has in common (addresses, sign-in, errors, pages, retries, rate limits) is in [API conventions](../api.md); the [index](index.md) lists the other areas.
 
 | Endpoint | Python client |
 |---|---|
@@ -14,6 +14,7 @@ The 21 endpoints of this area, as the server of this release describes them. Wha
 | [`GET /v1/apps/{app_id}/batches/{app_batch_id}`](#get_batch) | `get_batch` |
 | [`POST /v1/apps/{app_id}/batches/{app_batch_id}/cancel`](#cancel_batch) | `cancel_batch` |
 | [`GET /v1/apps/{app_id}/batches/{app_batch_id}/results`](#get_batch_results) | `get_batch_results` |
+| [`POST /v1/apps/{app_id}/batches/{app_batch_id}/retry`](#retry_batch) | `retry_batch` |
 | [`GET /v1/apps/{app_id}/batches/{app_batch_id}/rows`](#list_batch_rows) | `list_batch_rows` |
 | [`POST /v1/apps/{app_id}/files`](#app_upload) | `app_upload` |
 | [`GET /v1/apps/{app_id}/runs`](#list_app_runs) | `list_app_runs` |
@@ -187,6 +188,28 @@ input and its result (as it is now: rows decided later show their result once th
 | Answer | Meaning | Body |
 |---|---|---|
 | `200` | Successful Response | any (`application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`); any (`text/csv`) |
+| `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
+
+## `POST /v1/apps/{app_id}/batches/{app_batch_id}/retry` { #retry_batch }
+
+Run the failed rows of one of your ended bulk runs again, in the same bulk run and with the app as it is now;
+the other rows keep their results. Rows whose run never started are always repeated. Rows whose run failed on the
+way are only repeated with `repeat_started`, since nobody can tell what they did before the error; when there are
+no others the answer is 409 and says so. 409 too while the bulk run is running, or when no row failed.
+
+- **Sign-in:** permission `apps.use` (built-in roles from user up)
+- **Clients:** Python `retry_batch`, TypeScript `retryBatch`
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `app_id` | path | string | yes |  |
+| `app_batch_id` | path | string | yes |  |
+
+**Body** (`application/json`): [`RetryIn`](schemas.md#retryin) or null
+
+| Answer | Meaning | Body |
+|---|---|---|
+| `200` | Successful Response | [`BatchOut`](schemas.md#batchout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `GET /v1/apps/{app_id}/batches/{app_batch_id}/rows` { #list_batch_rows }

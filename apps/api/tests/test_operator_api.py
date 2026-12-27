@@ -178,6 +178,8 @@ async def test_a_suspension_refuses_sign_in_and_runs_until_resumed(app, client):
     scim = bearer((await client.post("/v1/org/scim/token", headers=CAROL)).json()["token"])
     assert (await client.get("/scim/v2/Users", headers=scim)).status_code == 200
 
+    blank = await client.post(f"/v1/operator/orgs/{org_id}/suspend", headers=OLIVIA, json={"reason": "  "})
+    assert blank.status_code == 422, blank.text
     r = await client.post(f"/v1/operator/orgs/{org_id}/suspend", headers=OLIVIA, json={"reason": "unpaid invoice"})
     assert r.status_code == 200 and r.json() == {"status": "suspended", "stopped_runs": 0}, r.text
     refused = await client.get("/v1/me", headers=CAROL)

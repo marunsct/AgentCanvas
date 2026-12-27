@@ -18,7 +18,7 @@ dataset**, then fill it by:
 - adding past runs: tick conversations on the **Runs** page (one workflow's, so pick that workflow in the filter
   first), choose the dataset and press **Add these runs as examples** (each conversation's last finished run: its
   input, and its answer as the reference), or add them from an annotation queue,
-- **Import CSV or JSONL**: in a CSV, a column named like an input fills it, and the expected answer goes in a column
+- **Import CSV or JSONL**: in a CSV, a column named like an input fills it (a file with none is refused), and the expected answer goes in a column
   named `reference.<field>` (`reference.out` for the output `out`). A `split` column names the split, and any other
   column is kept as metadata. A JSONL file has one example per line: `{"input": {...}, "reference": {...}, "split": "test"}`,
 - **Generate examples with a model** (see below).
@@ -256,16 +256,18 @@ never wait. Scores appear on runs and as hourly or daily averages on the **Produ
 counted separately (when the judge model has no catalog price, the score's comment says its cost is not counted).
 Each online evaluator shows its [calibration](#calibrate-a-judge-against-people) badge, so you can see whether its
 scores agree with people's before acting on a drift alert.
-Each API server scores four runs at a time and keeps at most 1,000 more waiting; when a slow judge falls further
-behind than that, further runs go unscored (counted in `agentcanvas_online_scoring_dropped_total`) rather than
-piling up in memory. Scoring that is still waiting when a server stops is not resumed.
+Each worker server scores four runs at a time. The runs still to score wait in the database, so a server that stops or
+restarts loses none: another server, or the same one when it is back, scores them (after up to ten minutes when it was
+killed in the middle of one). When slow judges fall behind by 10,000 runs, all servers together, further runs go
+unscored, counted in `agentcanvas_online_scoring_dropped_total`; **Score past runs** can score them later.
 
 During a [staged rollout](publish.md#staged-rollouts-canary-and-shadow) the same evaluators score the candidate's
 runs, and the rollout compares the two versions' means. A shadow rollout's runs are scored too, but their scores are
 kept apart: they are not on the **Production** tab and do not move its drift alerts.
 
 **Drift alerts** fire when an evaluator's recent mean falls below a value (*alert below*) or drops more than a set
-amount under its 7-day average (*alert drop*). A run counts at the time it finished, however late its score came. A
+amount under its 7-day average (*alert drop*). The rules are checked as runs are scored and once a minute, so a burst of
+bad runs, a nightly batch say, raises its alert within about a minute, without waiting for another run. A run counts at the time it finished, however late its score came. A
 **backfill** scores past runs for the Production tab, at their own time, but neither opens nor resolves an alert: what
 last week's runs were like says nothing about this hour. An alert resolves when the rule holds again, or when the window has
 fewer scores than the minimum (traffic stopped: nothing is known to be wrong any more).
@@ -287,7 +289,8 @@ model on your own best answers. Pick a source:
 - **Accepted runs.** A run is accepted when people scored it at least *scored at least* on average (reviewers in an
   annotation queue, thumbs up or down from API callers and share links; *online scores too* adds the production
   evaluators') and nobody gave it a thumbs-down. The example is the conversation as the model saw it: the system
-  prompt, the user's message, the tool calls the agent made with their results, and its answer. Only successful
+  prompt, the user's message, the tool calls the agent made with their results, and its answer. The model of an
+  **Ask AI** step reads only the step's prompt, so that prompt, with the fields filled in, is the user message. Only successful
   runs with a recorded input qualify, and a Planning Agent's helpers' own turns are left out. A run is also left
   out when one of its tool calls has no recorded result, or when what it kept was cut short (a very long run, or a
   message or tool result too long to keep whole): it would teach the model a broken or cut-off conversation.
@@ -301,7 +304,10 @@ model on your own best answers. Pick a source:
 | **OpenAI chat fine-tuning** | `{"messages": [...], "tools": [...]}`; assistant tool calls as `tool_calls` with JSON-string `arguments`, tool results as `tool` messages with the matching `tool_call_id`. The `tools` list is inferred from the calls seen (names and argument names), so check it before uploading |
 | **Plain messages** | `{"messages": [...], "metadata": {...}}`; tool calls as `{name, arguments}` objects; the run, scores and workflow in `metadata` |
 
-The system message defaults to the first prompt written on the workflow's agents; type another one, or `-` for none.
+The system message defaults to the system prompt of the agent that answered (for a dataset: the workflow's first agent);
+type another one, or `-` for none. An Ask AI step has none unless you type one. When its prompt uses a field that an
+earlier step filled and the run did not keep (only a run's input and answer are kept), or that a dataset's example does
+not have, the example is left out and **Preview** says so: a prompt with a gap would teach the wrong thing.
 
 OpenAI has announced that its self-serve fine-tuning stops taking new jobs on 6 January 2027. The file stays valid
 chat-format JSONL, which other fine-tuning services and open-source trainers read; the plain format suits trainers

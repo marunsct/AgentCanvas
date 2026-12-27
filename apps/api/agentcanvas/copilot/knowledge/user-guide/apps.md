@@ -79,7 +79,7 @@ formatted. A formula counts as its result. A cell that holds an error (`#DIV/0!`
 does not hold, is named and nothing runs: open the file in Excel, correct it and save. Macros and links to other
 workbooks are ignored. Old `.xls` files and files with a password are refused: save them as `.xlsx`, without one.
 
-The rows run a few at a time (`batch_concurrency`, 4 by default), each exactly as if you had filled in the form
+The rows run a few at a time (`batch_concurrency`, 4 by default), the next as soon as one ends, each exactly as if you had filled in the form
 yourself: everything under [What applies to app runs](#what-applies-to-app-runs) holds for every row. When a row
 reaches a limit (your runs per day, the deployment's rate limit) or a run hold, the bulk run waits and says why, and
 goes on by itself; a row a policy refuses is marked *not started* and the others go on. A row that needs an approval
@@ -93,6 +93,12 @@ or `@` is written as text, so a spreadsheet does not run it). Rows decided later
 ones running; a row waiting for an approval stays in the Inbox. Builders see every bulk run of the project's apps on
 the **Live** page, where they can stop one or download its results too. Ended bulk runs are deleted with the
 organisation's conversation retention.
+
+**Retry failed rows.** Once a bulk run has ended, **Retry … failed rows** runs them again in the same bulk run, with the
+app as it is now, so correct the cause first; the other rows keep their results and the results file has every row
+once. A row that never started (a policy refused it, say) did nothing before, so it is simply repeated. A row that failed
+on the way may have sent a message or written a record before the error, and would do so again: the page says how many
+those are and asks first, and you can repeat only the ones that never started.
 
 ## Share a run's summary
 
@@ -148,7 +154,8 @@ API token lists nothing here, and one that may decide uses the Inbox's routes.
 Bulk runs: `POST /v1/apps/{app_id}/batches/preview` (multipart `file`, and `sheet` for an Excel file) shows the columns and the suggested mapping;
 `POST /v1/apps/{app_id}/batches` (multipart `file`, `mapping` as JSON `{"field": "column"}`, optional `concurrency` and `sheet`;
 send `Idempotency-Key` to retry safely) starts one; `GET /v1/apps/{app_id}/batches`, `…/batches/{batch_id}`,
-`…/batches/{batch_id}/rows`, `…/batches/{batch_id}/results` (CSV, or Excel with `?format=xlsx`) and `POST …/batches/{batch_id}/cancel` follow and
+`…/batches/{batch_id}/rows`, `…/batches/{batch_id}/results` (CSV, or Excel with `?format=xlsx`), `POST …/batches/{batch_id}/retry` (`{"repeat_started": true}` also repeats the
+rows that failed on the way) and `POST …/batches/{batch_id}/cancel` follow and
 stop it. Builders: `GET /v1/projects/{project_id}/batches`, `GET /v1/batches/{batch_id}`,
 `POST /v1/batches/{batch_id}/cancel` and `GET /v1/batches/{batch_id}/results`. Lists are read with `limit` and
 `cursor`. Summary links: `POST`/`GET /v1/apps/{app_id}/runs/{run_id}/summary-links` and

@@ -189,14 +189,14 @@ async def _rename(session: AsyncSession, e: Evaluator, name: str) -> None:
             q.rules = {**q.rules, "scores_below": renamed(below)}
 
 
-async def _with_judge(session: AsyncSession, wf_id: str, kind: str, config: dict[str, Any]) -> dict[str, Any]:
-    """A judge saved without a model gets the project's judge model now (Settings > Models), so its scores keep
-    saying which model gave them."""
-    if kind not in JUDGES or config.get("model"):
-        return config
+async def _checked(session: AsyncSession, wf_id: str, kind: str, config: dict[str, Any]) -> dict[str, Any]:
+    """The config, valid for its kind in the workflow's project (422 otherwise). A judge saved without a model gets
+    the project's judge model now (Settings > Models), so its scores keep saying which model gave them."""
     row = await WorkflowRepo(session).require(wf_id)
-    project = await ProjectRepo(session).require(row.project_id)
-    return {**config, "model": model_defaults.require(project.settings, "judge")}
+    settings = (await ProjectRepo(session).require(row.project_id)).settings
+    if kind in JUDGES and not config.get("model"):
+        config = {**config, "model": model_defaults.require(settings, "judge")}
+    return check_config(kind, config, lambda model: model_defaults.problem(settings, model))
 
 
 async def _get(session: AsyncSession, evaluator_id: str) -> Evaluator:
@@ -254,7 +254,7 @@ async def create_evaluator(
     session: AsyncSession = Depends(get_session),
     user: CurrentUser = Depends(current_user),
 ) -> EvaluatorOut:
-    config = check_config(body.kind, await _with_judge(session, wf_id, body.kind, body.config))
+    config = await _checked(session, wf_id, body.kind, body.config)
     await _check_parts(session, wf_id, body.name, body.kind, config)
     e = Evaluator(
         id=new_id("evl"), workflow_id=wf_id, name=body.name, kind=body.kind, config=config,
@@ -272,7 +272,7 @@ async def update_evaluator(
     e = await _get(session, evaluator_id)
     name = e.name if body.name is None else body.name
     if body.config is not None:
-        config = check_config(e.kind, await _with_judge(session, e.workflow_id, e.kind, body.config))
+        config = await _checked(session, e.workflow_id, e.kind, body.config)
         await _check_parts(session, e.workflow_id, name, e.kind, config)
         e.config = config
     if name != e.name:

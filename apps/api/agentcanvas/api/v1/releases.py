@@ -43,6 +43,7 @@ from agentcanvas.security import permissions
 from agentcanvas.services import releases, version_code, version_model
 from agentcanvas.services.deployments import DeploymentService
 from agentcanvas.services.releases import ReleaseRequestOut, ReleaseRule, ReleaseService
+from agentcanvas.services.rollout import OverrideReason
 from agentcanvas.services.workflows import WorkflowService
 
 router = APIRouter(tags=["releases"])
@@ -56,8 +57,8 @@ class PromoteIn(BaseModel):
         default=None, max_length=40, description="or a version by id or semver (when the target's rule allows it)"
     )
     message: str = Field(default="", max_length=500)
-    override_reason: str | None = Field(
-        default=None, max_length=500, description="admins: promote although the release gate fails (audited)"
+    override_reason: OverrideReason = Field(
+        default=None, description="admins: promote although the release gate fails (audited)"
     )
 
 

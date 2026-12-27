@@ -31,7 +31,9 @@ class FakeModel:
         self.prompts: list[str] = []
         self.systems: list[str] = []
 
-    async def __call__(self, resources: Any, model: str, system: str, prompt: str, usage: Any = None) -> str:
+    async def __call__(
+        self, resources: Any, model: str, system: str, prompt: str, usage: Any = None, config: Any = None
+    ) -> str:
         from agentcanvas.runtime.runner import add_call
 
         self.systems.append(system)

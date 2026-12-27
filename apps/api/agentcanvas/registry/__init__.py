@@ -191,12 +191,17 @@ class Registry:
 
     def usable_model(self, model_id: str) -> bool:
         """A model id that can be created from its id alone: in the catalog, or of a known provider that needs no
-        base URL in the config (judges and simulated users take only a model id)."""
+        base URL in the config. For a project's model at its own address: `services/model_defaults.py` `problem`."""
         if model_id in self._models:
             return True
         provider, sep, name = model_id.partition(":")
         p = self._providers.get(provider)
         return bool(sep and name and p and not p.base_url_required)
+
+    def known_model(self, model_id: str) -> bool:
+        """In the catalog, or `provider:model` of a known provider, whatever address or key it needs."""
+        provider, sep, name = model_id.partition(":")
+        return model_id in self._models or bool(sep and name and provider in self._providers)
 
     def provider(self, provider_id: str) -> ProviderInfo | None:
         return self._providers.get(provider_id)

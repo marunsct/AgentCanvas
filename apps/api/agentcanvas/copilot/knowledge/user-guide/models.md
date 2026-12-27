@@ -349,6 +349,13 @@ Evaluators that use a model (LLM judge, pairwise judge) and simulated users acce
 `provider:model` of a known provider, local ones included, so you can evaluate with a model on your own machine.
 They use the project's keys the same way.
 
+They name a model only, never an address. When the project's model (**Settings › Models**) is on a server of your own,
+with a Base URL and a key, a judge, a simulated user, a red team's attacker or judge, a knowledge base's model
+re-ranking, generated dataset examples and the playground call any model **of the same provider** at that address with
+that key. A model of another provider is called at its provider's own address with its own key: the project's address
+and its key are never used for it. An `openai_compatible:…` model is refused for these until it, or another model of
+that kind, is the project's model, since nothing else says where its server is.
+
 ## Which model is used, when nothing names one
 
 **Settings › Models › By purpose** has one rule for every place a model is chosen: what names its model uses it;

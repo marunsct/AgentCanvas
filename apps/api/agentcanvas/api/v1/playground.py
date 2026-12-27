@@ -26,6 +26,7 @@ from agentcanvas.model_errors import safe_failure
 from agentcanvas.observability import counted_stream
 from agentcanvas.runtime.runner import tokens_of
 from agentcanvas.sampling import without_sampling
+from agentcanvas.services import model_defaults
 from agentcanvas.services.secrets import redact
 from agentcanvas.services.workflows import WorkflowService
 
@@ -85,14 +86,13 @@ def _picked(request: Request, project_id: str, paths: list[str]) -> list[dict[st
 
 
 async def _model(session: AsyncSession, project_id: str, model: str | None) -> tuple[str, dict[str, Any]]:
-    """The model to use and its settings (the default model's address and key when it is the default)."""
+    """The model to use and its settings (the project's address and key when it is of its model's provider)."""
     project = await ProjectRepo(session).require(project_id)
     default = (project.settings or {}).get("default_model") or {}
     chosen = model or default.get("model")
     if not chosen:
         raise InvalidInput("choose a model, or set the project's model in Settings > Models first")
-    config = {k: v for k, v in default.items() if k != "model" and v} if chosen == default.get("model") else {}
-    return chosen, config
+    return chosen, model_defaults.endpoint_of(project.settings, chosen)
 
 
 async def _prepare(

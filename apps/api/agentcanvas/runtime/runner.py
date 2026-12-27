@@ -145,6 +145,7 @@ class RunHandle:
     workflow: Any = None  # the workflow as the run executes it (its public streams ask runtime/streaming.py about it)
     fresh: bool = False  # it started a new conversation (created its thread)
     project_id: str | None = None
+    began: datetime = field(default_factory=lambda: datetime.now(UTC))  # the day its spending counts in
     priority: int = 0  # in the run queue: 1 high, 0 normal, -1 low (runtime/admission.py)
     caller_run_id: str | None = None  # the run that called this deployment run (A2A, MCP): it works within its slot
     waiting: bool = False  # in the run queue, waiting for a slot: it has not begun its work
@@ -1764,6 +1765,8 @@ class Runner:
             h.status = status
             await self._finish(h, status, error, interrupts)
         finally:  # even if finalising was cut short: the thread is released and the last events are published
+            if self.caps is not None:
+                self.caps.ended(h.run_id)
             if self.active_by_thread.get(h.thread_id) == h.run_id:  # the thread is free for its next run
                 del self.active_by_thread[h.thread_id]
             for event in held:
@@ -1933,6 +1936,8 @@ class Runner:
             h.usage["priced"] = False  # at least one model has no catalog price: the cost is a lower bound
         else:
             h.usage["cost_usd"] += v["cost_usd"]
+            if self.caps is not None and v["cost_usd"]:
+                self.caps.note(h.project_id, h.run_id, float(h.usage["cost_usd"]), h.began)
         return {**raw, "value": v}
 
     async def _spent(self, h: RunHandle, budget: Budget) -> Spent:

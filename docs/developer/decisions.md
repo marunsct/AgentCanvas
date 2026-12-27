@@ -69,7 +69,14 @@ The run error is seen by more people than the run's data. Reverse: `ExpressionEr
 - Answers to a form are checked in forms, apps and share links; runs started over the API stay unchecked (documented).
 - The rest of a refused SCIM request, such as switching the person off, still applies.
 
-### PT-10: smaller choices in the web app
+### PT-10: releases, evaluation and backups
+- The project's model address and key go only to models of the same provider.
+- Fine-tuning uses the version that ran, and leaves out examples with unknown fields, saying why.
+- SQLite backups gain `<name>.checkpoints.sqlite`. Restoring an older one keeps the server's own file and says what is
+  missing.
+- Retrying a bulk run repeats rows that never started freely; rows that failed after starting need `repeat_started`.
+
+### PT-11: smaller choices in the web app
 - Pages with several actions show the error of the last action only.
 - "Copy" of everything leaves out the arrows from Start and to Finish, as those two are not copied.
 - Event streams end lines only at CR and LF.
