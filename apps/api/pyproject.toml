@@ -27,6 +27,7 @@ dependencies = [
   "structlog>=24.4",
   "pydantic-settings>=2.16.2",
   "jsonschema>=4.23",
+  "referencing>=0.36",  # comes with jsonschema; schema_check keeps it from fetching a $ref
   "httpx>=0.27", # HTTP request tool (M3-T6)
   "cryptography>=50.0.2", # project secrets (M5-T6)
   "pyjwt[crypto]>=2.15.1", # OIDC bearer tokens (M7-T1)
