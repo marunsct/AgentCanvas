@@ -467,11 +467,17 @@ export interface Preset {
   config?: Record<string, unknown>;
 }
 
+/** Where a block added without a place goes: the first step to the right of ▶ Start, anything else under the rest. */
+function spotFor(step: boolean, first: boolean, taken: { x: number; y: number }[]) {
+  const left = Math.min(...taken.map((p) => p.x));
+  return step && first ? { x: left + 260, y: taken[0].y } : { x: left + 260, y: Math.max(...taken.map((p) => p.y)) + 160 };
+}
+
 /** Create a node or resource of `type` at `position` (used by drag & drop and the palette's click-to-add). */
 export function addElement(
   type: string, position?: { x: number; y: number }, preset?: Preset, link?: (id: string) => Command[],
 ) {
-  const { wf, dispatch, setPositions, select, drill, setNotice } = useEditor.getState();
+  const { wf, layout, dispatch, setPositions, select, drill, setNotice } = useEditor.getState();
   const m = manifestCache.get(type);
   if (!wf || !m) return;
   // a subgraph or a Copilot proposal on show is read-only: the block went into the top level, out of sight
@@ -493,8 +499,12 @@ export function addElement(
     ? { op: "AddResource", resource: { id: `r_${ulid()}`, type, name, config } }
     : { op: "AddNode", node: { id: `n_${ulid()}`, type, name, label: m.label, config } };
   const id = cmd.op === "AddResource" ? cmd.resource.id : cmd.op === "AddNode" ? cmd.node.id : "";
+  // everything stays where it is on the screen: a block nobody had dragged was laid out anew with every block and
+  // arrow added, and jumped. ■ Finish alone still makes room, to the right of the last step.
+  const now = Object.fromEntries(baseFlow(wf, layout, manifestCache).nodes.filter((n) => n.id !== "END").map((n) => [n.id, n.position]));
+  const at = position ?? spotFor(cmd.op === "AddNode", wf.nodes.length === 0, Object.values(now));
   dispatch([cmd, ...(link?.(id) ?? [])]); // one undo step: the new element and its connection
-  if (position) setPositions({ [id]: { x: Math.round(position.x), y: Math.round(position.y) } }, true);
+  setPositions({ ...now, [id]: { x: Math.round(at.x), y: Math.round(at.y) } }, true);
   select(id);
 }
 

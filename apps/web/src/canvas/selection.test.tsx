@@ -68,6 +68,19 @@ describe("the selection", () => {
     expect(useUi.getState().picked?.id).toBeNull();
   });
 
+  it("leaves the other blocks where they are when one is added and connected", () => {
+    const places = () => Object.fromEntries(flow.nodes.filter((n) => n.id !== "END").map((n) => [n.id, n.position]));
+    const before = places();
+    act(() => addElement("core.agent", { x: 40, y: 900 }, undefined, (id) => [
+      { op: "Connect", edge: { id: "e_new", kind: "flow", source: { node: "START" }, target: { node: id } } },
+      { op: "Disconnect", id: triage().edges.find((e) => e.source.node === "START")!.id },
+    ]));
+    expect(places()).toMatchObject(before);
+    act(() => addElement("core.agent")); // by double click: under the rest, on top of nothing
+    const spots = Object.values(places()).map((p) => `${p.x},${p.y}`);
+    expect(new Set(spots).size).toBe(spots.length);
+  });
+
   it("is the added block alone", () => {
     click("n_cls");
     act(() => addElement("core.agent"));
