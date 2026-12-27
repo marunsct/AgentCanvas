@@ -8,6 +8,7 @@ named neither the block nor what to do.
 from __future__ import annotations
 
 from collections.abc import Collection, Iterator
+from contextlib import suppress
 from urllib.parse import urlsplit
 
 from agentcanvas.ir.models import Node, Resource, Workflow
@@ -24,7 +25,7 @@ def _blocks(wf: Workflow) -> Iterator[Node | Resource]:
             continue
         yield n
         if n.type == "core.subgraph":
-            with suppress(Exception):  # noqa: BLE001 - a broken subgraph is reported by its own rule
+            with suppress(Exception):  # a broken subgraph is reported by its own rule
                 yield from _blocks(wf.subworkflow(n))
 
 
