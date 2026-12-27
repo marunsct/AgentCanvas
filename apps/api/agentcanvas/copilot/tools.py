@@ -1310,7 +1310,7 @@ def _unquoted(tool: Tool, args: dict[str, Any], note: list[str]) -> tuple[dict[s
             value = mended(given)
             if isinstance(value, kind):
                 out[key] = value
-                note.append(f"`{key}` had a bracket too few or too many; it was read as {_size(value)}: check it")
+                note.append(f"`{key}` had a bracket too few or too many; it was read as {_size(out[key])}: check it")
                 continue
             # with the text at the fault: told only its position, a model sent it again
             at = f"{given[max(0, exc.pos - 60) : exc.pos]}<HERE>{given[exc.pos : exc.pos + 30]}"

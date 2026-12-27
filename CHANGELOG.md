@@ -59,6 +59,19 @@ independent stand-ins of the hosted products) and an end user with a real local 
 - SCIM refuses a new address for someone who has signed in (409). Invited people who never signed in are not asked to
   approve and cannot decide.
 
+#### Releases, evaluation and backups
+- A blank reason no longer publishes over a failed gate.
+- A run whose server is killed before its first step starts again with its input; it failed with "Received no input for
+  __start__".
+- Spending caps count runs that follow each other quickly at once.
+- SQLite backups hold paused runs and conversations too, and verifying one reports what is missing.
+- Drift alerts notice a burst of bad runs within a minute.
+- Judges, simulated users, red teams, re-ranking and generated examples use the project's own model server and key.
+- Fine-tuning exports hold the prompt the model read.
+- Bulk runs start the next row when one ends, and can retry the rows that failed.
+- Experiment progress counts every repeat. A dataset CSV with no input column is refused.
+- SQLite: start times of runs include milliseconds.
+
 #### App connectors
 - A field named `items`, `keys` or `values` is read as the field; a list from an app came out as program text.
 - Google Sheets, Add a row: the sheet chosen from the list gets the row, also one named like a cell (Q4). **Steps set up

@@ -145,8 +145,9 @@ def check_answer(label: str, schema: dict[str, Any], value: Any, asked: str | No
     (`format: date` or `date-time`, or a form that asks for a date: `asked`). A run would take either as it is."""
     if isinstance(value, list):
         items = schema.get("items")
-        for v in value if isinstance(items, dict) else []:
-            check_answer(label, items, v)
+        if isinstance(items, dict):
+            for v in value:
+                check_answer(label, items, v)
     choices = schema.get("enum")
     if isinstance(choices, list) and not any(_same(value, c) for c in choices):
         shown = ", ".join(str(c) for c in choices[:MAX_CHOICES_SAID] if c is not None)

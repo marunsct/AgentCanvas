@@ -806,8 +806,6 @@ class EvaluatorKind(Kind):
         return (spec.get("kind") in ("composite", "pairwise"), item.name)
 
     async def apply(self, ctx: Ctx, item: Item) -> str | None:
-        from agentcanvas.evaluation import check_config
-
         wf, ev = split(item.name)
         wf_id = ctx.wf_id(wf)
         assert wf_id is not None
@@ -824,7 +822,7 @@ class EvaluatorKind(Kind):
                 await ctx.session.commit()
                 return None
         spec = item.after
-        config = check_config(spec["kind"], await _with_judge(ctx, spec["kind"], spec["config"]))
+        config = await _evaluator_config(ctx, spec["kind"], spec["config"])
         if spec["kind"] == "composite":
             for part in config.get("evaluators", []):
                 other = found.get(part)
@@ -841,14 +839,15 @@ class EvaluatorKind(Kind):
         return None
 
 
-async def _with_judge(ctx: Ctx, kind: str, config: dict[str, Any]) -> dict[str, Any]:
-    from agentcanvas.evaluation import JUDGES
+async def _evaluator_config(ctx: Ctx, kind: str, config: dict[str, Any]) -> dict[str, Any]:
+    from agentcanvas.evaluation import JUDGES, check_config
     from agentcanvas.services import model_defaults
 
-    if kind not in JUDGES or config.get("model"):
-        return config
     project = await ctx.session.get(Project, ctx.project_id)
-    return {**config, "model": model_defaults.require(project.settings if project else None, "judge")}
+    settings = project.settings if project else None
+    if kind in JUDGES and not config.get("model"):
+        config = {**config, "model": model_defaults.require(settings, "judge")}
+    return check_config(kind, config, lambda model: model_defaults.problem(settings, model))
 
 
 # ---- datasets

@@ -104,6 +104,55 @@ async def test_drift_opens_and_resolves_an_alert(app, api_client):
     assert await app.state.online.report() == set()
 
 
+async def test_a_burst_of_bad_runs_raises_an_alert_without_another_run(app, api_client):
+    """T-10: the rules are checked every ten seconds at most, and only by a scored run: a nightly batch that went
+    wrong in a few seconds raised no alert, however long one waited."""
+    wf, dep, key, ev = await deployed(api_client)
+    online = app.state.online
+    body = {"evaluator_id": ev["id"], "alert_below": 0.5, "min_samples": 3}
+    assert (await api_client.post(f"/v1/deployments/{dep}/online-evaluators", json=body)).status_code == 201
+    await online.report()  # the first round after the start
+    online.drift_every_s = 10.0
+    await set_greeting(api_client, wf, "Hey")
+    assert (await api_client.post(f"/v1/workflows/{wf}/publish", json={})).status_code == 200
+    for who in ("Ada", "Bob", "Cy", "Di"):
+        await call(app, api_client, dep, key, who)
+    assert (await api_client.get(f"/v1/workflows/{wf}/alerts")).json() == []  # too few when it was checked
+    assert await online.report() == {(dep, "greets", "below")}  # the minute's round
+    [alert] = (await api_client.get(f"/v1/workflows/{wf}/alerts")).json()
+    assert alert["value"] == 0.0
+
+    # seen once: the rounds of a quiet server do not check it again and again
+    checked: list[str] = []
+    real = online.check_drift
+
+    async def check(s, o, name, workflow_id):
+        checked.append(name)
+        await real(s, o, name, workflow_id)
+
+    online.check_drift = check
+    await online.report()
+    assert checked == ["greets"]  # as an open alert, once
+
+
+async def test_a_burst_is_seen_by_the_server_started_after_the_one_that_scored_it(app, api_client):
+    from agentcanvas.services.online import OnlineScorer
+
+    wf, dep, key, ev = await deployed(api_client)
+    app.state.online.drift_every_s = 10.0
+    body = {"evaluator_id": ev["id"], "alert_below": 0.5, "min_samples": 3}
+    assert (await api_client.post(f"/v1/deployments/{dep}/online-evaluators", json=body)).status_code == 201
+    await set_greeting(api_client, wf, "Hey")
+    assert (await api_client.post(f"/v1/workflows/{wf}/publish", json={})).status_code == 200
+    for who in ("Ada", "Bob", "Cy"):
+        await call(app, api_client, dep, key, who)
+    assert (await api_client.get(f"/v1/workflows/{wf}/alerts")).json() == []
+    after = OnlineScorer(app.state.db, app.state.runner)  # the server restarted before its round
+    assert await after.report() == {(dep, "greets", "below")}
+    [alert] = (await api_client.get(f"/v1/workflows/{wf}/alerts")).json()
+    assert alert["kind"] == "below"
+
+
 async def test_an_alert_resolves_once_traffic_stops(app, api_client):
     """E-11: with too few scores in the window the check returned before resolving, and only a scored run checked,
     so an alert stayed open for good once traffic stopped."""
@@ -455,3 +504,15 @@ async def test_a_late_score_counts_when_its_run_finished(app, api_client):
         await app.state.online.check_drift(s, online, "greets", wf)
         await s.commit()
     assert len((await api_client.get(f"/v1/workflows/{wf}/alerts")).json()) == 1
+
+
+def test_the_guide_says_what_happens_to_scores_that_wait():
+    """T-11: it said that waiting scores are lost at a restart, and gave another limit than the server has."""
+    from pathlib import Path
+
+    from agentcanvas.services import online
+
+    guide = " ".join((Path(__file__).parents[3] / "docs/user-guide/evaluation.md").read_text().split())
+    assert f"fall behind by {online.MAX_PENDING:,} runs" in guide and "is not resumed" not in guide
+    assert online.CONCURRENCY == 4 and "scores four runs at a time" in guide
+    assert online.LEASE_S == 600 and "after up to ten minutes when it was killed" in guide

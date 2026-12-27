@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from itertools import pairwise
 from types import SimpleNamespace
 
 from test_datasets import new_dataset
@@ -11,6 +12,7 @@ from test_run_search import ASKS, converse
 from test_simulation import make_chat
 
 from agentcanvas.services import finetune
+from agentcanvas.testing import DemoResources
 
 URL = "/v1/workflows/{}/finetune-export"
 
@@ -205,6 +207,87 @@ async def test_a_dataset_is_exported_as_user_and_assistant_turns(api_client):
     assert empty.status_code == 422 and "no training examples" in empty.json()["detail"]
     counted = await api_client.post(URL.format(wf) + "?preview=true", json=nothing)
     assert counted.status_code == 200 and counted.json()["examples"] == 0
+
+
+def _ask_ai(wf_id: str, first: bool = False) -> dict:
+    """An Ask AI step that answers a customer; with `first`, after a step that writes the product it asks about."""
+    nodes = [
+        {"id": "n_ai", "type": "core.llm", "name": "reply", "config": {
+            "prompt": "Write to {{ state.name }} about: {{ state.about }}", "output": "answer"}},
+    ]  # fmt: skip
+    flow = ["START", "n_ai", "END"]
+    if first:
+        nodes.append({"id": "n_set", "type": "core.set", "name": "sort", "config": {
+            "values": {"about": "the {{ state.about }} (sorted)"}}})  # fmt: skip
+        flow = ["START", "n_set", "n_ai", "END"]
+    return {
+        "id": wf_id, "name": "Mail",
+        "state": {"channels": [{"name": "name", "io": "in"}, {"name": "about", "io": "in"},
+                               {"name": "answer", "io": "out"}]},
+        "resources": [{"id": "r_m", "type": "model.chat", "name": "model", "config": {"model": "fake:scripted"}}],
+        "nodes": nodes,
+        "edges": [{"id": f"e{i}", "kind": "flow", "source": {"node": a}, "target": {"node": b}}
+                  for i, (a, b) in enumerate(pairwise(flow))]
+        + [{"id": "w1", "kind": "wiring", "source": {"node": "r_m"}, "target": {"node": "n_ai", "port": "model"}}],
+    }  # fmt: skip
+
+
+async def _mail(api, first: bool = False) -> str:
+    wf = (await api.post("/v1/projects/prj_default/workflows", json={"name": "Mail"})).json()["id"]
+    r = await api.put(f"/v1/workflows/{wf}", json={"ir": _ask_ai(wf, first)}, headers={"If-Match": "1"})
+    assert r.status_code == 200, r.text
+    return wf
+
+
+async def test_an_ask_ai_step_is_exported_with_its_prompt_filled_in(app, api_client):
+    """T-7: the template itself stood in the file as a system message, which no model ever read."""
+    app.state.resources_factory = lambda thread_id, w: DemoResources().with_mocks({"model": ["Sorry, Ann!"]})
+    wf = await _mail(api_client)
+    given = {"name": "Ann", "about": "a late parcel"}
+    ran = await api_client.post(f"/v1/workflows/{wf}/runs/stream", json={"input": given, "thread_id": "th_mail"})
+    assert "RUN_FINISHED" in ran.text, ran.text
+    [run] = (await api_client.get("/v1/threads/th_mail/runs")).json()
+    await review(app, api_client, wf, [run["id"]], {"th_mail": 5})
+    seen = [{"role": "user", "content": "Write to Ann about: a late parcel"},
+            {"role": "assistant", "content": "Sorry, Ann!"}]  # fmt: skip
+    for fmt in ("openai", "messages"):
+        out = await api_client.post(URL.format(wf), json={"format": fmt})
+        assert out.status_code == 200, out.text
+        assert json.loads(out.text)["messages"] == seen
+    typed = await api_client.post(URL.format(wf), json={"system": "Be kind."})
+    assert json.loads(typed.text)["messages"] == [{"role": "system", "content": "Be kind."}, *seen]
+
+    ds = await new_dataset(api_client, wf)
+    examples = [{"input": given, "reference": {"answer": "Sorry, Ann!"}},
+                {"input": {"name": "Bo"}, "reference": {"answer": "Hello"}}]  # fmt: skip
+    assert (await api_client.post(f"/v1/datasets/{ds['id']}/examples", json={"examples": examples})).status_code == 200
+    from_dataset = {"source": "dataset", "dataset_id": ds["id"]}
+    out = await api_client.post(URL.format(wf), json=from_dataset)
+    assert [json.loads(x)["messages"] for x in out.text.splitlines()] == [seen]
+    [left] = (await api_client.post(URL.format(wf) + "?preview=true", json=from_dataset)).json()["skipped"]
+    assert "`about` has not been filled" in left["reason"], left
+
+
+async def test_a_prompt_whose_field_an_earlier_step_changed_is_left_out_unless_the_run_kept_it(app, api_client):
+    app.state.resources_factory = lambda thread_id, w: DemoResources().with_mocks({"model": ["Fine."]})
+    wf = await _mail(api_client, first=True)
+    body = {"input": {"name": "Ann", "about": "parcel"}, "thread_id": "th_sorted"}
+    ran = await api_client.post(f"/v1/workflows/{wf}/runs/stream", json=body)
+    assert "RUN_FINISHED" in ran.text, ran.text
+    [run] = (await api_client.get("/v1/threads/th_sorted/runs")).json()
+    await review(app, api_client, wf, [run["id"]], {"th_sorted": 5})
+    preview = (await api_client.post(URL.format(wf) + "?preview=true", json={})).json()
+    assert preview["examples"] == 0 and "`about`, which an earlier step wrote" in preview["skipped"][0]["reason"]
+
+    ir = _ask_ai(wf, first=True)
+    parsed = finetune.Workflow.model_validate(ir)
+    step = finetune.answering(parsed, "n_ai")
+    events = [{"type": "STEP_STARTED", "node": "n_set"}, {"type": "STEP_STARTED", "node": "n_ai"},
+              {"type": "RUN_FINISHED", "output": {"about": "the parcel (sorted)", "answer": "Fine."}}]  # fmt: skip
+    asked = finetune.asked_by(parsed, step, body["input"], events)  # kept with the run's answer: what it read
+    assert asked == "Write to Ann about: the parcel (sorted)"
+    late = [events[1], events[0], events[2]]  # changed after the step read it: what was given is what it read
+    assert finetune.asked_by(parsed, step, body["input"], late) == "Write to Ann about: parcel"
 
 
 async def test_the_export_stays_in_the_organisation(app, api_client, org_b):  # noqa: F811

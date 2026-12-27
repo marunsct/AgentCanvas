@@ -3682,6 +3682,16 @@ class SyncOperations(SyncBase):
         """
         return self._request("GET", "/v1/org/models/retiring", timeout=timeout)
 
+    def retry_batch(self, app_id: str, app_batch_id: str, *, body: m.RetryIn | None | None = None, timeout: float | None = None) -> m.BatchOut:
+        r"""Retry Batch (`POST /v1/apps/{app_id}/batches/{app_batch_id}/retry`).
+
+        Run the failed rows of one of your ended bulk runs again, in the same bulk run and with the app as it is now;
+        the other rows keep their results. Rows whose run never started are always repeated. Rows whose run failed on the
+        way are only repeated with `repeat_started`, since nobody can tell what they did before the error; when there are
+        no others the answer is 409 and says so. 409 too while the bulk run is running, or when no row failed.
+        """
+        return self._request("POST", "/v1/apps/{app_id}/batches/{app_batch_id}/retry", path={"app_id": app_id, "app_batch_id": app_batch_id}, json=body, timeout=timeout)
+
     def review_examples(self, ds_id: str, body: m.ReviewIn, *, timeout: float | None = None) -> m.DatasetDetail:
         r"""Review Examples (`POST /v1/datasets/{ds_id}/examples/review`).
 

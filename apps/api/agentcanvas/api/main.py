@@ -578,6 +578,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             from agentcanvas.api.v1.batches import admit_row
 
             app.state.batches = BatchJob(db, runner, functools.partial(admit_row, app.state), settings.batch_poll_s)
+            runner.finish_hooks.append(app.state.batches.on_run_finished)
             # AIQ-05: red-team schedules, polled by the cron scheduler's tick
             app.state.cron.red_team = RedTeamScheduler(db, runner, app.state.experiments, app.state.projects.registry)
             # workers (and servers that do everything) take the runs api servers dispatched; with SQLite nobody does

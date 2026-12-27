@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 
+import pytest
 from sqlalchemy import select
 from test_publish import bearer
 from test_runs_v1 import linear, make, script
@@ -11,6 +12,7 @@ from test_versions import HIGH_CASE, new_triage
 
 from agentcanvas.db.models import Run
 from agentcanvas.ir.models import Workflow
+from agentcanvas.runtime.runner import NEVER_STARTED
 from agentcanvas.services.redeploy import resume_compatible
 
 
@@ -326,3 +328,171 @@ async def test_runs_keep_their_heartbeat_while_the_server_drains(settings, monke
     async with application.router.lifespan_context(application):
         pass
     assert order == ["drain", "handover.stop"]
+
+
+async def _killed_at_start(app, monkeypatch, wf: str, input: dict, **kw) -> str:
+    """Start a run on a server that is killed once the run's row is saved: nothing of it runs. Returns its id."""
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import update
+
+    from agentcanvas.db.models import WorkflowRow
+
+    runner = app.state.runner
+
+    class Killed(Exception):
+        pass
+
+    def launch(*_a, **_k):
+        raise Killed
+
+    async with app.state.db.sessionmaker() as s:
+        ir = (await s.get(WorkflowRow, wf)).draft_ir
+    before = {r.id for r in await _runs(app)}
+    with monkeypatch.context() as m:
+        m.setattr(runner, "_launch", launch)
+        with pytest.raises(Killed):
+            await runner.start(Workflow.model_validate(ir), input=input, **kw)
+    runner.active_by_thread.clear()  # the next server knows nothing of it
+    [lost] = [r.id for r in await _runs(app) if r.id not in before]
+    async with app.state.db.sessionmaker() as s:
+        long_ago = datetime.now(UTC) - timedelta(minutes=5)
+        await s.execute(update(Run).where(Run.id == lost).values(started_at=long_ago))
+        await s.commit()
+    return lost
+
+
+async def _runs(app) -> list[Run]:
+    async with app.state.db.sessionmaker() as s:
+        return list((await s.scalars(select(Run).order_by(Run.id))).all())
+
+
+SLOW = linear(script("n_slow", "examples.scripts:slow"), channels=("out", "seconds"))
+
+
+async def test_a_run_killed_before_its_first_checkpoint_starts_again_with_its_input(app, api_client, monkeypatch):
+    """Its row was saved, nothing else: it went on from a checkpoint that was not there and ended in "Received no
+    input for __start__"; a later message of a conversation ended as done, unread."""
+    wf = await make(api_client, SLOW)
+    lost = await _killed_at_start(app, monkeypatch, wf, {"seconds": 0.01}, thread_id="th_new")
+    [again] = await app.state.handover.tick()
+    h = await app.state.runner.wait(again)
+    assert h.status == "success" and h.thread_id == "th_new", h.events[-1]
+    values = (await api_client.get("/v1/threads/th_new")).json()["values"]
+    assert values["seconds"] == 0.01 and values["out"] == "slept"
+    assert all(r.pending is None for r in await _runs(app))  # nothing of what it was sent stays behind
+    assert (await run_row(app, lost)).handover is False
+
+    lost = await _killed_at_start(app, monkeypatch, wf, {"seconds": 0.02}, thread_id="th_new")
+    [again] = await app.state.handover.tick()
+    assert (await app.state.runner.wait(again)).status == "success"
+    assert (await api_client.get("/v1/threads/th_new")).json()["values"]["seconds"] == 0.02
+    assert await app.state.handover.tick() == []
+
+
+async def test_a_runs_input_is_saved_before_its_first_step_starts(app, api_client, monkeypatch):
+    """What makes starting it again safe: a run that saved nothing did nothing, however slow its database is."""
+    import examples.scripts as scripts
+
+    wf = await make(api_client, SLOW)
+    runner, saver = app.state.runner, app.state.runner.adapter._persist().checkpointer
+    put, seen = saver.aput, []
+
+    async def slow_put(*a, **kw):
+        await asyncio.sleep(0.2)
+        return await put(*a, **kw)
+
+    async def step(state):
+        seen.append(await runner.adapter.saved_by("th_slow"))
+        return {"out": "x"}
+
+    monkeypatch.setattr(saver, "aput", slow_put)
+    monkeypatch.setattr(saver, "announces", False, raising=False)
+    monkeypatch.setattr(scripts, "slow", step)
+    body = {"input": {"seconds": 0}, "stream": False, "thread_id": "th_slow"}
+    run_id = (await api_client.post(f"/v1/workflows/{wf}/runs/stream", json=body)).json()["run_id"]
+    assert (await runner.wait(run_id)).status == "success"
+    assert seen == [(True, run_id)]
+
+
+async def test_a_run_that_saves_only_at_its_end_is_not_started_twice(app, api_client, monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import update
+
+    import examples.scripts as scripts
+
+    wf = await make(api_client, SLOW | {"settings": {"durability": "exit"}})
+    lost = await _killed_at_start(app, monkeypatch, wf, {"seconds": 0}, thread_id="th_exit")
+    seen = []
+
+    async def step(state):
+        seen.append([r.pending for r in await _runs(app)][-1])
+        return {"out": "x"}
+
+    monkeypatch.setattr(scripts, "slow", step)
+    [again] = await app.state.handover.tick()  # it had not begun: started
+    assert (await app.state.runner.wait(again)).status == "success"
+    assert seen == [{"begun": True}]  # said before the step acted
+
+    async with app.state.db.sessionmaker() as s:  # the server dies in the step
+        await s.execute(
+            update(Run)
+            .where(Run.id == lost)
+            .values(status="running", pending=seen[0], heartbeat_at=datetime.now(UTC) - timedelta(minutes=5))
+        )
+        await s.commit()
+    assert await app.state.handover.tick() == [] and len(seen) == 1
+    row = await run_row(app, lost)
+    assert row.status == "error" and "some of its steps may have run" in (row.error or "") and row.pending is None
+
+
+async def test_a_framework_without_saved_state_starts_a_run_again_only_before_it_began(settings, monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    import httpx
+    from sqlalchemy import update
+    from test_frameworks import greeter
+
+    from agentcanvas.api.main import create_app
+
+    monkeypatch.setenv("AGENTCANVAS_ADAPTERS", "langchain,echo")
+    app = create_app(settings)
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as api:
+            wf = (await greeter(api, "echo"))["id"]
+        lost = await _killed_at_start(app, monkeypatch, wf, {"who": "Ada"}, thread_id="th_echo")
+        echo, seen = app.state.runner.adapters["echo"], []
+        execute = echo.execute
+
+        async def watched(spec, resources):
+            seen.append([r.pending for r in await _runs(app)][-1])
+            async for event in execute(spec, resources):
+                yield event
+
+        monkeypatch.setattr(echo, "execute", watched)
+        [again] = await app.state.handover.tick()
+        h = await app.state.runner.wait(again)
+        assert h.status == "success" and h.input == {"who": "Ada"}
+        assert seen == [{"begun": True}]  # said before the framework is asked to do anything
+        long_ago = datetime.now(UTC) - timedelta(minutes=5)
+        async with app.state.db.sessionmaker() as s:
+            await s.execute(
+                update(Run).where(Run.id == lost).values(status="running", pending=seen[0], heartbeat_at=long_ago)
+            )
+            await s.commit()
+        assert await app.state.handover.tick() == [] and len(seen) == 1
+        assert "keeps no saved state" in ((await run_row(app, lost)).error or "")
+
+
+async def test_a_run_whose_input_was_not_kept_says_that_it_never_started(app, api_client, monkeypatch):
+    from sqlalchemy import update
+
+    wf = await make(api_client, SLOW)
+    lost = await _killed_at_start(app, monkeypatch, wf, {"seconds": 0}, thread_id="th_old")
+    async with app.state.db.sessionmaker() as s:  # started by a server from before runs kept it
+        await s.execute(update(Run).where(Run.id == lost).values(pending=None))
+        await s.commit()
+    assert await app.state.handover.tick() == []
+    row = await run_row(app, lost)
+    assert row.status == "error" and row.error == NEVER_STARTED

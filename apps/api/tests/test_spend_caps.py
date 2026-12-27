@@ -216,6 +216,69 @@ async def test_runs_on_two_servers_stop_at_the_organisation_cap(settings, monkey
     assert reached == 1  # raised once, whichever server crossed it first
 
 
+async def test_quick_runs_count_before_the_database_is_read_again(app, api_client, monkeypatch):
+    """T-4: what was spent is read every few seconds; the runs that ended since on this server count at once, one
+    after another or several together, without a reading for each."""
+    _priced(monkeypatch)
+    wf = await _workflow(api_client, _plain_chain())
+    caps = app.state.spend_caps
+    monkeypatch.setattr(caps, "ttl", 60.0)
+    readings = 0
+    usage_of = caps_.usage_of
+
+    async def counted(*a: Any, **kw: Any) -> Any:
+        nonlocal readings
+        readings += 1
+        return await usage_of(*a, **kw)
+
+    monkeypatch.setattr(caps_, "usage_of", counted)
+    whole = CALLS * CALL  # what a run spends
+    limits = {"limits": {"max_cost_usd_day": 4.5 * whole}}
+    assert (await api_client.put("/v1/org/settings", json=limits)).status_code == 200
+    first = await _stream(api_client, wf, "a")
+    assert _events(first.text)[-1]["type"] == "RUN_FINISHED"
+    together = await asyncio.gather(*(_stream(api_client, wf, q) for q in "bcd"))
+    assert [_events(r.text)[-1]["type"] for r in together] == ["RUN_FINISHED"] * 3
+    last = _events((await _stream(api_client, wf, "e")).text)[-1]
+    assert last["type"] == "RUN_ERROR" and last["code"] == "spending_cap", last
+    assert await _spent(app) == pytest.approx(4.5 * whole)  # half a run more: it stopped at the cap
+    assert (await _stream(api_client, wf, "f")).status_code == 429
+    assert readings == 1, readings
+    org = (await caps.config("prj_default")).org_id
+    assert await caps.spent(org, "", "day") == pytest.approx(await _spent(app))
+    # a reading made now holds the ended runs: they are not counted twice, before or after they are forgotten
+    caps.forget()
+    assert await caps.spent(org, "", "day") == pytest.approx(await _spent(app))
+    monkeypatch.setattr(caps_, "OWN_KEEP_S", -120.0)
+    caps.ended("run_none")
+    assert not caps._own and await caps.spent(org, "", "month") == pytest.approx(await _spent(app))
+
+
+async def test_a_run_going_while_the_database_is_read_counts_once(app, api_client, monkeypatch):
+    _priced(monkeypatch)
+    caps = app.state.spend_caps
+    monkeypatch.setattr(caps, "ttl", 60.0)
+    assert (await api_client.put("/v1/org/settings", json={"limits": {"max_cost_usd_day": 9}})).status_code == 200
+    wf = await _workflow(api_client, _plain_chain())
+    assert _events((await _stream(api_client, wf)).text)[-1]["type"] == "RUN_FINISHED"
+    caps.forget()
+    async with app.state.db.sessionmaker() as s:  # as if that run still went, having saved a part of its spending
+        run = await s.scalar(select(Run))
+        run.cost_usd = Decimal("0.5")
+        await s.commit()
+    caps._own.clear()
+    caps.note("prj_default", run.id, 0.5)
+    org = (await caps.config("prj_default")).org_id
+    assert await caps.spent(org, "", "day") == pytest.approx(0.5)
+    caps.note("prj_default", run.id, 0.7)
+    assert await caps.spent(org, "", "day") == pytest.approx(0.7)
+    caps.ended(run.id)
+    assert await caps.spent(org, "", "day") == pytest.approx(0.7)
+    yesterday = datetime.now(UTC) - timedelta(days=1)
+    caps.note("prj_default", "run_old", 3.0, yesterday)  # it counts where the database will count it
+    assert await caps.spent(org, "", "day") == pytest.approx(0.7)
+
+
 async def test_the_spending_page_lists_every_project(app, api_client):
     await api_client.post("/v1/projects", json={"name": "Second"})
     async with app.state.db.sessionmaker() as s:
@@ -288,7 +351,7 @@ async def test_ai_judges_count_against_the_caps(app, api_client, monkeypatch):
     monkeypatch.setattr(info, "price_in_per_mtok", 1000.0)
     monkeypatch.setattr(info, "price_out_per_mtok", 1000.0)
 
-    async def complete(resources: Any, model: str, system: str, prompt: str, usage: Any = None) -> str:
+    async def complete(resources: Any, model: str, system: str, prompt: str, usage: Any, config: Any) -> str:
         add_call(usage, model, {"input_tokens": 10, "output_tokens": 5})
         return "PASS"
 

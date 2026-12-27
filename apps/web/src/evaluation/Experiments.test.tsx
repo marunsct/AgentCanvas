@@ -7,6 +7,7 @@ import { DialogHost } from "../ui/dialog";
 
 const posts: [string, unknown][] = [];
 let frameworks: { id: string; label: string }[] = [];
+let experiments: unknown[] = [];
 let refuse = ""; // the path the API refuses to change
 
 vi.mock("../api/client", () => ({
@@ -23,6 +24,7 @@ vi.mock("../api/client", () => ({
     if (path === "/datasets/ds1") return { id: "ds1", name: "Smoke", version: 2, items: [] };
     if (path === "/workflows/wf1/evaluators") return [{ id: "ev1", name: "same", kind: "exact", config: {}, threshold: null }];
     if (path === "/frameworks") return frameworks;
+    if (path.startsWith("/workflows/wf1/experiments")) return experiments;
     return [];
   }),
 }));
@@ -46,6 +48,7 @@ function show(search: string) {
 beforeEach(() => {
   posts.length = 0;
   frameworks = [];
+  experiments = [];
   refuse = "";
 });
 afterEach(cleanup);
@@ -66,6 +69,15 @@ it("starts one experiment for a double click", async () => {
   await act(async () => { fireEvent.click(run, { detail: 1 }); });
   await act(async () => { fireEvent.click(run, { detail: 2 }); });
   expect(posts.map(([path]) => path)).toEqual(["/workflows/wf1/experiments"]);
+});
+
+it("counts the runs of an example that runs several times in the progress", async () => {
+  const target = { label: "draft", examples: 4, runs: 12, completed: 11, pass_rate: 1, evaluators: [] };
+  const once = { label: "v1", examples: 4, completed: 3, pass_rate: 1, evaluators: [] }; // from a server that gives no `runs`
+  experiments = [{ id: "e1", name: "Three times", status: "running", repetitions: 3, summary: [target, target] }, { id: "e2", name: "Once", status: "running", summary: [once] }];
+  show("?tab=experiments");
+  const rows = (await screen.findByTestId("experiments")).querySelectorAll("tbody tr");
+  expect([...rows].map((r) => r.querySelectorAll("td")[3].textContent)).toEqual(["22/24", "3/4"]); // it said 22/8
 });
 
 it("keeps the open tab in the address, so a reload or a copied link opens it", async () => {

@@ -157,6 +157,11 @@ def _parse_csv(content: str, wf: Workflow, mapping: Mapping | None) -> list[Exam
     ]
     if missing:
         raise InvalidInput(f"the file has no column {', '.join(repr(c) for c in missing)}")
+    if columns and fields and not mapping.input:  # every example would run with an empty input
+        raise InvalidInput(
+            f"no column of the file fills an input of this workflow: name one like an input "
+            f"({', '.join(fields)}). The file's columns: {', '.join(columns)}"
+        )
     used = {*mapping.input.values(), *mapping.reference.values(), mapping.split}
     out = []
     for row in reader:

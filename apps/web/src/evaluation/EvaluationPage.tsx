@@ -450,7 +450,7 @@ function Experiments({ wfId, wfFramework, elements, redTeam = false }: {
           <tbody>
             {list.data.map((e) => {
               const done = e.summary.reduce((n, s) => n + s.completed, 0);
-              const all = e.summary.reduce((n, s) => n + s.examples, 0);
+              const all = e.summary.reduce((n, s) => n + (s.runs || s.examples), 0); // an example runs `repetitions` times
               return (
                 <tr key={e.id} className={open === e.id ? "selected" : ""}>
                   <td><button type="button" className="link" onClick={() => setOpen(e.id)}>{e.name}</button></td>

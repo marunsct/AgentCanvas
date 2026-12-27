@@ -35,6 +35,13 @@ def langgraph_url(url: str) -> str:
     return "postgresql://" + url.split("://", 1)[1] if url.startswith("postgresql+") else url
 
 
+def checkpoints_beside(database: Path) -> Path:
+    """With SQLite, the second file of an installation: the conversations' saved state (what a paused run goes on
+    from) and long-term memory, beside the database file (agentcanvas.db: agentcanvas.checkpoints.db). The two belong
+    together: a backup, a restore or a copy by hand takes both (ops/backup.py)."""
+    return database.with_name(database.stem + ".checkpoints" + (database.suffix or ".db"))
+
+
 class Database:
     def __init__(
         self, url: str, pool_size: int | None = None, max_overflow: int | None = None, read_url: str | None = None

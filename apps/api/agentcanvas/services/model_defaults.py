@@ -11,6 +11,12 @@ project's model (first-run setup), else nothing, with a sentence saying what to 
 A default is applied when something is saved without a model (an evaluator, an experiment, a knowledge base), so
 results say which model produced them and changing the default later does not change them. The Copilot has its own
 setting (`copilot/settings.py`), which follows the same order with the workflow's own models in between.
+
+**Where the call goes.** A judge, a simulated user, a red team's attacker, a reranker and the model that writes
+examples are saved as a model id alone. The project's model may be on a server of the project's own (a base URL and a
+key, saved together in Settings > Models), so every call made with such an id, outside a workflow's blocks, asks
+`endpoint` first: a model of the same provider as the project's goes to the project's address with the project's key,
+any other to its provider's own. Neither the key nor the address is ever used for another provider's model.
 """
 
 from __future__ import annotations
@@ -19,6 +25,10 @@ import re
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
+from sqlalchemy import select
+
+from agentcanvas.db.models import Project
+from agentcanvas.registry import Registry, default_registry
 
 Purpose = Literal["chat", "judge", "simulated_user", "embedding"]
 PURPOSES: dict[str, str] = {
@@ -80,3 +90,36 @@ def require(project_settings: dict[str, Any] | None, purpose: str) -> str:
     if r.model is None:
         raise InvalidInput(f"no model was given and the project has none for {PURPOSES[purpose]}: {r.problem}")
     return r.model
+
+
+def endpoint_of(project_settings: dict[str, Any] | None, model: str) -> dict[str, Any]:
+    """The address and key (`base_url`, `api_key`: a secret's name) `model` is called with, given by its id alone: the
+    project's when it is of the same provider as the project's model, else none (its provider's own)."""
+    default = (project_settings or {}).get("default_model") or {}
+    if str(default.get("model", "")).partition(":")[0] != model.partition(":")[0]:
+        return {}
+    return {k: v for k, v in default.items() if k in ("base_url", "api_key") and v}
+
+
+async def endpoint(db: Any, project_id: str | None, model: str) -> dict[str, Any]:
+    """`endpoint_of` with the project's settings as they are now."""
+    if db is None or not project_id:
+        return {}
+    async with db.sessionmaker() as s:
+        return endpoint_of(await s.scalar(select(Project.settings).where(Project.id == project_id)), model)
+
+
+def problem(project_settings: dict[str, Any] | None, model: str, registry: Registry | None = None) -> str | None:
+    """Why `model`, given by its id alone, cannot be called in the project; None: it can."""
+    registry = registry or default_registry()
+    if registry.usable_model(model):
+        return None
+    if not registry.known_model(model):
+        return f"'{model}' is not a catalog model or a known provider's model"
+    if endpoint_of(project_settings, model).get("base_url"):
+        return None
+    p = registry.provider(model.partition(":")[0])
+    return (
+        f"'{model}' needs its server's address: make a model of '{p.label if p else model}' the project's model, with "
+        "its base URL, in Settings > Models"
+    )

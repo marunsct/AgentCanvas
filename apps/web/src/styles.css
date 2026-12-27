@@ -774,6 +774,8 @@ summary h4 { display: inline; }
 /* Policies */
 .policy-form { display: flex; flex-direction: column; gap: 8px; max-width: 760px; margin-bottom: 12px; }
 .policy-form > label, .policy-choices > label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; min-width: 0; }
+/* a tick box and its words: one line at the left; the rule above stacked and centred them */
+.policy-form > label.row { flex-direction: row; align-items: center; gap: 6px; }
 .policy-form label > input:not([type]), .policy-choices select { width: 100%; margin: 0; }
 .policy-form .row > .fit { flex: none; width: auto; margin-right: 8px; }
 .policies form .row > button { flex: none; width: auto; white-space: nowrap; }

@@ -212,6 +212,7 @@ def project_model(runner: Callable[[], Any], resources: Callable[[str], Any]) ->
         from agentcanvas.registry import use_models
         from agentcanvas.runtime.identity import CURRENT
         from agentcanvas.runtime.runner import usage_cost
+        from agentcanvas.services import model_defaults
 
         r = runner()
         registry = getattr(r, "org_models", None)
@@ -229,7 +230,8 @@ def project_model(runner: Callable[[], Any], resources: Callable[[str], Any]) ->
         spent: dict[str, int] = {}
         try:
             with use_models(overlay):
-                return await r.models.complete(resources(project_id), model, system, prompt, usage=spent)
+                at = await model_defaults.endpoint(r.db, project_id, model)
+                return await r.models.complete(resources(project_id), model, system, prompt, usage=spent, config=at)
         finally:
             if caps is not None and spent:
                 await caps.record(project_id, "rerank", usage_cost(model, spent, overlay),

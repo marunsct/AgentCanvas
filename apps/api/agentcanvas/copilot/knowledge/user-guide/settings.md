@@ -343,9 +343,9 @@ At a cap:
   until the day or month ends): in the editor, on the deployment API, MCP and A2A, on share links, and for schedules,
   webhooks, event handlers and experiments, which record the refusal as their outcome. Answering an Inbox item that
   would continue a run is refused the same way; the item stays open.
-- **Runs in flight stop** after the model call that reached the cap, with the error code `spending_cap`. Runs going
-  at once, on any server, count each other's spending within a few seconds, so together they can pass a cap by about
-  one model call each.
+- **Runs in flight stop** after the model call that reached the cap, with the error code `spending_cap`. Runs on
+  one server count each other's spending at once, however quickly they follow each other; runs on several servers
+  within a few seconds. Together they can pass a cap by about one model call each.
 - Runs start again when the next day or month begins (UTC), or as soon as an admin raises or removes the cap.
 
 **Alerts.** When spending reaches the alert share of a cap (80% unless the organisation sets its own **Alert at**

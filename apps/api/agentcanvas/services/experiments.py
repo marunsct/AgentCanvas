@@ -53,7 +53,7 @@ from agentcanvas.log import get_logger
 from agentcanvas.registry import use_models
 from agentcanvas.runtime.runner import usage_cost
 from agentcanvas.security import run_content
-from agentcanvas.services import simulation, version_code
+from agentcanvas.services import model_defaults, simulation, version_code
 from agentcanvas.services.datasets import pending
 from agentcanvas.services.simulation import Simulation
 from agentcanvas.services.testcases import withdraw_questions
@@ -156,7 +156,8 @@ def scorers(runner: Any, wf: Workflow, usage: dict[str, Any] | None = None) -> d
         spent: dict[str, int] = {}
         try:
             with use_models(overlay):
-                return await models.complete(resources, model, system, prompt, usage=spent)
+                at = await model_defaults.endpoint(getattr(runner, "db", None), project_id, model)
+                return await models.complete(resources, model, system, prompt, usage=spent, config=at)
         finally:
             if usage is not None:
                 mine = usage.setdefault(model, {})

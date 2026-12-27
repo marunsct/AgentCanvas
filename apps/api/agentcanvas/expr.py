@@ -25,7 +25,7 @@ import celpy
 import lark
 from celpy.adapter import json_to_cel
 from celpy.celtypes import BoolType, DoubleType, IntType, ListType, MapType, UintType
-from celpy.evaluation import Evaluator, base_functions
+from celpy.evaluation import CELEvalError, Evaluator, base_functions
 from jinja2 import Environment, StrictUndefined, UndefinedError, nodes, pass_environment
 from jinja2.nodes import EvalContext
 from jinja2.runtime import Context, Macro
@@ -130,7 +130,7 @@ def _check_percent(fmt: str | bytes, args: Any) -> None:
     _refuse_size(size, MAX_TEXT)
     if star:
         for v in args if isinstance(args, tuple) else (args,):
-            if _is_int(v):
+            if isinstance(v, int) and _is_int(v):
                 _refuse_size(v, MAX_TEXT)
 
 
@@ -165,7 +165,7 @@ def _check_format(fmt: str, args: Any, kwargs: Any) -> None:
 
 
 def _check_replace(s: Any, old: Any, new: Any, count: Any = -1) -> None:
-    kind = bytes if isinstance(s, bytes) else str
+    kind: Any = bytes if isinstance(s, bytes) else str
     if isinstance(old, kind) and isinstance(new, kind):
         found = s.count(old) if old else len(s) + 1
         if _is_int(count) and count >= 0:
@@ -667,7 +667,7 @@ def eval_condition(source: str, state: dict[str, Any]) -> bool:
     program, values = _compile_cel(source), _jsonable(state)
     try:
         return bool(program.evaluate({"state": json_to_cel(values)}))
-    except celpy.CELEvalError as exc:  # celpy's own words name Python classes, and quote the whole value
+    except CELEvalError as exc:  # celpy's own words name Python classes, and quote the whole value
         raise ExpressionError(f"the condition `{source}` cannot be worked out: {_why_not(source, values)}") from exc
 
 

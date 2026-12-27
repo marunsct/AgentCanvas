@@ -22,11 +22,12 @@ def endpoint(conn: GuardConnection, value: Any, *, public_only: bool) -> str:
     url = str(value or "").strip().rstrip("/")
     try:
         parts = urlsplit(url)
-        readable = parts.scheme in ("https", "http") and bool(parts.hostname) and parts.port != 0
+        if parts.scheme not in ("https", "http") or not parts.hostname or parts.port == 0:
+            parts = None
     except ValueError:  # "https://[x", a port out of range
-        readable = False
+        parts = None
     private = bool(conn.config.get("allow_private_network")) and not public_only
-    if not readable:
+    if parts is None:
         raise GuardUnavailable(f"the guard connection '{conn.name}' has no valid address")
     if parts.scheme == "http" and not private:
         raise GuardUnavailable(f"the guard connection '{conn.name}' must use https (or allow the private network)")

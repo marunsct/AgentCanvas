@@ -81,6 +81,8 @@ CANCELLED_BY_USER = "cancelled by user"  # Stop pressed on the run
 CONVERSATION_DELETED = "its conversation was deleted"
 # experiments run their examples again themselves, and a test case's or Copilot test's caller is gone with the server
 TEST_NOT_CONTINUED = "its server stopped; test runs are not continued on another server"
+# its row was saved and nothing else: no step ran, so running it again repeats nothing (services/redeploy.py)
+NEVER_STARTED = "its server stopped before the run started, and its input was not kept: nothing ran; run it again"
 REMOTE_KEEP_S = 60.0  # a dispatched run's handle is kept this long after it ended (its caller reads it)
 
 
@@ -145,6 +147,7 @@ class RunHandle:
     workflow: Any = None  # the workflow as the run executes it (its public streams ask runtime/streaming.py about it)
     fresh: bool = False  # it started a new conversation (created its thread)
     project_id: str | None = None
+    began: datetime = field(default_factory=lambda: datetime.now(UTC))  # the day its spending counts in
     priority: int = 0  # in the run queue: 1 high, 0 normal, -1 low (runtime/admission.py)
     caller_run_id: str | None = None  # the run that called this deployment run (A2A, MCP): it works within its slot
     waiting: bool = False  # in the run queue, waiting for a slot: it has not begun its work
@@ -889,6 +892,13 @@ class Runner:
                     event_depth=event_depth,
                     trigger_id=trigger_id,
                 )
+                if input is not None and resume is None:  # until it saved it itself: what starts it again
+                    row.pending = _pending_of(
+                        input, None, [], mode=mode, breakpoints_before=breakpoints_before or [],
+                        breakpoints_after=breakpoints_after or [], durability=durability, checkpoint_id=checkpoint_id,
+                        pins=pins or {}, mocks=mocks or {}, dry_run=dry_run, user_id=user_id,
+                        service_connection=service_connection or deployment_id is not None, fresh=fresh,
+                    )  # fmt: skip
                 s.add(row)
                 decided: list[str] = []
                 requested_by, unattended = user_id, deployment_id is not None
@@ -1188,8 +1198,11 @@ class Runner:
             async with self.db.sessionmaker() as s:
                 own_connectors = await own.load(s, org_id, wf)
             own.refuse(own_connectors, wf)
-            async with self.db.sessionmaker() as s:  # read: from here on the run holds it (a hand-over keeps its own)
-                await s.execute(update(Run).where(Run.id == run_id).values(pending=None))
+            again = None  # from here on the run holds it; its input stays until it ends (`start`)
+            if kept.get("input") is not None and answer is None:
+                again = {k: v for k, v in kept.items() if k != "dispatch"} | {"fresh": bool(d.get("fresh"))}
+            async with self.db.sessionmaker() as s:
+                await s.execute(update(Run).where(Run.id == run_id).values(pending=again))
                 await s.commit()
         except BaseException:
             self.active_by_thread.pop(thread_id, None)
@@ -1614,10 +1627,19 @@ class Runner:
             adapter = self.adapter_for(spec.workflow)
             h.holds_pauses = supports(adapter, "thread_state")
             h.time_limit_s = await self._time_limit(h, budget)
+            # a run that saves its state as it goes shows by it that it began; any other says so before it does
+            saves = h.holds_pauses and (spec.durability or spec.workflow.settings.durability) != "exit"
+            unsaid = spec.input is not None and spec.resume is None and not saves
+            if unsaid and not h.holds_pauses:
+                await self._begun(h)
+                unsaid = False
             events = adapter.execute(spec, resources)
             first = True
             async with asyncio.timeout(h.time_limit_s):
                 async for unmasked in events:
+                    if unsaid and unmasked["type"] == "STEP_STARTED":  # the step starts once this is taken
+                        await self._begun(h)
+                        unsaid = False
                     if first:  # the workflow answered: how long it took from the slot (graph build, state, step)
                         first = False
                         for hook in self.first_event_hooks:
@@ -1764,6 +1786,8 @@ class Runner:
             h.status = status
             await self._finish(h, status, error, interrupts)
         finally:  # even if finalising was cut short: the thread is released and the last events are published
+            if self.caps is not None:
+                self.caps.ended(h.run_id)
             if self.active_by_thread.get(h.thread_id) == h.run_id:  # the thread is free for its next run
                 del self.active_by_thread[h.thread_id]
             for event in held:
@@ -1795,6 +1819,12 @@ class Runner:
             except Exception:
                 log.exception("run.finish_hook_failed", run_id=h.run_id)
 
+    async def _begun(self, h: RunHandle) -> None:
+        """Its first step starts now and nothing it saved will show it: from here on it is never started again."""
+        async with self.db.sessionmaker() as s:
+            await s.execute(update(Run).where(Run.id == h.run_id).values(pending={"begun": True}))
+            await s.commit()
+
     async def _finish(self, h: RunHandle, status: str, error: str | None, interrupts: list[dict[str, Any]]) -> None:
         thread_status = {"success": "idle", "interrupted": "interrupted", "cancelled": "idle"}.get(status, "error")
         try:
@@ -1815,6 +1845,7 @@ class Runner:
                         recording=_recording(h, status),
                         events=compact([*h.events, *h.held], h.event_times, time.time_ns()),
                         handover=h.drained,
+                        **({} if h.drained else {"pending": None}),  # else its next server may need it
                         **_result_columns(h, interrupts),
                     )
                 )
@@ -1933,6 +1964,8 @@ class Runner:
             h.usage["priced"] = False  # at least one model has no catalog price: the cost is a lower bound
         else:
             h.usage["cost_usd"] += v["cost_usd"]
+            if self.caps is not None and v["cost_usd"]:
+                self.caps.note(h.project_id, h.run_id, float(h.usage["cost_usd"]), h.began)
         return {**raw, "value": v}
 
     async def _spent(self, h: RunHandle, budget: Budget) -> Spent:
@@ -2280,7 +2313,7 @@ def _pending(h: RunHandle, spec: RunSpec) -> dict[str, Any]:
         spec.input, spec.resume, h.decided, mode=spec.mode, breakpoints_before=spec.breakpoints_before,
         breakpoints_after=spec.breakpoints_after, durability=spec.durability, checkpoint_id=spec.checkpoint_id,
         pins=spec.pins, mocks=spec.mocks, dry_run=spec.dry_run, user_id=spec.user_id,
-        service_connection=spec.service_connection,
+        service_connection=spec.service_connection, fresh=h.fresh,
     )  # fmt: skip
 
 

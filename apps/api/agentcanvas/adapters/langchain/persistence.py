@@ -11,6 +11,7 @@ import asyncio
 import os
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,7 @@ from typing import Any
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.store.memory import InMemoryStore
 
+from agentcanvas.db.session import checkpoints_beside
 from agentcanvas.log import get_logger
 
 log = get_logger(__name__)
@@ -30,6 +32,28 @@ class Persistence:
     kind: str
     # while memories saved before the index existed (or under another model) are being embedded
     reindexing: asyncio.Task[None] | None = None
+
+
+# set once the current run's first checkpoint is saved (`announcing`): the save runs in a copy of the run's context
+FIRST_SAVE: ContextVar[asyncio.Event | None] = ContextVar("agentcanvas_first_save", default=None)
+
+
+def announcing(checkpointer: Any) -> None:
+    """Let `checkpointer` tell the run it saves for (`FIRST_SAVE`) that a checkpoint is saved. LangGraph saves in the
+    background, also with durability "sync" while a step runs, and has no way to wait for it."""
+    if getattr(checkpointer, "announces", False):
+        return
+    save = checkpointer.aput
+
+    async def aput(*args: Any, **kw: Any) -> Any:
+        try:
+            return await save(*args, **kw)
+        finally:  # a save that failed ends the run by itself: nobody waits for it
+            if (saved := FIRST_SAVE.get()) is not None:
+                saved.set()
+
+    checkpointer.aput = aput
+    checkpointer.announces = True
 
 
 @dataclass
@@ -140,8 +164,7 @@ def _sqlite_path(url: str) -> str:
     raw = url.split(":///", 1)[1]
     if raw in ("", ":memory:"):
         return ":memory:"
-    p = Path(raw)
-    return str(p.with_name(p.stem + ".checkpoints" + (p.suffix or ".db")))
+    return str(checkpoints_beside(Path(raw)))
 
 
 SETUP_LOCK = 0x6163_7365_7475_70  # Postgres advisory lock id held while migrating the checkpoint/store tables

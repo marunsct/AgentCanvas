@@ -173,7 +173,7 @@ def check_rules(rules: GateRules) -> None:
     asked_of_judges = [n for n in NEW_JUDGES if getattr(rules, n) is not None]
     if rules.judge_min_kappa is None and asked_of_judges:
         raise InvalidInput(f"{asked_of_judges[0]} needs judge_min_kappa: how well the judges must agree with people")
-    if rules.red_team_judge not in (None, "any") and not default_registry().usable_model(rules.red_team_judge or ""):
+    if rules.red_team_judge not in (None, "any") and not default_registry().known_model(rules.red_team_judge or ""):
         raise InvalidInput(f"'{rules.red_team_judge}' is not a catalog model or a known provider's model")
 
 
