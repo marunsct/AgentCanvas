@@ -9,7 +9,20 @@ import asyncio
 from typing import Any
 
 import pytest
-from test_actions import ASK, CHANNELS, DRAFT, _approve, _audit, _run, _state, email_step, http_step, service, smtp
+from test_actions import (
+    ASK,
+    CHANNELS,
+    DRAFT,
+    READ,
+    _approve,
+    _audit,
+    _run,
+    _state,
+    email_step,
+    http_step,
+    service,
+    smtp,
+)
 from test_org_guards import _guard
 from test_runs_v1 import linear, make
 
@@ -49,7 +62,7 @@ async def _ask(app, api, ir: Workflow, **start: Any) -> tuple[str, dict]:
 
 
 async def test_live_runs_send_and_tests_do_not(app, api_client, service, smtp, framework):
-    _, ir = await _make(api_client, framework, ASK, http_step(), email_step())
+    _, ir = await _make(api_client, framework, ASK, READ, http_step(), email_step())
     # a test: approving it in the Inbox starts a run nobody marked as a test, and it still sends nothing
     thread, item = await _ask(app, api_client, ir, origin="test")
     assert item["preview"] is True
@@ -57,7 +70,7 @@ async def test_live_runs_send_and_tests_do_not(app, api_client, service, smtp, f
     assert out["response"]["status"] == out["email_result"]["status"] == "preview"
     assert service.got == [] and smtp.sent == [] and await _audit(app) == []
     # an ordinary run: once, and in the audit log
-    _, ir = await _make(api_client, framework, ASK, http_step())
+    _, ir = await _make(api_client, framework, ASK, READ, http_step())
     thread, item = await _ask(app, api_client, ir)
     assert item["preview"] is False
     evs = await _approve(app, api_client, item["id"], thread)
