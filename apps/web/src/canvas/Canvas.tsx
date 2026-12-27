@@ -406,7 +406,8 @@ export function Canvas() {
         onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onDelete={onDelete}
         onConnect={onConnect} isValidConnection={isValidConnection} onError={onError}
         onConnectEnd={() => { lastHint.current = null; setTimeout(() => setConnectHint(null), 1500); }}
-        onPaneClick={() => select(null)}
+        onNodeClick={(e, n) => { if (!e.ctrlKey && !e.metaKey && !e.shiftKey) useUi.getState().pick(n.id); }}
+        onPaneClick={() => { select(null); useUi.getState().pick(null); }}
         onNodeDoubleClick={(_, n) => {
           if (n.data.type === "core.subgraph") useEditor.getState().setDrill([...useEditor.getState().drill, n.id]);
         }}

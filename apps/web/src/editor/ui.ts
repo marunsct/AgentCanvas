@@ -21,6 +21,7 @@ interface UiState {
   simple: boolean; // Simple mode: beginner blocks and panels only (S31)
   publish: PublishTab | null; // the Publish drawer and its open tab (null: closed)
   side: SideRequest | null; // the editor page shows this side tab (and closes the Publish drawer)
+  picked: { id: string | null; at: number } | null; // the block a person clicked last (null: the empty canvas)
   openPalette: (at?: { x: number; y: number } | null) => void;
   closePalette: () => void;
   setDock: (d: DockTab) => void;
@@ -32,6 +33,7 @@ interface UiState {
   setSimple: (on: boolean) => void;
   setPublish: (tab: PublishTab | null) => void;
   showSide: (tab: SideRequest["tab"]) => void;
+  pick: (id: string | null) => void;
 }
 
 export const useUi = create<UiState>((set) => ({
@@ -57,4 +59,6 @@ export const useUi = create<UiState>((set) => ({
   setPublish: (publish) => set({ publish }),
   side: null,
   showSide: (tab) => set({ side: { tab, at: Date.now() }, publish: null }),
+  picked: null,
+  pick: (id) => set({ picked: { id, at: Date.now() } }),
 }));

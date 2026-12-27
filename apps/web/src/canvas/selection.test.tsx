@@ -8,11 +8,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyAll, type Command } from "../ir/commands";
 import type { CanvasData } from "./irToFlow";
 
-const flow: { nodes: Node<CanvasData>[]; change: (c: NodeChange[]) => void } = { nodes: [], change: () => undefined };
+const flow: {
+  nodes: Node<CanvasData>[]; change: (c: NodeChange[]) => void; press: (e: Partial<MouseEvent>, n: { id: string }) => void; pane: () => void;
+} = { nodes: [], change: () => undefined, press: () => undefined, pane: () => undefined };
 vi.mock("@xyflow/react", async (original) => ({
   ...(await original<object>()),
-  ReactFlow: (p: { nodes: Node<CanvasData>[]; onNodesChange: (c: NodeChange[]) => void }) => {
+  ReactFlow: (p: { nodes: Node<CanvasData>[]; onNodesChange: (c: NodeChange[]) => void; onNodeClick: typeof flow.press; onPaneClick: () => void }) => {
     flow.nodes = p.nodes;
+    flow.press = p.onNodeClick;
+    flow.pane = p.onPaneClick;
     flow.change = p.onNodesChange;
     return null;
   },
@@ -52,6 +56,16 @@ describe("the selection", () => {
     const at = flow.nodes.find((n) => n.data.name === "classify_2")!.position;
     press("v");
     expect(flow.nodes.find((n) => n.data.name === "classify_3")!.position).not.toEqual(at); // it landed on the first copy
+  });
+
+  it("tells the side panel what a person clicked, but not while they pick several blocks", async () => {
+    const { useUi } = await import("../editor/ui");
+    act(() => flow.press({}, { id: "n_cls" }));
+    expect(useUi.getState().picked?.id).toBe("n_cls");
+    act(() => flow.press({ ctrlKey: true }, { id: "n_esc" }));
+    expect(useUi.getState().picked?.id).toBe("n_cls");
+    act(() => flow.pane());
+    expect(useUi.getState().picked?.id).toBeNull();
   });
 
   it("is the added block alone", () => {
