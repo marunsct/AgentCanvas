@@ -94,6 +94,7 @@ independent stand-ins of the hosted products) and an end user with a real local 
 - Paths follow "**High**" as well as "high".
 - Problems warns about a missing knowledge base and about example.com addresses.
 - The help under a failed run fits the failure. "Pick tools first" works with servers that refuse typed answers.
+- Without a model key, the support triage example still gets its one-word answer.
 - "Ask for approval" offers "+ New yes/no field". Clicking a block leads to its settings after a run, the result stands above
   the steps, and blocks no longer jump when one is added.
 

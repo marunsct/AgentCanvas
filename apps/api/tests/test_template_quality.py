@@ -262,3 +262,14 @@ def test_a_crew_that_cannot_look_anything_up_names_no_sources():
     assert "[check: " in edit["guardrail"]  # which used to send marked passages back
     notes, brief = [n["config"]["system_prompt"] for n in _nodes(DOCS["mixed_team"]) if n["type"] == "core.agent"]
     assert "cannot look anything up" in notes and "[check: " in notes and "[check: " in brief
+
+
+def test_without_a_model_key_the_support_triage_still_gets_its_one_word():
+    """The demo model knew the prompt's older words only: the whole prompt came back as the urgency."""
+    from langchain_core.messages import HumanMessage
+
+    from agentcanvas.adapters.langchain.testing import DemoChatModel
+
+    asked = [str(n["config"].get("prompt")) for name in ("support_triage", "ticket_triage") for n in _nodes(DOCS[name])]
+    asked = [p for p in asked if "high or low" in p]
+    assert asked and all(DemoChatModel().invoke([HumanMessage(p)]).content == "low" for p in asked)

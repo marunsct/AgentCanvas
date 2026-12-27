@@ -66,6 +66,7 @@ class MockChatModel(BaseChatModel):
 
 RULES: list[tuple[str, str]] = [
     ("'high' or 'low'", "low"),
+    ("one word and nothing else: high or low", "low"),
     ("question, complaint or other", "question"),
 ]
 
