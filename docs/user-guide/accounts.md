@@ -442,7 +442,7 @@ says what happens, under **At run start**:
 
 | Setting | What a run that breaks the policy does |
 |---|---|
-| **block** (the default for a new policy) | It does not start. The answer is `422` with the problem type `policy-refused`, naming the policies (`policies`) and what breaks them (`errors`). Schedules note it on the trigger and count it as a failure. A policy at *warning* severity only warns. A rule that cannot be checked blocks (fail closed). |
+| **block** (the default for a new policy) | It does not start. The answer is `422` with the problem type `policy-refused`, naming the policies (`policies`) and what breaks them (`errors`); a caller outside the organisation (an API key, a share page, a form, a webhook) gets the same status without the names. Schedules note it on the trigger and count it as a failure. A policy at *warning* severity only warns. A rule that cannot be checked blocks (fail closed). |
 | **warn** | It runs. Its first events include one `ac.policy` event listing each breach (policy, code, message, step). |
 | **off** | Nothing at run start: the editor and publishing only. |
 

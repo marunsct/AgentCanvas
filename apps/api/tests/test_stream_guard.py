@@ -95,8 +95,11 @@ async def test_an_org_output_guard_makes_every_public_stream_wait_for_the_checke
     )
     evs = _events(r.text)
     assert SECRET not in r.text and evs[-1]["type"] == "RUN_ERROR" and evs[-1]["code"] == "guard_blocked"
-    assert "No e-mail addresses" in evs[-1]["message"]
-    # a share link's visitor gets a plain message instead
+    # the guard's name is for the organisation's members: they read it in the run
+    assert "safety rules" in evs[-1]["message"] and "No e-mail addresses" not in r.text
+    run = (await api_client.get(f"/v1/runs/{evs[-1]['runId']}")).json()
+    assert "No e-mail addresses" in run["error"]
+    # a share link's visitor gets a plain message
     token = (await share_on(api_client, dep))["token"]
     shared = await say(api_client, token, SECRET)
     assert SECRET not in shared.text and "safety" in shared.text.lower()

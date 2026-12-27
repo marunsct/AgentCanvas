@@ -159,7 +159,9 @@ async def current_user(
             deleting = state.deleted_at is None and state.by_matura is None and state.by_operator is None
             admin = deleting and user.role == "admin" and (request.method, route) in WHILE_DELETING
             if not admin and not _operators(request, user, route):
-                raise offboarding.refusal(state)
+                refused = offboarding.refusal(state)
+                refused.to_member = True  # they signed in: they are told who closed it, and why
+                raise refused
     except (Unauthorized, Forbidden) as exc:
         _note_refusal(request, user, org, exc)
         raise

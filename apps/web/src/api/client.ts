@@ -1,7 +1,8 @@
 /** Thin fetch wrapper for the AgentCanvas API: JSON in/out, If-Match versions, problem+json errors. */
-import { currentLocale, t } from "../i18n";
+import { t } from "../i18n";
 import { accessToken, CSRF_HEADER, csrfToken, renew, signInAgain, stepUp, tokenExpired } from "./auth";
 import { invalidFields } from "./invalid";
+import { localeHeaders } from "./locale";
 
 export interface Problem {
   type?: string;
@@ -19,8 +20,6 @@ export class ApiError extends Error {
 }
 
 export const API_BASE = "/api/v1";
-/** `READER` in the API's agentcanvas/i18n. */
-export const LOCALE_HEADER = "X-AgentCanvas-Locale";
 
 /** Headers with the signed-in user's bearer token (none in dev mode), or with cookie sessions the CSRF value that
  * every change must carry (the session cookie itself goes with the request). */
@@ -30,9 +29,7 @@ export function withAuth(init?: HeadersInit): Headers {
   if (token) headers.set("Authorization", `Bearer ${token}`);
   const csrf = csrfToken();
   if (csrf && !headers.has(CSRF_HEADER)) headers.set(CSRF_HEADER, csrf);
-  // the page's language, for what the server says on the way (why it refused something): English unless said
-  const locale = currentLocale();
-  if (locale !== "en" && locale !== "pseudo") headers.set(LOCALE_HEADER, locale);
+  for (const [name, value] of Object.entries(localeHeaders())) headers.set(name, value);
   return headers;
 }
 

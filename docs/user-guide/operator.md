@@ -75,7 +75,8 @@ The organisation's admins read the operator's ceilings in `limits.operator` of `
 
 `POST /v1/operator/orgs/{org_id}/suspend {"reason": "..."}` refuses everything at once, as for an organisation being
 deleted: sign-ins, API tokens, deployment keys, share links and webhooks answer 403 with
-`organisation_suspended_by_operator` and the reason (so write it for the organisation's members to read), and
+`organisation_suspended_by_operator`. Signed-in members (and their API tokens) also read the reason, so write it for
+them; visitors, webhook senders and callers with a deployment's key do not. And
 schedules and events start no runs. Its runs in flight stop. Nothing is deleted, and its admins cannot lift it: only
 `POST .../resume` does. Runs stopped by the suspension stay stopped.
 

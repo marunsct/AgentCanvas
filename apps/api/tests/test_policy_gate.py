@@ -68,7 +68,8 @@ async def test_a_policy_added_after_publishing_refuses_the_deployments_runs_in_i
     assert (await api_client.post(call, json={"input": {"who": "A"}}, headers=key)).status_code == 200
     await _policy(api_client, environments=["prod"])
     refused = await api_client.post(call, json={"input": {"who": "B"}}, headers=key)
-    assert refused.status_code == 422 and refused.json()["policies"] == ["No greeters"]
+    assert refused.status_code == 422 and refused.json()["type"].endswith("/policy-refused")
+    assert "No greeters" not in refused.text  # the caller is no member: the Live page below names the policy
     assert (await _draft_run(api_client, wf)).status_code == 200  # a prod-only policy: the draft still runs
     # the Live page says the published version no longer passes
     [live] = (await api_client.get("/v1/projects/prj_default/live")).json()
@@ -87,7 +88,9 @@ async def test_a_schedule_and_a_webhook_are_refused_by_a_blocking_policy(app, ap
     assert "No greeters" in trig["last_error"] and trig["failures"] == 1
     body = json.dumps({"who": "x"}).encode()
     res = await api_client.post(hook["url"], content=body, headers=signed(hook["secret"], body))
-    assert res.status_code == 422 and res.json()["policies"] == ["No greeters"]
+    assert res.status_code == 422 and "No greeters" not in res.text  # the sender is told less, the trigger says why
+    [trig] = [t for t in (await api_client.get(f"/v1/workflows/{wf}/triggers")).json() if t["id"] == hook["id"]]
+    assert "No greeters" in trig["last_error"]
 
 
 async def test_the_gate_reads_changed_rules_at_once_on_this_server(app, api_client):

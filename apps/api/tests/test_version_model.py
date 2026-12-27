@@ -183,7 +183,7 @@ async def test_a_model_withdrawn_later_is_refused_at_the_run(api_client):
     await ok(api_client.put("/v1/org/run-policy", json={"models": [B]}))
     url = f"/v1/deployments/{prod['deployment']['id']}/runs/wait"
     r = await api_client.post(url, json={"input": {"who": "Ada"}}, headers=bearer(prod["api_key"]))
-    assert r.status_code in (403, 422) and A in r.text
+    assert r.status_code == 422 and r.json()["type"].endswith("/policy-refused") and A not in r.text
 
 
 # ------------------------------------------------------------------------ restoring, comparing and exporting ----

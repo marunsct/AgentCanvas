@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agentcanvas import connectors, i18n
+from agentcanvas import connectors, i18n, outside
 from agentcanvas.api import idempotency, paging
 from agentcanvas.api.audit import note
 from agentcanvas.api.confined import may_change
@@ -23,7 +23,7 @@ from agentcanvas.api.deps import CurrentUser, current_user, get_session, project
 from agentcanvas.api.urls import api_base
 from agentcanvas.db.models import Deployment, Run, Trigger, WorkflowRow
 from agentcanvas.db.repositories import ScopeRepo
-from agentcanvas.errors import InvalidInput, NotFound
+from agentcanvas.errors import DomainError, InvalidInput, NotFound
 from agentcanvas.expr import ExpressionError
 from agentcanvas.services import draft_triggers, push_triggers, webhook_auth
 from agentcanvas.services.run_hold import RunsHeld
@@ -432,7 +432,11 @@ async def _deliver(trigger_id: str, token: str | None, request: Request, s: Trig
         return JSONResponse({"challenge": str(body.get("challenge", ""))}, status_code=200)  # Slack's URL check
     if source := trig.config.get("source"):  # an instant app trigger: its app's event, as the polled one gives it
         org_id = await ScopeRepo(s.s).org_of("trigger", trig.id)
-        await connectors.setup(org_id or "", str(source["connector"]))  # 409 once an admin switched the app off
+        try:
+            await connectors.setup(org_id or "", str(source["connector"]))  # 409 once an admin switched the app off
+        except connectors.ConnectorOff as exc:
+            await _refused(request, trig, exc)
+            raise
         found = push_triggers.item(source, body, delivery.headers)
         if isinstance(found, str):
             return {"run_id": None, "thread_id": None, "ignored": found[:200]}
@@ -459,11 +463,18 @@ async def _deliver(trigger_id: str, token: str | None, request: Request, s: Trig
         await s.release_delivery(claim)  # the same delivery sent again after the hold starts its run
         await mark_skipped(request.app.state.db, trig.id, skipped(exc))
         await note_skipped(request.app.state.db, trig, {})
-        return {"run_id": None, "thread_id": None, "skipped": exc.detail}
-    except Exception:
+        return {"run_id": None, "thread_id": None, "skipped": outside.refusal(exc)[0]}
+    except Exception as exc:
         await s.release_delivery(claim)
+        await _refused(request, trig, exc)
         raise
     return {"run_id": h.run_id, "thread_id": h.thread_id}
+
+
+async def _refused(request: Request, trig: Trigger, exc: Exception) -> None:
+    """The sender of a refused delivery is told less than the organisation's members: the trigger says why."""
+    if isinstance(exc, DomainError) and exc.outside is not None:
+        await mark_skipped(request.app.state.db, trig.id, f"refused: {exc.detail}"[:500])
 
 
 async def _mail(request: Request, s: TriggerService, trig: Trigger, delivery: webhook_auth.Delivery) -> Any:
@@ -479,4 +490,7 @@ async def _mail(request: Request, s: TriggerService, trig: Trigger, delivery: we
     max_bytes = int(request.app.state.settings.max_upload_mb * 1024 * 1024)
     out = await mail_in.handle(s, request.app.state.runner, request.app.state.db, trig, mail, datetime.now(UTC),
                                max_bytes)  # fmt: skip
-    return out.answer()
+    answer = out.answer()
+    if str(getattr(out.skipped, "key", "")).startswith("held."):  # why new runs are held: the trigger tells members
+        answer["skipped"] = i18n.t(RunsHeld.outside, i18n.DEFAULT)
+    return answer

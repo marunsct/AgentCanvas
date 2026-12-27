@@ -89,7 +89,9 @@ async def test_an_output_guard_withholds_or_hides_the_answer_of_every_surface(ap
     g = await _guard(api_client, stage="output", action="block")
     res = await api_client.post(call, json={"input": {"who": "ada@example.com"}}, headers=key)
     out = res.json()
-    assert out["status"] == "error" and "No e-mail addresses" in out["error"] and "ada@example.com" not in res.text
+    assert out["status"] == "error" and "safety rules" in out["error"] and "ada@example.com" not in res.text
+    assert "No e-mail addresses" not in res.text  # which rule it was is for the organisation's members, in the run
+    assert "No e-mail addresses" in (await api_client.get(f"/v1/runs/{out['run_id']}")).json()["error"]
     ok = (await api_client.post(call, json={"input": {"who": "Ada"}}, headers=key)).json()
     assert ok["status"] == "success" and ok["output"]["out"] == "Hello Ada"
     # the run's saved result says the same, from any server
@@ -393,13 +395,14 @@ async def test_an_application_s_tools_context_and_answers_are_checked_as_input(a
     ):
         body = run_input("th-1", user("hi"), **{"tools": [show], **bad})
         r = await api_client.post(url, json=body, headers=bearer(key))
-        assert r.status_code == 422 and "No e-mail addresses" in r.json()["detail"], r.text
+        assert r.status_code == 422 and "breaks a safety rule" in r.json()["detail"], r.text
+        assert "No e-mail addresses" not in r.text
     first = await ag_ui(api_client, dep, key, run_input("th-1", user("hi"), tools=[show]))
     [pending] = first[-1].outcome.pending_tool_call_ids
     said = {"id": "t1", "role": "tool", "toolCallId": pending, "content": "drawn for ada@example.com"}
     body = run_input("th-1", user("hi"), said, tools=[show])
     refused = await api_client.post(url, json=body, headers=bearer(key))
-    assert refused.status_code == 422 and "No e-mail addresses" in refused.json()["detail"]
+    assert refused.status_code == 422 and "breaks a safety rule" in refused.json()["detail"]
     await api_client.put(f"/v1/org/guards/{g['id']}", json={**EMAIL, "stage": "input", "action": "redact"})
     done = await ag_ui(api_client, dep, key, body)  # refused, the run still waited for its answer
     assert text_of(done) == "There you go."

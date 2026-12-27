@@ -46,6 +46,9 @@ describe("share links (S23)", () => {
   it("explains failures in plain words and makes the embed snippet", () => {
     expect(friendly(409)).toMatch(/still being answered/); // both read "Something went wrong"
     expect(friendly(413)).toMatch(/too large/);
+    const held = "https://agentcanvas.dev/errors/runs-held"; // paused by its owner: not "still being answered"
+    expect(friendly(409, "This service is paused for now.", 0, held)).toBe("This service is paused for now.");
+    expect(friendly(429, "It has reached its spending limit.", 9000, "https://agentcanvas.dev/errors/spending-cap")).toMatch(/spending limit/);
     expect(friendly(404)).toMatch(/does not work any more/);
     expect(friendly(429)).toMatch(/wait a minute/);
     expect(friendly(429, undefined, 42)).toMatch(/wait a minute/);

@@ -33,6 +33,7 @@ from pydantic import ValidationError
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas import outside
 from agentcanvas.api.audit import note, payload_hash
 from agentcanvas.api.conventions import RATE_LIMITED
 from agentcanvas.api.deps import get_session, get_settings_dep
@@ -399,7 +400,7 @@ async def _mcp_call(
             h = await _resume_run(request, session, dep, wf, thread_id, value, iid)
             return await _answer_call(request, dep, wf, h, str(name), args, caller)
     except (InvalidInput, NotFound, Conflict, Forbidden) as exc:  # tell the model: it can correct it, or must wait
-        return {"content": [{"type": "text", "text": exc.detail}], "isError": True}
+        return {"content": [{"type": "text", "text": outside.refusal(exc)[0]}], "isError": True}
     raise RpcError(-32602, f"unknown tool '{name}'")
 
 
@@ -1209,5 +1210,5 @@ async def a2a_endpoint(
     except (TooManyRequests, Unauthorized):
         raise  # HTTP 429 / 401, so clients back off or fix their key
     except DomainError as e:
-        return JSONResponse(_rpc_error(id_, -32602, e.detail))
+        return JSONResponse(_rpc_error(id_, -32602, outside.refusal(e)[0]))
     return JSONResponse({"jsonrpc": "2.0", "id": id_, "result": result}, headers=_marking(method))

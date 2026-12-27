@@ -57,6 +57,7 @@ class ConnectorOff(DomainError):
     """The connector is not switched on in this organisation, or lacks a setting it needs."""
 
     status, title, type_ = 409, "Connector not set up", "https://agentcanvas.dev/errors/connector-off"
+    outside = "outside.policy"
 
 
 @dataclass

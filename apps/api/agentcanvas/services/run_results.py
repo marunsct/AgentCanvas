@@ -9,12 +9,13 @@ once the run left its memory) answers from the run's row, which keeps the answer
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas import outside
 from agentcanvas.db.models import InterruptTask, Run, Thread
 from agentcanvas.runtime.streaming import caller_output
 from agentcanvas.services.disclosure import generated_by
@@ -36,8 +37,9 @@ class RunResult:
     generated_by: dict[str, Any] = field(default_factory=lambda: generated_by([]).model_dump())
 
 
-def from_handle(h: Any) -> RunResult:
-    """The result of a run that ended on this server, from its events."""
+def from_handle(h: Any, *, inside: bool = False) -> RunResult:
+    """The result of a run that ended on this server, from its events: as whoever called for the run gets it, or
+    (`inside`) with the whole reason of a failure, for the organisation's members."""
     res = RunResult(
         run_id=h.run_id, thread_id=h.thread_id, status="error", generated_by=generated_by(h.events).model_dump()
     )
@@ -49,7 +51,12 @@ def from_handle(h: Any) -> RunResult:
             code = ev.get("code")
             res.status = "running" if code in CONTINUED else "cancelled" if code == "cancelled" else "error"
             res.error = None if code in CONTINUED else ev.get("message")
-    return res
+    return res if inside else _for_outside(res)
+
+
+def _for_outside(res: RunResult) -> RunResult:
+    return replace(res, output=outside.names_hidden(res.output), interrupts=outside.names_hidden(res.interrupts),
+                   error=outside.run_error(res.error))  # fmt: skip
 
 
 class ResultRepo:
@@ -84,10 +91,10 @@ class ResultRepo:
             asked = select(InterruptTask).where(InterruptTask.run_id == row.id, InterruptTask.status == "pending")
             interrupts = [{"id": t.id, "kind": t.kind, "payload": t.payload, "canvas_node_id": t.canvas_node_id}
                           for t in (await self.s.scalars(asked)).all()]  # fmt: skip
-        return RunResult(
+        return _for_outside(RunResult(
             run_id=row.id, thread_id=row.thread_id, status=row.status, output=output, interrupts=interrupts or [],
             error=row.error, generated_by=marked,
-        )  # fmt: skip
+        ))  # fmt: skip
 
     async def _continuation(self, row: Any) -> Any:
         """The newest run that continues `row` after a hand-over (they share its place in the run queue)."""
