@@ -218,8 +218,8 @@
     },
     "E131": {
       "what": "A step that sends (Send email, HTTP request, Post message, Add row) names a connection of the wrong kind, or, when publishing, one this project does not have.",
-      "fix": "Add the connection under Settings \u203a Connections with that name, or pick another one in the step's \u201cSend from\u201d, \u201cSign in with\u201d, \u201cPost to\u201d or \u201cOr send the row to\u201d setting.",
-      "link": {"to": "/settings/action-connections", "label": "Open Connections"}
+      "fix": "Add the connection under Settings \u203a Mailboxes and webhooks with that name, or pick another one in the step's \u201cSend from\u201d, \u201cSign in with\u201d, \u201cPost to\u201d or \u201cOr send the row to\u201d setting.",
+      "link": {"to": "/settings/action-connections", "label": "Open Mailboxes and webhooks"}
     },
     "E098": {
       "what": "This AI model is not one of your organisation's approved models, so runs that use it are refused.",
@@ -452,8 +452,17 @@
     },
     "W132": {
       "what": "A step that sends (Send email, HTTP request, Post message, Add row) names a connection this project does not have yet. Dry runs and saved tests only preview the step and say the connection is missing; a live run would fail, and publishing waits until it is added.",
-      "fix": "Add the connection under Settings \u203a Connections with the name the step shows (a template names the one it needs), or pick another one in the step.",
-      "link": {"to": "/settings/action-connections", "label": "Open Connections"}
+      "fix": "Add the connection under Settings \u203a Mailboxes and webhooks with the name the step shows (a template names the one it needs), or pick another one in the step.",
+      "link": {"to": "/settings/action-connections", "label": "Open Mailboxes and webhooks"}
+    },
+    "W136": {
+      "what": "The step searches a knowledge base this project does not have, so a run would stop there with an error.",
+      "fix": "Open Knowledge and add a knowledge base with the name the step shows, with your documents or the sample ones, or pick another one in the step.",
+      "link": {"to": "/knowledge", "label": "Open Knowledge"}
+    },
+    "W137": {
+      "what": "The block calls an address at example.com (or example.org, example.net), which only shows where yours goes. Nothing answers there, so a run that reaches the block fails.",
+      "fix": "Select the block and put in the address of your own service, or remove the block if you do not need it."
     },
     "W133": {
       "what": "The block takes a saved prompt the project does not have, or a label the prompt does not have. Test runs use the block\u2019s own text instead, and publishing is refused until it is found.",
