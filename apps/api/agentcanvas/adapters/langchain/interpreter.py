@@ -45,12 +45,16 @@ class ToolServerError(RuntimeError):
 
 
 async def prepare(plan: Plan, resources: ac.Resources) -> None:
-    from mcp.shared.exceptions import MCPError
+    if not plan.mcp:
+        return
+    from mcp.shared import exceptions
 
+    # its name in mcp 1.x, which other frameworks still install beside us, is McpError
+    failed: type[Exception] = getattr(exceptions, "MCPError", None) or getattr(exceptions, "McpError")  # noqa: B009
     for pr in plan.mcp:
         try:
             await resources.load_mcp(pr.resource.name, pr.resource.config)
-        except (MCPError, httpx.HTTPError, OSError) as exc:  # "MCPError: Not Found" said neither which block nor where
+        except (failed, httpx.HTTPError, OSError) as exc:  # "MCPError: Not Found" said neither which block nor where
             raise ToolServerError(
                 f"the MCP server '{pr.resource.name}' did not list its tools ({type(exc).__name__}: {exc})"
             ) from exc

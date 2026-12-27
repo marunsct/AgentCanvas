@@ -1,5 +1,7 @@
 """What a template leaves to fill in is said in Problems, not by a run that stops (E9)."""
 
+import json
+
 import httpx
 import pytest
 from mcp.shared.exceptions import MCPError
@@ -7,6 +9,7 @@ from mcp.shared.exceptions import MCPError
 from agentcanvas.adapters.langchain.interpreter import abuild_graph
 from agentcanvas.adapters.langchain.nodes import Resources
 from agentcanvas.ir.models import Resource, Workflow
+from agentcanvas.services.workflows import TEMPLATES
 from agentcanvas.validation.rules.to_fill_in import placeholder_addresses
 
 P = "/v1/projects/prj_default"
@@ -57,3 +60,21 @@ async def test_a_tool_server_that_does_not_answer_is_named(api_client, monkeypat
     with pytest.raises(RuntimeError, match=r"the MCP server '[a-z_]+' did not list its tools") as caught:
         await abuild_graph(Workflow.model_validate(wf["ir"]), Resources())
     assert "MCP" in run_error_help(f"{type(caught.value).__name__}: {caught.value}")["what"]
+
+
+async def test_the_older_mcp_library_beside_another_framework_works_too(monkeypatch):
+    """CrewAI installs mcp 1.x, where the error is called McpError: no run there may fail for the import."""
+    from mcp.shared import exceptions
+
+    class McpError(Exception):
+        pass
+
+    async def refuse(self, name, config, **_):
+        raise McpError("Not Found")
+
+    monkeypatch.delattr(exceptions, "MCPError")
+    monkeypatch.setattr(exceptions, "McpError", McpError, raising=False)
+    monkeypatch.setattr(Resources, "load_mcp", refuse)
+    template = json.loads((TEMPLATES / "agent_network.ir.json").read_text())
+    with pytest.raises(RuntimeError, match="did not list its tools"):
+        await abuild_graph(Workflow.model_validate(template), Resources())
