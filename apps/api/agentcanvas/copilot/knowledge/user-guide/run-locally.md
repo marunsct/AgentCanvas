@@ -204,7 +204,7 @@ whether each is live). Your initial at the right of the top bar opens a menu tha
 1. On Home, click the **Support triage (demo tools)** card. The editor opens with six steps on the canvas.
 2. In the right-hand panel, open the **Run** tab.
 3. Replace the input with `{"ticket": "Where is my invoice?"}` and click **▶ Run**.
-4. The steps light up in turn. *Reply drafter* stops with an **Approval needed** box for the `send_reply` tool.
+4. The steps light up in turn. *Reply drafter* stops with a box, **An agent wants to use a tool**, for the `send_reply` tool.
 5. Click **Approve**.
 6. *Streamed output* shows `reply_drafter Done — the tool call finished (demo model).` and the Output shows the
    tool's answer `sent: demo`. Every step shows a green *done* badge.

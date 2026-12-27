@@ -64,7 +64,7 @@ that is ready to run, and a card walks you through four steps, ticking each one 
 
 ## Try a model first: the Playground
 
-Not sure yet what to build? Open **Playground** (top of the home page, or **Try a model in the playground**).
+Not sure yet what to build? Open **Playground** (under **More** at the top of the page, or **Try a model in the playground**).
 Pick a model, write its instructions, and chat with it. **Temperature** makes the answers more predictable (lower)
 or more varied (higher); models that always use their own sampling, such as current Claude models, have it switched
 off. If the project's [Workspace](workspace.md) has tools, tick the ones the model may call: each call and its
