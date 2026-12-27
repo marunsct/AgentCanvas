@@ -22,7 +22,8 @@ const KINDS: Record<string, string> = {
   dataset: msg("settings.files.kind.dataset"), test_case: msg("settings.files.kind.test_case"),
   trigger: msg("settings.files.kind.trigger"), gate: msg("settings.files.kind.gate"),
   online_evaluator: msg("settings.files.kind.online_evaluator"), deployment: msg("settings.files.kind.deployment"),
-  policy: msg("settings.files.kind.policy"),
+  policy: msg("settings.files.kind.policy"), table: msg("settings.files.kind.table"),
+  default_model: msg("settings.files.kind.default_model"),
 };
 const ACTIONS = { create: msg("settings.files.create"), update: msg("settings.files.update"), delete: msg("settings.files.delete") } as const;
 
@@ -63,6 +64,7 @@ export function ProjectFiles() {
     <section className="settings-card" aria-label={t("settings.files.title")} data-testid="project-files">
       <h2>{t("settings.files.title")}</h2>
       <p className="muted small">{t("settings.files.about")}</p>
+      <p className="muted small">{t("settings.files.leftOut")}</p>
       <div className="row gap wrap">
         <button type="button" disabled={download.isPending} onClick={() => download.mutate()}>{t("settings.files.download")}</button>
         {(builder || maker) && (

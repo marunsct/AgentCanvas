@@ -63,6 +63,16 @@ describe("a project as files (LAST-D)", () => {
     return waitFor(() => expect(download).toHaveBeenCalledWith("/projects/prj_a/manifest", expect.any(String)));
   });
 
+  it("says what the files leave out, and names tables and the default model in words", async () => {
+    items = [{ kind: "table", name: "Leads", action: "create" }, { kind: "default_model", name: "project", action: "create" }];
+    show();
+    expect(screen.getByText(/^Not in the files: .*the rows of tables/)).toBeTruthy();
+    choose();
+    expect(await screen.findByText("Leads")).toBeTruthy();
+    expect(screen.getByTestId("project-files-plan").textContent).toContain("default model");
+    expect(screen.getByTestId("project-files-plan").textContent).not.toContain("default_model");
+  });
+
   it("shows what would change before anything does, then does exactly that plan", async () => {
     show();
     choose();
