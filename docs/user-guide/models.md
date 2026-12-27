@@ -225,6 +225,9 @@ Open it from **Choose a model** on Home (until setup is done) or **Settings › 
    create from templates afterwards use it instead of the template's own models (their other settings, such as
    temperature, are kept).
 
+A key goes to the server it was typed for: when you give a model another server address, type the key for that
+address too. A hosted provider at an address of its own (an Azure endpoint, a company gateway) is not saved without it.
+
 **Changing it later** reaches the drafts whose blocks follow the project's model, from their next run. What is
 published keeps the model it was saved with ([Publish](publish.md#publish)): the page lists those workflows, with the
 model each runs, so you can publish them again. If a model's server moves to another address, change it here and
