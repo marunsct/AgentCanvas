@@ -314,3 +314,15 @@ def test_a_workflow_with_a_schema_that_cannot_be_checked_has_an_error():
                         ({"$ref": "http://example.com/s.json"}, "nothing is fetched")):  # fmt: skip
         found = validate(_wf({**node, "config": {"prompt": "?", "response_schema": schema}}))
         assert any(d.code == "E004" and why in d.message for d in found), [d.message for d in found]
+
+
+@pytest.mark.parametrize("pattern", [
+    r"^((?=a)*+)+[^b]*(a|b|ab)*$", r"(?<!b){1,9}((a|ab){1,9}){2,}$", r"^(a((?=a){2,})+)*(a|ab)(\s){2,}(?!b)*$",
+])  # fmt: skip
+def test_a_pattern_with_endless_ways_beside_a_lookaround_is_refused(pattern):
+    """Infinitely many ways times none aside is "not a number", which was not more than the limit: these ran for
+    hours. Found by random patterns."""
+    began = time.monotonic()
+    for text in ("a" * 60 + "!", "a" * 3000 + "!"):
+        assert not schema_check.fits(pattern, text)
+    assert schema_check.pattern_problem(pattern) and time.monotonic() - began < 2
