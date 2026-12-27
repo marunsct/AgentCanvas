@@ -24,10 +24,8 @@ def _blocks(wf: Workflow) -> Iterator[Node | Resource]:
             continue
         yield n
         if n.type == "core.subgraph":
-            try:
+            with suppress(Exception):  # noqa: BLE001 - a broken subgraph is reported by its own rule
                 yield from _blocks(wf.subworkflow(n))
-            except Exception:  # noqa: BLE001, S110 - a broken subgraph is reported by its own rule
-                pass
 
 
 def searches_knowledge(wf: Workflow) -> bool:
