@@ -70,11 +70,11 @@
           "max_attempts": 3
         },
         "timeout": {
-          "run_timeout": 60
+          "run_timeout": 300
         }
       },
       "config": {
-        "prompt": "Write a LinkedIn post (at most 120 words, professional, 2 or 3 hashtags) announcing:\n\n{{ state.announcement }}{% if state.earlier_posts and state.earlier_posts.ok %}\n\nEarlier posts, so that you open differently and do not repeat their wording:{% for row in state.earlier_posts.rows %}\n- {{ row.linkedin }}{% endfor %}{% endif %}",
+        "prompt": "Write a LinkedIn post (at most 120 words, professional, 2 or 3 hashtags) with the announcement below. Write it in the announcement's language, use only what it says, and reply with the post only: no heading, no word count, no second version, no Markdown.\n\nAnnouncement:\n\n{{ state.announcement }}{% if state.earlier_posts and state.earlier_posts.ok %}\n\nEarlier posts, so that you open differently and do not repeat their wording:{% for row in state.earlier_posts.rows %}\n- {{ row.linkedin }}{% endfor %}{% endif %}",
         "output": "linkedin_post"
       }
     },
@@ -88,11 +88,11 @@
           "max_attempts": 3
         },
         "timeout": {
-          "run_timeout": 60
+          "run_timeout": 300
         }
       },
       "config": {
-        "prompt": "Write a post for X (at most 270 characters, one hashtag) announcing:\n\n{{ state.announcement }}{% if state.earlier_posts and state.earlier_posts.ok %}\n\nEarlier posts, so that you open differently and do not repeat their wording:{% for row in state.earlier_posts.rows %}\n- {{ row.x }}{% endfor %}{% endif %}",
+        "prompt": "Write a post for X (at most 270 characters, one hashtag) with the announcement below. Write it in the announcement's language, use only what it says, and reply with the post only: no heading, no character count, no second version, no Markdown.\n\nAnnouncement:\n\n{{ state.announcement }}{% if state.earlier_posts and state.earlier_posts.ok %}\n\nEarlier posts, so that you open differently and do not repeat their wording:{% for row in state.earlier_posts.rows %}\n- {{ row.x }}{% endfor %}{% endif %}",
         "output": "x_post"
       }
     },
@@ -106,11 +106,11 @@
           "max_attempts": 3
         },
         "timeout": {
-          "run_timeout": 60
+          "run_timeout": 300
         }
       },
       "config": {
-        "prompt": "Write an Instagram caption (friendly, emojis welcome, 5 hashtags at the end) announcing:\n\n{{ state.announcement }}{% if state.earlier_posts and state.earlier_posts.ok %}\n\nEarlier posts, so that you open differently and do not repeat their wording:{% for row in state.earlier_posts.rows %}\n- {{ row.instagram }}{% endfor %}{% endif %}",
+        "prompt": "Write an Instagram caption (friendly, emojis welcome, 5 hashtags at the end) with the announcement below. Write it in the announcement's language, use only what it says, and reply with the caption only: no heading, no second version, no Markdown.\n\nAnnouncement:\n\n{{ state.announcement }}{% if state.earlier_posts and state.earlier_posts.ok %}\n\nEarlier posts, so that you open differently and do not repeat their wording:{% for row in state.earlier_posts.rows %}\n- {{ row.instagram }}{% endfor %}{% endif %}",
         "output": "instagram_caption"
       }
     },

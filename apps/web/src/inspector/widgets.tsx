@@ -8,7 +8,10 @@ import { apiFetch } from "../api/client";
 import { PROJECT_ID, useModelHealth, useModelProviders, useSetup } from "../api/queries";
 import type { TestOut, UsedProjectModel } from "../api/generated";
 import { toast } from "../ui/dialog";
+import { useT } from "../i18n";
+import { typeLabel } from "../ir/files";
 import { innerWorkflow } from "../ir/model";
+import { newField } from "./StateDesigner";
 import { ModelPicker } from "../ui/ModelPicker";
 import { ModelStatus } from "../ui/ModelStatus";
 import { useDebounced } from "../ui/useDebounced";
@@ -55,15 +58,35 @@ function useDataFields(): DataField[] {
 
 export function ChannelWidget(props: WidgetProps) {
   const { id, value, onChange, disabled, readonly } = props;
+  const t = useT();
   const channels = useChannels();
   const known = typeof value !== "string" || !value || channels.includes(value);
-  return (
+  const nodeId = (props.registry?.formContext as { elementId?: string } | undefined)?.elementId;
+  const decides = useEditor((s) => props.name === "output" && s.wf?.nodes.find((n) => n.id === nodeId)?.type === "core.approval");
+  const chosen = useEditor((s) => s.wf?.state.channels.find((c) => c.name === value));
+  const pick = (
     <select id={id} value={typeof value === "string" ? value : ""} disabled={disabled || readonly}
       onChange={(e) => onChange(e.target.value || undefined)} className={known ? "" : "invalid"}>
       <option value="">— choose a data field —</option>
       {!known && <option value={value as string}>{value as string} (not declared)</option>}
       {channels.map((c) => <option key={c} value={c}>{c}</option>)}
     </select>
+  );
+  if (!decides) return pick;
+  // where a person's decision goes: a new workflow has only text fields, and a text field shows "true" as its answer
+  const addField = () => {
+    const { wf, dispatch } = useEditor.getState();
+    if (!wf) return;
+    const { field, add } = newField(wf.state.channels, "approved", { type: { type: "boolean" }, io: "out" });
+    dispatch([add]);
+    onChange(field.name);
+  };
+  return (
+    <>
+      {pick}
+      {chosen && typeLabel(chosen.type) !== "boolean" && <p className="warn-text small" role="status">{t("inspector.decision.notYesNo", { field: chosen.name })}</p>}
+      {!disabled && !readonly && <button type="button" className="link small" onClick={addField}>{t("inspector.decision.newField")}</button>}
+    </>
   );
 }
 

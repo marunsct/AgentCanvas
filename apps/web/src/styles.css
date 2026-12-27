@@ -355,7 +355,8 @@ html { overflow-x: clip; }
 .palette { overflow: auto; border-right: 1px solid var(--border); background: var(--panel); padding: 12px 10px; }
 .stage { grid-area: stage; position: relative; min-width: 0; }
 .side { grid-area: side; border-left: 1px solid var(--border); background: var(--panel); overflow: auto; display: flex; flex-direction: column; }
-.side > :not(.tabs) { flex: 1 0 auto; }
+.side > :not(.tabs):not(.side-pick) { flex: 1 0 auto; }
+.side-pick { margin: 0; padding: 6px 12px; border-bottom: 1px solid var(--border); }
 /* a tab's panel (role=tabpanel) passes the side's and the dock's column layout through to what it shows */
 .side > .tab-panel, .dock > .tab-panel { display: flex; flex-direction: column; min-height: 0; }
 .side > .tab-panel > * { flex: 1 0 auto; }

@@ -37,7 +37,7 @@
       "name": "classify",
       "label": "Classify",
       "config": {
-        "prompt": "Answer with one word: question, complaint or other.\n\n{{ state.request }}",
+        "prompt": "Answer with one word and nothing else: question, complaint or other.\n\n{{ state.request }}",
         "output": "category"
       },
       "policies": {
@@ -45,7 +45,7 @@
           "max_attempts": 3
         },
         "timeout": {
-          "run_timeout": 60
+          "run_timeout": 300
         }
       }
     },
@@ -57,11 +57,11 @@
       "config": {
         "cases": [
           {
-            "when": "state.category == \"question\"",
+            "when": "state.category.matches(r\"^[\\W_]*(question|Question|QUESTION)([\\W_]|$)\")",
             "route": "question"
           },
           {
-            "when": "state.category == \"complaint\"",
+            "when": "state.category.matches(r\"^[\\W_]*(complaint|Complaint|COMPLAINT)([\\W_]|$)\")",
             "route": "complaint"
           }
         ],
@@ -74,7 +74,7 @@
       "name": "answer",
       "label": "Answer question",
       "config": {
-        "prompt": "Answer briefly: {{ state.request }}",
+        "prompt": "You answer for our company's customer service, as one of us. Reply briefly, in the language of the customer's message. You cannot look anything up: if the answer depends on our prices, stock, orders, opening hours or delivery rules, do not guess; say that a colleague will check and get back to them. Reply with the answer only.\n\nCustomer: {{ state.request }}",
         "output": "reply"
       }
     },

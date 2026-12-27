@@ -92,7 +92,9 @@ def test_template_has_gallery_metadata(name):
     wf = Workflow.model_validate(doc)
     inputs = {c.name for c in wf.state.channels if c.io in ("in", "inout")}
     assert g.get("sample_input") and set(g["sample_input"]) <= inputs, (set(g["sample_input"]), inputs)
-    blocks = len(wf.nodes) + len(wf.resources)
+    # asking for a missing recipient (E8) is the same two blocks everywhere, beside the way the work goes
+    asking = [n for n in wf.nodes if n.id in ("n_known", "n_who")]
+    blocks = len(wf.nodes) - len(asking) + len(wf.resources)
     assert 3 <= blocks <= (18 if g["difficulty"] == "advanced" else 9)  # small enough to read at a glance
 
 

@@ -85,7 +85,16 @@ The run error is seen by more people than the run's data. Reverse: `ExpressionEr
 - Connect asks a sign-in server with a made-up refresh token whether it still knows us. Credentials an admin entered are
   never replaced.
 
-### PT-12: smaller choices in the web app
+### PT-12: templates and the editor
+- A click on a block opens its settings only while Run waits for input; over a result, or in another tab, a line offers them.
+- A path on a model's word matches its first word, whatever its case and marks. The cases are spelled out because Mastra has
+  no `(?i)`.
+- Model steps of the templates stop after 5 minutes and are tried three times.
+- The tool selector keeps all tools when the model gives no choice.
+- W136 (no knowledge base) and W137 (example address) are warnings, also when publishing.
+- Open: `github_issues_to_slack` can still post the agent's own failure text to Slack.
+
+### PT-13: smaller choices in the web app
 - Pages with several actions show the error of the last action only.
 - "Copy" of everything leaves out the arrows from Start and to Finish, as those two are not copied.
 - Event streams end lines only at CR and LF.

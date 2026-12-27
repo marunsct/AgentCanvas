@@ -42,7 +42,7 @@ server is followed by asking how it is going, and its result shows when it ends.
 ## Human decisions
 
 When a run reaches an **Ask for approval** or **Ask a person** step, or an agent tool call that needs approval, it pauses
-and the Run tab shows **Approval needed** with the value under review.
+and the Run tab shows **Approve this to continue** with the value under review.
 
 ![A run waiting for approval](img/approval.png)
 

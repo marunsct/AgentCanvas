@@ -131,11 +131,11 @@
           "max_attempts": 3
         },
         "timeout": {
-          "run_timeout": 60
+          "run_timeout": 300
         }
       },
       "config": {
-        "prompt": "Draft a reply to this support ticket for one of our agents to check and send. Be warm and specific, answer what was asked, keep it under 150 words and sign off as \"The support team\". Do not promise refunds or dates. When you do not know something, write what the agent should look up in square brackets. Personal data has been replaced with labels such as [REDACTED_EMAIL]: never fill them in or repeat them.\n\nSubject: {{ state.subject }}\n\n{{ state.description }}",
+        "prompt": "Draft a reply to this support ticket for one of our agents to check and send, in the ticket's language. Be warm and specific, answer what was asked, keep it under 150 words and sign off as \"The support team\", in the ticket's language. Do not promise refunds or dates, and never say that you checked or did something. When you do not know something, write [check: what the agent should look up]. Personal data has been replaced with labels such as [REDACTED_EMAIL]: never fill them in or repeat them. Reply with the reply only: no subject line, no notes, no Markdown.\n\nSubject: {{ state.subject }}\n\n{{ state.description }}",
         "output": "draft"
       }
     },

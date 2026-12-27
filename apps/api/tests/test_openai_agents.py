@@ -362,7 +362,7 @@ class _Keywords:
 
             def _generate(self, messages, stop=None, run_manager=None, **kw):
                 text = str(messages[-1].content)
-                if text.startswith("Answer briefly"):
+                if "Reply briefly" in text:
                     reply = "Tomorrow."
                 elif "?" in text:
                     reply = "question"

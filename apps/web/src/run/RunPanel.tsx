@@ -169,8 +169,9 @@ export function RunPanel() {
       )}
       <RunError />
       <Pauses workflowId={wf.id} onStop={builder ? () => void stopWaiting() : undefined} />
-      {!chat && <StreamedOutput wf={wf} />}
+      {/* the answer first: under what every step wrote on the way it was out of sight */}
       {run.finalOutput && !chat && <RunOutput output={run.finalOutput} />}
+      {!chat && <StreamedOutput wf={wf} />}
       {builder && <SaveAsTest />}
     </div>
   );

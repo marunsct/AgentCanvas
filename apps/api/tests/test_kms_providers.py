@@ -318,6 +318,7 @@ async def test_a_revoked_key_takes_the_secrets_back_from_a_running_server(app, a
     res = app.state.projects.resources("prj_default", "production")
     token = {"$secret": "API_TOKEN"}
     assert res.resolve(token) == "token-1"
+    clock[0] = time.monotonic()  # after the setup, however long that took
     monkeypatch.setattr(secrets_service.time, "monotonic", lambda: clock[0])
 
     clock[0] += app.state.keyring.cache_s + 1

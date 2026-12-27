@@ -75,7 +75,7 @@
     {
       "id": "n_lead", "type": "core.agent", "name": "incident_lead", "label": "Incident lead",
       "config": {
-        "system_prompt": "You lead the response to a production incident. Three specialists have reported: the platform team's agent, the log analyst and the change-history agent. Weigh their findings, name the most likely cause and say how sure you are. Search the issue tracker for an open issue about this problem, and open a new one only if none exists. Then write a short update for the team: what is happening, the likely cause, who is affected and the next step.",
+        "system_prompt": "You lead the response to a production incident. Three specialists have reported: the platform team's agent, the log analyst and the change-history agent. Weigh their findings, name the most likely cause and say how sure you are. Search the issue tracker for an open issue about this problem, and open a new one only if none exists. Then write a short update for the team: what is happening, the likely cause, who is affected and the next step. State no cause, number or time that none of the reports gives: say that it is not known yet.",
         "approve_tools": ["create_issue"]
       }
     }

@@ -1,6 +1,6 @@
 /** The workflow editor: palette | canvas | inspector/run/code, with the problems dock below. */
 import { ReactFlowProvider } from "@xyflow/react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { useInbox, useNodeTypes } from "../api/queries";
 import { Canvas } from "../canvas/Canvas";
@@ -31,6 +31,7 @@ import { usePresenceChannel } from "./presence";
 import { MoreMenu, useHistory } from "./MoreMenu";
 import { IN_MORE, useBarLevel } from "./barLevel";
 import { HelpDrawer, useFirstVisitHelp } from "../help/HelpDrawer";
+import { useT } from "../i18n";
 import { useEditor } from "./store";
 import { recallView } from "./viewMemory";
 import { projectRole, useCan, useMe } from "../api/session";
@@ -94,6 +95,26 @@ export function linkedSide(params: URLSearchParams): "run" | "tests" | "inspect"
   return side === "run" || side === "tests" ? side : params.get("node") ? "inspect" : null;
 }
 
+/** Whether the Run tab shows a run: one that starts, goes on, asks something or has ended. */
+function runShown(): boolean {
+  const r = useRun.getState();
+  return r.running || r.starting || r.error !== null || r.finalOutput !== null || r.interrupts.length > 0 || Object.keys(r.status).length > 0;
+}
+
+/** Above a side tab that stays open when a block is clicked: the way to the block's settings. */
+function OpenSettings({ id, onOpen }: { id: string | null; onOpen: () => void }) {
+  const t = useT();
+  const block = useEditor((s) => (id === null ? undefined : [...(s.wf?.nodes ?? []), ...(s.wf?.resources ?? [])].find((b) => b.id === id)));
+  if (id !== null && !block) return null; // ▶ Start and ■ Finish have no settings, and a block may be gone by now
+  return (
+    <p className="side-pick small" role="status">
+      <button type="button" className="link" onClick={onOpen}>
+        {block ? t("editor.pick.block", { name: (block as { label?: string | null }).label || block.name }) : t("editor.pick.canvas")}
+      </button>
+    </p>
+  );
+}
+
 export function EditorPage() {
   const canBuild = useCan("builder");
   const role = useMe((s) => projectRole(s.me));
@@ -130,6 +151,19 @@ export function EditorPage() {
   useEffect(() => { if (copilotRequest) { useUi.getState().setPublish(null); setSideTab("copilot"); } }, [copilotRequest]);
   const sideRequest = useUi((s) => s.side);
   useEffect(() => { if (sideRequest) setSideTab(sideRequest.tab); }, [sideRequest]);
+
+  // A click on a block (or the empty canvas) opens its settings, but never takes away what the side panel is showing:
+  // a run's progress or result, a conversation, test cases. There a line above it offers the settings instead.
+  const picked = useUi((s) => s.picked);
+  const atPick = useRef(picked);
+  const [offer, setOffer] = useState<typeof picked>(null);
+  useEffect(() => {
+    if (picked === atPick.current) return; // the click of another workflow's page
+    atPick.current = picked;
+    const idle = tab === "run" && !runShown();
+    if (idle) setSideTab("inspect");
+    setOffer(idle || tab === "inspect" ? null : picked);
+  }, [picked, tab]);
 
   useEffect(() => () => { stopStreaming(); stopCopilotStream(); useUi.getState().setPublish(null); }, []); // leaving the editor: stop reading streams
   usePresenceChannel(id); // G-4: tell the others this workflow is open here, and hear who else has it
@@ -251,6 +285,7 @@ export function EditorPage() {
         <TabList prefix="side" label="Panels" value={tab} onChange={setTab}
           tabs={(["inspect", "copilot", "run", "tests", "versions", "code"] as Tab[]).filter((t) => !simple || SIMPLE_TABS.has(t))
             .map((t) => ({ id: t, label: SIDE_TABS[t] }))} />
+        {offer && tab !== "inspect" && <OpenSettings id={offer.id} onOpen={() => { setOffer(null); setTab("inspect"); }} />}
         <TabPanel prefix="side" id={tab} className="tab-panel">
           <ErrorBoundary key={tab} label="This panel">
             {tab === "inspect" && <Inspector />}

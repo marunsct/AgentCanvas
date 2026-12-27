@@ -309,5 +309,10 @@
  "The documents the draft used": "Die Dokumente, die der Entwurf verwendet",
  "a sample ticket gets a draft": "ein Beispiel-Ticket erhält einen Entwurf",
  "A broken lamp": "Eine zerbrochene Lampe",
- "Hello, the lamp I ordered arrived with a broken shade. Can I get a new one, or my money back?\n\nSam": "Guten Tag, die bestellte Lampe kam mit einem zerbrochenen Schirm an. Kann ich eine neue oder mein Geld zurück bekommen?\n\nSam"
+ "Hello, the lamp I ordered arrived with a broken shade. Can I get a new one, or my money back?\n\nSam": "Guten Tag, die bestellte Lampe kam mit einem zerbrochenen Schirm an. Kann ich eine neue oder mein Geld zurück bekommen?\n\nSam",
+ "Ask for the sender's address": "Nach der Absenderadresse fragen",
+ "This email came without the sender's address, and the reply goes there. Type the customer's e-mail address.\n\n{{ state.message }}": "Diese E-Mail kam ohne Absenderadresse, und dorthin geht die Antwort. Geben Sie die E-Mail-Adresse des Kunden ein.\n\n{{ state.message }}",
+ "Ask for the channel": "Nach dem Kanal fragen",
+ "Channel given?": "Kanal angegeben?",
+ "Where should the digest be posted? Type the Slack channel's ID, such as C0123456789 (in Slack: the channel's details, at the bottom).": "Wo soll die Zusammenfassung erscheinen? Geben Sie die ID des Slack-Kanals ein, zum Beispiel C0123456789 (in Slack: ganz unten in den Kanaldetails)."
 }

@@ -59,6 +59,31 @@
   ],
   "nodes": [
     {
+      "id": "n_known",
+      "type": "core.router",
+      "name": "recipient_given",
+      "label": "Address given?",
+      "config": {
+        "cases": [
+          {
+            "when": "has(state.customer_email) && state.customer_email != null && state.customer_email.contains(\"@\")",
+            "route": "yes"
+          }
+        ],
+        "default": "no"
+      }
+    },
+    {
+      "id": "n_who",
+      "type": "core.human_input",
+      "name": "ask_for_address",
+      "label": "Ask for the address",
+      "config": {
+        "prompt": "Who gets the reply? Type the customer's e-mail address.\n\n{{ state.email }}",
+        "output": "customer_email"
+      }
+    },
+    {
       "id": "n_draft",
       "type": "core.llm",
       "name": "draft_reply",
@@ -68,11 +93,11 @@
           "max_attempts": 3
         },
         "timeout": {
-          "run_timeout": 60
+          "run_timeout": 300
         }
       },
       "config": {
-        "prompt": "Write a reply to the email below in a {{ state.tone }} tone. Answer every question it asks, keep it under 150 words and sign off as \"The team\".\n\nEmail:\n{{ state.email }}",
+        "prompt": "Write a reply to the customer's email below for our support team to send, in a {{ state.tone | default('friendly', true) }} tone and in the language of the email. Go into every question it asks, keep it under 150 words and sign off as our team. You cannot see orders, payments or stock and have not looked anything up: never invent a status, a date, a price or a promise, and never say that you checked, sent or did something. Where the reply needs such a fact, write [check: what to look up] there for the colleague who reads it before it is sent. Reply with the text of the email only: no subject line, no notes about it, no Markdown.\n\nEmail:\n{{ state.email }}",
         "output": "draft"
       }
     },
@@ -83,7 +108,7 @@
       "label": "Review the reply",
       "config": {
         "show": "draft",
-        "also_show": ["email"],
+        "also_show": ["customer_email", "subject", "email"],
         "output": "approved"
       }
     },
@@ -109,7 +134,7 @@
       "label": "Send reply",
       "config": {
         "to": "{{ state.customer_email }}",
-        "subject": "Re: {{ state.subject }}",
+        "subject": "Re: {{ state.subject | default('your message', true) }}",
         "body": "{{ state.draft }}",
         "output": "sent"
       }
@@ -134,7 +159,39 @@
         "node": "START"
       },
       "target": {
+        "node": "n_known"
+      }
+    },
+    {
+      "id": "e_known",
+      "kind": "flow",
+      "source": {
+        "node": "n_known",
+        "port": "route:yes"
+      },
+      "target": {
         "node": "n_draft"
+      }
+    },
+    {
+      "id": "e_who",
+      "kind": "flow",
+      "source": {
+        "node": "n_known",
+        "port": "route:no"
+      },
+      "target": {
+        "node": "n_who"
+      }
+    },
+    {
+      "id": "e_asked",
+      "kind": "flow",
+      "source": {
+        "node": "n_who"
+      },
+      "target": {
+        "node": "n_known"
       }
     },
     {

@@ -492,14 +492,22 @@ def _share(say: Say, where: str, reach: dict[str, bool], published: bool) -> GoL
 
 
 def _ai_notice(
-    say: Say, doc: dict[str, Any], diagnostics: list[Diagnostic], reach: dict[str, bool], where: str | None
+    say: Say,
+    wf: Workflow,
+    doc: dict[str, Any],
+    diagnostics: list[Diagnostic],
+    reach: dict[str, bool],
+    where: str | None,
 ) -> GoLiveCheck:
-    if any(d.code == "W130" for d in diagnostics):
+    if any(d.code in ("W130", "E135") for d in diagnostics) or _unread(wf, doc):
         return say.check("ai_notice", "warn", "unread")
     if where in SHARES or any(reach.values()):
         return say.check("ai_notice", "ok", "pages")
-    if any(_acts(n) for n in _walk(doc.get("nodes"))):
-        return say.check("ai_notice", "ok", "approved")
+    steps = list(_walk(doc.get("nodes")))
+    if any(_acts(n) for n in steps):
+        asks = any(n.get("type") == "core.approval" or (n.get("config") or {}).get("approve") for n in steps)
+        # beside "No step waits for a person", "a person approves" was said of a workflow that sends fixed text only
+        return say.check("ai_notice", "ok", "approved" if asks else "fixed")
     return say.check("ai_notice", "skip", "none")
 
 
@@ -572,7 +580,7 @@ async def checklist(
         await _tests(s, say, row.id),
         _approvals(say, wf, doc, diagnostics),
         await _approvers_told(s, project, doc, settings, caller),
-        _ai_notice(say, doc, diagnostics, reach, where),
+        _ai_notice(say, wf, doc, diagnostics, reach, where),
         await _spending(s, say, wf, row, settings),
         await _alerts(s, say, row.id, settings, email),
         await _published(s, say, row, deps, default),

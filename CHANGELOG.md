@@ -72,6 +72,16 @@ independent stand-ins of the hosted products) and an end user with a real local 
 - Experiment progress counts every repeat. A dataset CSV with no input column is refused.
 - SQLite: start times of runs include milliseconds.
 
+#### Templates and the editor
+- Drafts of the templates are the text only, in the reader's language, and mark what is unknown as [check: …]. Fields a text
+  does not give stay empty. The blog post writer asks what should change.
+- An approval shows who gets the message, and a missing address is asked for before anything is drafted.
+- Paths follow "**High**" as well as "high".
+- Problems warns about a missing knowledge base and about example.com addresses.
+- The help under a failed run fits the failure. "Pick tools first" works with servers that refuse typed answers.
+- "Ask for approval" offers "+ New yes/no field". Clicking a block leads to its settings after a run, the result stands above
+  the steps, and blocks no longer jump when one is added.
+
 #### Models, AI tools and exports
 - **What an organisation guard hides in a tool's answer is hidden everywhere**, in every framework: the raw answer still went to
   the caller and into the stored run, and agents of other frameworks inside a LangGraph flow had no guards at all.

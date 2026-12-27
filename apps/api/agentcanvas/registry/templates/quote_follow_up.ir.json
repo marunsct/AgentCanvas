@@ -61,12 +61,37 @@
   ],
   "nodes": [
     {
+      "id": "n_known",
+      "type": "core.router",
+      "name": "recipient_given",
+      "label": "Address given?",
+      "config": {
+        "cases": [
+          {
+            "when": "has(state.customer) && state.customer != null && state.customer.contains(\"@\")",
+            "route": "yes"
+          }
+        ],
+        "default": "no"
+      }
+    },
+    {
+      "id": "n_who",
+      "type": "core.human_input",
+      "name": "ask_for_address",
+      "label": "Ask for the address",
+      "config": {
+        "prompt": "Who gets the quote? Type the customer's e-mail address.\n\n{{ state.request }}",
+        "output": "customer"
+      }
+    },
+    {
       "id": "n_quote",
       "type": "core.llm",
       "name": "draft_quote",
       "label": "Draft the quote",
       "config": {
-        "prompt": "Write a short, clear quote for this customer request:\n\n{{ state.request }}",
+        "prompt": "Write a short, clear quote as an email to this customer, in the language of the request. Use only what the request says. You do not know our prices, taxes, delivery times or terms: for each one the quote needs, write what the colleague who completes and approves it has to fill in, like [check: price per item]. Reply with the text of the email only: no subject line, no notes about it, no Markdown.\n\nRequest:\n{{ state.request }}",
         "output": "quote"
       }
     },
@@ -142,7 +167,7 @@
       "name": "write_reminder",
       "label": "Write a reminder",
       "config": {
-        "prompt": "The customer has not answered this quote for three days. Write a friendly two-sentence reminder.\n\n{{ state.quote }}",
+        "prompt": "The customer has not answered this quote for three days. Write a friendly two-sentence reminder for our team to send, in the language of the quote. Offer nothing new and promise nothing. Reply with the text of the email only: no subject line, no notes about it, no Markdown.\n\nQuote:\n{{ state.quote }}",
         "output": "reminder"
       }
     },
@@ -166,7 +191,39 @@
         "node": "START"
       },
       "target": {
+        "node": "n_known"
+      }
+    },
+    {
+      "id": "e_known",
+      "kind": "flow",
+      "source": {
+        "node": "n_known",
+        "port": "route:yes"
+      },
+      "target": {
         "node": "n_quote"
+      }
+    },
+    {
+      "id": "e_who",
+      "kind": "flow",
+      "source": {
+        "node": "n_known",
+        "port": "route:no"
+      },
+      "target": {
+        "node": "n_who"
+      }
+    },
+    {
+      "id": "e_asked",
+      "kind": "flow",
+      "source": {
+        "node": "n_who"
+      },
+      "target": {
+        "node": "n_known"
       }
     },
     {

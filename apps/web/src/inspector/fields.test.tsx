@@ -42,6 +42,26 @@ describe("a setting that names something", () => {
     expect(box().className).toBe("");
   });
 
+  it("offers a yes/no field for a person's decision, which a new workflow has none of", () => {
+    const wf = triage();
+    const ask = { id: "n_ask", type: "core.approval", name: "ask", config: { show: "ticket", output: "" } };
+    const wide = { ...wf, nodes: [...wf.nodes, ask], state: { ...wf.state, channels: [{ name: "answer", type: { type: "string" } }] } };
+    const dispatch = vi.fn();
+    useEditor.setState({ wf: wide as never, dispatch });
+    const at = { name: "output", registry: { formContext: { elementId: "n_ask" } } };
+    field(ChannelWidget, "answer", at);
+    expect(screen.getByRole("status").textContent).toContain("“answer” is not a yes/no field");
+    fireEvent.click(screen.getByRole("button", { name: "+ New yes/no field" }));
+    expect(dispatch.mock.calls[0][0]).toEqual([{ op: "SetChannels", channels: [
+      wide.state.channels[0], { name: "approved", type: { type: "boolean" }, io: "out" },
+    ] }]);
+    expect(onChange).toHaveBeenCalledWith("approved");
+    cleanup();
+    field(ChannelWidget, "answer", { ...at, name: "show" }); // what the person reads may be any field
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
   it("does not call a knowledge base missing before the list is read", async () => {
     let answer!: (v: unknown) => void;
     apiFetch.mockImplementation(() => new Promise((r) => { answer = r; }));
