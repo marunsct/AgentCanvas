@@ -102,6 +102,8 @@ independent stand-ins of the hosted products) and an end user with a real local 
 - **What an organisation guard hides in a tool's answer is hidden everywhere**, in every framework: the raw answer still went to
   the caller and into the stored run, and agents of other frameworks inside a LangGraph flow had no guards at all.
 - Models with their own address are called only there, with their own key.
+- A local model that keeps a request waiting for more than two minutes is no longer cut off (a limit of the client library, which
+  the Copilot reported as "did not answer within 20 minutes").
 - Approved or edited tool calls run once, exactly as approved. Changed MCP tools are noticed within 30 seconds.
 - **Changed:** a failing Python tool no longer ends a LangGraph run, the agent reads the error; an MCP step fails when its
   tool reports an error.

@@ -34,3 +34,17 @@ def test_every_other_client_can_be_built_at_a_private_address(model, seconds):
     pytest.importorskip({"google_genai": "langchain_google_genai"}.get(p := model.partition(":")[0], f"langchain_{p}"))
     model_id, args = chat_model_args(model, config, {})
     init_chat_model(model_id, **call_timeouts(model, model_id, args))
+
+
+@pytest.mark.parametrize("seconds", [None, 300])
+@pytest.mark.parametrize("model", ["openai_compatible:m", "lmstudio:m", "openai:m", "deepseek:m"])
+def test_a_local_server_may_be_silent_for_longer_than_the_librarys_two_minutes(model, seconds):
+    """A server that queues requests said nothing for 120 s: "the model did not answer within 20 minutes"."""
+    config = {"base_url": URL, "api_key": "made-up", **({"timeout": seconds} if seconds else {})}
+    model_id, args = chat_model_args(model, config, {})
+    assert init_chat_model(model_id, **call_timeouts(model, model_id, args)).stream_chunk_timeout == seconds
+
+
+def test_a_hosted_model_keeps_the_librarys_limit():
+    model_id, args = chat_model_args("openai:m", {"api_key": "made-up"}, {})
+    assert "stream_chunk_timeout" not in call_timeouts("openai:m", model_id, args)

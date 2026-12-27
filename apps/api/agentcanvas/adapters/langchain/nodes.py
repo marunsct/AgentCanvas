@@ -521,6 +521,8 @@ def call_timeouts(model: str, model_id: str, args: dict[str, Any]) -> dict[str, 
     if model_id.partition(":")[0] == "ollama":  # ChatOllama ignores `timeout`: its HTTP client takes it
         rest = {k: v for k, v in args.items() if k != "timeout"}
         return {**rest, "client_kwargs": {"timeout": limit, **(args.get("client_kwargs") or {})}}
+    if sdk == "openai":  # LangChain's own limit between two pieces of a streamed answer, else 120 s: the queue's wait
+        args = {"stream_chunk_timeout": answer, **args}
     return {**args, "timeout": limit}
 
 
