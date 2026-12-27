@@ -172,7 +172,9 @@ has signed in.
 
 Removing someone keeps their account (name and email) and what they made. To **erase** a person instead (a request
 under GDPR Art. 17), an admin clicks **Erase…** next to them, gives the request as the reason and says whether
-their conversations go too (`POST /v1/org/members/{user_id}/erase`, signed in: an API token cannot): they are removed, their API tokens and app-connector sign-ins go, and so do their
+their conversations go too (`POST /v1/org/members/{user_id}/erase`, signed in: an API token cannot). A custom role
+needs both **Manage members** and **Export data** for it, and nobody erases someone whose role can do more than theirs.
+They are removed, their API tokens and app-connector sign-ins go, and so do their
 long-term memories (every memory namespace that carries their user id), Copilot chats and the bulk runs they started
 on apps, with each row's input (one in a deployment a legal hold covers stays). With
 `"conversations": true` the conversations they started and the files they attached go too; otherwise those stay

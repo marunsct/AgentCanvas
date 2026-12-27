@@ -97,6 +97,7 @@ export function MembersPage() {
   const me = useMe((s) => s.me);
   // who manages members: admins, or a custom role with that permission (the API refuses what is above them)
   const admin = usePermission("members.manage") && !maturaMode();
+  const exports = usePermission("data.export");  // a person's data; erasing them needs both
   const portal = orgPortalUrl("members");
   const error = latestError(set, remove, erase, exportData, signOutMember);
   return (
@@ -151,8 +152,10 @@ export function MembersPage() {
                   : <>
                       <button type="button" className="link small" onClick={async () => { if (await confirmDialog({ title: `Remove ${m.email}?`, body: "They lose access to this organisation at once.", confirm: "Remove", danger: true })) remove.mutate(m.user_id); }}>Remove</button>{" "}
                       <button type="button" className="link small" disabled={signOutMember.isPending} onClick={() => void askSignOut(m)}>Sign out</button>{" "}
-                      <button type="button" className="link small" disabled={exportData.isPending} onClick={() => exportData.mutate(m.user_id)}>Export data</button>{" "}
-                      <button type="button" className="link small" disabled={erase.isPending} onClick={() => void askErase(m)}>Erase…</button>
+                      {exports && <>
+                        <button type="button" className="link small" disabled={exportData.isPending} onClick={() => exportData.mutate(m.user_id)}>Export data</button>{" "}
+                        <button type="button" className="link small" disabled={erase.isPending} onClick={() => void askErase(m)}>Erase…</button>
+                      </>}
                     </>
               )}</td>
             </tr>

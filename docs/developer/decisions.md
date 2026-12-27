@@ -101,13 +101,19 @@ The run error is seen by more people than the run's data. Reverse: `ExpressionEr
   webhooks and forms, to the trigger.
 - After a run stops for approval, the focus goes to the card, not to Approve.
 - Imports never delete tables, and never send a stored key to a server that a file names.
-- Open: `POST /org/members/{id}/erase` needs only `data.export`, yet it removes the member. An unguarded workflow's own error
+- Open: an unguarded workflow's own error
   text and "budget exceeded" still reach API callers. The editor's W031 does not know the server's step limit.
 
 ### PT-14: smaller choices in the web app
 - Pages with several actions show the error of the last action only.
 - "Copy" of everything leaves out the arrows from Start and to Finish, as those two are not copied.
 - Event streams end lines only at CR and LF.
+
+### PT-15: erasing a member needs both permissions
+The owner asked me to follow my own suggestion. Erasing removes the member and answers a data-subject request, so it needs
+`members.manage` and `data.export`, and the check that removing has: nobody erases someone whose role can do more than
+theirs. A custom role for data protection that erases people needs Manage members added. Reverse: `erase_member` in
+`api/v1/org.py` and its line in `security/permissions.py`.
 
 ## 2026-12-26 (end-to-end browser test)
 

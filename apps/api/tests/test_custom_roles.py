@@ -187,6 +187,32 @@ async def test_nobody_hands_out_more_than_they_have(app, api_client, act_as):
     ).status_code == 403
 
 
+async def test_erasing_a_member_needs_both_permissions_and_no_lesser_role(app, api_client, act_as):
+    """It removes the member and answers a data-subject request; an admin stays out of a lesser role's reach."""
+    both = ["members.manage", "data.export"]
+    await _role(api_client, "exporter", "viewer", grants=both[1:])
+    await _role(api_client, "people", "viewer", grants=both[:1])
+    await _role(api_client, "privacy", "viewer", grants=both)
+    await _member(app, "usr_vic", "vic@example.com", "viewer")
+    await _member(app, "usr_adm", "adm@example.com", "admin")
+
+    async def erase(who: str):
+        return await api_client.post(f"/v1/org/members/{who}/erase", json={"reason": "DSAR"})
+
+    for role, missing in (("exporter", "members.manage"), ("people", "data.export")):
+        act_as("viewer", role, user_id="usr_x")
+        r = await erase("usr_vic")
+        assert r.status_code == 403 and missing in r.json()["detail"]
+    act_as("viewer", "privacy", user_id="usr_x")
+    r = await erase("usr_adm")
+    assert r.status_code == 403 and "which you do not" in r.json()["detail"]
+    async with app.state.db.sessionmaker() as s:
+        assert await s.get(Membership, ("org_default", "usr_adm")) is not None
+    assert (await erase("usr_vic")).status_code == 200
+    act_as("admin")
+    assert (await erase("usr_adm")).status_code == 200
+
+
 async def test_a_project_binding_with_a_custom_role(app, api_client, act_as):
     """With private projects a binding's custom role is what the person may do there, and nowhere else."""
     wf = await make_greeter(api_client)

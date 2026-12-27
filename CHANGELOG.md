@@ -76,6 +76,8 @@ independent stand-ins of the hosted products) and an end user with a real local 
 - Saving a key, a workflow, a connection or code through another action (a template, a pack, an import, the Copilot) needs that
   thing's own permission.
 - An operator whose own organisation is suspended can still resume it. The last operator cannot be taken away.
+- **Changed:** erasing a member needs Manage members as well as Export data, and a role that can do no less than theirs. A
+  custom role with only Export data could remove anyone, an admin too. Admins notice nothing.
 - The list of approved connectors covers business apps too, in the editor, templates, imports, publishing and at a run's start.
 - `AGENTCANVAS_RECURSION_LIMIT` caps every run in every framework. **Changed:** its default is 10000 (it was 50, and unused).
 - **Changed:** callers from outside get a neutral text when something is refused, without the `policies` and `errors` fields;
@@ -99,6 +101,7 @@ independent stand-ins of the hosted products) and an end user with a real local 
   the steps, and blocks no longer jump when one is added.
 
 #### Models, AI tools and exports
+- The tests of an exported project end when an answer has a field that may be empty; they asked the fake model for ever.
 - **What an organisation guard hides in a tool's answer is hidden everywhere**, in every framework: the raw answer still went to
   the caller and into the stored run, and agents of other frameworks inside a LangGraph flow had no guards at all.
 - Models with their own address are called only there, with their own key.

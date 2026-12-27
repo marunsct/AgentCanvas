@@ -1,7 +1,7 @@
 # Test as three personas (2026-12-27)
 
 After release 0.32.3 was merged and deployed, the whole product was tested by three personas. What was fixed is in the
-CHANGELOG's section "Test as three personas, 2026-12-27"; the choices are in [decisions.md](decisions.md) (PT-1 to PT-14).
+CHANGELOG's section "Test as three personas, 2026-12-27"; the choices are in [decisions.md](decisions.md) (PT-1 to PT-15).
 
 ## Who tested what
 
@@ -26,11 +26,11 @@ CHANGELOG's section "Test as three personas, 2026-12-27"; the choices are in [de
 - Preview exports sent the prompts and the key of a model with its own address to OpenAI.
 - An operator who suspended their own organisation could not get back in.
 - An API caller never got the result of a run that had paused.
+- A custom role that may only export data could erase any member, an admin too.
 
 ## Open
 
 - `github_issues_to_slack` can post the agent's own failure text to Slack.
-- `POST /org/members/{id}/erase` needs only `data.export`, yet it removes the member: a decision for the owner.
 - An unguarded workflow's own error text and "budget exceeded" reach API callers.
 - The editor's W031 does not know the server's step limit.
 - A project whose own model key cannot be read may fall back to the server's key.

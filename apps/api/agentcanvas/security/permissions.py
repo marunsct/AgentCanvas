@@ -278,8 +278,7 @@ _AREAS: tuple[tuple[str, str], ...] = (
 )
 # changes inside the organisation's own pages (/org/...), by prefix; others need `org.settings`
 _ORG_WRITES: tuple[tuple[str, str], ...] = (
-    ("/org/members/{user_id}/erase", "data.export"),
-    ("/org/members", "members.manage"),
+    ("/org/members", "members.manage"),  # erasing one needs `data.export` too (api/v1/org.py)
     ("/org/roles", "members.manage"),
     ("/org/policies", "policies.manage"),
     ("/org/run-policy", "policies.manage"),
