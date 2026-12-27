@@ -359,7 +359,7 @@ async def test_the_command_exits_1_when_a_chain_is_broken(app, api_client, setti
     assert await run("outbox") == 0 and await run("retry") == 0
     assert "0 entries will be sent again" in capsys.readouterr().err
     first = (await entries(app))[0]
-    async with app.state.db.sessionmaker() as s:
+    async with owner_session(settings) as s:  # the API's own role may not
         await s.execute(update(AuditLog).where(AuditLog.id == first.id).values(target="name=innocent"))
         await s.commit()
     assert await run("verify") == 1
