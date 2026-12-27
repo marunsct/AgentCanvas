@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 from sqlalchemy import select
-from test_actions import CHANNELS, DRAFT, email_step, linear, make, smtp  # noqa: F401 - smtp: fixture
+from test_actions import CHANNELS, DRAFT, READ, email_step, linear, make, smtp  # noqa: F401 - smtp: fixture
 from test_recipes import KEYS, P, _answers, smtp_server  # noqa: F401 - fixture
 from test_templates import demo_resources
 
@@ -64,7 +64,7 @@ APPROVE = {"id": "n_ok", "type": "core.approval", "name": "check", "config": {"s
 async def _paused_test(app, api) -> tuple[str, str]:
     """A saved test of a job that e-mails after an approval, run once: it waits in the Inbox."""
     app.state.settings.__dict__.update({"smtp_host": "mail.internal", "smtp_from": "AgentCanvas <bot@example.com>"})
-    wf = await make(api, linear(DRAFT, APPROVE, email_step(), channels=CHANNELS))
+    wf = await make(api, linear(DRAFT, APPROVE, READ, email_step(), channels=CHANNELS))
     body = {"name": "s", "input": {"who": "Ada", "to": "ada@example.com"}, "expect": {"status": "interrupted"}}
     case = await api.post(f"/v1/workflows/{wf}/test-cases", json=body)
     assert case.status_code == 201, case.text
