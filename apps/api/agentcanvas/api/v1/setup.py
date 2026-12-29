@@ -10,7 +10,6 @@ vLLM, llama.cpp) and OpenAI-compatible APIs take an optional key (LMSTUDIO_API_K
 from __future__ import annotations
 
 import asyncio
-import os
 import re
 from typing import Any
 from urllib.parse import urlsplit
@@ -24,6 +23,7 @@ from agentcanvas.api.audit import note
 from agentcanvas.api.deps import CurrentUser, also, current_user, get_session
 from agentcanvas.db.repositories import ProjectRepo
 from agentcanvas.errors import InvalidInput
+from agentcanvas.project_secrets import or_servers
 from agentcanvas.registry import ProviderInfo, default_registry, installed_providers
 from agentcanvas.security import outbound_errors
 from agentcanvas.services import org_models, version_model
@@ -141,7 +141,7 @@ def stored_key_may_go(project_settings: dict[str, Any], p: ProviderInfo, base_ur
 def _key_set(request: Request, project_id: str, name: str | None) -> bool:
     if name is None:
         return False
-    return name in request.app.state.projects.secrets.get(project_id, {}) or bool(os.environ.get(name))
+    return or_servers(name, request.app.state.projects.secrets.get(project_id, {})) is not None
 
 
 @router.get("", response_model=SetupOut)
@@ -257,7 +257,7 @@ async def test_model(
     await before_test(request, project_id, user.id, body.model, session)
     p = _provider(body.model)
     projects = request.app.state.projects
-    secrets = dict(projects.secrets.get(project_id, {}))
+    secrets = projects.secrets_for(project_id).copy()
     name = _key_secret(p)
     if name and not stored_key_may_go(project.settings or {}, p, body.base_url):
         secrets.pop(name, None)  # another server: only a key typed here goes there
@@ -301,7 +301,7 @@ async def server_models(project_id: str, body: ServerModelsIn, request: Request,
     name = _key_secret(p)
     key = (body.api_key or "").strip() or None
     if not key and name and stored_key_may_go(project.settings or {}, p, base):  # another server gets a typed key only
-        key = request.app.state.projects.secrets.get(project_id, {}).get(name) or os.environ.get(name)
+        key = or_servers(name, request.app.state.projects.secrets.get(project_id, {}))
     return await list_server_models(request, p, base, key)
 
 

@@ -35,6 +35,7 @@ from agentcanvas.db.repositories import ScopeRepo
 from agentcanvas.errors import Conflict, InvalidInput, NotFound, Unauthorized
 from agentcanvas.ids import new_id
 from agentcanvas.ir.models import Workflow
+from agentcanvas.project_secrets import ProjectSecrets
 from agentcanvas.services import offboarding, outbound
 
 KEY_PREFIX = "ac_"
@@ -107,6 +108,7 @@ class DeploymentService:
         demo: bool = False,
         project_variables: set[str] | None = None,
         environment: str | None = None,
+        unread_secrets: frozenset[str] = frozenset(),
     ) -> list[Check]:
         """`demo`: every model answers on this server (the key-less demo server), so none needs a key. `run_tests`
         None: the test cases are not run (a rollback to a version that passed them when it went live).
@@ -132,7 +134,9 @@ class DeploymentService:
                 Check(name="variables", ok=not unset, items=unset,
                       detail=f"missing: {', '.join(unset)}{where}" if unset else "every $var reference resolves")
             )  # fmt: skip
-        checks.append(await self._model_keys(wf, project_secrets, demo))
+        checks.append(
+            await self._model_keys(wf, ProjectSecrets(dict.fromkeys(project_secrets, "set"), unread_secrets), demo)
+        )
         if errors:  # a workflow with errors cannot run its tests
             checks.append(Check(name="tests", ok=False, detail="not run: fix the validation errors first"))
             return checks
@@ -152,7 +156,7 @@ class DeploymentService:
         )
         return checks
 
-    async def _model_keys(self, wf: Workflow, project_secrets: set[str], demo: bool) -> Check:
+    async def _model_keys(self, wf: Workflow, project_secrets: ProjectSecrets, demo: bool) -> Check:
         """Model blocks whose provider's key is not set here (W033). A warning, not a refusal: the version can be
         published and the key added afterwards, but its calls fail until then, so the checklist says so."""
         from agentcanvas.services.projects import PROJECT_OF
@@ -164,7 +168,7 @@ class DeploymentService:
         )
 
         wf = with_project_model(wf, await project_default_model(self.s, PROJECT_OF.get(wf.id)))  # as its runs see it
-        found = [] if demo else missing_keys(wf.model_dump(mode="json"), dict.fromkeys(project_secrets, "set"))
+        found = [] if demo else missing_keys(wf.model_dump(mode="json"), project_secrets)
         items = [missing_key_text(str(b.get("name")), m, k, backup) for b, m, k, backup in found]
         detail = (
             f"warning: {len(items)} model(s) without their provider's key; add it in Settings > Secrets"

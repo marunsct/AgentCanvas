@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from agentcanvas.errors import Unavailable
+from agentcanvas.project_secrets import ProjectSecrets
 from agentcanvas.registry import Registry, default_registry
 from agentcanvas.services import version_code
 from agentcanvas.settings import Settings
@@ -54,6 +55,8 @@ class ProjectRegistry:
         # environment ("" every one) -> variable values
         self.environment_secrets: dict[str, dict[str, dict[str, str]]] = {}
         self.variables: dict[str, dict[str, dict[str, str]]] = {}
+        # project id -> environment ("" every one) -> secrets set there that cannot be read (SecretCache.unread)
+        self.unread_secrets: dict[str, dict[str, set[str]]] = {}
         # (project id, environment or "") -> the merged (secrets, variables) a run there reads, updated in place
         self._views: dict[tuple[str, str], tuple[dict[str, str], dict[str, str]]] = {}
         self.knowledge: Any = None  # services.knowledge.Searcher (S24), set at startup
@@ -81,7 +84,7 @@ class ProjectRegistry:
         """The secrets a run in `environment` reads: every environment's values with the environment's own on top.
         None: every environment's values only (the draft). The dict is updated in place when a value changes."""
         if not environment:
-            return self.secrets.setdefault(project_id, {})
+            return self.secrets.setdefault(project_id, ProjectSecrets())
         return self._view(project_id, environment)[0]
 
     def variables_for(self, project_id: str, environment: str | None = None) -> dict[str, str]:
@@ -100,7 +103,7 @@ class ProjectRegistry:
         key = (project_id, environment)
         view = self._views.get(key)
         if view is None:
-            secrets = self.secrets.setdefault(project_id, {}) if not environment else {}
+            secrets = self.secrets.setdefault(project_id, ProjectSecrets()) if not environment else ProjectSecrets()
             view = self._views[key] = (secrets, {})
             self._fill(project_id, environment, view)
         return view
@@ -111,7 +114,12 @@ class ProjectRegistry:
         _replace(variables, {**own.get("", {}), **(own.get(environment, {}) if environment else {})})
         if environment:  # every environment's secrets are `self.secrets[project_id]` itself, kept up to date in place
             mine = self.environment_secrets.get(project_id, {}).get(environment, {})
-            _replace(secrets, {**self.secrets.get(project_id, {}), **mine})
+            unread = self.unread_secrets.get(project_id, {})
+            lost = unread.get(environment, set())  # its own value cannot be read: another environment's is no stand-in
+            values = {k: v for k, v in {**self.secrets.get(project_id, {}), **mine}.items() if k not in lost}
+            _replace(secrets, values)
+            if isinstance(secrets, ProjectSecrets):
+                secrets.unread = frozenset(lost | (unread.get("", set()) - set(mine)))
 
     def values_changed(self, project_id: str) -> None:
         """The secrets service reloaded the project's values: bring its environments' views up to date in place."""
@@ -238,6 +246,7 @@ class ProjectRegistry:
         self._catalogs.pop(project_id, None)
         self.secrets.pop(project_id, None)
         self.environment_secrets.pop(project_id, None)
+        self.unread_secrets.pop(project_id, None)
         self.variables.pop(project_id, None)
         for key in [k for k in self._views if k[0] == project_id]:
             del self._views[key]

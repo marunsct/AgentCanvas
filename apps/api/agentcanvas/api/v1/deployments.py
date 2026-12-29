@@ -47,6 +47,7 @@ from agentcanvas.errors import Conflict, Forbidden, InvalidInput, NotFound, Unau
 from agentcanvas.ids import new_id
 from agentcanvas.ir.commands import UpdateResource
 from agentcanvas.ir.models import Workflow
+from agentcanvas.project_secrets import unread
 from agentcanvas.runtime import nesting, streaming
 from agentcanvas.runtime.runner import RunHandle
 from agentcanvas.runtime.types import ResumeSpec
@@ -207,6 +208,7 @@ def checker(request: Request, session: AsyncSession, svc: WorkflowService, wf_id
 
     return releases.Checker(
         workflows=svc, secrets=lambda env: set(projects.secrets_for(project_id, env)),
+        unread=lambda env: unread(projects.secrets_for(project_id, env)),
         variables=lambda env: set(projects.variables_for(project_id, env)), demo=projects.resources_class is not None,
         run_tests=run_tests, evaluate=evaluate, code=lambda wf, vid, commit: codes.using(wf, project_id, vid, commit),
         compare=lambda live, version: codes.changes(project_id, live, version),
