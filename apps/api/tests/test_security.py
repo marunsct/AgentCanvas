@@ -193,6 +193,7 @@ def test_a_condition_waiting_for_the_cpu_is_not_stopped_as_too_slow(monkeypatch)
     it was stopped as too slow (2026-12-29). Here its first step waits 1.2 s without working."""
     import celpy.evaluation
 
+    monkeypatch.setattr("agentcanvas.expr.CEL_SECONDS", 1.0)  # the server's own limit
     real = celpy.evaluation.Evaluator.visit_children
     waited: list[bool] = []
 
