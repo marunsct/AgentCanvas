@@ -275,8 +275,8 @@ async def test_waiting_runs_share_one_admission_pass(app, api_client, limited):
 
 async def test_a_run_waits_no_longer_than_the_server_allows(app, api_client, limited):
     runner = app.state.runner
-    runner.admission.max_wait_s = 0.3
     first = await _start_slow(app, api_client, limited)
+    runner.admission.max_wait_s = 0.3  # once the first has its slot: a slow pass left the first to time out too
     second = await _start(api_client, limited, 0)
     h = await asyncio.wait_for(runner.wait(second), 10)
     assert h.status == "error" and h.events[-1]["code"] == "queue_timeout"
