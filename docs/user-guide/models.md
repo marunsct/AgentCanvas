@@ -51,7 +51,9 @@ editor says so (W020). To make answers more varied or more exact, say so in the 
 
 A stored key goes only where it was stored for: a provider's key to that provider, a server's key to the address saved
 with it. A model whose **Base URL** points anywhere else gets a key only when its own **API key** setting names one
-(a secret, chosen on purpose), so a workflow cannot send the project's keys to a server of its choosing. Local models vary in how well they call tools and
+(a secret, chosen on purpose), so a workflow cannot send the project's keys to a server of its choosing. A
+key the project has set but that cannot be read just now (its encryption key was revoked, its secret manager does not
+answer) stops the call and names the secret: the server's own key never stands in for it. Local models vary in how well they call tools and
 produce structured output: if an agent misbehaves, try a larger model.
 
 When AgentCanvas runs in Docker, `localhost` is the container itself: local servers are reached through

@@ -24,6 +24,7 @@ from agentcanvas.db.models import Project, Secret
 from agentcanvas.errors import InvalidInput, NotFound
 from agentcanvas.ids import new_id
 from agentcanvas.log import get_logger
+from agentcanvas.project_secrets import ProjectSecrets
 from agentcanvas.runtime.masking import Prepared, mask_strings
 from agentcanvas.security.kms import Keyring
 from agentcanvas.services.secret_refs import RefError, Resolver
@@ -78,11 +79,16 @@ class SecretService:
         # after `values`: organisations whose data key could not be unwrapped (org id -> why), and their projects
         self.key_errors: dict[str, str] = {}
         self.unreadable: set[str] = set()
+        # after `scoped` (and `read_references`): the names set but not readable, per project and environment (or "")
+        self.unread: dict[str, dict[str, set[str]]] = {}
         # after `scoped`: references still to read (project, environment or "", name, org, reference), and after
         # `read_references`, when each project's references are to be read again (monotonic)
         self.pending: list[tuple[str, str, str, str, str]] = []
         self.ref_due: dict[str, float] = {}
         self.key_due: dict[str, float] = {}  # project id -> when what its organisation's data key decrypted is too old
+
+    def _not_read(self, project_id: str, environment: str, name: str) -> None:
+        self.unread.setdefault(project_id, {}).setdefault(environment, set()).add(name)
 
     async def names(self, project_id: str) -> list[Secret]:
         """Every value's row (names, environments; never values), by name, every environment's first."""
@@ -179,15 +185,19 @@ class SecretService:
             if row.reference is not None:  # read from its secret manager (SEC-7b), never stored
                 if self.refs is not None:
                     self.pending.append((row.project_id, row.environment or ALL, row.name, org_id, row.reference))
+                else:
+                    self._not_read(row.project_id, row.environment or ALL, row.name)
                 continue
             if org_id in self.key_errors:
                 self.unreadable.add(row.project_id)
+                self._not_read(row.project_id, row.environment or ALL, row.name)
                 continue
             try:  # one organisation's unreadable data key (a rotated secret key, a KMS outage) is its alone
                 f = await self.keys.cipher(self.s, org_id) if row.org_key else self.keys.legacy
             except Exception as exc:  # noqa: BLE001 - RuntimeError, InvalidToken or the KMS client's own errors
                 self.key_errors[org_id] = f"{type(exc).__name__}: {exc}"
                 self.unreadable.add(row.project_id)
+                self._not_read(row.project_id, row.environment or ALL, row.name)
                 continue
             if row.org_key:  # what is decrypted with the data key is good for as long as the data key is
                 self.key_due[row.project_id] = self.keys.due(org_id)
@@ -195,6 +205,7 @@ class SecretService:
                 value = f.decrypt(row.ciphertext or b"").decode()
             except InvalidToken:  # encrypted with another key: unusable, never crash startup
                 log.warning("secret.undecryptable", project_id=row.project_id, name=row.name)
+                self._not_read(row.project_id, row.environment or ALL, row.name)
                 continue
             out.setdefault(row.project_id, {}).setdefault(row.environment or ALL, {})[row.name] = value
         if read:
@@ -203,7 +214,7 @@ class SecretService:
 
     async def read_references(self, out: dict[str, Scoped]) -> None:
         """Read the `pending` references into `out` (concurrently, each from memory while it is fresh). One that
-        cannot be read is left out, as a secret that is not set; `Resolver.error` says why."""
+        cannot be read is left out and named in `unread`; `Resolver.error` says why."""
         pending, self.pending = self.pending, []
         if not pending or self.refs is None:
             return
@@ -212,8 +223,10 @@ class SecretService:
         for (project_id, env, name, org_id, ref), value in zip(pending, read, strict=True):
             if isinstance(value, str):
                 out.setdefault(project_id, {}).setdefault(env, {})[name] = value
-            elif not isinstance(value, RefError):  # a bug, not a provider's answer: say so, keep the others
-                log.error("secret.reference_failed", project_id=project_id, name=name, error=type(value).__name__)
+            else:
+                self._not_read(project_id, env, name)
+                if not isinstance(value, RefError):  # a bug, not a provider's answer: say so, keep the others
+                    log.error("secret.reference_failed", project_id=project_id, name=name, error=type(value).__name__)
             due = refs.due(org_id, ref)
             if due is not None:
                 self.ref_due[project_id] = min(self.ref_due.get(project_id, math.inf), due)
@@ -263,6 +276,9 @@ class SecretCache:
         self.ref_due: dict[str, float] = {}  # project id -> when (monotonic) its references are to be read again
         self.environments: dict[str, Scoped] = environments if environments is not None else {}
         self.variables: dict[str, Scoped] = variables if variables is not None else {}
+        # project id -> environment or "" -> the names set there that cannot be read just now: no server variable may
+        # stand in for them (agentcanvas/project_secrets.py)
+        self.unread: dict[str, dict[str, set[str]]] = {}
         self.on_change = on_change
         self.versions: dict[str, int] = {}
         self._masked: Prepared | None = None  # every value's encoded forms, ready to mask with; None: to work out
@@ -297,7 +313,7 @@ class SecretCache:
     def _read(self, project_id: str, version: int, values: Scoped, variables: Scoped, svc: SecretService) -> None:
         """Take over what was read, or nothing when the organisation's data key was refused (tried again next time)."""
         refused = project_id in svc.unreadable
-        self._set(project_id, version, {} if refused else values, variables)
+        self._set(project_id, version, {} if refused else values, variables, svc.unread.get(project_id))
         if refused:
             self.versions.pop(project_id, None)
             self.refused.add(project_id)
@@ -364,8 +380,11 @@ class SecretCache:
         self._report(svc)
         self._read(project_id, version, scoped.get(project_id, {}), variables, svc)
 
-    def _set(self, project_id: str, version: int, values: Scoped, variables: Scoped | None = None) -> None:
-        current = self.cache.setdefault(project_id, {})
+    def _set(
+        self, project_id: str, version: int, values: Scoped, variables: Scoped | None = None,
+        unread: dict[str, set[str]] | None = None,
+    ) -> None:  # fmt: skip
+        current = self.cache.setdefault(project_id, ProjectSecrets())
         default = values.get(ALL, {})
         own = {env: v for env, v in values.items() if env != ALL and v}
         moved = current != default or self.environments.get(project_id, {}) != own
@@ -384,6 +403,14 @@ class SecretCache:
             self.variables[project_id] = variables
         else:
             self.variables.pop(project_id, None)
+        unread = unread or {}
+        moved = moved or self.unread.get(project_id, {}) != unread
+        if unread:
+            self.unread[project_id] = unread
+        else:
+            self.unread.pop(project_id, None)
+        if isinstance(current, ProjectSecrets):
+            current.unread = frozenset(unread.get(ALL, ()))
         self.versions[project_id] = version
         if moved and self.on_change is not None:
             self.on_change(project_id)

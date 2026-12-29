@@ -437,3 +437,22 @@ async def test_rotation_list_is_for_admins_only():
 
     assert required_role("GET", "/v1/org/rotation") == "admin"
     assert required("GET", "/v1/org/rotation") == "tokens.manage"
+
+
+async def test_a_secret_manager_that_does_not_answer_gives_the_servers_key_no_way_in(vault_app, vclient, monkeypatch):
+    from agentcanvas.adapters.langchain.nodes import SecretsRefused, chat_model_args
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-the-servers-own")
+    fake, secrets = vault_app.state.fake_vault, vault_app.state.secrets
+    fake.answers[PATH] = vault({"token": VALUE})
+    assert (await vclient.put(f"{P}/secrets/ANTHROPIC_API_KEY", json={"reference": REF})).status_code == 204
+    mine = vault_app.state.projects.secrets_for("prj_default")
+    assert chat_model_args("anthropic:claude-haiku-5-5", {}, mine)[1]["api_key"] == VALUE
+    fake.answers[PATH] = httpx.Response(403, json={"errors": ["permission denied"]})
+    later = secret_refs.time.monotonic() + vault_app.state.secret_refs.ttl_s + 1
+    monkeypatch.setattr(secret_refs.time, "monotonic", lambda: later)
+    monkeypatch.setattr("agentcanvas.services.secrets.time.monotonic", lambda: later)
+    await secrets.refresh("prj_default")
+    assert mine.unread == {"ANTHROPIC_API_KEY"}
+    with pytest.raises(SecretsRefused):
+        chat_model_args("anthropic:claude-haiku-5-5", {}, mine)

@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import select, update
 from test_form_trigger import _form
 from test_protocols import rpc
 from test_publish import bearer, make_greeter
@@ -18,7 +18,7 @@ from test_runs_v1 import events
 from test_triggers import signed
 
 from agentcanvas import outside
-from agentcanvas.db.models import Organization
+from agentcanvas.db.models import Organization, Run, WorkflowVersion
 from agentcanvas.errors import SpendingCapReached
 
 WHO = "ada@example.com"
@@ -94,6 +94,26 @@ async def test_no_public_entrance_gives_the_reason_away(app, api_client, stop):
     assert all(SECRET in (t["last_error"] or "") for t in trigs), trigs
 
 
+async def test_a_failing_steps_own_words_stay_inside(app, api_client):
+    """A step's exception may quote a row, a prompt or an address: the members read it, callers what kind it was."""
+    code = f"def run(state):\n    raise ValueError('order {SECRET} of {WHO}: too old')\n"
+    assert (await api_client.put("/v1/projects/prj_default/files/scripts/fail.py", json={"content": code})).is_success
+    ways = await entrances(api_client)  # published with the code as it is now
+    async with app.state.db.sessionmaker() as s:
+        for ver in (await s.scalars(select(WorkflowVersion))).all():
+            ver.ir = {**ver.ir, "nodes": [{**n, "type": "core.script", "config": {"import_path": "scripts.fail:run"}}
+                                          for n in ver.ir["nodes"]]}  # fmt: skip
+        await s.commit()
+    for name in ("wait", "stream", "mcp", "a2a", "ag-ui", "share"):
+        r = await ways[name]()
+        said = "Sorry, something went wrong" if name == "share" else "the run failed (ValueError)"
+        assert said in r.text, f"{name}: {r.text}"
+        assert SECRET not in r.text and "too old" not in r.text, f"{name}: {r.text}"
+    async with app.state.db.sessionmaker() as s:  # what the members' pages show
+        errors = (await s.scalars(select(Run.error))).all()
+    assert len(errors) >= 6 and all(SECRET in (e or "") for e in errors), errors
+
+
 async def _workflow(api: Any) -> str:
     listed = (await api.get("/v1/projects/prj_default/workflows")).json()
     return next(w["id"] for w in listed["items"] if w["name"] == "Greeter")
@@ -148,7 +168,27 @@ def test_the_servers_own_run_errors_are_neutral_outside():
         STOPPED_BY_ADMIN,
     ):
         assert not INSIDE.search(outside.run_error(text)), text
-    assert outside.run_error("ValueError: no such order") == "ValueError: no such order"  # the workflow's own
+    # the workflow's own: what kind of error it was, never its text
+    assert outside.run_error("ValueError: no such order") == "the run failed (ValueError)"
+    assert outside.run_error("Slack: channel_not_found") == "the run failed (Slack)"
+    assert outside.run_error(f"could not read {SECRET}") == "the run failed"
+    assert outside.run_error(f"{SECRET} row 7", cancelled=True) == "The run was stopped."
+    check = f"GuardrailError: Safety check 'shape' stopped the run: '{SECRET}' does not fit"
+    assert outside.run_error(check) == "Safety check 'shape' stopped the run"
+    limits = (
+        "budget exceeded: 5 of 4 USD for this workflow this day",
+        "budget exceeded: ran longer than 3 s",
+        "stopped after 50 steps without reaching END",
+        "stopped: 'Ask' ran 50 times without reaching END",
+        "waited 30 s for a free run slot (the organisation's runs-at-once limit) and gave up; try again later",
+    )
+    for text in limits:
+        said = outside.run_error(text)
+        assert said != text and not re.search(r"\d|USD|Ask|organisation", said), said
+    for text in ("cancelled by user", "nothing to resume on this conversation"):  # what a caller can act on
+        assert outside.run_error(text) == text
+    for text in ("ValueError: x", check, *limits):  # an answer may pass more than one entrance
+        assert outside.run_error(outside.run_error(text)) == outside.run_error(text)
     noted = f"[withheld: this tool's answer broke your organisation's safety rule '{SECRET}'] and more"
     assert outside.names_hidden({"a": [noted]}) == {
         "a": ["[withheld: this tool's answer broke a safety rule] and more"]

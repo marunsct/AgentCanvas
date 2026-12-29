@@ -30,10 +30,10 @@ CHANGELOG's section "Test as three personas, 2026-12-27"; the choices are in [de
 
 ## Open
 
-- `github_issues_to_slack` can post the agent's own failure text to Slack.
-- An unguarded workflow's own error text and "budget exceeded" reach API callers.
-- The editor's W031 does not know the server's step limit.
-- A project whose own model key cannot be read may fall back to the server's key.
+Fixed on 2026-12-29 (KI-1 to KI-4 in [decisions.md](decisions.md)): the template that posted the agent's failure text to
+Slack, a workflow's own error text reaching API callers, W031 without the server's step limit, and the server's key standing in
+for a project's key that cannot be read.
+
 - The code scan reports "Regular expression injection" at `schema_check.py`: patterns in users' schemas are run by design, after
   a check that they end soon.
 

@@ -110,6 +110,14 @@ def no_server_cloud_identity(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def a_slow_machine_stops_no_step(monkeypatch):
+    """A condition and a template stop after 1 s of clock time: a CI machine that stands still for that long made runs
+    fail in tests about something else. The tests of the limits set their own."""
+    monkeypatch.setattr("agentcanvas.expr.CEL_SECONDS", 30.0)
+    monkeypatch.setattr("agentcanvas.expr.RENDER_SECONDS", 30.0)
+
+
+@pytest.fixture(autouse=True)
 def no_real_mcp_registry(monkeypatch):
     """The registry browser's default address is the public MCP registry: no test may reach it (or any server it
     would probe). Tests that browse give a fake one (tests/test_mcp_registry.py)."""

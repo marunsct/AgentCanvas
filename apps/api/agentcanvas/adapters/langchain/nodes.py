@@ -24,7 +24,7 @@ import re
 import time
 import warnings
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from dataclasses import replace as replaced
 from datetime import UTC, datetime
@@ -396,11 +396,22 @@ KEY_STAND_INS = ("azure_ad_token", "azure_ad_token_provider", "vertexai", "crede
 
 def has_provider_key(provider: str, params: dict[str, Any], secrets: dict[str, str]) -> bool:
     """Whether a keyed provider's model has a key: in its config, a project secret or a server variable (its own
-    name or one its SDK also reads), or a setting that replaces the key. True for providers that take no key."""
+    name or one its SDK also reads), or a setting that replaces the key. True for providers that take no key. A project
+    secret that is set but cannot be read counts as none: the server's key does not stand in for it."""
     key = PROVIDER_KEYS.get(provider)
     if key is None or params.get("api_key") or any(params.get(k) for k in KEY_STAND_INS):
         return True
-    return any(secrets.get(n) or os.environ.get(n) for n in (key, *OTHER_KEYS.get(provider, ())))
+    names = (key, *OTHER_KEYS.get(provider, ()))
+    if any(secrets.get(n) for n in names):
+        return True
+    return unread_secret(names, secrets) is None and any(os.environ.get(n) for n in names)
+
+
+def unread_secret(names: Sequence[str], secrets: Mapping[str, str]) -> str | None:
+    """The first of `names` the project has set but that cannot be read just now (the server's
+    `ProjectSecrets.unread`; an exported app's secrets are a plain dict)."""
+    lost = getattr(secrets, "unread", ())
+    return next((n for n in names if n in lost), None)
 
 
 class MissingKey(ValueError):
@@ -410,7 +421,8 @@ class MissingKey(ValueError):
 
 
 class SecretsRefused(PermissionError):
-    """The organisation's encryption key keeps the project's secrets unreadable (BYOK)."""
+    """A project secret that is set cannot be read: the organisation's encryption key keeps it unreadable (BYOK), it
+    was encrypted with another key, or its secret manager does not answer."""
 
     ends_run = True
 
@@ -428,6 +440,13 @@ def ends_run(exc: BaseException | None) -> bool:
     return False
 
 
+def not_readable(name: str) -> str:
+    return (
+        f"secret '{name}' is set for this project but cannot be read just now: check it in Settings > Secrets (the "
+        "encryption key or secret manager it depends on may not be available)"
+    )
+
+
 def missing_key_message(model: str, key: str) -> str:
     """The error for a model whose provider's key is nowhere (run errors' help matches its wording)."""
     return f"model '{model}' needs {key}: add it in Settings > Secrets (or choose a model that is set up here)"
@@ -439,6 +458,8 @@ def chat_model_args(model: str, params: dict[str, Any], secrets: dict[str, str])
     params, _ = without_sampling(model, dict(params))  # W020: the provider would refuse them with a 400
     params.pop("use_project_model", None)  # the block follows the project's model: a setting of AgentCanvas's own
     if provider in cloudmodels.CLOUD:  # AWS Bedrock, Google Vertex AI: a region and a cloud identity, not a key
+        if "api_key" not in params and (lost := cloudmodels.unread_secret(cloudmodels.CLOUD[provider], secrets)):
+            raise SecretsRefused(not_readable(lost))
         return cloudmodels.client_args(model, params, secrets)
     for k in cloudmodels.BLOCK_ONLY:  # left from a cloud model the block had before (W029)
         params.pop(k, None)
@@ -456,6 +477,8 @@ def chat_model_args(model: str, params: dict[str, Any], secrets: dict[str, str])
         params.setdefault("stream_usage", True)
         if "api_key" not in params:  # the server's key when one is set; else a placeholder the OpenAI client insists on
             var = OPTIONAL_KEYS.get(provider)
+            if own and var and not secrets.get(var) and unread_secret((var,), secrets):
+                raise SecretsRefused(not_readable(var))  # never the server's key in its place
             stored = own and var and (secrets.get(var) or os.environ.get(var))
             params["api_key"] = stored or "not-needed"  # another address gets a key only when the model names one
         return f"openai:{name}", params
@@ -467,8 +490,12 @@ def chat_model_args(model: str, params: dict[str, Any], secrets: dict[str, str])
             f"model '{model}' has its own base URL, so it needs its own key: set its API key to a secret "
             f'(for example {{"$secret": "{key}"}} to send the project\'s {key} there on purpose)'
         )
-    if key and "api_key" not in params and key in secrets:
-        params["api_key"] = secrets[key]
+    names = (key, *OTHER_KEYS.get(provider, ())) if key else ()
+    if "api_key" not in params and (stored := next((secrets[n] for n in names if secrets.get(n)), None)):
+        params["api_key"] = stored  # under a name only the SDK reads too: it would look in the server's variables
+    if "api_key" not in params and not any(params.get(k) for k in KEY_STAND_INS):
+        if lost := unread_secret(names, secrets):  # the server's key must not pay for this project's calls
+            raise SecretsRefused(not_readable(lost))
     if key and "api_key" not in params and not has_provider_key(provider, params, secrets):
         # the SDK would start without a key and fail at the first call with a misleading error (Anthropic's is
         # "Connection error.", not "no key"), after the run had already begun
@@ -640,6 +667,8 @@ def knowledge_embedder(
         if k == "model" or v in (None, ""):
             continue
         if isinstance(v, dict) and "$secret" in v:
+            if unread_secret((v["$secret"],), secrets):
+                raise SecretsRefused(not_readable(v["$secret"]))
             if v["$secret"] not in secrets:
                 raise KeyError(f"secret '{v['$secret']}' is not set for this project")
             params[k] = secrets[v["$secret"]]
@@ -728,7 +757,8 @@ class Resources:
     def secrets_fingerprint(self) -> str:
         """Changes whenever a secret value does (the secrets cache updates the dict in place): clients and graphs
         built with the old values are rebuilt."""
-        values = json.dumps([sorted(self._secrets.items()), sorted(self.variables.items())])
+        lost = sorted(getattr(self._secrets, "unread", ()))  # a client with the server's key must not outlive this
+        values = json.dumps([sorted(self._secrets.items()), sorted(self.variables.items()), lost])
         return hashlib.sha256(values.encode()).hexdigest()[:16]
 
     def model(self, name: str, config: dict[str, Any]) -> BaseChatModel:
@@ -1018,6 +1048,8 @@ class Resources:
                 if self.secrets_refused():
                     raise SecretsRefused(f"secret '{key}' cannot be read: the organisation's encryption key is not "
                                          "available (has the server's access to it been revoked?)")  # fmt: skip
+                if unread_secret((key,), self._secrets):
+                    raise SecretsRefused(not_readable(key))
                 raise KeyError(f"secret '{key}' is not set for this project{self._where()}")
             return self._secrets[key]
         if isinstance(value, dict) and isinstance(value.get("$var"), str) and len(value) == 1:

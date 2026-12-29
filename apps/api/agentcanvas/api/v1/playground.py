@@ -109,11 +109,11 @@ async def _prepare(
         tool = projects.resources(project_id).tool(entry["name"], {"import_path": entry["import_path"]})
         tools[request.app.state.models.tool_spec(tool)["name"]] = tool
     factory = getattr(request.app.state, "resources_factory", None)
-    secrets = projects.secrets.get(project_id, {})
+    secrets = projects.secrets_for(project_id)
     resources = (
         factory(f"playground:{project_id}", None)
         if factory
-        else projects.adapter.new_resources(secrets=dict(secrets), resources_class=projects.resources_class)
+        else projects.adapter.new_resources(secrets=secrets.copy(), resources_class=projects.resources_class)
     )
     messages = [{"role": "system", "content": body.system_prompt}] if body.system_prompt.strip() else []
     messages += [m.model_dump() for m in body.messages]

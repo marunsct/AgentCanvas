@@ -389,6 +389,27 @@ def test_the_recursion_limit_counts_the_longest_way_and_no_loop():
     assert found.hint and found.hint.startswith("set the recursion limit to 11 or more")
 
 
+def test_the_servers_step_limit_counts_too():
+    """The server stops a run at the lower of the two limits; "No problems" was said of one that could not end."""
+    wf = _chain(20)  # its own limit: 50
+    (found,) = [d for d in validate(wf, max_steps=10) if d.code == "W031"]
+    assert "this server lets no run take more than 10 steps" in found.message
+    assert "21 or more (AGENTCANVAS_RECURSION_LIMIT)" in (found.hint or "")  # raising the workflow's own is no help
+    assert not [d for d in validate(wf, max_steps=21) if d.code == "W031"]
+    (own,) = [d for d in validate(_chain(20, limit=15), max_steps=30) if d.code == "W031"]
+    assert "recursion limit of 15" in own.message
+    outer = _chain(1)
+    outer.nodes = [Node(id="n0", type="core.subgraph", name="n0",
+                        config={"workflow": wf.model_dump(mode="json", by_alias=True)})]  # fmt: skip
+    assert [d.code for d in validate(outer, max_steps=10) if "W031" in d.message] == ["W018"]
+
+
+async def test_the_editor_knows_the_servers_step_limit(app, api_client):
+    app.state.settings.recursion_limit = 1
+    made = await api_client.post("/v1/projects/prj_default/workflows", json={"name": "B", "template": "blog_writer"})
+    assert "W031" in {d["code"] for d in made.json()["diagnostics"]}
+
+
 def test_steps_inside_a_subgraph_count_against_the_outer_limit():
     outer = _chain(1, limit=100)
     outer.nodes = [Node(id="n0", type="core.subgraph", name="n0",
