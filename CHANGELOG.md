@@ -7,6 +7,20 @@ All notable changes to AgentCanvas. Versions follow [semver](https://semver.org)
 The product pass ([PLAN.md](docs/developer/history/product-plan-2026-10.md): one app shell, Settings, the Copilot), the hardening passes and the deep
 review of 2026-10-29 ([HARDENING.md](docs/developer/hardening.md)); no version has been tagged for them yet.
 
+### Known issues of the persona test, 2026-12-29
+
+- **Fixed:** a project whose own model key could not be read (a value encrypted with another key, a revoked encryption key,
+  a secret manager that does not answer) could run on the server's key of the same name: the wrong account paid and saw
+  the prompts. Such a call now stops and names the secret. The same holds for AWS and Google Cloud credentials,
+  embeddings, LangSmith and the model menus, and for an environment's own value, which the shared one no longer replaces.
+- **Fixed:** a project's `GEMINI_API_KEY` is used for Gemini models; before, a server's `GOOGLE_API_KEY` could win.
+- **Changed:** callers outside the organisation (the deployment API, callbacks, MCP, A2A, AG-UI, chat apps) no longer get
+  the text of an error a step raised, only its kind (`the run failed (ValueError)`), as was already so for workflows with a
+  safety check. A budget or a wait for a free slot is told without its numbers. The run's page has the whole text.
+- **Fixed:** the template *GitHub issues digest to Slack* posts nothing when the agent could not read the issues; it used
+  to post the agent's excuse. The run's `not_posted` says why. Workflows made from it before keep the old steps.
+- **Fixed:** the warning about more steps than a run may take (W031) counts the server's own limit too.
+
 ### Test as three personas, 2026-12-27
 
 A unit tester (server and web), functional testers (every connector, trigger, integration and release feature, against
