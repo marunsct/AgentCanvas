@@ -67,9 +67,10 @@ RECURSION = "{% macro f(n) %}{% if n %}{{ f(n-1) }}{{ f(n-1) }}{% endif %}{% end
         "{% set n = namespace(x=[1]) %}{% for i in range(60) %}{% set n.x = [n.x, n.x] %}{% endfor %}{{ n.x }}",
     ],
 )
-def test_templates_cannot_run_for_long_or_build_huge_values(template):
+def test_templates_cannot_run_for_long_or_build_huge_values(template, monkeypatch):
     """A template renders on the server's event loop: one that loops for hours or builds gigabytes is stopped (within
     about a second, without allocating) instead of freezing or killing the server for everyone."""
+    monkeypatch.setattr("agentcanvas.expr.RENDER_SECONDS", 1.0)  # the server's own limit
     started = time.monotonic()
     with pytest.raises(ExpressionError, match=r"took longer|too big"):
         render_template(template, {"x": list(range(5000))})
@@ -232,9 +233,8 @@ def test_examples_package_is_dev_only(triage, monkeypatch):
         ("state.n[3] == 1", {"n": [1]}, "it does not fit the kind of its values (`n` is a list)"),
     ],
 )
-def test_a_condition_that_cannot_be_worked_out_says_why_in_words(monkeypatch, condition, state, why):
+def test_a_condition_that_cannot_be_worked_out_says_why_in_words(condition, state, why):
     """It said `CELEvalError: ("StringType('…the whole answer…') with type: '<class …" to the person."""
-    monkeypatch.setattr("agentcanvas.expr.CEL_SECONDS", 30.0)  # not what stops it on a slow machine
     with pytest.raises(ExpressionError) as failed:
         eval_condition(condition, state)
     assert str(failed.value) == f"the condition `{condition}` cannot be worked out: {why}"

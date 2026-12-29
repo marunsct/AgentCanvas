@@ -38,7 +38,7 @@ async def _member(app, user_id: str, email: str, role: str, groups: tuple[str, .
 
 async def _waiting(api, wf: str, thread: str) -> dict:
     r = await api.post(f"/v1/workflows/{wf}/runs/stream", json={"input": {"ticket": "Invoice?"}, "thread_id": thread})
-    assert events(r.text)[-1]["status"] == "interrupted", r.text
+    assert events(r.text)[-1].get("status") == "interrupted", r.text
     return next(i for i in (await api.get("/v1/inbox")).json() if i["thread_id"] == thread)
 
 
