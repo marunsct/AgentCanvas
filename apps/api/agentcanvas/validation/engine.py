@@ -50,6 +50,8 @@ class ValidationContext:
     _cache: dict = field(default_factory=dict)
     # the server runs JavaScript code steps (`Settings.runs_javascript`); None: not known here (an export, an eval)
     javascript: bool | None = None
+    # the most steps this server lets a run take (`Settings.recursion_limit`); None: not known here
+    max_steps: int | None = None
 
     def manifest(self, element: Node | Resource) -> NodeManifest | None:
         return self.registry.get(element.type)
@@ -126,6 +128,7 @@ def validate(
     publishing: bool = False,
     sandbox_mcp: bool = False,
     javascript: bool | None = None,
+    max_steps: int | None = None,
 ) -> list[Diagnostic]:
     """Every rule's diagnostics, plus the organisation's `policies` (FR-X-19) as they apply to `environment`
     (None: the editor; see `check_policies`). `publishing`: the checks before a version is published."""
@@ -134,7 +137,7 @@ def validate(
 
     ctx = ValidationContext(
         wf, registry or default_registry(), edition, allow_local_mcp, isolated, publishing, sandbox_mcp,
-        javascript=javascript,
+        javascript=javascript, max_steps=max_steps,
     )  # fmt: skip
     out: list[Diagnostic] = []
     for fn in RULES:
