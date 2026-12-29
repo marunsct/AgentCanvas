@@ -39,6 +39,7 @@ _RUN_ERRORS: tuple[tuple[re.Pattern[str], str], ...] = (
         re.compile(r"^stopped after \d+ steps without reaching END|^stopped: '.*' ran \d+ times without"),
         "outside.steps",
     ),
+    (re.compile(r"^'.*' changed since this version was published \("), "outside.policy"),  # a connector's tools
     (re.compile(r"^budget exceeded: "), "outside.budget"),
     (re.compile(r"^waited .* s for a free run slot"), "outside.busy"),
     (re.compile(r"^stopped by an admin"), "outside.stopped"),
