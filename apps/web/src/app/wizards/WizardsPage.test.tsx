@@ -59,6 +59,9 @@ const OUTCOME = {
   ],
   answer: "", result: [], stopped: null,
 };
+// what the sample run answers in one test: by its path, not the next call (a one-off value went to whichever call came
+// next, and on a slow machine that was another test's /recipes)
+let sampleRun: unknown = null;
 apiFetch.mockImplementation(async (path: string, init?: { method?: string; json?: unknown }) => {
   if (path === "/recipes") return [SUPPORT, FORM, DIGEST, REPORT, SHEET];
   if (path.endsWith("/tables")) return [{ id: "tbl_1", name: "Sales", columns: ["Day"], rows: 12 }];
@@ -72,13 +75,13 @@ apiFetch.mockImplementation(async (path: string, init?: { method?: string; json?
     return { ...APPLIED, trigger: null, ask: ["Ana Admin"], waiting: [{ connector: "google_drive", title: "Google Drive", problem: "off", detail: "Google Drive is not switched on" }] };
   }
   if (path.endsWith("/apply")) return APPLIED;
-  if (path.endsWith("/test-cases/run")) return { passed: 1, failed: 0, results: [{ id: "tc_1", name: "s", passed: true, status: "interrupted", outcome: OUTCOME }] };
+  if (path.endsWith("/test-cases/run")) return sampleRun ?? { passed: 1, failed: 0, results: [{ id: "tc_1", name: "s", passed: true, status: "interrupted", outcome: OUTCOME }] };
   return [];
 });
 
 const { WizardsPage } = await import("./WizardsPage");
 
-afterEach(() => { cleanup(); apiFetch.mockClear(); who.admin = true; });
+afterEach(() => { cleanup(); apiFetch.mockClear(); who.admin = true; sampleRun = null; });
 
 function renderAt(path: string) {
   render(
@@ -186,9 +189,10 @@ describe("outcome wizards (HELP-8)", () => {
   it("does not say a sample worked that stopped on the way", async () => {
     renderAt("/wizards/form_submissions");
     await act(async () => { fireEvent.click(await screen.findByTestId("wizard-create")); });
-    apiFetch.mockResolvedValueOnce({ passed: 1, failed: 0, results: [
-      { id: "tc_1", name: "s", passed: true, status: "interrupted", outcome: { ...OUTCOME, sends: [], stopped: "a step failed" } }] });
-    await act(async () => { fireEvent.click(screen.getByTestId("wizard-sample")); });
+    sampleRun = { passed: 1, failed: 0, results: [
+      { id: "tc_1", name: "s", passed: true, status: "interrupted", outcome: { ...OUTCOME, sends: [], stopped: "a step failed" } }] };
+    const sample = await screen.findByTestId("wizard-sample"); // shown once the set-up has answered
+    await act(async () => { fireEvent.click(sample); });
     expect((await screen.findByTestId("wizard-outcome")).textContent).toContain("could not be followed further: a step failed");
     expect(screen.queryByTestId("wizard-sample-ok")).toBeNull();
   });
