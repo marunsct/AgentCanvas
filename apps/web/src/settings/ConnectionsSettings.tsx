@@ -11,6 +11,7 @@ import { confirmDialog, toast } from "../ui/dialog";
 import { QueryStatus } from "../ui/QueryStatus";
 import { ago } from "../ui/time";
 import { CONNECTIONS_KEY, useConnections } from "./connections";
+import { latestError } from "./latest";
 
 const WHOSE = (c: ConnectionOut) => (c.owner === "you" ? "You" : c.owner === "service" ? "Service (the organisation)" : "Another person");
 
@@ -113,7 +114,7 @@ function ClientCredentials() {
         <input type="password" aria-label="client secret" placeholder="client secret (if it has one)" value={secret} onChange={(e) => setSecret(e.target.value)} autoComplete="new-password" />
         <button type="submit" disabled={save.isPending}>Save</button>
       </form>
-      {(save.error || forget.error) && <p className="error-text small" role="alert">{((save.error || forget.error) as Error).message}</p>}
+      {latestError(save, forget) && <p className="error-text small" role="alert">{latestError(save, forget)!.message}</p>}
     </details>
   );
 }

@@ -9,6 +9,7 @@ import type { EncryptionKeyOut } from "../api/generated";
 import { useCanOrg } from "../api/session";
 import { confirmDialog, toast } from "../ui/dialog";
 import { ago } from "../ui/time";
+import { latestError } from "./latest";
 
 const EXAMPLES: Record<string, string> = {
   aws: "aws:arn:aws:kms:eu-west-1:123456789012:key/…",
@@ -47,7 +48,7 @@ export function OrgEncryptionKey() {
   });
   const k = q.data;
   if (!k) return null;
-  const error = (use.error ?? back.error ?? rewrap.error) as Error | null;
+  const error = latestError(use, back, rewrap);
   return (
     <div aria-label="Encryption key" data-testid="encryption-key">
       <h3>Encryption key</h3>

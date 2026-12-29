@@ -280,6 +280,31 @@ async def test_own_patterns_search_all_of_a_long_text():
 
 
 @pytest.mark.asyncio
+async def test_own_patterns_miss_nothing_after_many_matches(monkeypatch):
+    """After 1,000 matches of an own pattern the rest of the text went through as it was, without a word."""
+    from agentcanvas import guardrails, safe_regex
+
+    text = " ".join(f"EMP-{i:06}" for i in range(3000))
+    found = await guardrails.find_pii(text, types=(), custom=[{"name": "emp", "pattern": r"EMP-\d{6}"}])
+    assert len(found) == 3000 and "EMP-" not in guardrails.redact(text, found)
+    monkeypatch.setattr(safe_regex, "MAX_MATCHES", 10)  # there is an end: past it, all that is left is masked
+    spans = safe_regex._spans(r"EMP-\d{6}", text)
+    assert len(spans) == 11 and spans[-1] == (spans[-2][1], len(text))
+
+
+def test_a_pattern_sees_what_comes_before_a_window():
+    """A long text is searched in windows. Cut out of it, each one looked like a new text: `^` matched in the middle of
+    a line, and a value was missed whose label had just been cut off."""
+    from agentcanvas import safe_regex
+
+    edge = safe_regex.MAX_TEXT - safe_regex.OVERLAP  # where the second window starts
+    long = "1" * edge + "2" * safe_regex.MAX_TEXT
+    assert safe_regex._spans(r"^\d{4}", long) == [(0, 4)]
+    label = "x" * (edge - 6) + "token=abc123" + " " * safe_regex.MAX_TEXT
+    assert safe_regex._spans(r"(?<=token=)\w+", label) == [(edge, edge + 6)]
+
+
+@pytest.mark.asyncio
 async def test_stop_ends_the_run_with_a_clear_error_that_never_shows_the_data(tmp_path):
     wf = guard_wf("guard.pii", {"on_fail": "stop"})
     for build in (lambda: build_graph(wf, Resources()), lambda: compiled(wf, tmp_path).build_graph(Resources())):

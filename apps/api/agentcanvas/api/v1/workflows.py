@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agentcanvas import agentspec, importers
 from agentcanvas.adapters import framework_adapter
 from agentcanvas.api import paging
-from agentcanvas.api.deps import CurrentUser, current_user, get_session, get_settings_dep, if_match
+from agentcanvas.api.deps import CurrentUser, also, current_user, get_session, get_settings_dep, if_match
 from agentcanvas.api.v1.workspace import _off_loop
 from agentcanvas.connectors import own
 from agentcanvas.db.models import CostAlert, Run, SpendArchive, Thread, WorkflowRow
@@ -120,7 +120,7 @@ async def create_workflow(
     """An empty workflow, or one from a template with what the template brings beside it (`kit`)."""
     doc = list_templates(svc.settings).get(body.template) if body.template else None
     kit = template_kit.kit_of(doc)
-    view, added = await create_with_kit(request, svc, project_id, body.name, body.template, user.id)
+    view, added = await create_with_kit(request, svc, project_id, body.name, body.template, user)
     response.headers["Location"] = f"/v1/workflows/{view.row.id}"
     out = _out(view, response)
     return out.model_copy(update={"kit": added}) if kit != template_kit.Kit() else out
@@ -132,7 +132,7 @@ async def create_with_kit(
     project_id: str,
     name: str,
     template: str | None,
-    user_id: str | None,
+    user: CurrentUser,
     doc: dict[str, Any] | None = None,
     *,
     wf_id: str | None = None,
@@ -140,11 +140,17 @@ async def create_with_kit(
 ) -> tuple[WorkflowView, template_kit.KitOut]:
     """A workflow from a template (or `doc`, a template's document already changed, or a pack's) and its kit: all
     of it or, when any part fails, none of it. `wf_id`: the id `doc` was made for (a pack names its folder);
-    `keep_models`: see WorkflowService.create."""
+    `keep_models`: see WorkflowService.create. Its workspace files are code and need the permission for that; its
+    dataset, evaluators and tests are left out, and said to be (`left_out`), for someone who may not manage those."""
     if doc is None and template:
         doc = list_templates(svc.settings).get(template)
     kit = template_kit.kit_of(doc)
     template_kit.check(kit)
+    if kit.files:
+        also(user, "code.edit", "also.templateCode")
+    left_out: list[str] = []
+    if "eval.manage" not in (user.permissions or frozenset()):
+        kit, left_out = template_kit.without_evaluation(kit)
     wf_id = wf_id or new_id("wf")
     added = template_kit.KitOut()
     if kit.files:  # before the workflow, so its custom blocks are known when it is checked
@@ -152,13 +158,13 @@ async def create_with_kit(
         ws = request.app.state.projects.workspace(project_id)
         added = await _off_loop(ws, lambda: template_kit.write_files(ws, kit, wf_id, str(template or name)))
     try:
-        view = await svc.create(project_id, name, template, user_id, wf_id=wf_id, doc=doc, keep_models=keep_models)
+        view = await svc.create(project_id, name, template, user.id, wf_id=wf_id, doc=doc, keep_models=keep_models)
         if kit.dataset or kit.evaluators or kit.tests or kit.triggers or kit.prompts:
-            added = await template_kit.add_records(svc.repo.s, kit, wf_id, user_id, added)
+            added = await template_kit.add_records(svc.repo.s, kit, wf_id, user.id, added)
     except Exception:  # the kit's services commit as they go: undo all of it, never a workflow with half a kit
         await undo_create(request, svc, project_id, wf_id, added.files_written, added.prompts)
         raise
-    return view, added
+    return view, added.model_copy(update={"left_out": left_out})
 
 
 async def undo_create(
@@ -483,6 +489,7 @@ async def import_file(
             triggers = found or []
     written: list[str] = []
     if kit.files:  # code the workflow calls (an Agents SDK file's function tools): into the workspace first
+        also(user, "code.edit", "also.importedCode")
         await svc.projects.require(project_id)
         ws = request.app.state.projects.workspace(project_id)
         added = await _off_loop(ws, lambda: template_kit.write_files(ws, kit, wf_id, f"import of {kind}"))

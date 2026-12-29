@@ -25,6 +25,8 @@ PER_RUN = ("max_tokens", "max_cost_usd", "max_seconds")  # the budget limits one
 class BudgetExceeded(RuntimeError):
     """A run went over its workflow budget."""
 
+    ends_run = True  # also when it comes up inside a tool an agent called (`nodes.ends_run`)
+
 
 @cache
 def _catalog() -> dict[str, dict[str, Any]]:

@@ -8,6 +8,7 @@ import { apiDownload, apiFetch } from "../api/client";
 import type { DeletionOut, ExportLinkOut, ExportOut, LegalHoldOut, LegalHoldPage } from "../api/generated";
 import { useCanOrg, useMe, usePermission } from "../api/session";
 import { confirmDialog, promptDialog, toast } from "../ui/dialog";
+import { latestError } from "./latest";
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : "");
 const mb = (n: number | null) => (n == null ? "" : `${(n / 1024 / 1024).toFixed(1)} MB`);
@@ -60,7 +61,7 @@ export function OrgData() {
     });
     if (reason && reason.trim()) remove.mutate({ confirm: name, reason: reason.trim() });
   };
-  const error = (start.error ?? download.error ?? remove.error ?? keep.error) as Error | null;
+  const error = latestError(start, download, remove, keep);
   // first while it is on: taking it back is what the page is opened for then
   const scheduled = deletion.data?.scheduled && (
     <div role="status" data-testid="deletion-scheduled">
@@ -152,7 +153,7 @@ export function LegalHolds() {
     if (why && why.trim()) release.mutate({ id: h.id, why: why.trim() });
   };
   const active = holds.data?.items ?? [];
-  const error = (place.error ?? release.error) as Error | null;
+  const error = latestError(place, release);
   return (
     <section className="settings-card" aria-label="Legal holds">
       <h2>Legal holds</h2>

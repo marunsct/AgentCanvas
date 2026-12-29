@@ -39,7 +39,7 @@ from agentcanvas.errors import InvalidInput, NotFound, SpendingCapReached
 from agentcanvas.ir.contract import contract
 from agentcanvas.ir.models import Workflow
 from agentcanvas.log import get_logger
-from agentcanvas.services import run_archive
+from agentcanvas.services import model_defaults, run_archive
 from agentcanvas.services.datasets import Example, Synthetic, check
 
 log = get_logger(__name__)
@@ -332,7 +332,8 @@ class Generator:
         try:
             with use_models(self.overlay):
                 resources = self.runner.resources("", self.wf)
-                return await self.runner.models.complete(resources, self.model, SYSTEM, text, usage=spent)
+                at = await model_defaults.endpoint(self.runner.db, self.project_id, self.model)
+                return await self.runner.models.complete(resources, self.model, SYSTEM, text, usage=spent, config=at)
         finally:
             if spent:
                 cost = usage_cost(self.model, spent, self.overlay) or 0.0

@@ -34,11 +34,12 @@ def next_fire(schedule: str, timezone: str | None, after: datetime, days: int = 
         # the day matches (month, day of month, day of week) when its first listed hour and minute do
         if cron.matches(datetime(day.year, day.month, day.day, hours[0], minutes[0])):
             for h in hours:
-                for m in minutes:
-                    utc = datetime(day.year, day.month, day.day, h, m, tzinfo=tz).astimezone(UTC)
-                    # a local time skipped by a clock change reads back as another time and does not fire
-                    if utc > after and cron.fires_at(utc, tz):
-                        return utc
+                # a local time skipped by a clock change reads back as another time and does not fire; in an hour that
+                # happens twice, both passes are candidates
+                local = [datetime(day.year, day.month, day.day, h, m, tzinfo=tz) for m in minutes]
+                for t in sorted({t.replace(fold=fold).astimezone(UTC) for t in local for fold in (0, 1)}):
+                    if t > after and cron.fires_at(t, tz):
+                        return t
         day += timedelta(days=1)
     return None
 

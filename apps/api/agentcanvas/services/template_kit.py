@@ -84,6 +84,9 @@ class KitOut(BaseModel):
     triggers: int = 0
     prompts: list[str] = Field(default_factory=list, description="saved prompts made in the project")
     prompts_kept: list[str] = Field(default_factory=list, description="the project's own: left as they were")
+    left_out: list[str] = Field(
+        default_factory=list, description="what else it brings, not made: your role may not manage evaluation"
+    )
 
 
 def kit_of(doc: dict[str, Any] | None) -> Kit:
@@ -109,6 +112,12 @@ def summary(kit: Kit) -> list[str]:
     if kit.prompts:
         out.append(f"{len(kit.prompts)} saved prompt{'s' if len(kit.prompts) != 1 else ''}")
     return out
+
+
+def without_evaluation(kit: Kit) -> tuple[Kit, list[str]]:
+    """The kit without its dataset, evaluators and tests, and what that leaves out (as `summary` says it)."""
+    left = summary(Kit(dataset=kit.dataset, evaluators=kit.evaluators, tests=kit.tests))
+    return kit.model_copy(update={"dataset": None, "evaluators": [], "tests": []}), left
 
 
 def fill(text: str, wf_id: str) -> str:

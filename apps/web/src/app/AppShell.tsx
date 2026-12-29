@@ -9,6 +9,7 @@ import { apiFetch } from "../api/client";
 import { PROJECT_ID, PROJECT_NAME, switchProject, useInbox, useWaiting, WORKSPACE_ID, WORKSPACES, chooseWorkspace } from "../api/queries";
 import { useCan, useCanOrg, useMe, useRunOnly } from "../api/session";
 import { useNewItems } from "../inbox/useNewItems";
+import { usePageTop } from "./usePageTop";
 import { msg, useT } from "../i18n";
 import { LanguageSwitcher } from "../i18n/LanguageSwitcher";
 import { ThemeSwitcher } from "../theme/ThemeSwitcher";
@@ -20,6 +21,7 @@ const ICON = { size: 15, strokeWidth: 1.8, "aria-hidden": true } as const;
 
 export function AppShell() {
   const t = useT();
+  usePageTop();
   return (
     <>
       <TopBar />

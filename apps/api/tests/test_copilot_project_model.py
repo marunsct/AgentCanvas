@@ -218,6 +218,6 @@ async def test_list_models_names_the_projects_model_first():
 
 async def test_a_wrong_policy_is_told_what_the_policy_takes():
     ctx = proposing()
-    node = {"id": "n_a", "type": "core.llm", "name": "a", "policies": {"timeout": 30}}
+    node = {"id": "n_a", "type": "core.llm", "name": "a", "policies": {"timeout": "30 s"}}
     out = await run_tool(ctx, "propose_changes", {"commands": [{"op": "AddNode", "node": node}]}, ["propose_changes"])
     assert not out["ok"] and "`timeout` takes {run_timeout, idle_timeout, refresh_on}" in out["error"], out

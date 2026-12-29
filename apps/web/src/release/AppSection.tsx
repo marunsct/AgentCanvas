@@ -65,7 +65,7 @@ export function AppSection({ deployment }: { deployment: DeploymentOut }) {
   const editField = (field: string, change: Partial<LayoutItem>) =>
     setLayout((l) => l.map((i) => (i.field === field ? { ...i, ...change } : i)));
   return (
-    <details className="connect share-box small" data-testid={`app-section-${deployment.environment}`} open={open}>
+    <details className="connect share-box small" data-section="app" data-testid={`app-section-${deployment.environment}`} open={open}>
       <summary>{t("appShare.title")}</summary>
       <p>
         {rich("appShare.intro", {

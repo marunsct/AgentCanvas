@@ -9,11 +9,14 @@ const loads = new Map<string, { resolve: (v: unknown) => void; reject: (e: Error
 vi.mock("../api/client", () => ({
   ApiError: class extends Error {},
   apiFetch: vi.fn((path: string) => {
-    const m = /^\/workflows\/(\w+)$/.exec(path);
+    const m = /^\/workflows\/(\w+)$/.exec(path) ?? /^\/(node-types)\?/.exec(path);
     return new Promise((resolve, reject) => { if (m) loads.set(m[1], { resolve, reject }); }); // the rest never answers
   }),
 }));
 
+vi.mock("../canvas/Canvas", async (original) => ({ ...(await original<object>()), Canvas: () => null })); // no layout in jsdom
+
+vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
 const { EditorPage } = await import("./EditorPage");
 const { useEditor } = await import("./store");
 
@@ -122,5 +125,43 @@ describe("the editor bar's actions", () => {
     const out = wfOut("a");
     await act(async () => loads.get("a")!.resolve({ ...out, ir: { ...out.ir, nodes: [{ id: "n_1", type: "core.set", name: "one", config: {} }] } }));
     expect(useEditor.getState().selected).toBe("n_1");
+  });
+});
+
+describe("a click on a block", () => {
+  const block = { id: "n1", type: "core.llm", name: "ask", label: "Ask AI", config: {} };
+  const tab = () => screen.getAllByRole("tab", { selected: true })[0].textContent;
+  const open = async () => {
+    const { useUi } = await import("./ui");
+    const { useRun } = await import("../run/runStore");
+    useRun.getState().reset();
+    openEditor("c");
+    const out = wfOut("c");
+    await act(async () => loads.get("c")!.resolve({ ...out, ir: { ...out.ir, nodes: [block] } }));
+    await act(async () => loads.get("node-types")!.resolve([]));
+    fireEvent.click(await screen.findByRole("tab", { name: "Run" }));
+    return { pick: (id: string | null) => act(() => useUi.getState().pick(id)), useRun };
+  };
+
+  it("opens its settings while the Run tab only waits for input", async () => {
+    const { pick } = await open();
+    expect(tab()).toBe("Run");
+    pick("n1");
+    expect(tab()).toBe("Inspector"); // the Run tab stayed, and nothing said where the settings are
+  });
+
+  it("leaves a run's result in place and offers the settings above it", async () => {
+    const { pick, useRun } = await open();
+    act(() => useRun.setState({ finalOutput: { answer: "42" } }));
+    pick("n1");
+    expect(tab()).toBe("Run");
+    fireEvent.click(screen.getByRole("button", { name: "Open the settings of “Ask AI”" }));
+    expect(tab()).toBe("Inspector");
+    fireEvent.click(screen.getByRole("tab", { name: "Run" }));
+    expect(screen.queryByRole("button", { name: /^Open the settings/ })).toBeNull();
+    pick(null);
+    expect(tab()).toBe("Run");
+    expect(screen.getByRole("button", { name: "Open the data fields and settings of the workflow" })).toBeTruthy();
+    act(() => useRun.getState().reset());
   });
 });

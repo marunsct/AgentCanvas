@@ -14,7 +14,7 @@ const summary = (id: string, title: string, auth: string, over: Record<string, u
   org: { enabled, params: {}, has_client: false }, connection: { you: null, service: null }, ...over,
 });
 const detail = (id: string, title: string, auth: string, over: Record<string, unknown> = {}) => ({
-  ...summary(id, title, auth, over), scopes: [], auth_help: "Make an app at the provider.", allowed_hosts: [`api.${id}.test`],
+  ...summary(id, title, auth, over), scopes: auth === "oauth2" ? ["chat:write", "channels:read"] : [], auth_help: "Make an app at the provider with the scopes listed here.", allowed_hosts: [`api.${id}.test`],
   redirect_uri: auth === "oauth2" ? "https://canvas.test/v1/connections/callback" : null, trigger_details: [],
   action_details: [{ name: "list", title: "List", effect: "read", description: "Lists them." }],
   params: id === "airtable" ? [{ name: "base", title: "Base", description: "Your base", example: "app123", required: true }] : [],
@@ -48,6 +48,8 @@ describe("Settings › Connectors", () => {
     show();
     fireEvent.click(await screen.findByRole("button", { name: "Set up: Slack" }));
     expect(await screen.findByText("https://canvas.test/v1/connections/callback")).toBeTruthy();
+    // the help says "the scopes listed here": they are
+    expect([...screen.getByRole("list", { name: "Scopes Slack needs" }).querySelectorAll("li")].map((li) => li.textContent)).toEqual(["chat:write", "channels:read"]);
     fireEvent.click(screen.getByLabelText("Slack switched on"));
     await waitFor(() => expect(calls.find((c) => c.init?.method === "PUT")?.init?.json).toEqual({ enabled: true }));
     fireEvent.change(screen.getByLabelText("client id"), { target: { value: "cid" } });
@@ -123,6 +125,12 @@ describe("Settings › Connectors", () => {
     await screen.findByText(/has not switched Petstore on|What it can do/);
     expect(screen.queryByLabelText("connector id")).toBeNull();
     expect(screen.queryByRole("button", { name: "Remove Petstore" })).toBeNull();
+  });
+
+  it("says where to make an API key, and with what", async () => {
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Connect and test: Airtable" }));
+    expect(await screen.findAllByText(/Make an app at the provider/)).toHaveLength(1);
   });
 
   it("takes an API key, and a test says what went wrong", async () => {

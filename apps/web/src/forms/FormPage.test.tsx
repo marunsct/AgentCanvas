@@ -52,6 +52,28 @@ describe("a form's public page (HELP-4)", () => {
     expect(new Headers(post.init?.headers).get("authorization")).toBeNull();
   });
 
+  it("shows a field's choices in a list and a date in the browser's date box", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      sent.push({ url, init });
+      if (init?.method === "POST") return new Response(JSON.stringify({ message: "Thanks" }), { status: 202 });
+      return new Response(JSON.stringify({ ...info, fields: [
+        { name: "size", label: "Size", type: { type: "string", enum: ["S", "M"], title: "Size" }, required: true },
+        { name: "day", label: "Day", type: { type: "string", title: "Day" }, input: "date" },
+      ] }), { status: 200 });
+    }));
+    render(<FormPage />);
+    const size = await screen.findByLabelText(/Size/) as HTMLSelectElement;
+    expect([...size.options].map((o) => o.text)).toEqual(["Choose…", "S", "M"]);
+    expect(size.required).toBe(true);
+    fireEvent.change(size, { target: { value: "M" } });
+    const day = screen.getByLabelText(/Day/) as HTMLInputElement;
+    expect(day.type).toBe("date");
+    fireEvent.change(day, { target: { value: "2027-02-28" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send it" }));
+    await screen.findByTestId("form-done");
+    expect(JSON.parse(String(sent.find((s) => s.init?.method === "POST")!.init?.body)).values).toEqual({ size: "M", day: "2027-02-28" });
+  });
+
   it("says in words that the form could not be sent and keeps the answers, until they are sent", async () => {
     const { useInputDrafts } = await import("../run/InputForm");
     const online = fetch;

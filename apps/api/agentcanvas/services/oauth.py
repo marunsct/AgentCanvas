@@ -325,7 +325,8 @@ class Connections:
                     "(Settings > My app sign-ins > Sign-in credentials)"
                 )
             secret = fernet.decrypt(found.client_secret_enc).decode() if found.client_secret_enc else None
-            return found.client_id, secret
+            if found.resources is not None or not await self._forgotten(meta, found.client_id, secret):
+                return found.client_id, secret
         if meta.cimd and self.public_url.startswith("https://"):
             return self.public_url + CLIENT_METADATA_PATH, None
         if not meta.registration_endpoint:
@@ -343,12 +344,28 @@ class Connections:
         if not isinstance(client_id, str) or not client_id:
             raise UpstreamError(f"{host_of(meta.issuer)} registered no client")
         secret = reg.get("client_secret") if isinstance(reg.get("client_secret"), str) else None
-        s.add(OAuthClient(
-            org_id=org_id, issuer=meta.issuer, redirect_uri=self.redirect_uri, client_id=client_id,
-            client_secret_enc=fernet.encrypt(secret.encode()) if secret else None,
-        ))  # fmt: skip
+        if found is None:
+            found = OAuthClient(org_id=org_id, issuer=meta.issuer, redirect_uri=self.redirect_uri)
+            s.add(found)
+        found.client_id, found.client_secret_enc = client_id, fernet.encrypt(secret.encode()) if secret else None
         await s.commit()
         return client_id, secret
+
+    async def _forgotten(self, meta: ServerAuth, client_id: str, secret: str | None) -> bool:
+        """Whether the authorization server no longer knows a client we registered (its data was reset, the
+        registration expired). It would tell the person's browser, never us; so its token endpoint is asked, with a
+        refresh token that does not exist: `invalid_client` is a client it does not know (RFC 6749 section 5.2),
+        anything else, no answer included, one it does."""
+        form = {"grant_type": "refresh_token", "refresh_token": secrets.token_urlsafe(16), "client_id": client_id}
+        try:
+            await _post_form(meta.token_endpoint, form, secret, _public(self, meta.resource))
+        except TokenRefused as exc:
+            if exc.error == "invalid_client":
+                log.info("oauth.client_forgotten", issuer=meta.issuer)
+                return True
+        except UpstreamError:
+            pass
+        return False
 
     def _need_public_url(self) -> None:
         if not self.public_url:
@@ -539,7 +556,7 @@ async def _post_form(
         async with client_factory(public_only) as client:
             r = await client.post(url, data=form, headers=headers)
     except (httpx.HTTPError, OSError) as exc:
-        raise UpstreamError(f"cannot reach {urlsplit(url).netloc}: {type(exc).__name__}: {exc}") from None
+        raise Unreachable(f"cannot reach {urlsplit(url).netloc}: {type(exc).__name__}: {exc}") from None
     if raw:
         return r
     body: Any = None
@@ -551,9 +568,14 @@ async def _post_form(
     if not isinstance(body, dict):
         raise UpstreamError(f"{urlsplit(url).netloc} answered {r.status_code} with no token")
     if r.status_code >= 400 or "error" in body:
-        err = str(body.get("error", r.status_code))[:80]
-        raise TokenRefused(err, f"{urlsplit(url).netloc} refused: {err} {str(body.get('error_description', ''))[:200]}")
+        err = str(body.get("error") or body.get("status") or r.status_code)[:80]  # HubSpot's older answers: `status`
+        why = str(body.get("error_description") or body.get("message") or "")[:200]
+        raise TokenRefused(err, f"{urlsplit(url).netloc} refused: {err} {why}")
     return body
+
+
+class Unreachable(UpstreamError):
+    passing = True  # a step's retries may try again (as ConnectorError.passing)
 
 
 class TokenRefused(UpstreamError):
@@ -600,6 +622,12 @@ def _store(
 
 
 # --- tokens at run time -------------------------------------------------------------------------------------------
+
+
+# a renewal refused for good: RFC 6749's codes, and what Slack, GitHub and HubSpot say instead
+GONE = {"invalid_grant", "invalid_token", "unauthorized_client", "invalid_client",
+        "invalid_refresh_token", "token_expired", "token_revoked", "invalid_client_id", "bad_client_secret",
+        "bad_refresh_token", "incorrect_client_credentials"}  # fmt: skip
 
 
 class ConnectionTokens:
@@ -655,6 +683,9 @@ class ConnectionTokens:
                 raise ConnectionRequired(
                     f"{whose} to {host_of(resource)} expired and cannot be renewed: connect it again"
                 )
+            from agentcanvas.connectors.auth import token_address  # connectors import this module
+
+            endpoint = token_address(row.resource, row.token_endpoint)
             meta = row.meta or {}
             form = {"grant_type": "refresh_token", "refresh_token": fernet.decrypt(row.refresh_token_enc).decode(),
                     "client_id": row.client_id}  # fmt: skip
@@ -663,18 +694,18 @@ class ConnectionTokens:
             secret = fernet.decrypt(row.client_secret_enc).decode() if row.client_secret_enc else None
             try:
                 tokens = await _token_call(
-                    row.token_endpoint, form, secret, _public(self, row.resource),
+                    endpoint, form, secret, _public(self, row.resource),
                     basic=meta.get("token_auth") == "basic", token_types=meta.get("token_types"),
                 )  # fmt: skip
             except TokenRefused as exc:
-                if exc.error in ("invalid_grant", "invalid_token", "unauthorized_client", "invalid_client"):
+                if exc.error.lower() in GONE:
                     row.status = "reconnect"
                     await s.commit()
                     raise ConnectionRequired(
                         f"{whose} to {host_of(resource)} was revoked or expired: connect it again"
                     ) from None
                 raise
-            _store(row, tokens, fernet, row.token_endpoint, row.issuer, row.client_id, row.client_secret_enc)
+            _store(row, tokens, fernet, endpoint, row.issuer, row.client_id, row.client_secret_enc)
             await s.commit()
             return str(tokens["access_token"])
 

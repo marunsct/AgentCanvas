@@ -97,4 +97,15 @@ describe("Settings › Organisation › Notifications", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send a test" })); });
     expect((await screen.findByLabelText("test results")).textContent).toContain("Slack: failed: hooks.slack.com answered HTTP 404");
   });
+
+  it("says why a test was not sent, and no longer what an earlier one did", async () => {
+    apiFetch.mockResolvedValueOnce({ ...stored, slack: true });
+    renderIt();
+    fireEvent.click(await screen.findByRole("button", { name: "Send a test" }));
+    expect(await screen.findByText(/hooks.slack.com answered HTTP 404/)).toBeTruthy();
+    apiFetch.mockRejectedValueOnce(new Error("too many tests, wait a minute"));
+    fireEvent.click(screen.getByRole("button", { name: "Send a test" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("too many tests, wait a minute");
+    expect(screen.queryByText(/answered HTTP 404/)).toBeNull();
+  });
 });

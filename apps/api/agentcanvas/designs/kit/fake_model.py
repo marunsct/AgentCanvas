@@ -20,6 +20,8 @@ def example(schema: dict[str, Any], text: str) -> Any:
     """A value matching `schema`, using `text` for strings."""
     if schema.get("enum"):
         return schema["enum"][0]
+    if ways := schema.get("anyOf") or schema.get("oneOf"):  # "a number or null": a string would be asked for again
+        return example(next((w for w in ways if w.get("type") != "null"), ways[0]), text)
     t = schema.get("type")
     if isinstance(t, list):
         t = next((x for x in t if x != "null"), "string")

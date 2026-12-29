@@ -184,19 +184,26 @@ class Registry:
         return sorted(self._by_type.values(), key=lambda m: (m.category, m.label))
 
     def model(self, model_id: str) -> ModelInfo | None:
-        return self._models.get(model_id)
+        """The model's entry. Ids are kept in lower case (the catalogue's, and an organisation's own as saved); a
+        block may write the name as its server does ("lmstudio:Qwen4 35B")."""
+        return self._models.get(model_id) or self._models.get(model_id.lower())
 
     def models(self) -> list[ModelInfo]:
         return list(self._models.values())
 
     def usable_model(self, model_id: str) -> bool:
         """A model id that can be created from its id alone: in the catalog, or of a known provider that needs no
-        base URL in the config (judges and simulated users take only a model id)."""
-        if model_id in self._models:
+        base URL in the config. For a project's model at its own address: `services/model_defaults.py` `problem`."""
+        if self.model(model_id) is not None:
             return True
         provider, sep, name = model_id.partition(":")
         p = self._providers.get(provider)
         return bool(sep and name and p and not p.base_url_required)
+
+    def known_model(self, model_id: str) -> bool:
+        """In the catalog, or `provider:model` of a known provider, whatever address or key it needs."""
+        provider, sep, name = model_id.partition(":")
+        return model_id in self._models or bool(sep and name and provider in self._providers)
 
     def provider(self, provider_id: str) -> ProviderInfo | None:
         return self._providers.get(provider_id)
@@ -234,7 +241,7 @@ class ModelOverlay:
     revision: str = ""  # changes whenever any of the above does (caches key on it)
 
     def model(self, model_id: str) -> ModelInfo | None:
-        return self.models.get(model_id) or default_registry().model(model_id)
+        return self.models.get(model_id) or self.models.get(model_id.lower()) or default_registry().model(model_id)
 
     def registry(self, base: Registry | None) -> Registry:
         """`base` (the project's registry: built-in and workspace nodes) with the organisation's models."""

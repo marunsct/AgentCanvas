@@ -385,7 +385,7 @@ def check_bridge(target: str) -> None:
                 (Path(out) / rel).write_text(content)
             root = Path(out) / next(iter(files)).split("/")[0]
             cmd = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-rs", "tests"]
-            r = subprocess.run(cmd, cwd=root, check=False, capture_output=True, text=True)
+            r = subprocess.run(cmd, cwd=root, check=False, capture_output=True, text=True, timeout=300)
         if r.returncode:
             raise SystemExit(f"bridge {target}: {name}'s export tests failed\n{r.stdout[-4000:]}{r.stderr[-2000:]}")
         if runs:

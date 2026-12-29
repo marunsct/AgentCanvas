@@ -318,10 +318,36 @@ async def test_a_signed_in_persons_name_and_email_follow_their_token_not_the_dir
     ).status_code == 200
     r = await scim.patch(
         f"{S}/Users/{made['id']}",
-        json=ops({"op": "replace", "value": {"displayName": "Mallory", "userName": "mallory@example.com"}}),
+        json=ops({"op": "replace", "value": {"displayName": "Mallory"}}),
         headers=scim.scim,
     )
-    assert r.json()["displayName"] == "Dave" and r.json()["userName"] == "dave@example.com"
+    assert r.json()["displayName"] == "Dave"
+    # a new address is refused in words, not answered as if it were done; what came with it is applied
+    url = f"{S}/Users/{made['id']}"
+    moved = ops({"op": "replace", "path": "userName", "value": "mallory@example.com"},
+                {"op": "replace", "path": "active", "value": False})  # fmt: skip
+    r = await scim.patch(url, json=moved, headers=scim.scim)
+    assert_error(r, 409, "mutability")
+    assert "follows their sign-in" in r.json()["detail"]
+    now = (await scim.get(url, headers=scim.scim)).json()
+    assert now["userName"] == "dave@example.com" and now["active"] is False
+    assert_error(
+        await scim.put(url, json=user("mallory@example.com", active=True), headers=scim.scim), 409, "mutability"
+    )
+    assert (await scim.get(url, headers=scim.scim)).json()["active"] is True
+    # a sign-in name of the directory's own beside the address they sign in with is no new address
+    both = user("dave@corp.example.com", emails=[{"value": "Dave@example.com", "primary": True}])
+    r = await scim.put(url, json=both, headers=scim.scim)
+    assert r.status_code == 200 and r.json()["userName"] == "dave@example.com", r.text
+
+
+async def test_a_group_is_answered_without_its_members_when_asked(scim):
+    made = await post_user(scim, "gil@example.com")
+    g = await post_group(scim, "eng", [made["id"]])
+    url = f"{S}/Groups/{g['id']}"
+    assert len((await scim.get(url, headers=scim.scim)).json()["members"]) == 1
+    short = await scim.get(url, params={"excludedAttributes": "members"}, headers=scim.scim)
+    assert short.status_code == 200 and "members" not in short.json() and short.json()["displayName"] == "eng"
 
 
 async def test_delete_removes_the_membership_not_the_account(app, scim):

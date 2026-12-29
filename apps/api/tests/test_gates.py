@@ -62,7 +62,9 @@ async def test_a_gate_blocks_a_regression_and_reuses_evaluations(api_client):
     # the live version's evaluation was reused, only the candidate ran
     assert [len(e["targets"]) for e in (await api_client.get(f"/v1/workflows/{wf}/experiments")).json()] == [1, 1]
 
-    over = await api_client.post(f"/v1/workflows/{wf}/publish", json={"override_reason": "hotfix, ticket 42"})
+    blank = await api_client.post(f"/v1/workflows/{wf}/publish", json={"override_reason": " \t "})  # T-1: no reason
+    assert blank.status_code == 422 and "threshold(s) missed" in blank.json()["detail"], blank.text
+    over = await api_client.post(f"/v1/workflows/{wf}/publish", json={"override_reason": " hotfix, ticket 42 "})
     assert over.status_code == 200, over.text
     assert check(over.json())["detail"].startswith("overridden by usr_dev: hotfix, ticket 42")
     [entry] = (await api_client.get("/v1/org/audit", params={"action": "publish", "limit": 1})).json()[:1]

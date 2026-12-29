@@ -9,8 +9,8 @@ concerns (its own hash chain), so an organisation's admins see what the operator
   days, what runs now and waits, spending today and this month, bytes of attached files and exports, status);
 - quotas: ceilings of the operator's own below the server's (`services/org_settings.py` applies the lower one);
 - suspension: everything is refused as for an organisation being deleted (`services/offboarding.py`), its runs stop,
-  and nothing is deleted; only an operator resumes it. Apart from `suspended_at`, which an organisation's admin can
-  take back;
+  and nothing is deleted; only an operator resumes it, also from inside it (`api/deps.py`). Apart from
+  `suspended_at`, which an organisation's admin can take back;
 - usage: runs and model calls outside runs, per organisation, project or day, as JSON or CSV (chargeback), counted as
   the spending report counts (`services/spending.py`: runs by the hour they started, deleted conversations from
   `spend_archive`);
@@ -30,7 +30,9 @@ from sqlalchemy import delete, func, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.adapters.langchain.actions import csv_safe
+from agentcanvas.db import rls
 from agentcanvas.db.models import (
+    AppUser,
     AuditLog,
     Membership,
     ModelSpend,
@@ -88,13 +90,40 @@ def require(settings: Settings, user: Any) -> None:
         raise Forbidden("only the operators of this service (AGENTCANVAS_OPERATOR_EMAILS) may", code="operator_only")
 
 
+async def keep_one(session: AsyncSession, settings: Settings, org_id: str, user_id: str | None = None) -> None:
+    """Refuse (409) what would leave the service without an operator who can sign in: deleting the only open
+    organisation its operators work in, or (`user_id`) taking the last of them out of it. Nobody could then reach
+    the operator API to put it right. Nothing to keep when no operator is a member anywhere (the list names people
+    who never signed in), in development (the built-in admin always signs in) or with Matura (it manages members)."""
+    emails = {e.strip().lower() for e in settings.operator_emails} - {""}
+    if not emails or settings.auth_mode in ("dev", "matura"):
+        return
+    q = (
+        select(Membership.org_id, Membership.user_id)
+        .join(AppUser, AppUser.id == Membership.user_id)
+        .join(Organization, Organization.id == Membership.org_id)
+        .where(func.lower(AppUser.email).in_(emails), ~AppUser.oidc_subject.startswith("pending:"))
+        .where(Membership.accepted.is_(True), Membership.suspended.is_(False), Membership.support_until.is_(None))
+        # one an operator suspended counts: they can still work from it (`api/deps.py`). One being deleted does not
+        .where(Organization.suspended_at.is_(None), Organization.deleted_at.is_(None))
+    )
+    async with rls.all_tenants(session, "whether another operator works in another organisation"):
+        seats = [(o, u) for o, u in (await session.execute(q)).all()]
+    leaving = [s for s in seats if s[0] == org_id and user_id in (None, s[1])]
+    if leaving and len(leaving) == len(seats):
+        what = "deleting this organisation" if user_id is None else "removing this person"
+        raise Conflict(
+            f"{what} would leave nobody who can operate this service (AGENTCANVAS_OPERATOR_EMAILS): add another "
+            "operator, or give this one a seat in another organisation, first",
+            code="last_operator",
+        )
+
+
 async def record(
     db: Any, org_id: str, actor_id: str, action: str, target: str, detail: dict[str, Any], ip: str | None
 ) -> None:
     """An operator's read, in the audit log of the organisation it concerns (written before the answer is sent: no
     entry, no answer)."""
-    from agentcanvas.db import rls
-
     async with db.sessionmaker() as s:
         async with rls.all_tenants(s, "an operator's read is recorded in the organisation it concerns"):
             await AuditRepo(s).add(

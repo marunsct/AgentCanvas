@@ -7,6 +7,7 @@ import { useState } from "react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router";
 import { maturaMode, signInEnabled } from "../api/auth";
 import { apiFetch } from "../api/client";
+import { useT } from "../i18n";
 import type { OrgSummary } from "../api/generated";
 import { useMe } from "../api/session";
 import { PageHeader } from "../ui/PageHeader";
@@ -136,6 +137,7 @@ export function TenantList() {
 /** A new organisation with a default project, and its first admin invited (not in Matura mode, where organisations
  * come from Matura). */
 function NewOrg() {
+  const t = useT();
   const navigate = useNavigate();
   const [name, setName] = useState("");
   const [admin, setAdmin] = useState("");
@@ -146,7 +148,7 @@ function NewOrg() {
   return (
     <section className="settings-card" aria-label="New organisation">
       <h2>New organisation</h2>
-      <p className="muted small">It gets a default project. Its first admin joins when they first sign in with this email, verified by the identity provider.</p>
+      <p className="muted small">It gets a default project. Its first admin joins when they first sign in with this email, verified by the identity provider. {t("operator.tellAdmin")}</p>
       <form className="row gap wrap" onSubmit={(e) => { e.preventDefault(); if (name.trim()) create.mutate(); }}>
         <input aria-label="organisation name" placeholder="Name" required maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />
         <input type="email" aria-label="first admin's email" placeholder="First admin's email (optional)" maxLength={320}

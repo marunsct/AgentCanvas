@@ -254,3 +254,57 @@ def test_every_shipped_trigger_that_can_have_more_pages_reads_them(cid):
     for t in builtin()[cid].triggers:
         if cid != "google_sheets":  # the whole sheet comes in one answer
             assert t.paginate is not None and t.paginate.max_pages == 10, t.name
+
+
+async def test_what_the_connection_wrote_itself_is_no_event_and_is_not_read_again():
+    """A workflow that answers in the channel it listens to started itself again and again."""
+    messages = [{"ts": "10.0", "user": "U1", "text": "old", "bot_id": "B_OTHER"}]
+    asked = []
+
+    def slack(r: httpx.Request) -> httpx.Response:
+        asked.append(r.url.path.rsplit("/", 1)[-1])
+        if r.url.path.endswith("auth.test"):
+            return httpx.Response(200, json={"ok": True, "user_id": "UBOT", "bot_id": "B_ME"})
+        since = float(r.url.params.get("oldest") or 0)
+        new = [m for m in messages if float(m["ts"]) >= since]
+        return httpx.Response(200, json={"ok": True, "messages": sorted(new, key=lambda m: m["ts"], reverse=True)})
+
+    m = builtin()["slack"]
+    c, t = calls(m, slack), m.trigger("new_message")
+    first = await c.poll(t, {"channel": "C1"}, None, 25)
+    cursor, seen = first.cursor, first.seen
+    asked.clear()
+    messages += [{"ts": "11.0", "user": "U1", "text": "a question"}]
+    p = await c.poll(t, {"channel": "C1"}, cursor, 25, seen=seen, primed=True)
+    assert [i["data"]["text"] for i in p.items] == ["a question"] and "auth.test" not in asked  # only when needed
+    messages += [{"ts": "12.0", "user": "UBOT", "bot_id": "B_ME", "text": "the answer"}]
+    p = await c.poll(t, {"channel": "C1"}, p.cursor, 25, seen=p.seen, primed=True)
+    assert (p.items, p.cursor, p.seen) == ([], "12.0", ["12.0"])
+    messages += [{"ts": "13.0", "user": "UBOT", "bot_id": "B_ME", "text": "one more"},
+                 {"ts": "14.0", "user": "U9", "bot_id": "B_OTHER", "text": "another app"}]  # fmt: skip
+    p = await c.poll(t, {"channel": "C1"}, p.cursor, 25, seen=p.seen, primed=True)
+    assert [i["data"]["text"] for i in p.items] == ["another app"] and p.cursor == "14.0"
+
+
+async def test_a_channel_with_only_the_app_s_own_messages_starts_after_them():
+    m = builtin()["slack"]
+    mine = [{"ts": "12.0", "bot_id": "B_ME", "text": "hello"}]
+    c = calls(m, lambda r: httpx.Response(200, json={"ok": True, "bot_id": "B_ME", "messages": mine}))
+    p = await c.poll(m.trigger("new_message"), {"channel": "C1"}, None, 25)
+    assert (p.items, p.cursor, p.seen) == ([], "12.0", ["12.0"])
+
+
+async def test_a_calendar_that_has_not_changed_for_days_starts_from_the_first_poll_not_from_its_last_change():
+    """Google's answer says when the calendar last changed: going on from there started runs for old events."""
+    old = {"id": "ev1", "status": "confirmed", "updated": "2026-12-20T10:00:00.000Z"}
+
+    def calendar(r: httpx.Request) -> httpx.Response:
+        items = [old] if r.url.params["updatedMin"] <= old["updated"] else []
+        return httpx.Response(200, json={"updated": old["updated"], "items": items})
+
+    m = builtin()["google_calendar"]
+    c, t = calls(m, calendar), m.trigger("new_event")
+    first = await c.poll(t, {"calendar": "primary"}, None, 25)
+    assert first.items == [] and first.cursor > old["updated"]
+    p = await c.poll(t, {"calendar": "primary"}, first.cursor, 25, seen=first.seen, primed=True)
+    assert p.items == [] and p.cursor == first.cursor

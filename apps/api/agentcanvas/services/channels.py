@@ -66,6 +66,7 @@ HOSTS = ["slack.com"]
 DEDUP_S = 86400  # Slack retries for about an hour; an event id is remembered for a day
 MAX_TEXT = 3500  # characters of a reply (Slack shows about 4000 before it folds a message)
 MAX_DETAIL = 1500  # characters of what an approval shows
+MAX_ABOUT = 600  # of each field shown beside what an approval asks
 MAX_IN = 8000  # characters of a person's message the run gets
 WORKING = "Working on it…"
 SORRY = "Something went wrong while this ran. Please try again, or tell the people who built this assistant."
@@ -78,6 +79,8 @@ WAITS_APPROVAL = "This conversation waits for an approval: use the buttons above
 TOO_MANY = "Too many messages for now: please try again in a minute."
 OFF = "This assistant is not available any more: ask the people who built it."
 NO_TEXT_INPUT = "This assistant cannot take messages: its workflow has no text input. Tell the people who built it."
+FILES_ONLY = "I cannot read files here: please write your message as text."
+FILES_LEFT = "I cannot read files here, so I answer your text only."
 ASKS = "Reply in this thread to answer."
 TIMER = "This waits before it goes on; the answer comes here when it is done."
 SCOPES = ["app_mentions:read", "chat:write", "im:history", "users:read", "users:read.email"]
@@ -291,6 +294,7 @@ class Incoming:
     ts: str
     thread_ts: str  # the thread it belongs to (its own ts when it starts one)
     text: str
+    files: bool = False  # it came with files, which are not read
 
     @property
     def key(self) -> str:
@@ -299,7 +303,8 @@ class Incoming:
 
 def incoming(b: Bound, body: dict[str, Any]) -> Incoming | None:
     """The message an event carries, if it is one to answer: a mention of the bot, or a direct message to it. The
-    bot's own messages, other bots', edits, deletions and other workspaces' are not."""
+    bot's own messages, other bots', edits, deletions and other workspaces' are not. One with files, or sent to the
+    channel from a thread too, is a person's message like any other."""
     ev = body.get("event")
     if not isinstance(ev, dict) or body.get("type") != "event_callback":
         return None
@@ -310,21 +315,31 @@ def incoming(b: Bound, body: dict[str, Any]) -> Incoming | None:
     kind = ev.get("type")
     if kind == "message" and ev.get("channel_type") != "im":
         return None
-    if kind not in ("app_mention", "message") or ev.get("subtype") or ev.get("bot_id"):
+    if kind not in ("app_mention", "message") or ev.get("bot_id"):
+        return None
+    if ev.get("subtype") not in (None, "", "file_share", "thread_broadcast"):
         return None
     user = str(ev.get("user") or "")
     if not user or user == b.bot_user:
         return None
     text = plain(str(ev.get("text") or ""), b.bot_user)
     ts, channel = str(ev.get("ts") or ""), str(ev.get("channel") or "")
-    if not text or not ts or not channel:
+    files = bool(ev.get("files"))
+    if not (text or files) or not ts or not channel:
         return None
-    return Incoming(team, channel, user, ts, str(ev.get("thread_ts") or ts), text)
+    return Incoming(team, channel, user, ts, str(ev.get("thread_ts") or ts), text, files)
 
 
 def end_user(dep_id: str, team: str, user: str) -> str:
     """The run's end user: one Slack person of one workspace, for this deployment."""
     return f"slack:{dep_id}:{team}:{user}"
+
+
+async def works_again(s: AsyncSession, binding: ChannelBinding) -> None:
+    """A message went out: whatever stopped the connection before is over, and the panel no longer says so."""
+    if binding.status == "error":
+        binding.status, binding.last_error = "ready", None
+        await s.commit()
 
 
 @dataclass
@@ -403,7 +418,9 @@ def asked(payload: dict[str, Any]) -> str:
     """`detail` of an approval's value, or of the tool calls it asks for."""
     calls = payload.get("action_requests")
     if "value" in payload or not isinstance(calls, list):
-        return detail(payload.get("value"))
+        beside = payload.get("about")  # what a person reads to judge it: before it, and short, as the value must show
+        read = detail({k: cut(detail(v, 1), MAX_ABOUT) for k, v in beside.items()}) if isinstance(beside, dict) else ""
+        return cut("\n\n".join(x for x in (read, detail(payload.get("value"))) if x), MAX_DETAIL)
     shown = [f"**{c.get('name')}**\n{detail(c.get('args') or {})}".strip() for c in calls if isinstance(c, dict)]
     return cut("\n\n".join(shown), MAX_DETAIL)
 
@@ -574,14 +591,19 @@ class SlackReplies(OutboxJob):
             cipher = await self.keyring.cipher(s, row.org_id)
             raw = cipher.decrypt(row.message)
             secret = await secret_of(s, self.keyring, row.org_id, binding)
-            if binding.kind == "teams":
-                return await self._send_teams(binding, secret, raw)
-            reply = Reply.load(raw)
-            token = str(secret.get("bot_token") or "")
+        out = await (self._send_teams if binding.kind == "teams" else self._send_slack)(binding, secret, raw)
+        if out.error is None and binding.status == "error":
+            async with self.db.sessionmaker() as s:
+                if (now := await s.get(ChannelBinding, binding.id)) is not None:
+                    await works_again(s, now)
+        return out
+
+    async def _send_slack(self, binding: ChannelBinding, secret: dict[str, Any], raw: bytes) -> Outcome:
+        token = str(secret.get("bot_token") or "")
         if not token:
             return Outcome(error="the Slack connection has no bot token", final=True)
         try:
-            await post(SlackApi(token), reply)
+            await post(SlackApi(token), Reply.load(raw))
         except SlackError as exc:
             return Outcome(error=exc.plain, final=exc.code in FINAL)
         return Outcome()

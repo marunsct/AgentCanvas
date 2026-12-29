@@ -9,7 +9,7 @@ import sys
 import httpx
 import pytest
 from fake_frameworks import TARGETS, WORKSPACE_AGENTS, install
-from fastmcp import FastMCP
+from fastmcp import Context, FastMCP
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 from test_catalog import MESSAGES, cfg, ch, codes, compiled, errors, workflow
@@ -359,3 +359,180 @@ async def test_an_unknown_mcp_tool_names_the_tools_there():
     graph = await abuild_graph(wf, Resources(overrides={"research_srv": research_server()}))
     with pytest.raises(interop.AgentError, match="has no tool 'reserch' \\(it has: research\\)"):
         await graph.ainvoke({}, cfg())
+
+
+async def _mcp_step(server: FastMCP, tool: str, arguments: dict, given: dict, channels: list | None = None, **cfg_):
+    wf = workflow(
+        channels=[ch("answer", io="out"), *(channels or [])],
+        resources=[("srv", "mcp.server", {"url": "https://mcp.example.com/mcp"})],
+        nodes=[("ask", "agent.mcp", {"tool": tool, "output": "answer", "arguments": arguments, **cfg_})],
+        flow=[("START", "ask"), ("ask", "END")],
+        wiring=[("srv", "ask", "tools")],
+    )
+    assert not errors(wf), validate(wf)
+    graph = await abuild_graph(wf, Resources(overrides={"srv": server}), checkpointer=InMemorySaver())
+    return graph, await graph.ainvoke(given, cfg())
+
+
+async def test_an_mcp_step_sends_each_argument_as_the_type_the_tool_asks_for():
+    server, got = FastMCP("srv", strict_input_validation=True), {}
+
+    @server.tool(output_schema=None)
+    def order(
+        sku: str, count: int, price: float, express: bool, tags: list[str], extra: dict, note: str = "-",
+        limit: int | None = None, floor: int = 7,
+    ) -> str:  # fmt: skip
+        got.update(locals())
+        return "ok"
+
+    channels = [ch("n", "integer", io="in"), ch("tags", "array", io="in"), ch("extra", "object", io="in"),
+                ch("floor", "integer", io="in")]  # fmt: skip
+    _, out = await _mcp_step(
+        server, "order",
+        {"sku": "0042", "count": "{{ state.n }}", "price": "1.50", "express": "yes", "tags": "{{ state.tags }}",
+         "extra": "{{ state.extra }}", "note": "7", "limit": "", "floor": "{{ state.floor }}"},
+        {"n": 3, "tags": ["it's", "<b>"], "extra": {"k": [1, None]}}, channels,
+    )  # fmt: skip
+    assert out["answer"] == "ok"
+    want = {"sku": "0042", "count": 3, "price": 1.5, "express": True, "tags": ["it's", "<b>"],
+            "extra": {"k": [1, None]}, "note": "7", "limit": None, "floor": 7}  # fmt: skip
+    assert {k: got[k] for k in want} == want and got["express"] is True
+
+
+async def test_an_mcp_tool_s_error_fails_the_step():
+    from fastmcp.exceptions import ToolError
+
+    server = FastMCP("srv")
+
+    @server.tool
+    def refund(order: str) -> str:
+        raise ToolError(f"order {order} is closed")
+
+    with pytest.raises(interop.AgentError, match=r"tool 'refund' that 'ask' calls .* an error: order 7 is closed"):
+        await _mcp_step(server, "refund", {"order": "7"}, {})
+
+
+SEAT = {"type": "object", "properties": {"seat": {"type": "integer", "title": "Seat", "minimum": 1}},
+        "required": ["seat"]}  # fmt: skip
+
+
+def booking_server(done: list, *, schema: dict = SEAT, url: str | None = None) -> FastMCP:
+    """A server whose tool asks before it does its work, as MCP 2026-07-28 has it (`InputRequiredResult`)."""
+    from mcp import types
+
+    server = FastMCP("srv")
+
+    @server.tool(output_schema=None)
+    async def book(day: str, ctx: Context):
+        answers = ctx.input_responses
+        if not answers:
+            params = (types.ElicitRequestURLParams(message="Pay first", url=url, elicitationId="e1") if url else
+                      types.ElicitRequestFormParams(message="Which seat?", requestedSchema=schema))  # fmt: skip
+            return types.InputRequiredResult(
+                inputRequests={"q": types.ElicitRequest(params=params)}, requestState="opaque"
+            )
+        said = answers["q"]
+        done.append((said.action, said.content))
+        return f"{day}: {said.action} {json.dumps(said.content)}"
+
+    return server
+
+
+async def test_a_question_an_mcp_server_asks_is_a_form_and_its_answer_goes_back():
+    done: list = []
+    graph, out = await _mcp_step(booking_server(done), "book", {"day": "Friday"}, {})
+    (asked,) = out["__interrupt__"]
+    assert asked.value == {"kind": "input", "prompt": "Which seat?", "asked_by": "book", "response_schema": SEAT,
+                           "can_decline": True}  # fmt: skip
+    out = await graph.ainvoke(Command(resume={"seat": "window"}), cfg())
+    (again,) = out["__interrupt__"]
+    assert "window" in again.value["error"] and done == []  # an answer that does not fit is asked for again
+    out = await graph.ainvoke(Command(resume="7"), cfg())  # plain words, as from a chat: the form's only field
+    assert out["answer"] == 'Friday: accept {"seat": 7}' and done == [("accept", {"seat": 7})]
+
+
+async def test_a_question_of_an_mcp_server_can_be_declined():
+    done: list = []
+    graph, _ = await _mcp_step(booking_server(done), "book", {"day": "Friday"}, {})
+    out = await graph.ainvoke(Command(resume={"action": "decline"}), cfg())
+    assert done == [("decline", None)] and out["answer"].startswith("Friday: decline")
+
+
+@pytest.mark.parametrize(("said", "action"), [({"approved": True}, "accept"), ({"approved": False}, "decline")])
+async def test_an_address_an_mcp_server_wants_visited_is_approved_first(said, action):
+    done: list = []
+    server = booking_server(done, url="https://pay.example.com/1")
+    graph, out = await _mcp_step(server, "book", {"day": "Friday"}, {})
+    (asked,) = out["__interrupt__"]
+    assert asked.value["kind"] == "approval"
+    assert asked.value["value"] == {"question": "Pay first", "address": "https://pay.example.com/1", "asked_by": "book"}
+    await graph.ainvoke(Command(resume=said), cfg())
+    assert done == [(action, None)]
+
+
+def a2a_v1_server(log: list, card: dict | None = None) -> httpx.MockTransport:
+    """An agent that speaks A2A 1.0 only, as the specification writes it (sections 3.6, 4.4, 5.4, 8 and 9)."""
+    card = card or {"name": "Billing", "supportedInterfaces": [
+        {"url": "https://agents.example.com/grpc", "protocolBinding": "GRPC", "protocolVersion": "1.0"},
+        {"url": "https://agents.example.com/a2a", "protocolBinding": "JSONRPC", "protocolVersion": "1.0",
+         "tenant": "acme"},
+    ]}  # fmt: skip
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, json=card)
+        body = json.loads(request.content)
+        log.append((body["method"], request.headers.get("a2a-version"), body["params"].get("tenant")))
+        if body["method"] != "SendMessage":
+            error = {"code": -32601, "message": "Method not found"}
+            return httpx.Response(200, json={"jsonrpc": "2.0", "id": body["id"], "error": error})
+        if request.headers.get("a2a-version") != "1.0":
+            error = {"code": -32009, "message": "Version not supported"}
+            return httpx.Response(400, json={"jsonrpc": "2.0", "id": body["id"], "error": error})
+        msg = body["params"]["message"]
+        assert msg["role"] == "ROLE_USER" and set(msg["parts"][0]) == {"text"} and "kind" not in msg
+        said, task = msg["parts"][0]["text"], {"id": "task1", "contextId": "ctx1"}
+        if "taskId" not in msg:
+            question = {"messageId": "m1", "role": "ROLE_AGENT", "parts": [{"text": "Which account?"}]}
+            task["status"] = {"state": "TASK_STATE_INPUT_REQUIRED", "message": question}
+        else:
+            assert (msg["taskId"], msg["contextId"]) == ("task1", "ctx1")
+            state = "TASK_STATE_REJECTED" if said == "nobody" else "TASK_STATE_COMPLETED"
+            task["status"] = {"state": state}
+            task["artifacts"] = [{"artifactId": "a", "parts": [{"text": f"Refunded on account {said}"}]}]
+        return httpx.Response(200, json={"jsonrpc": "2.0", "id": body["id"], "result": {"task": task}})
+
+    return httpx.MockTransport(handle)
+
+
+async def _a2a_step(transport: httpx.MockTransport, url: str, answer: str) -> str:
+    wf = workflow(
+        channels=[MESSAGES],
+        nodes=[("billing", "agent.a2a", {"url": url, "output": "messages"})],
+        flow=[("START", "billing"), ("billing", "END")],
+    )
+    graph = build_graph(wf, Resources(http_transport=transport), checkpointer=InMemorySaver())
+    first = await graph.ainvoke({"messages": [("user", "refund me")]}, cfg())
+    assert first["__interrupt__"][0].value["prompt"] == "Which account?"
+    return (await graph.ainvoke(Command(resume=answer), cfg()))["messages"][-1].content
+
+
+CARD = "https://agents.example.com/.well-known/agent-card.json"
+
+
+async def test_an_agent_that_speaks_only_a2a_1_0_is_asked_in_1_0():
+    log: list = []
+    assert await _a2a_step(a2a_v1_server(log), CARD, "ACME-9") == "Refunded on account ACME-9"
+    assert log == [("SendMessage", "1.0", "acme")] * 2
+    log.clear()  # its bare address: which version it speaks is found by asking, and nothing is sent twice
+    assert await _a2a_step(a2a_v1_server(log), "https://agents.example.com/a2a", "ACME-9")
+    assert [m for m, *_ in log] == ["message/send", "SendMessage"] * 2
+    with pytest.raises(Exception, match="rejected the task"):
+        await _a2a_step(a2a_v1_server([]), CARD, "nobody")
+
+
+async def test_an_agent_card_without_a_way_we_speak_says_what_it_offers():
+    card = {"supportedInterfaces": [{"url": "https://x.example.com", "protocolBinding": "GRPC",
+                                     "protocolVersion": "1.0"}]}  # fmt: skip
+    with pytest.raises(Exception, match=r"offers GRPC 1\.0; this step speaks A2A 1\.0 and 0\.3 over JSONRPC"):
+        await _a2a_step(a2a_v1_server([], card), CARD, "")

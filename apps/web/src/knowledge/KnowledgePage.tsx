@@ -19,6 +19,7 @@ import { DocumentMeta } from "./DocumentMeta";
 import { Reranker } from "./Reranker";
 import { Sources } from "./Sources";
 import { Unanswered } from "./Unanswered";
+import { latestError } from "../settings/latest";
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** A long upload that ran out of time may still finish on the server: say so, and that trying again is safe. */
@@ -289,7 +290,7 @@ function Recrawl({ kb, base, builder, onChange }: { kb: KnowledgeBaseOut; base: 
   });
   const now = useMutation({ mutationFn: () => apiFetch<RecrawlResult>(`${base}/recrawl`, { method: "POST" }), onSuccess: onChange });
   if (hours === null && !last && (!builder || kb.documents === 0)) return null;
-  const error = set.error ?? now.error;
+  const error = latestError(set, now);
   const named = RECRAWL_CHOICES.find((c) => c.hours === hours)?.label ?? `Every ${hours} hours`;
   return (
     <div className="row gap wrap small kb-recrawl" data-testid="kb-recrawl">

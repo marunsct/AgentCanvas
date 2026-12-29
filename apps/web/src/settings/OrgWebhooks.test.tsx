@@ -60,4 +60,22 @@ describe("Settings › Organisation › Event webhooks (DEV-4)", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send again" })); });
     expect(apiFetch).toHaveBeenCalledWith("/org/webhooks/ewh_1/deliveries/dlv_1/redeliver", { method: "POST" });
   });
+
+  it("says why an address was not deleted, and why a delivery could not be tried", async () => {
+    const usual = apiFetch.getMockImplementation()!;
+    apiFetch.mockImplementation(async (path: string, init?: { method?: string }) => {
+      if (init?.method === "DELETE") throw new Error("The server cannot be reached");
+      if (path.endsWith("/test")) throw new Error("this webhook is switched off");
+      return usual(path, init);
+    });
+    try {
+      render(<QueryClientProvider client={new QueryClient()}><OrgWebhooks /></QueryClientProvider>);
+      fireEvent.click(await screen.findByRole("button", { name: "Deliveries" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Send test" }));
+      expect((await screen.findByRole("alert")).textContent).toBe("this webhook is switched off");
+      fireEvent.click(screen.getByRole("button", { name: "Hide deliveries" }));
+      fireEvent.click(screen.getByRole("button", { name: `delete webhook ${HOOK.url}` }));
+      expect((await screen.findByRole("alert")).textContent).toBe("The server cannot be reached"); // it stayed listed, and nothing was said
+    } finally { apiFetch.mockImplementation(usual); }
+  });
 });

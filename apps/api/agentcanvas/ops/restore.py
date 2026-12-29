@@ -25,8 +25,8 @@ release added too, and the backup's put in its place; extensions are left as the
 `python -m agentcanvas.db.app_role` (the API's role and its grants), which `run` does itself.
 
 `run` and `workspaces` end by looking for what the restored database names and is not there: the workspace commits of
-live versions, attached files, archived runs (`python -m agentcanvas.ops.verify`, any time). They print it; the restore
-is done all the same.
+live versions, the state paused runs go on from, attached files, archived runs
+(`python -m agentcanvas.ops.verify`, any time). They print it; the restore is done all the same.
 """
 
 from __future__ import annotations
@@ -45,8 +45,9 @@ from typing import Any
 
 from sqlalchemy import update
 
+from agentcanvas.db.session import checkpoints_beside
 from agentcanvas.ops import archive
-from agentcanvas.ops.archive import DUMP, MANIFEST, WORKSPACES, BackupError, Manifest, Refused, Target
+from agentcanvas.ops.archive import CHECKPOINTS, DUMP, MANIFEST, WORKSPACES, BackupError, Manifest, Refused, Target
 from agentcanvas.ops.backup import PG_TIMEOUT_S, owner_url, pg_env, sqlite_path
 from agentcanvas.settings import Settings
 from agentcanvas.storage import blob
@@ -131,10 +132,12 @@ async def after(settings: Settings, db: Any) -> dict[str, Any]:
         return {"complete": None}
     print(f"after the restore:\n{report.text()}", file=sys.stderr)
     return {"complete": report.complete, "versions_without_code": len(report.code.missing),
+            "paused_without_state": len(report.paused.missing),
             "blobs_missing": {k: len(b.missing) for k, b in report.blobs.items() if b.missing}}  # fmt: skip
 
 
-def _files(into: Path) -> tuple[Manifest, Path, Path | None]:
+def _files(into: Path) -> tuple[Manifest, Path, Path | None, Path | None]:
+    """A fetched backup's manifest, database, conversations' state (SQLite) and workspaces."""
     manifest_file = into / "manifest.json"
     if not manifest_file.is_file():
         raise BackupError(f"{into} holds no fetched backup (python -m agentcanvas.ops.restore fetch)")
@@ -143,19 +146,37 @@ def _files(into: Path) -> tuple[Manifest, Path, Path | None]:
     ws = next((into / f for f in manifest.files if f.endswith(WORKSPACES)), None)
     if dump is None or not dump.is_file():
         raise BackupError(f"{into} holds no database dump")
-    return manifest, dump, ws if ws is not None and ws.is_file() else None
+    state = next((into / f for f in manifest.files if f.endswith(CHECKPOINTS)), None)
+    if state is not None and not state.is_file():
+        raise BackupError(f"{into} lacks {state.name}")
+    return manifest, dump, state, ws if ws is not None and ws.is_file() else None
 
 
-def restore_database(url: str, manifest: Manifest, dump: Path, wait_idle: float = 0) -> None:
-    """The dump in place of the database, once no other session uses it (waiting at most `wait_idle` seconds)."""
+def restore_database(
+    url: str, manifest: Manifest, dump: Path, wait_idle: float = 0, checkpoints: Path | None = None
+) -> None:
+    """The dump in place of the database, once no other session uses it (waiting at most `wait_idle` seconds). With
+    SQLite the conversations' state goes with it: the backup's (`checkpoints`), none when the server had none. A
+    backup that lacks it (`Manifest.lacks`) leaves the server's own file: it is all there is left of it."""
     if manifest.database == "sqlite":
         if not url.startswith("sqlite"):
             raise Refused("the backup is of a SQLite database; this server's database is not SQLite")
         dest = sqlite_path(url)
         dest.parent.mkdir(parents=True, exist_ok=True)
-        for leftover in (Path(f"{dest}-wal"), Path(f"{dest}-shm")):
-            leftover.unlink(missing_ok=True)
-        shutil.copyfile(dump, dest)
+        beside = checkpoints_beside(dest)
+        new = [(dump, dest)] + ([(checkpoints, beside)] if checkpoints is not None else [])
+        staged = [Path(f"{at}.restoring") for _, at in new]
+        try:
+            for (src, _), tmp in zip(new, staged, strict=True):  # a full disk stops here, with nothing changed
+                shutil.copyfile(src, tmp)
+            for at in [at for _, at in new] + ([beside] if manifest.conversations == "none" else []):
+                for old in (Path(f"{at}-wal"), Path(f"{at}-shm"), at):
+                    old.unlink(missing_ok=True)
+            for (_, at), tmp in zip(new, staged, strict=True):
+                os.replace(tmp, at)
+        finally:
+            for tmp in staged:
+                tmp.unlink(missing_ok=True)
         return
     if url.startswith("sqlite"):
         raise Refused("the backup is of a Postgres database; this server's database is SQLite")
@@ -278,23 +299,24 @@ async def command(settings: Settings, args: argparse.Namespace, transport: Any =
                 for name in await target.names():
                     m = Manifest.parse(name, (await target.store.get(f"{name}{MANIFEST}")).decode())
                     out.append({"backup": name, "created": m.created, "version": m.version,
-                                "alembic_revision": m.alembic_revision, "workspaces": m.workspaces})  # fmt: skip
+                                "alembic_revision": m.alembic_revision, "workspaces": m.workspaces,
+                                **_lacks(m)})  # fmt: skip
                 return {"target": target.where, "backups": out}
             if args.command == "fetch":
                 m = await fetch(
                     settings, target, args.name, Path(args.into), ignore_keys=args.ignore_keys, before=args.before
                 )
-                return {"backup": m.name, "checked": sorted(m.files), "into": str(args.into)}
+                return {"backup": m.name, "checked": sorted(m.files), "into": str(args.into), **_lacks(m)}
             with tempfile.TemporaryDirectory(prefix="ac-restore-") as tmp:
                 m = await fetch(
                     settings, target, args.name, Path(tmp), ignore_keys=args.ignore_keys, before=args.before
                 )
                 if args.command == "check":
                     return {"backup": m.name, "checked": sorted(m.files), "version": m.version,
-                            "alembic_revision": m.alembic_revision, "ok": True}  # fmt: skip
+                            "alembic_revision": m.alembic_revision, "ok": True, **_lacks(m)}  # fmt: skip
                 _confirm(args)
-                manifest, dump, ws = _files(Path(tmp))
-                await asyncio.to_thread(restore_database, url, manifest, dump, args.wait_idle)
+                manifest, dump, state, ws = _files(Path(tmp))
+                await asyncio.to_thread(restore_database, url, manifest, dump, args.wait_idle, state)
                 await finish(url)
                 db = Database(url)
                 try:
@@ -302,20 +324,25 @@ async def command(settings: Settings, args: argparse.Namespace, transport: Any =
                     done["check"] = await after(settings, db)
                 finally:
                     await db.dispose()
-                return {"backup": m.name, "restored": True, **done}
+                return {"backup": m.name, "restored": True, **_lacks(m), **done}
         finally:
             await target.aclose()
     _confirm(args)
-    manifest, dump, ws = _files(Path(args.dir))
+    manifest, dump, state, ws = _files(Path(args.dir))
     if args.command == "database":
-        await asyncio.to_thread(restore_database, url, manifest, dump, args.wait_idle)
-        return {"database": "restored", "backup": manifest.created}
+        await asyncio.to_thread(restore_database, url, manifest, dump, args.wait_idle, state)
+        return {"database": "restored", "backup": manifest.created, **_lacks(manifest)}
     db = Database(url)
     try:
         done = await restore_workspaces(settings, db, manifest, ws)
         return {**done, "check": await after(settings, db)}
     finally:
         await db.dispose()
+
+
+def _lacks(manifest: Manifest) -> dict[str, str]:
+    """What the backup should hold and does not, for a command's answer (nothing: it is whole)."""
+    return {"missing": manifest.lacks} if manifest.lacks else {}
 
 
 def _time(text: str) -> str:

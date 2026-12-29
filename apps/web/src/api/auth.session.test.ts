@@ -38,8 +38,10 @@ describe("leaving a session", () => {
     localStorage.setItem("agentcanvas.clipboard", "{}"); // copied blocks reach every tab of this browser
     await leave();
     expect(localStorage.getItem("agentcanvas.clipboard")).toBeNull();
-    // the redirect guard stays (it stops a sign-in loop); the identity provider's own entries are its business
-    expect(left()).toEqual(["agentcanvas.signin.redirected_at", "oidc.user:https://idp.test:web"]);
+    // the identity provider's own entries are its business; the redirect guard (it stops a sign-in loop) stays, but
+    // not for someone who chose to leave: they may sign in again at once
+    const guard = _name === "switching organisation" ? ["agentcanvas.signin.redirected_at"] : [];
+    expect(left()).toEqual([...guard, "oidc.user:https://idp.test:web"]);
   });
 });
 

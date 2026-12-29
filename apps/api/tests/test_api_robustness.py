@@ -168,7 +168,7 @@ async def test_odd_authorization_headers_never_break_the_server(api_client, junk
 
 QUERY_JUNK = [
     "", "-1", "0", "9" * 40, "1e999", "NaN", "null", "true", "\x00", "A" * 5000, "%00", "../../x", "' OR 1=1 --", "💥",
-    "[]", "{}",
+    "[]", "{}", "²",
 ]  # fmt: skip
 
 

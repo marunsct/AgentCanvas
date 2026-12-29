@@ -1,5 +1,5 @@
 /** State designer (FR-STATE-01, M2-T8): channels with type, reducer, storage and visibility. */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useManifests } from "../api/queries";
 import type { NodeManifest } from "../api/types";
 import { useEditor } from "../editor/store";
@@ -14,6 +14,15 @@ const NAME = /^[a-z][a-z0-9_]{0,62}$/;
 const NO_CHANNELS: Channel[] = [];
 /** The conversation of a chat workflow: what an AI agent reads and adds to. */
 export const CHAT_FIELD: Channel = { name: "messages", type: { type: "array" }, reducer: "add_messages", storage: "delta" };
+
+/** A new data field and the edit that adds it: called `base`, or `base_2` and so on when that is taken. */
+export function newField(channels: Channel[], base?: string, more: Partial<Channel> = {}): { field: Channel; add: Command } {
+  let i = base ? 1 : channels.length + 1;
+  const name = () => (base ? (i === 1 ? base : `${base}_${i}`) : `field_${i}`);
+  while (channels.some((c) => c.name === name())) i++;
+  const field = { name: name(), ...more };
+  return { field, add: { op: "SetChannels", channels: [...channels, field] } };
+}
 
 type Json = Record<string, unknown>;
 const isObject = (v: unknown): v is Json => Boolean(v) && typeof v === "object" && !Array.isArray(v);
@@ -90,14 +99,15 @@ export function StateDesigner() {
     if (patch.reducer && !["append", "add_messages"].includes(patch.reducer)) next[i] = { ...next[i], storage: "full" };
     if (next.every((c) => NAME.test(c.name))) commit(next, debounceMs);
   };
+  const [added, setAdded] = useState<string | null>(null); // its name is a stand-in: selected, to type over
+  const addNew = () => {
+    const { field, add } = newField(channels);
+    setAdded(field.name);
+    dispatch([add]);
+  };
   const add = (c: Channel) => {
     if (channels.some((x) => x.name === c.name)) return;
     commit([...channels, c]);
-  };
-  const fresh = () => {
-    let i = channels.length + 1;
-    while (channels.some((c) => c.name === `field_${i}`)) i++;
-    return `field_${i}`;
   };
 
   return (
@@ -108,7 +118,7 @@ export function StateDesigner() {
         <tbody>
           {channels.map((c, i) => (
             <tr key={`${i}-${c.name}`}>
-              <td><ChannelName value={c.name} taken={channels.filter((_, j) => j !== i).map((x) => x.name)}
+              <td><ChannelName value={c.name} fresh={c.name === added} taken={channels.filter((_, j) => j !== i).map((x) => x.name)}
                 onCommit={(name) => rename(i, name)} /></td>
               <td>
                 <select aria-label={`${c.name} type`} value={typeLabel(c.type)} onChange={(e) => edit(i, { type: schemaFor(e.target.value) })}
@@ -147,7 +157,7 @@ export function StateDesigner() {
         </p>
       )}
       <div className="row gap">
-        <button type="button" onClick={() => add({ name: fresh() })}>+ Data field</button>
+        <button type="button" onClick={addNew}>+ Data field</button>
         <button type="button" title="messages with add_messages (chat workflows)"
           onClick={() => add(CHAT_FIELD)}>
           + Chat preset
@@ -158,11 +168,13 @@ export function StateDesigner() {
 }
 
 /** A data field name that cannot be used says why and stays for fixing (it used to be dropped on blur). */
-function ChannelName({ value, taken, onCommit }: { value: string; taken: string[]; onCommit: (v: string) => void }) {
+function ChannelName({ value, fresh, taken, onCommit }: { value: string; fresh?: boolean; taken: string[]; onCommit: (v: string) => void }) {
   const [problem, setProblem] = useState<string | null>(null);
+  const box = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (fresh) { box.current?.focus(); box.current?.select(); } }, [fresh]);
   return (
     <>
-      <input className="mono" defaultValue={value} aria-label="data field name" aria-invalid={Boolean(problem)}
+      <input ref={box} className="mono" defaultValue={value} aria-label="data field name" aria-invalid={Boolean(problem)}
         onChange={() => setProblem(null)}
         onBlur={(e) => {
           const v = e.target.value;

@@ -5,7 +5,7 @@ import { t } from "../i18n";
 /** A number between `min` and `max`; null when the field is empty. */
 export function numberIn(text: string, what: string, min: number, max: number): number | null {
   if (!text.trim()) return null;
-  const n = Number(text);
+  const n = Number(text.trim().replace(/^(-?\d*),(\d+)$/, "$1.$2")); // 0,7 is how many people write it
   if (!Number.isFinite(n) || n < min || n > max) throw new Error(t("rule.between", { what, min, max }));
   return n;
 }
@@ -22,7 +22,8 @@ export function pairs(text: string, sign: string, example: string): [string, str
 
 /** "polite < 0.7" → { polite: 0.7 }, for evaluators the workflow has. */
 export function scoresBelow(text: string, evaluators: string[]): Record<string, number> {
-  return Object.fromEntries(pairs(text, "<", "polite < 0.7").map(([name, value]) => {
+  const points = text.replace(/(<\s*\d*),(\d)/g, "$1.$2"); // the comma of 0,7 is none between two rules
+  return Object.fromEntries(pairs(points, "<", "polite < 0.7").map(([name, value]) => {
     if (!evaluators.includes(name)) throw new Error(t("rule.noEvaluator", { name }));
     return [name, numberIn(value, name, 0, 1)!];
   }));

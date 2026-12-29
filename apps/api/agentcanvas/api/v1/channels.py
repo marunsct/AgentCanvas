@@ -39,6 +39,7 @@ from agentcanvas.db.models import (
     Organization,
     Thread,
 )
+from agentcanvas.db.repositories import has_signed_in
 from agentcanvas.errors import (
     Conflict,
     DomainError,
@@ -293,7 +294,9 @@ async def _say_later(request: Request, binding_id: str, reply: ch.Reply) -> None
 
 async def _say(s: AsyncSession, b: ch.Bound, api: ch.SlackApi, reply: ch.Reply) -> str | None:
     try:
-        return await ch.post(api, reply)
+        ts = await ch.post(api, reply)
+        await ch.works_again(s, b.row)
+        return ts
     except ch.SlackError as exc:
         log.warning("slack.post_failed", binding=b.row.id, error=exc.code)
         if exc.code in ch.FINAL:  # the builder sees why nothing is answered
@@ -318,6 +321,7 @@ class Talk:
     say: Callable[[str, str | None], Awaitable[str | None]]  # (text, the message it replaces) -> the posted one
     labels: Callable[[str | None, bool], dict[str, str]]  # (the "Working on it…" message, AI notice) -> run labels
     email: Callable[[], Awaitable[str]]  # the address the chat app has for the person ("": it did not say)
+    files: bool  # the message came with files, which are not read: the person is told
 
 
 async def _converse(request: Request, s: AsyncSession, b: ch.Bound, api: ch.SlackApi, msg: ch.Incoming) -> None:
@@ -334,7 +338,7 @@ async def _converse(request: Request, s: AsyncSession, b: ch.Bound, api: ch.Slac
             return ""
 
     me = ch.end_user(b.dep.id, msg.team, msg.user)
-    talk = Talk(b, msg.key, msg.user, msg.text, me, msg.channel, msg.thread_ts, say, labels, email)
+    talk = Talk(b, msg.key, msg.user, msg.text, me, msg.channel, msg.thread_ts, say, labels, email, msg.files)
     await _talk(request, s, talk)
 
 
@@ -357,6 +361,9 @@ async def _talk(request: Request, s: AsyncSession, talk: Talk) -> None:
     wf = await pinned(s, b.dep)
     if input_shape(wf, None).field is None:
         await talk.say(ch.NO_TEXT_INPUT, None)
+        return
+    if not talk.text:
+        await talk.say(ch.FILES_ONLY, None)
         return
     ct = await s.scalar(
         select(ChannelThread).where(ChannelThread.binding_id == b.row.id, ChannelThread.external_key == talk.key)
@@ -384,6 +391,8 @@ async def _talk(request: Request, s: AsyncSession, talk: Talk) -> None:
     except TooManyRequests:
         await talk.say(ch.TOO_MANY, None)
         return
+    if talk.files:
+        await talk.say(ch.FILES_LEFT, None)
     progress = await talk.say(ch.WORKING, None)
     new = thread is None
     thread_id = thread.id if thread is not None else new_id("th")
@@ -548,7 +557,7 @@ async def _decide(
     if settings.auth_mode == "matura" or mfa.server_requires(settings) or mfa.org_requires(own):
         raise Refusal(f"Your organisation decides approvals after a multi-factor sign-in: {inbox}")
     email = await identify(ct)
-    uid = await s.scalar(select(AppUser.id).where(func.lower(AppUser.email) == email).limit(1))
+    uid = await s.scalar(select(AppUser.id).where(func.lower(AppUser.email) == email, has_signed_in()).limit(1))
     member = (
         await s.execute(
             select(Membership.role, Membership.custom_role).where(
@@ -756,7 +765,9 @@ async def get_teams_package(dep_id: str, request: Request, session: AsyncSession
 
 async def _teams_say(s: AsyncSession, b: ch.Bound, api: teams.TeamsApi, reply: teams.Reply) -> str | None:
     try:
-        return await teams.post(api, reply)
+        posted = await teams.post(api, reply)
+        await ch.works_again(s, b.row)
+        return posted
     except teams.TeamsError as exc:
         log.warning("teams.post_failed", binding=b.row.id, error=exc.code)
         if exc.code in teams.FINAL and exc.code != "not_found":  # the builder sees why nothing is answered
@@ -801,7 +812,9 @@ async def _teams_answer(request: Request, binding_id: str, msg: teams.Incoming) 
                     return ""
 
             me = teams.end_user(b.dep.id, msg.tenant, msg.aad, msg.user)
-            talk = Talk(b, msg.key, msg.user, msg.text, me, msg.conversation, msg.conversation, say, labels, email)
+            talk = Talk(
+                b, msg.key, msg.user, msg.text, me, msg.conversation, msg.conversation, say, labels, email, msg.files
+            )
             await _talk(request, s, talk)
     except Exception:  # Teams has its answer: what failed is logged, and said in the chat when it can be
         log.exception("teams.answer_failed", binding=binding_id)

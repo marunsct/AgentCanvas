@@ -20,7 +20,7 @@ Triggers (checked on a schedule, for workflows that start when something happens
 
 | Trigger | What starts it |
 |---|---|
-| **New page in a space** (`new_page`) | A page created in a space (its id, from List spaces). |
+| **New page in a space** (`new_page`) | A page created in a space (its id, from List spaces). One a workflow creates counts too: a workflow this starts must not create another in the same place. |
 
 Scopes it asks for when someone connects:
 

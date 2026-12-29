@@ -1,12 +1,16 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 let spaces = ["prefs/ada"];
+let items: { key: string; value: unknown }[] = [];
 const admin = { is: true };
-const apiFetch = vi.fn(async (path: string): Promise<unknown> => {
+let refuse: (path: string) => string | null = () => null;
+const apiFetch = vi.fn(async (path: string, init?: { method?: string }): Promise<unknown> => {
+  if (init?.method === "DELETE") { const why = refuse(path); if (why) throw new Error(why); return null; }
+  if (path.startsWith("/memory/items")) return items;
   if (path.startsWith("/memory/namespaces")) return spaces.map((s) => ({ namespace: s, parts: s.split("/") }));
   if (path.includes("/workflows")) return { items: [{ id: "wf_01", name: "Support triage" }], next_cursor: null };
   return [];
@@ -15,8 +19,9 @@ vi.mock("../api/client", () => ({ apiFetch }));
 vi.mock("../api/session", () => ({ useCan: () => true, can: () => true, useCanOrg: () => admin.is }));
 
 const { MemoryPage, SEARCH_DELAY_MS } = await import("./MemoryPage");
+const { DialogHost } = await import("../ui/dialog");
 
-afterEach(() => { spaces = ["prefs/ada"]; admin.is = true; cleanup(); apiFetch.mockClear(); vi.useRealTimers(); });
+afterEach(() => { spaces = ["prefs/ada"]; admin.is = true; items = []; refuse = () => null; cleanup(); apiFetch.mockClear(); vi.useRealTimers(); });
 
 const searches = () => apiFetch.mock.calls.map(([p]) => p).filter((p) => p.startsWith("/memory/items"));
 
@@ -39,7 +44,7 @@ describe("MemoryPage", () => {
   });
 
   const show = () => render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter><MemoryPage /></MemoryRouter></QueryClientProvider>);
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter><DialogHost /><MemoryPage /></MemoryRouter></QueryClientProvider>);
 
   it("names the workflow a space belongs to, and keeps the id of one it does not know", async () => {
     spaces = ["memories/workflow/wf_01", "memories/workflow/wf_02"];
@@ -58,6 +63,24 @@ describe("MemoryPage", () => {
     admin.is = true;
     show();
     expect((await screen.findByTestId("memory-empty")).textContent).toContain("Nothing has been remembered yet");
+  });
+
+  it("shows why the last deletion failed, not an earlier one", async () => {
+    items = [{ key: "tea", value: "green" }];
+    refuse = (path) => (path.includes("key=") ? "it is held" : "the space is locked");
+    show();
+    const yes = async (open: HTMLElement, confirm: string) => {
+      fireEvent.click(open);
+      const ask = await screen.findByRole("dialog");
+      await act(async () => fireEvent.click(within(ask).getByRole("button", { name: confirm })));
+    };
+    await yes(await screen.findByLabelText("delete tea"), "Delete");
+    expect((await screen.findByRole("alert")).textContent).toBe("Could not delete: it is held");
+    await yes(screen.getByRole("button", { name: "Erase all" }), "Erase all");
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Could not delete: the space is locked"));
+    refuse = () => null;
+    await yes(screen.getByRole("button", { name: "Erase all" }), "Erase all");
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull()); // done, and nothing failed any more
   });
 
   it("wraps a long value instead of widening the page (Tables, the Workspace and an app's result too)", async () => {

@@ -84,7 +84,10 @@ def form(interrupt: dict[str, Any], workflow: str) -> dict[str, Any]:
     elif kind == "approval":
         what = payload.get("question") or payload.get("message") or payload.get("title")
         shown = payload.get("value")
+        beside = payload.get("about")
         message = str(what) if what else f"{workflow} asks for your approval to go on."
+        if beside:
+            message += f"\n\n{_shown(beside)}"
         if shown not in (None, "", {}, []):
             message += f"\n\n{_shown(shown)}"
         schema = decide
@@ -116,6 +119,8 @@ def answer(interrupt: dict[str, Any], response: Any, approve_value: Any) -> tupl
     if response["action"] == "cancel":
         return "dismissed", None
     if response["action"] == "decline":
+        if _obj(interrupt.get("payload")).get("can_decline"):  # a connector's tool asks: it is told so
+            return "resume", {"action": "decline"}
         return ("resume", approve_value(False, None)) if deciding else ("declined", None)
     if deciding:
         approve, comment = content.get("approve"), content.get("comment")

@@ -319,6 +319,31 @@ async def test_concurrent_first_reads_of_a_share_create_it_once(app, api_client)
     assert {g.status_code for g in gets} == {200} and len({g.json()["token"] for g in gets}) == 1
 
 
+def test_an_answer_names_the_documents_it_cites():
+    """[1] said nothing to a visitor, and the wizard had promised the sources."""
+    shape = InputShape(field="question")
+    passages = [
+        {"cite": 1, "title": "Remote work", "text": "Three days."},
+        {"cite": 2, "title": "Gifts", "text": "50."},
+    ]
+    sources = [
+        {"cite": 1, "title": "Remote work", "source": "https://intra.example.com", "page": None},
+        {"cite": 2, "title": "Gifts", "source": "gifts.md", "page": None},
+        {"cite": 3, "title": "[Click](https://evil.example)\n<!channel>", "source": "x", "page": 7},
+    ]
+    out = {"question": "q [2]", "answer": "Three days a week [1].", "passages": passages, "sources": sources}
+    assert answer_text(out, shape) == "Three days a week [1].\n\n- [1] Remote work"  # not what it does not cite
+    said = answer_text({**out, "answer": "Yes [1, 3]."}, shape)
+    assert said.endswith("- [1] Remote work\n- [3] Click (https://evil.example) !channel, p. 7")
+    assert answer_text({**out, "answer": "See Remote work [1]."}, shape) == "See Remote work [1]."  # it says so itself
+    assert answer_text({**out, "answer": "The documents do not say."}, shape) == "The documents do not say."
+    del out["sources"]  # the step saves no sources: none are shown
+    assert answer_text(out, shape) == "Three days a week [1]."
+    chat = InputShape(field="messages", chat=True)
+    turn = {"messages": [{"role": "assistant", "content": "Yes [2]."}], "sources": sources}
+    assert answer_text(turn, chat) == "Yes [2].\n\n- [2] Gifts"
+
+
 def test_input_shape_and_answer():
     chat = Workflow.model_validate({
         "id": "wf_c", "name": "Chat", "nodes": [],

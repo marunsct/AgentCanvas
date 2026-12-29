@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from agentcanvas.adapters import create_adapter
+from agentcanvas.adapters.langchain.testing import MockChatModel
 from agentcanvas.adapters.openai_agents import codegen
 from agentcanvas.ids import new_id
 from agentcanvas.ir.models import Workflow
@@ -121,15 +122,44 @@ async def test_rejected_tool_call_never_runs(adapter):
     assert _tool_io(runs) == []
 
 
-async def test_edited_tool_call_runs_with_the_new_arguments(adapter):
+def _edit(text: str) -> dict:
+    return {"type": "edit", "edited_action": {"name": "send_reply", "args": {"text": text}}}
+
+
+@pytest.mark.parametrize(
+    "then", ["Sent the edited reply.", CALL], ids=["the model goes on", "the model repeats itself"]
+)
+async def test_edited_tool_call_runs_with_the_new_arguments(adapter, then, monkeypatch):
+    """The call runs as the person wrote it, once, without asking the model to make it again."""
+    seen: list[dict] = []
+    generate = MockChatModel._generate
+
+    def recording(self, messages, *args, **kwargs):
+        seen.extend(c["args"] for m in messages for c in getattr(m, "tool_calls", None) or [])
+        return generate(self, messages, *args, **kwargs)
+
+    monkeypatch.setattr(MockChatModel, "_generate", recording)
     wf = _agent_wf(approve_tools=["send_reply"])
-    again = {"content": "", "tool_calls": [{"name": "send_reply", "args": {"text": "Hello there"}}]}
-    edit = {"decisions": [{"type": "edit", "edited_action": {"name": "send_reply", "args": {"text": "Hello there"}}}]}
-    runs = await _run(adapter, wf, {"messages": [ASK]}, {"model": [CALL, again, "Sent the edited reply."]}, [edit])
-    assert len(runs) == 2, "the call made again as the person wrote it does not ask a second time"
+    answer = {"decisions": [_edit("Hello there")]}
+    runs = await _run(adapter, wf, {"messages": [ASK]}, {"model": [CALL, then]}, [answer])
+    assert len(runs) == 2
+    assert [io["args"] for io in _tool_io(runs)] == [{"text": "Hello there"}]
+    assert seen == [{"text": "Hello there"}]  # what was really sent, as the model reads the conversation
+    if then == CALL:  # another call is another question
+        assert runs[1][-1]["interrupts"][0]["payload"]["action_requests"][0]["args"] == {"text": "hi"}
+    else:
+        assert _said(runs[1]) == [then]
+
+
+@pytest.mark.parametrize("same", [False, True], ids=["two texts", "the same text twice"])
+async def test_each_call_of_a_turn_gets_its_own_decision(adapter, same):
+    texts = ["one", "one" if same else "two", "three"]
+    turn = {"content": "", "tool_calls": [{"name": "send_reply", "args": {"text": t}} for t in texts]}
+    wf = _agent_wf(approve_tools=["send_reply"])
+    answer = {"decisions": [{"type": "approve"}, _edit("EDITED"), {"type": "reject", "message": "no"}]}
+    runs = await _run(adapter, wf, {"messages": [ASK]}, {"model": [turn, "Done."]}, [answer])
     assert runs[1][-1]["outcome"] == "success", runs[1][-1]
-    assert [io["output"] for io in _tool_io(runs)] == ["sent: Hello there"]
-    assert _said(runs[1]) == ["Sent the edited reply."]
+    assert sorted(io["args"]["text"] for io in _tool_io(runs)) == ["EDITED", "one"]
 
 
 async def test_a_tool_block_name_asks_before_its_tool_runs(adapter):
@@ -332,7 +362,7 @@ class _Keywords:
 
             def _generate(self, messages, stop=None, run_manager=None, **kw):
                 text = str(messages[-1].content)
-                if text.startswith("Answer briefly"):
+                if "Reply briefly" in text:
                     reply = "Tomorrow."
                 elif "?" in text:
                     reply = "question"

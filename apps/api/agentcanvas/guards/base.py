@@ -50,6 +50,8 @@ class GuardUnavailable(Exception):
     """The provider could not be asked or its answer read. The message is safe to show and keep: no secret, no
     checked text."""
 
+    ends_run = True  # also when it comes up inside a tool an agent called (`nodes.ends_run`)
+
 
 @dataclass
 class GuardVerdict(Verdict):

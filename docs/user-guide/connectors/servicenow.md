@@ -21,7 +21,7 @@ Triggers (checked on a schedule, for workflows that start when something happens
 
 | Trigger | What starts it |
 |---|---|
-| **New incident** (`new_incident`) | An incident is opened, optionally only one an encoded query matches (e.g. assignment_group.name=Service Desk). |
+| **New incident** (`new_incident`) | An incident is opened, optionally only one an encoded query matches (e.g. assignment_group.name=Service Desk). One a workflow creates counts too: a workflow this starts must not create another in the same place. |
 
 Scopes it asks for when someone connects:
 

@@ -243,6 +243,11 @@ def _sheet_way(path: Path) -> Path | None:
     return ("fields", *path) if path else None
 
 
+def _quoted(sheet: str) -> str:
+    """A sheet's name as a range: in quotes, or Google reads one called Q4 as a cell of the first sheet."""
+    return f"'{sheet if '{{' in sheet else sheet.replace(chr(39), chr(39) * 2)}'" if sheet else ""
+
+
 def _sheets(p: dict[str, Any], text: Text, column: Text) -> AppStep:
     resource, op = _what(p, "sheet", sheet="read")
     if resource != "sheet":
@@ -257,7 +262,7 @@ def _sheets(p: dict[str, Any], text: Text, column: Text) -> AppStep:
         cells = columns_of(p, text, column, every=True)
         notes.append(f"it writes the columns in this order: {', '.join(cells)[:300]}; check it is the sheet's")
         return AppStep("google_sheets", "append_row", {
-            "spreadsheet_id": book, "range": sheet,
+            "spreadsheet_id": book, "range": _quoted(sheet),
             "values": steps.json_list(cells.values()),
         }, _nothing, notes=notes)  # fmt: skip
     if op in ("appendOrUpdate", "update", "upsert"):

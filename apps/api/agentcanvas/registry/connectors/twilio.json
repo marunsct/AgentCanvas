@@ -22,14 +22,14 @@
   ],
   "base_url": "https://api.twilio.com/2010-04-01/Accounts/{{ params.account_sid }}",
   "allowed_hosts": ["api.twilio.com", "messaging.twilio.com", "content.twilio.com"],
-  "test": "who_am_i",
+  "test": "list_messages",
   "actions": [
     {
       "name": "who_am_i",
       "title": "Check the connection",
-      "description": "The Twilio account the connection reaches, and whether it is active.",
+      "description": "The Twilio account the connection reaches, and whether it is active. Needs the Auth token or a Main API key: Twilio does not let a Standard key read the account.",
       "effect": "read",
-      "request": {"method": "GET", "url": "https://api.twilio.com/2010-04-01/Accounts/{{ params.account_sid }}.json"},
+      "request": {"method": "GET", "url": "https://api.twilio.com/2010-04-01/Accounts/{{ params.account_sid }}.json", "may_refuse": true},
       "output": {"fields": ["sid", "friendly_name", "status", "type"]}
     },
     {

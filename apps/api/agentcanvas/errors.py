@@ -9,6 +9,10 @@ class DomainError(Exception):
     status = 400
     title = "Bad request"
     type_ = "about:blank"
+    # the message (its key in i18n/messages) a caller outside the organisation gets in place of the detail and the
+    # extra fields, when those say more than such a caller should know (agentcanvas/outside.py)
+    outside: str | None = None
+    to_member = False  # raised for a member of the organisation before the request is known to be theirs
 
     def __init__(self, detail: str, **extra: Any):
         super().__init__(detail)
@@ -34,6 +38,7 @@ class InvalidInput(DomainError):
 
 class WorkflowHasErrors(DomainError):
     status, title, type_ = 422, "Workflow has errors", "https://agentcanvas.dev/errors/validation"
+    outside = "outside.policy"  # the errors name its steps and fields
 
 
 class Unauthorized(DomainError):
@@ -54,6 +59,7 @@ class TooManyRequests(DomainError):
 
 class SpendingCapReached(TooManyRequests):
     title, type_ = "Spending cap reached", "https://agentcanvas.dev/errors/spending-cap"
+    outside = "outside.spending"
 
 
 class UpstreamError(DomainError):

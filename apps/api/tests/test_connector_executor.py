@@ -13,7 +13,7 @@ from connector_kit import no_waiting, place  # noqa: F401 - fixture
 
 from agentcanvas.connectors import executor, hooks
 from agentcanvas.connectors.executor import Calls, ConnectorError, Credential, RateLimited, check_args
-from agentcanvas.connectors.manifest import parse
+from agentcanvas.connectors.manifest import builtin, parse
 from agentcanvas.errors import InvalidInput
 
 
@@ -69,6 +69,15 @@ async def test_an_argument_cannot_leave_its_path_segment_and_the_key_is_sent():
         await c.action(manifest().action("get"), {"id": "../../admin?x=1#"})
     assert seen[0].url.raw_path == b"/v1/things/..%2F..%2Fadmin%3Fx%3D1%23"
     assert seen[0].url.host == "demo.acme.test" and seen[0].headers["authorization"] == "Bearer k1"
+
+
+@pytest.mark.parametrize("sent", ["..", "."])
+async def test_an_argument_of_dots_alone_is_refused(sent):
+    """Dots need no quoting, so `..` went into the address as it was, and `things/..` is another address: with a
+    delete, another thing."""
+    async with calls(lambda r: pytest.fail(f"sent to {r.url}")) as c:
+        with pytest.raises(InvalidInput, match="cannot be part of its address"):
+            await c.action(manifest().action("get"), {"id": sent})
 
 
 async def test_a_body_keeps_types_and_leaves_out_what_was_not_given():
@@ -404,9 +413,101 @@ async def test_a_knowledge_fetch_follows_no_redirect_unless_its_manifest_says_so
         ),  # Salesforce
         ({"error": "RecordInvalid", "description": "Record validation errors"}, "Record validation errors"),  # Zendesk
         ({"error": {"code": "ErrorItemNotFound", "message": "The item was not found"}}, "item was not found"),  # Graph
+        (
+            {
+                "message": "Validation Failed",
+                "errors": [
+                    {"resource": "Issue", "code": "missing_field", "field": "title"},
+                    {"resource": "Issue", "code": "custom", "message": "labels are not allowed"},
+                ],
+            },
+            r"Validation Failed \(title: missing_field; labels are not allowed\)$",
+        ),  # GitHub
+        (
+            {
+                "error": "RecordInvalid",
+                "description": "Record validation errors",
+                "details": {
+                    "subject": [{"description": "Subject: cannot be blank", "error": "BlankValue"}],
+                    "group_id": [{"description": "is not valid"}],
+                },
+            },
+            r"Record validation errors \(Subject: cannot be blank; group_id: is not valid\)$",
+        ),  # Zendesk
+        (
+            {"error": {"message": "Operation Failed", "detail": "ACL restricts the record"}, "status": "failure"},
+            r"Operation Failed \(ACL restricts the record\)$",
+        ),  # ServiceNow
+        (
+            {
+                "errors": [
+                    {
+                        "message": "Argument Validation Error",
+                        "extensions": {"userPresentableMessage": "teamId must be a UUID."},
+                    }
+                ]
+            },
+            r"Argument Validation Error \(teamId must be a UUID\.\)$",
+        ),  # Linear
+        ({"error": {"message": "Not found", "errors": [{"message": "Not found"}]}}, "Not found$"),  # Google: once
     ],
 )
 async def test_providers_own_words_about_an_error_are_given(body, said):
     async with calls(lambda r: json_answer(body, 400)) as c:
         with pytest.raises(ConnectorError, match=said):
             await c.action(manifest().action("get"), {"id": "1"})
+
+
+async def test_an_error_page_gives_its_title_not_its_html():
+    page = "<html>\n<head><title>502 Bad Gateway</title></head><body><center>nginx</center></body></html>"
+    async with calls(lambda r: httpx.Response(502, text=page)) as c:
+        with pytest.raises(ConnectorError, match=r"Acme answered 502: 502 Bad Gateway$"):
+            await c.action(manifest().action("get"), {"id": "1"})
+
+
+@pytest.mark.parametrize(("exc", "said"), [
+    (httpx.ReadTimeout(""), "demo.acme.test gave no answer in time (ReadTimeout)"),
+    (httpx.RemoteProtocolError("x"), "demo.acme.test broke off before it answered (RemoteProtocolError)"),
+])  # fmt: skip
+async def test_a_write_nobody_answered_says_it_may_have_been_done(exc, said):
+    """It said "cannot reach", as if nothing had been sent: people sent it again."""
+
+    def handler(r):
+        raise exc
+
+    async with calls(handler) as c:
+        with pytest.raises(ConnectorError) as err:
+            await c.action(manifest().action("make"), {"name": "a"})
+        assert str(err.value) == f"{said}: it may have been done, so look in Acme before you try again"
+        with pytest.raises(ConnectorError) as err:
+            await c.action(manifest().action("get"), {"id": "1"})
+        assert str(err.value) == said
+
+
+async def test_an_app_that_was_never_reached_says_so():
+    def handler(r):
+        raise httpx.ConnectTimeout("too slow")
+
+    async with calls(handler) as c:
+        with pytest.raises(ConnectorError, match=r"^cannot reach demo\.acme\.test: ConnectTimeout: too slow$"):
+            await c.action(manifest().action("make"), {"name": "a"})
+
+
+@pytest.mark.parametrize(("cid", "action", "args", "status", "body", "sent"), [
+    ("slack", "post_message", {"channel": "C1", "text": "x"}, 200, {"ok": False, "error": "channel_not_found"}, False),
+    ("slack", "post_message", {"channel": "C1", "text": "x"}, 200, {"ok": False, "error": "fatal_error"}, None),
+    ("linear", "add_comment", {"issue": "ENG-1", "body": "x"}, 200,
+     {"data": None, "errors": [{"message": "no", "extensions": {"type": "invalid input"}}]}, False),
+    ("linear", "add_comment", {"issue": "ENG-1", "body": "x"}, 200,
+     {"data": None, "errors": [{"message": "no", "extensions": {"type": "internal error"}}]}, None),
+    ("linear", "add_comment", {"issue": "ENG-1", "body": "x"}, 200,
+     {"data": {"commentCreate": {"success": True}}, "errors": [{"message": "no"}]}, None),
+    ("github", "create_issue", {"owner": "a", "repo": "b", "title": "x"}, 422, {"message": "no"}, False),
+    ("github", "create_issue", {"owner": "a", "repo": "b", "title": "x"}, 502, {"message": "no"}, None),
+])  # fmt: skip
+async def test_a_refused_write_says_that_nothing_was_done(cid, action, args, status, body, sent):
+    m = builtin()[cid]
+    async with calls(lambda r: json_answer(body, status), m) as c:
+        with pytest.raises(ConnectorError) as err:
+            await c.action(m.action(action), args)
+    assert err.value.sent is sent

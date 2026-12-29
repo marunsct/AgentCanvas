@@ -53,6 +53,23 @@ async def _run(api, wf: str):
     return await api.post(f"/v1/workflows/{wf}/runs/stream", json={"input": {"q": "a"}})
 
 
+async def test_a_local_model_with_spaces_in_its_name_can_be_priced_and_approved(app, api_client):
+    """A model a local server names "Qwen4 35B A3B" could be used, but never priced or approved in Settings."""
+    name = "lmstudio:Qwen4 35B A3B GSQ-RCO"
+    own = await _put(api_client, model_id=f" {name} ", price_in_per_mtok=1, price_out_per_mtok=2)
+    assert own["id"] == name.lower() and own["custom"]
+    r = await api_client.put("/v1/org/models/approval", json={"model_id": name, "approved": True})
+    assert r.status_code == 200, r.text
+    async with app.state.db.sessionmaker() as s:
+        overlay, lists = await org_models.load_for_project(s, "prj_default")
+    assert lists.refuses(name) is None and lists.refuses("lmstudio:Qwen4 9B")
+    assert price(name, 1_000_000, 1_000_000, overlay=overlay) == 3  # as the block writes it, with its capitals
+    info = overlay.registry(None).model(name)
+    assert info is not None and info.price_in_per_mtok == 1  # what the editor and publishing read
+    for bad in ("lmstudio:", "lmstudio: ", "lmstudio:a\nb", "Qwen4 35B"):
+        assert (await api_client.put("/v1/org/models", json={"model_id": bad})).status_code == 422, bad
+
+
 async def _cost(app) -> float:
     async with app.state.db.sessionmaker() as s:
         return float(await s.scalar(select(func.sum(Run.cost_usd))) or 0)
@@ -331,7 +348,7 @@ async def test_an_ai_judge_may_use_only_an_allowed_model_and_is_priced_as_the_or
     from agentcanvas.services import experiments
 
     class Models:
-        async def complete(self, resources, model, system, prompt, usage: dict[str, int]):
+        async def complete(self, resources, model, system, prompt, usage: dict[str, int], config=None):
             from agentcanvas.registry import token_counts
             from agentcanvas.runtime.runner import add_call
 

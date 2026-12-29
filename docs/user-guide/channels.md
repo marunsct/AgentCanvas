@@ -36,6 +36,8 @@ answers, and to look up a person's e-mail address when they press a button (`app
 ## What people see
 
 - The bot answers in a thread under the message: first *Working on it…*, then the answer in its place.
+- Files are not read. A message with a file is answered by its text, and the bot says so; one without any text is
+  asked for again in words.
 - The first answer in a thread says that it comes from an AI (the deployment's [AI notice](publish.md#share-as-an-app-or-a-chat-widget)
   wording, without the link page's own changes).
 - A reply in the same thread continues the conversation; a new message starts a new one.
@@ -128,6 +130,8 @@ note the date Azure shows.
 
 - In a channel, the bot answers in the thread of the message that mentions it; a reply in that thread that mentions
   it again continues the conversation. Teams gives a bot only the messages that mention it.
+- Files and pictures are not read. A message with a file is answered by its text, and the bot says so; one without any
+  text is asked for again in words.
 - A personal chat with the bot, and a group chat, are each one conversation that goes on.
 - First *Working on it…*, then the answer in its place. The first answer says it comes from an AI.
 - Text the workflow writes is shown as text: a link shows its address, never other words over it, and no picture is

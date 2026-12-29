@@ -18,7 +18,7 @@ Triggers (checked on a schedule, for workflows that start when something happens
 
 | Trigger | What starts it |
 |---|---|
-| **New message in a channel** (`new_message`) | A message posted in a channel the app is in. |
+| **New message in a channel** (`new_message`) | A message posted in a channel the app is in. What the app itself posts there does not count, so a workflow may answer in the same channel. |
 
 Scopes it asks for when someone connects:
 
@@ -54,4 +54,5 @@ Actions that change something ask a person first by default.
 ## Good to know
 
 - Channels are named by id (`C0123456789`): **List channels** gives them, or Slack's channel details show it.
-- **New message in a channel** fires for messages posted after its first check, in a channel the app is in.
+- **New message in a channel** fires for messages posted after its first check, in a channel the app is in. What the
+  app itself posts starts nothing, so a message one workflow posts does not start another one either.

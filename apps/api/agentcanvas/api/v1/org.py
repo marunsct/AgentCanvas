@@ -30,7 +30,7 @@ from agentcanvas.api.deps import (
 from agentcanvas.db import rls
 from agentcanvas.db.models import Membership, Organization, Project, SpendCapAlert
 from agentcanvas.db.repositories import AuditRepo, MemberRepo, PolicyRepo
-from agentcanvas.errors import Conflict, InvalidInput, NotFound
+from agentcanvas.errors import Conflict, Forbidden, InvalidInput, NotFound
 from agentcanvas.expr import ExpressionError
 from agentcanvas.log import get_logger
 from agentcanvas.security import profile
@@ -40,6 +40,7 @@ from agentcanvas.services import (
     mfa,
     networks,
     offboarding,
+    operator,
     org_settings,
     project_access,
     roles,
@@ -154,6 +155,7 @@ async def remove_member(
 ) -> Response:
     refuse_token(user, "remove members")
     await _within(request, session, user, user_id, "remove a member with")
+    await operator.keep_one(session, request.app.state.settings, user.org_id, user_id)
     await MemberRepo(session).remove(user.org_id, user_id)
     return Response(status_code=204)
 
@@ -216,11 +218,16 @@ async def erase_member(
     """Erase a member (GDPR Art. 17): remove them, revoke their API tokens and app-connector sign-ins, delete their
     long-term memories, Copilot chats and bulk runs (with each row's input), and, when asked, the conversations they
     started. Their account's email and name are removed when they belong to no other organisation; audit entries keep
-    their id. Also for someone already removed who belongs nowhere else. Admins, with a real sign-in."""
+    their id. Also for someone already removed who belongs nowhere else. Needs the permission `data.export` too, and, as
+    for removing, a role that can do no less than theirs. With a real sign-in."""
     from agentcanvas.services import data_subjects
 
     refuse_token(user, "erase people")
+    if not user.can("data.export"):  # it removes them and answers a data-subject request: both permissions
+        raise Forbidden("erasing a member needs the permission 'data.export' as well as 'members.manage'")
+    await _within(request, session, user, user_id, "erase a member with")
     data_subjects.refuse_self(user.id, user_id)
+    await operator.keep_one(session, request.app.state.settings, user.org_id, user_id)
     counts = await data_subjects.erase_member(
         session, request.app.state.runner, user.org_id, user_id, conversations=body.conversations
     )
@@ -652,6 +659,7 @@ async def delete_organization(
         raise NotFound(f"organisation '{user.org_id}' not found")
     if body.confirm != org.name:
         raise InvalidInput(f"type the organisation's name exactly to confirm: '{org.name}'")
+    await operator.keep_one(session, settings, user.org_id)
     org = await offboarding.request_deletion(session, user.org_id, user.id, settings.org_deletion_grace_days)
     out = _deletion(org)
     from agentcanvas.services.kill_switch import stop_runs

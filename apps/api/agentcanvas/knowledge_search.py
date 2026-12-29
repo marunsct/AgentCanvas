@@ -27,7 +27,7 @@ MAX_FILTER = 20  # fields a search filter may name
 FUSED = 50  # hybrid search fuses the best 50 of each ranking
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")  # a knowledge base's name: also its file name in exports
 
-_WORD = re.compile(r"[a-z0-9]+(?:'[a-z]+)?")
+_WORD = re.compile(r"[^\W_]+(?:'[^\W\d_]+)?")  # letters and digits of any script
 # A markdown ATX heading line (matched on the right-stripped line). Deliberately simple so matching stays linear:
 # the optional closing `#`s are trimmed in Python, not by a lazy group followed by `\s*#*\s*$` (cubic backtracking).
 _HEADING = re.compile(r" {0,3}#{1,6}[ \t]+(.*)")
@@ -51,7 +51,8 @@ def chunk_text(
         return []
     if strategy == "fixed":
         step = size - overlap
-        parts = [text[i : i + size] for i in range(0, len(text), step)]
+        # the last window starts where the one before it does not already reach the end of the text
+        parts = [text[i : i + size] for i in range(0, max(1, len(text) - overlap), step)]
         return [{"text": p.strip(), "page": page, "heading": None} for p in parts if p.strip()]
     if strategy == "markdown":
         out: list[dict[str, Any]] = []
@@ -417,7 +418,8 @@ def jsonl_row(c: dict[str, Any], *, keep_vector: bool) -> str:
 
 def load_jsonl(text: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """(header, chunks) from `dump_jsonl` output, with built-in vectors recomputed."""
-    rows = [json.loads(line) for line in text.splitlines() if line.strip()]
+    # not splitlines: a chunk may hold U+2028, which JSON leaves as it is
+    rows = [json.loads(line) for line in text.split("\n") if line.strip()]
     if not rows or "knowledge_base" not in rows[0]:
         raise ValueError("not a knowledge base file: the first line names the knowledge base")
     header, chunks = rows[0], rows[1:]

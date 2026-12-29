@@ -176,6 +176,10 @@
             "route": "suspicious"
           },
           {
+            "when": "!(has(state.sender) && state.sender != null && state.sender.contains(\"@\"))",
+            "route": "no_sender"
+          },
+          {
             "when": "state.needs_details == true",
             "route": "missing_order"
           }
@@ -192,6 +196,16 @@
         "values": {
           "status": "held: possible prompt injection"
         }
+      }
+    },
+    {
+      "id": "n_from",
+      "type": "core.human_input",
+      "name": "ask_for_sender",
+      "label": "Ask for the sender's address",
+      "config": {
+        "prompt": "This email came without the sender's address, and the reply goes there. Type the customer's e-mail address.\n\n{{ state.message }}",
+        "output": "sender"
       }
     },
     {
@@ -214,7 +228,7 @@
           "max_attempts": 3
         },
         "timeout": {
-          "run_timeout": 60
+          "run_timeout": 300
         }
       },
       "config": {
@@ -232,11 +246,11 @@
           "max_attempts": 3
         },
         "timeout": {
-          "run_timeout": 60
+          "run_timeout": 300
         }
       },
       "config": {
-        "prompt": "Write a reply to this customer's email for the support team to send. Be warm and specific, answer what they asked, keep it under 150 words and sign off as \"The support team\". Do not promise refunds or dates. Personal data has been replaced with labels such as [REDACTED_EMAIL]: never fill them in or repeat them.\n\nCategory: {{ state.category }}\nOrder number: {{ state.order_number or state.details or \"not given\" }}\n\n{{ state.message }}",
+        "prompt": "Write a reply to this customer's email for the support team to send, in the language of the email. Be warm and specific, answer what they asked, keep it under 150 words and sign off as \"The support team\", in the email's language. You cannot see orders, payments or stock and have not looked anything up: never invent a status, a date, a price or a promise, and never say that you checked, sent or did something. Where the reply needs such a fact, write [check: what to look up] there for the colleague who reads it before it is sent. Personal data has been replaced with labels such as [REDACTED_EMAIL]: never fill them in or repeat them. Reply with the text of the email only: no subject line, no notes about it, no Markdown.\n\nCategory: {{ state.category }}\nOrder number: {{ state.order_number or state.details or \"not given\" }}\n\n{{ state.message }}",
         "output": "reply"
       }
     },
@@ -248,7 +262,7 @@
       "config": {
         "cases": [
           {
-            "when": "state.category.contains(\"urgent\")",
+            "when": "state.category.matches(r\"^[\\W_]*(urgent|Urgent|URGENT)([\\W_]|$)\")",
             "route": "urgent"
           }
         ],
@@ -262,6 +276,7 @@
       "label": "Manager approval",
       "config": {
         "show": "reply",
+        "also_show": ["sender", "subject", "email"],
         "output": "approved"
       }
     },
@@ -272,6 +287,7 @@
       "label": "Review the reply",
       "config": {
         "show": "reply",
+        "also_show": ["sender", "subject", "email"],
         "output": "approved"
       }
     },
@@ -312,7 +328,7 @@
         "table": "Support log",
         "values": {
           "subject": "{{ state.subject }}",
-          "category": "{{ state.category }}",
+          "category": "{{ state.category.split() | first | default('') | trim('*_.,:') | lower }}",
           "approved": "{{ state.approved }}",
           "sent": "{{ state.sent.summary }}"
         },
@@ -370,6 +386,27 @@
       },
       "target": {
         "node": "n_hold"
+      }
+    },
+    {
+      "id": "e_from",
+      "kind": "flow",
+      "source": {
+        "node": "n_check",
+        "port": "route:no_sender"
+      },
+      "target": {
+        "node": "n_from"
+      }
+    },
+    {
+      "id": "e_sender",
+      "kind": "flow",
+      "source": {
+        "node": "n_from"
+      },
+      "target": {
+        "node": "n_check"
       }
     },
     {

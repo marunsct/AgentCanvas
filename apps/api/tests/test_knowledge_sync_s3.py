@@ -145,3 +145,16 @@ def test_object_keys_that_climb_out_are_refused():
     for key in ("../other/x.txt", "a/./b.txt", "bad\x00key.txt"):
         with pytest.raises(ksync.InvalidInput):
             asyncio.run(b.object(key))
+
+
+async def test_a_source_at_a_refused_address_is_the_sync_s_error(app, api_client):
+    """The real transport: an address no source may use (here this machine's metadata address)."""
+    kb_id, source_id = await s3_kb(app, api_client, Bucket())
+    app.state.knowledge_sync_transport = None
+    async with app.state.db.sessionmaker() as s:
+        src = await s.get(KnowledgeSource, source_id)
+        src.config = {**src.config, "endpoint": "http://169.254.169.254", "path_style": True}
+        await s.commit()
+    r = await api_client.post(f"/v1/knowledge/{kb_id}/sources/{source_id}/sync")
+    assert r.status_code == 200, r.text
+    assert "metadata address" in r.json()["error"]

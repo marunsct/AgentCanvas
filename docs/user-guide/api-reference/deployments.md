@@ -438,8 +438,9 @@ Run the published version and return its final state (or its pending interrupts)
 ## `GET /v1/deployments/{dep_id}/runs/{run_id}` { #api_run_get }
 
 A run of this deployment: `running` while it works (or waits for a run slot), then its output, the pauses it
-waits for, or its error. Any server answers; a run another deployment made (or, signed in, another person) is not
-found.
+waits for, or its error. A paused run stays `interrupted`; once its pause is answered, `continued_as` names the
+run that went on: read that one for the final output. Any server answers; a run another deployment made (or,
+signed in, another person) is not found.
 
 - **Sign-in:** the deployment's key (`Authorization: Bearer <key>`), or a person signed in with the deployment's own OAuth sign-in
 - **Clients:** Python `api_run_get`, TypeScript `apiRunGet`

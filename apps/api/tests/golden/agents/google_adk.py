@@ -9,6 +9,10 @@ from __future__ import annotations
 import os
 from typing import Literal
 
+# LiteLLM uses the price and header lists it ships with: no fetch from GitHub at each start
+os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+os.environ.setdefault("LITELLM_LOCAL_ANTHROPIC_BETA_HEADERS", "True")
+
 from google.adk.agents import LlmAgent
 from google.adk.models.lite_llm import LiteLlm
 from google.adk.runners import InMemoryRunner

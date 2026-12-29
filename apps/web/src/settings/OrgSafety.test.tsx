@@ -104,6 +104,37 @@ describe("Settings › Organisation › Safety", () => {
     expect((await screen.findByTestId("count-No e-mail-blocked")).textContent).toBe("3");
   });
 
+  it("keeps the choice of what to list where nothing was decided that way", async () => {
+    const usual = apiFetch.getMockImplementation()!;
+    const event = { id: "e1", at: "2026-12-01T09:00:00Z", guard: "No e-mail", source: "org", stage: "input", outcome: "blocked", categories: [], run_id: null };
+    apiFetch.mockImplementation(async (path: string, init?: object) => (path.startsWith("/org/guards/events")
+      ? { since: "", counts: [], events: path.includes("outcome=error") ? [] : [event] } : usual(path, init)));
+    try {
+      renderIt();
+      fireEvent.change(await screen.findByLabelText("Show"), { target: { value: "error" } });
+      expect(await screen.findByText("None of these in the last seven days.")).toBeTruthy();
+      fireEvent.change(screen.getByLabelText("Show"), { target: { value: "" } }); // was gone, until the page was loaded again
+      expect(await screen.findByRole("cell", { name: "No e-mail" })).toBeTruthy();
+    } finally { apiFetch.mockImplementation(usual); }
+  });
+
+  it("does not show what one guard said of a text under another guard's name", async () => {
+    const usual = apiFetch.getMockImplementation()!;
+    const guard = (id: string, name: string) => ({ id, name, stage: "output", provider: "pii", provider_label: "x", action: "block", enabled: true });
+    apiFetch.mockImplementation(async (path: string, init?: object) => (path === "/org/guards" ? [guard("g1", "First"), guard("g2", "Second")]
+      : path.endsWith("/try") ? { outcome: "pass", categories: [], reasons: [], text: "" } : usual(path, init)));
+    try {
+      renderIt();
+      fireEvent.click(await screen.findByRole("button", { name: "try First" }));
+      fireEvent.change(screen.getByLabelText("sample text"), { target: { value: "hello" } });
+      fireEvent.click(screen.getByRole("button", { name: "Check it" }));
+      expect(await screen.findByText("Passed", { selector: "strong" })).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "try Second" }));
+      expect(screen.getByRole("form", { name: "try Second" })).toBeTruthy();
+      expect(screen.queryByText("Passed", { selector: "strong" })).toBeNull();
+    } finally { apiFetch.mockImplementation(usual); }
+  });
+
   it("sends only the service's settings and the keys typed", () => {
     const bedrock = connectionBody({ ...NEW_CONNECTION, name: "AWS", provider: "bedrock", guardrail_id: "gr1", access_key_id: "AKID", secret_access_key: "S" });
     expect(bedrock).toEqual({

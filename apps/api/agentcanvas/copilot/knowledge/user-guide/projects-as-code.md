@@ -1,8 +1,8 @@
 # Projects as code
 
 A project can be kept as a folder of files: its workflows, their tests, triggers, datasets, evaluators and release
-gates, its saved prompts, its workspace's code, its connections and knowledge bases, its variables and the names of its
-secrets. You keep the folder in Git, review changes in pull requests, and apply them to a project, on this server or another one. AgentCanvas first shows a **plan**, item by item, of what
+gates, its saved prompts, its workspace's code, its connections, knowledge bases and tables, its default model, its
+variables and the names of its secrets. You keep the folder in Git, review changes in pull requests, and apply them to a project, on this server or another one. AgentCanvas first shows a **plan**, item by item, of what
 applying the files would change. Applying does exactly that plan, nothing else.
 
 Secret values never go into the files. Neither do a connection's password, key or webhook address, a webhook's secret,
@@ -33,7 +33,7 @@ Download a project's manifest with `GET /v1/projects/{id}/manifest` (a zip), or 
 
 | File | What it holds |
 | --- | --- |
-| `agentcanvas.yaml` | the project's name, the organisation's environments, variables, the names of secrets, its connections (settings only), deployment pins, the version of the organisation library it pins |
+| `agentcanvas.yaml` | the project's name, the organisation's environments, variables, the names of secrets, its connections (settings only), its [tables](#tables) (names and columns, no rows), its [default model](#default-model) (without its key), deployment pins, the version of the organisation library it pins |
 | `workflows/<folder>/workflow.ir.json` | the workflow's draft, as the [Git round trip](export.md#git-round-trip-a-pull-request-for-every-change) writes it |
 | `workflows/<folder>/layout.json` | where its steps sit on the canvas |
 | `workflows/<folder>/tests.json` | its saved test cases |
@@ -67,6 +67,10 @@ connections:
   Support mailbox:                        # settings only: the password stays on the server
     kind: smtp
     config: {host: smtp.example.com, port: 587, security: starttls, username: help@example.com, from: help@example.com}
+tables:
+  Leads: [Name, Email]                    # the columns, in order: no rows
+default_model:
+  model: openai:gpt-5.5                   # its key stays on the server
 deployments:
   support-bot:
     prod: 1.4.0
@@ -161,6 +165,21 @@ own.
 Without the `connections` key, the project's connections are left alone. The organisation's app connections (the ones
 people sign in to) are not the project's and are not in the files: an admin sets them up on each server.
 
+### Tables
+
+`tables` in `agentcanvas.yaml` lists the project's tables with their columns. **The rows are never in the files**: they
+are often about people. In another project a table starts empty; to move its rows, download them as CSV on the
+**Tables** page. Applying another list of columns changes which columns are shown and in what order; a row keeps the
+value of a column the list leaves out. A table the files leave out is never deleted, even with `prune`. Without the
+`tables` key, the project's tables are left alone.
+
+### Default model
+
+`default_model` is the model of the steps that follow the project's model: `model`, and `base_url` when it is at a
+server of its own. Its key is not in the files, nor its name. Where the project already has a key for that same
+server, it stays in use; at another server the model is set without a key, so enter it in **Settings > Models**. A
+model the organisation does not allow is `skipped`. Without `default_model`, the project's own is left alone.
+
 ### Knowledge bases
 
 Each knowledge base is `knowledge/<name>.yaml`:
@@ -245,7 +264,7 @@ Send the same files with the plan's hash to `POST /v1/projects/{id}/manifest/app
 no longer the one you reviewed, for example because someone changed the project meanwhile. Plan again and review it.
 
 - Without `prune`, nothing is deleted. With `prune`, what the files leave out is deleted (secrets,
-  connections and knowledge bases never, and the organisation's policies only when `org/policies.yaml` is in the files).
+  connections, knowledge bases and tables never, and the organisation's policies only when `org/policies.yaml` is in the files).
 - Each change needs its own permission: changing a release gate or a policy needs an admin, datasets and evaluators
   need **Manage evaluation**, and so on ([Organisations, roles and policies](accounts.md)). Without one, apply
   refuses (403) before it changes anything. A viewer may plan, never apply.

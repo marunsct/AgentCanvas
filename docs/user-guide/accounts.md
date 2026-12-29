@@ -166,12 +166,15 @@ never does more than the role it was made with, in any project.
 ![Members page](img/members.png)
 
 Admins open **Settings › Members**, enter an email, pick a role and click **Invite**. The invitation takes effect at the person's
-first sign-in with that (verified) email. Admins can change roles or remove people. An organisation can never be left without an admin who
+first sign-in with that (verified) email. AgentCanvas sends them no e-mail: the page shows the address to pass on. Until then they are asked for no approval, by e-mail or in a chat, and no approval link
+decides in their name. Admins can change roles or remove people. An organisation can never be left without an admin who
 has signed in.
 
 Removing someone keeps their account (name and email) and what they made. To **erase** a person instead (a request
 under GDPR Art. 17), an admin clicks **Erase…** next to them, gives the request as the reason and says whether
-their conversations go too (`POST /v1/org/members/{user_id}/erase`, signed in: an API token cannot): they are removed, their API tokens and app-connector sign-ins go, and so do their
+their conversations go too (`POST /v1/org/members/{user_id}/erase`, signed in: an API token cannot). A custom role
+needs both **Manage members** and **Export data** for it, and nobody erases someone whose role can do more than theirs.
+They are removed, their API tokens and app-connector sign-ins go, and so do their
 long-term memories (every memory namespace that carries their user id), Copilot chats and the bulk runs they started
 on apps, with each row's input (one in a deployment a legal hold covers stays). With
 `"conversations": true` the conversations they started and the files they attached go too; otherwise those stay
@@ -338,6 +341,7 @@ What the provider can do:
 |---|---|
 | Assign a user to the app | Adds the person (matched by email, `userName`) as a member with the `viewer` role. Someone who already belongs to another organisation still has to accept, as with an invitation. |
 | Deactivate a user (`active: false`) | Suspends the membership: no access and their API tokens stop, but nothing is deleted. Reactivating restores it. |
+| Change a user's address (`userName`) | Someone invited who has not signed in yet gets the new address. For someone who has, it is refused (`409`), and the rest of the change is applied: their address follows their sign-in, and changes here when they next sign in with the new one. |
 | Remove a user | Removes the membership (the account stays: they may belong to other organisations). |
 | Push a group with members | Members get the role the group's **name** has in the groups table (see above); a person in several groups gets the strongest, and `viewer` when none gives one. |
 | Remove a group | Its members lose the role it gave. |
@@ -442,7 +446,7 @@ says what happens, under **At run start**:
 
 | Setting | What a run that breaks the policy does |
 |---|---|
-| **block** (the default for a new policy) | It does not start. The answer is `422` with the problem type `policy-refused`, naming the policies (`policies`) and what breaks them (`errors`). Schedules note it on the trigger and count it as a failure. A policy at *warning* severity only warns. A rule that cannot be checked blocks (fail closed). |
+| **block** (the default for a new policy) | It does not start. The answer is `422` with the problem type `policy-refused`, naming the policies (`policies`) and what breaks them (`errors`); a caller outside the organisation (an API key, a share page, a form, a webhook) gets the same status without the names. Schedules note it on the trigger and count it as a failure. A policy at *warning* severity only warns. A rule that cannot be checked blocks (fail closed). |
 | **warn** | It runs. Its first events include one `ac.policy` event listing each breach (policy, code, message, step). |
 | **off** | Nothing at run start: the editor and publishing only. |
 
@@ -471,10 +475,11 @@ Under the policies, **Approved models and connectors** keeps two lists, and a li
   name (any version) or `name==1.2.3`. Here an empty list approves **none**, and the mode below does not apply: a
   package not on the list is never installed ([Python packages](workspace.md#python-packages)).
 
-Anything not on a list shows in the editor (`E098` for a model, `E099` for a connector), stops publishing, and at run
-start is refused (**Refuse the run**) or noted in the run's `ac.policy` event (**Let it run and note it**, shown as
-`W098`, `W099` in the editor). A business connector that is off the list is refused when it is called, whatever the
-setting. **Browse the MCP registry** says of each server whether the list allows it, and with the organisation's
+With **Refuse the run**, anything not on a list shows in the editor as an error (`E098` for a model, `E099` for a
+connector or a business app's step), stops publishing, and is refused at run start; a business connector that is off
+the list is also refused wherever else it is called (a trigger, a knowledge source, a test in Settings). With **Let it
+run and note it**, the editor shows a warning (`W098`, `W099`), publishing goes on, and the run notes it in its
+`ac.policy` event. It is the same for a workflow from a template, a wizard, a pack or an imported file. **Browse the MCP registry** says of each server whether the list allows it, and with the organisation's
 *MCP registry* limit set to *approved connectors only* it lists no other
 ([Browse the MCP registry](agents-and-connectors.md#browse-the-mcp-registry)). `GET` and `PUT /v1/org/run-policy` read and change the lists (admins change them). Policies check what a workflow is, not what it spends: to limit spending for every run, draft and debug runs
 included, set [spending caps](settings.md#spending-caps) for the organisation or a project.
@@ -488,7 +493,7 @@ them out. Each guard checks one thing at one stage:
 |---|---|---|
 | **What people send in** (`input`) | Everything a request brings, before the run is saved: what a run starts with, the answer that continues a paused run, the context a run is given, and the tools and tool answers an application sends over AG-UI | The run does not start: `422` `policy-refused`, naming the guard in `policies` (code `E140` in `errors`), like a policy. Refused runs send the `run.refused` [event](events.md). |
 | **What the AI sends out** (`output`) | The run's answer before it leaves, what a paused run shows the person it asks, and what a step is about to send: an e-mail, a message, a row, a web request | The run ends with an error (`guard_blocked`) that names the guard; a share link's visitor sees a polite message. A step is not sent and its run stops, naming the guard. |
-| **What tools, app connectors and outside steps bring in** (`tool_result`) | Each tool's or app connector's answer, and its error, before the agent reads it, in every framework. Also what a step of the flow brings in: a business app's or MCP server's answer, a remote agent's (A2A), an agent's in your own code, and a web request's | The agent is told the answer was withheld, and carries on. A step's field holds that note instead of the answer, and the flow goes on. |
+| **What tools, app connectors and outside steps bring in** (`tool_result`) | Each tool's or app connector's answer, and its error, before the agent reads it, in every framework. Also what a step of the flow brings in: a business app's or MCP server's answer, a remote agent's (A2A), an agent's in your own code, and a web request's. A tool is checked inside its call, with its structured content: the run's events, traces, stored messages and tracing services get only what the guards let through | The agent is told the answer was withheld, and carries on. A step's field holds that note instead of the answer, and the flow goes on. |
 | **What knowledge searches find** (`retrieval`) | Each passage a knowledge search finds, with its title and details | The passage is left out. |
 
 **Checks with** the built-in checks (personal data, prompt injection, harmful content: the same as the safety

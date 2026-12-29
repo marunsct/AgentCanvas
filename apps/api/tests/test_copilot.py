@@ -256,7 +256,7 @@ async def test_brief_then_build_with_self_repair_and_accept(app, api_client):
     # the next version credits it: "Copilot (accepted by ...)" in the history (FR-COP-07); the one after does not
     v1 = (await api_client.post(f"/v1/workflows/{wf_id}/versions", json={"message": "greeter"})).json()
     [credit] = v1["copilot_changes"]
-    assert credit["summary"] == "Add a greeter; Connect it" and credit["accepted_by"] == "usr_dev"
+    assert credit["summary"] == "Add a greeter. Connect it." and credit["accepted_by"] == "usr_dev"
     assert credit["accepted_by_email"] and credit["changes"] == len(proposal["commands"])
     rename = [{"op": "UpdateMeta", "name": "Greeter, by hand"}]
     r = await api_client.post(f"/v1/workflows/{wf_id}/commands", json={"commands": rename}, headers={"If-Match": "2"})
@@ -282,7 +282,7 @@ async def test_brief_then_build_with_self_repair_and_accept(app, api_client):
         await ask(api_client, wf_id, "what does it do?", mode="ask")
     finally:
         CopilotTurn._context = original  # type: ignore[method-assign]
-    assert "Add a greeter; Connect it: accepted" in seen[0] and '"n_greet"' in seen[0]
+    assert "Add a greeter. Connect it.: accepted" in seen[0] and '"n_greet"' in seen[0]
 
     assert (await api_client.delete(f"/v1/workflows/{wf_id}/copilot")).status_code == 204
     assert (await api_client.get(f"/v1/workflows/{wf_id}/copilot")).json()["messages"] == []

@@ -4,7 +4,7 @@ project, spends a day and a month; runs of every kind are refused at a cap and r
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -16,8 +16,9 @@ from test_runs_v1 import triage_api  # noqa: F401 - fixture
 
 from agentcanvas.adapters.langchain import nodes
 from agentcanvas.api.deps import CurrentUser, current_user
-from agentcanvas.db.models import AuditLog, Run, SpendArchive, SpendCapAlert, Thread
+from agentcanvas.db.models import AuditLog, ModelSpend, Project, Run, SpendArchive, SpendCapAlert, Thread
 from agentcanvas.registry import default_registry
+from agentcanvas.services import spend_caps as caps_
 
 CALL = (10 * 1000.0 + 5 * 1000.0) / 1_000_000  # USD per model call of the chain below
 
@@ -108,7 +109,7 @@ async def test_runs_of_every_kind_are_refused_at_a_cap(app, api_client, monkeypa
         f"/v1/deployments/{pub['deployment']['id']}/runs/wait", json={"input": {"q": "x"}},
         headers={"Authorization": f"Bearer {pub['api_key']}"},
     )  # fmt: skip
-    assert r.status_code == 429 and "month spending cap" in r.json()["detail"], r.text
+    assert r.status_code == 429 and "spending limit" in r.json()["detail"] and "USD" not in r.text, r.text
     # whatever starts a run without a request (schedules, events, experiments, hand-overs) goes through the runner
     from agentcanvas.errors import SpendingCapReached
     from agentcanvas.ir.models import Workflow
@@ -215,6 +216,69 @@ async def test_runs_on_two_servers_stop_at_the_organisation_cap(settings, monkey
     assert reached == 1  # raised once, whichever server crossed it first
 
 
+async def test_quick_runs_count_before_the_database_is_read_again(app, api_client, monkeypatch):
+    """T-4: what was spent is read every few seconds; the runs that ended since on this server count at once, one
+    after another or several together, without a reading for each."""
+    _priced(monkeypatch)
+    wf = await _workflow(api_client, _plain_chain())
+    caps = app.state.spend_caps
+    monkeypatch.setattr(caps, "ttl", 60.0)
+    readings = 0
+    usage_of = caps_.usage_of
+
+    async def counted(*a: Any, **kw: Any) -> Any:
+        nonlocal readings
+        readings += 1
+        return await usage_of(*a, **kw)
+
+    monkeypatch.setattr(caps_, "usage_of", counted)
+    whole = CALLS * CALL  # what a run spends
+    limits = {"limits": {"max_cost_usd_day": 4.5 * whole}}
+    assert (await api_client.put("/v1/org/settings", json=limits)).status_code == 200
+    first = await _stream(api_client, wf, "a")
+    assert _events(first.text)[-1]["type"] == "RUN_FINISHED"
+    together = await asyncio.gather(*(_stream(api_client, wf, q) for q in "bcd"))
+    assert [_events(r.text)[-1]["type"] for r in together] == ["RUN_FINISHED"] * 3
+    last = _events((await _stream(api_client, wf, "e")).text)[-1]
+    assert last["type"] == "RUN_ERROR" and last["code"] == "spending_cap", last
+    assert await _spent(app) == pytest.approx(4.5 * whole)  # half a run more: it stopped at the cap
+    assert (await _stream(api_client, wf, "f")).status_code == 429
+    assert readings == 1, readings
+    org = (await caps.config("prj_default")).org_id
+    assert await caps.spent(org, "", "day") == pytest.approx(await _spent(app))
+    # a reading made now holds the ended runs: they are not counted twice, before or after they are forgotten
+    caps.forget()
+    assert await caps.spent(org, "", "day") == pytest.approx(await _spent(app))
+    monkeypatch.setattr(caps_, "OWN_KEEP_S", -120.0)
+    caps.ended("run_none")
+    assert not caps._own and await caps.spent(org, "", "month") == pytest.approx(await _spent(app))
+
+
+async def test_a_run_going_while_the_database_is_read_counts_once(app, api_client, monkeypatch):
+    _priced(monkeypatch)
+    caps = app.state.spend_caps
+    monkeypatch.setattr(caps, "ttl", 60.0)
+    assert (await api_client.put("/v1/org/settings", json={"limits": {"max_cost_usd_day": 9}})).status_code == 200
+    wf = await _workflow(api_client, _plain_chain())
+    assert _events((await _stream(api_client, wf)).text)[-1]["type"] == "RUN_FINISHED"
+    caps.forget()
+    async with app.state.db.sessionmaker() as s:  # as if that run still went, having saved a part of its spending
+        run = await s.scalar(select(Run))
+        run.cost_usd = Decimal("0.5")
+        await s.commit()
+    caps._own.clear()
+    caps.note("prj_default", run.id, 0.5)
+    org = (await caps.config("prj_default")).org_id
+    assert await caps.spent(org, "", "day") == pytest.approx(0.5)
+    caps.note("prj_default", run.id, 0.7)
+    assert await caps.spent(org, "", "day") == pytest.approx(0.7)
+    caps.ended(run.id)
+    assert await caps.spent(org, "", "day") == pytest.approx(0.7)
+    yesterday = datetime.now(UTC) - timedelta(days=1)
+    caps.note("prj_default", "run_old", 3.0, yesterday)  # it counts where the database will count it
+    assert await caps.spent(org, "", "day") == pytest.approx(0.7)
+
+
 async def test_the_spending_page_lists_every_project(app, api_client):
     await api_client.post("/v1/projects", json={"name": "Second"})
     async with app.state.db.sessionmaker() as s:
@@ -287,7 +351,7 @@ async def test_ai_judges_count_against_the_caps(app, api_client, monkeypatch):
     monkeypatch.setattr(info, "price_in_per_mtok", 1000.0)
     monkeypatch.setattr(info, "price_out_per_mtok", 1000.0)
 
-    async def complete(resources: Any, model: str, system: str, prompt: str, usage: Any = None) -> str:
+    async def complete(resources: Any, model: str, system: str, prompt: str, usage: Any, config: Any) -> str:
         add_call(usage, model, {"input_tokens": 10, "output_tokens": 5})
         return "PASS"
 
@@ -304,3 +368,65 @@ async def test_ai_judges_count_against_the_caps(app, api_client, monkeypatch):
     assert (row.kind, row.calls, float(row.cost_usd)) == ("judge", 2, pytest.approx(2 * CALL))
     assert (await api_client.put("/v1/org/settings", json={"limits": {"max_cost_usd_day": CALL}})).status_code == 200
     assert (await _stream(api_client, wf_id)).status_code == 429
+
+
+def test_periods_are_utc_days_and_calendar_months():
+    now = datetime(2026, 12, 31, 23, 59, 59, tzinfo=UTC)
+    assert caps_.periods(now)["day"] == ("2026-12-31", datetime(2026, 12, 31, tzinfo=UTC))
+    assert caps_.period_end("day", now) == caps_.period_end("month", now) == datetime(2027, 1, 1, tzinfo=UTC)
+    for day, end in [((2027, 1, 31), (2027, 2, 1)), ((2027, 2, 1), (2027, 3, 1)), ((2028, 2, 29), (2028, 3, 1))]:
+        assert caps_.period_end("month", datetime(*day, 12, tzinfo=UTC)) == datetime(*end, tzinfo=UTC)
+        assert caps_.period_end("day", datetime(*day, 12, tzinfo=UTC)) == datetime(*day, tzinfo=UTC) + timedelta(days=1)
+
+
+async def test_a_period_starts_with_its_first_moment_wherever_it_was_spent(app, api_client, monkeypatch):
+    """Runs, deleted conversations and the Copilot's calls, each at the first moment of the month and of the day and
+    just before: both ways of adding them up give the same, for the organisation and for its project."""
+    wf = await _workflow(api_client, _plain_chain())
+    month, day = datetime(2026, 3, 1, tzinfo=UTC), datetime(2026, 3, 17, tzinfo=UTC)
+    fixed = caps_.periods(day + timedelta(hours=9))
+    monkeypatch.setattr(caps_, "periods", lambda now=None: fixed)
+    hour = timedelta(hours=1)
+    spent = {month - hour: 1000, month: 100, day - hour: 10, day: 1}
+    async with app.state.db.sessionmaker() as s:
+        for n, (at, usd) in enumerate(spent.items()):
+            s.add(Thread(id=f"thr_{n}", workflow_id=wf, updated_at=at))
+            await s.flush()  # before the run that names it
+            s.add_all([
+                Run(id=f"run_{n}", thread_id=f"thr_{n}", ir_hash="h", status="success", started_at=at,
+                    cost_usd=Decimal(usd)),
+                SpendArchive(workflow_id=wf, hour=at, runs=1, cost_usd=Decimal(usd)),
+                ModelSpend(project_id="prj_default", hour=at, kind="copilot", calls=1, tokens_in=0, tokens_out=0,
+                           cost_usd=Decimal(usd)),
+            ])  # fmt: skip
+        await s.commit()
+        org = await s.scalar(select(Project.org_id).where(Project.id == "prj_default"))
+        assert org
+        for scope in (None, "prj_default"):
+            found = await caps_.usage_of(s, org, scope)
+            assert (found.day, found.month) == (3 * 1, 3 * 111)
+        assert await caps_.spent_by_project(s, org) == {"prj_default": (3 * 1, 3 * 111)}
+        assert (await caps_.usage_of(s, "org_other")).month == 0
+
+
+async def test_an_alert_that_could_not_be_saved_is_raised_the_next_time(app, monkeypatch):
+    """A failed save is no reason to stay silent for the rest of the month, and one that was saved is said once."""
+    caps = app.state.runner.caps
+    raised: list[tuple[float, str]] = []
+    monkeypatch.setattr(caps, "alert_hooks", [lambda a: raised.append((a.share, a.message))])
+    conf = caps_.Config("org_default", [caps_.Cap("", "the organisation", "month", 10.0)], 0.8)
+
+    async def broken(*a: Any, **kw: Any) -> None:
+        raise OSError("no database")
+
+    with monkeypatch.context() as m:
+        m.setattr(caps_.AuditRepo, "add", broken)
+        assert await caps._alerts(conf, conf.caps[0], 8.0, None) == []
+    assert await caps._alerts(conf, conf.caps[0], 7.99, None) == []  # below the share: nothing to say
+    for _ in range(2):
+        await caps._alerts(conf, conf.caps[0], 8.0, None)  # exactly the share
+        await caps._alerts(conf, conf.caps[0], 10.0, None)
+    assert raised == [
+        (0.8, "The organisation used 80% of its month spending cap: 8 of 10 USD"),
+        (1.0, "The organisation reached its month spending cap: 10 of 10 USD"),
+    ]

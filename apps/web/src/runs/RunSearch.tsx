@@ -51,6 +51,7 @@ export function RunSearch({ workflowId }: { workflowId?: string }) {
                 {canBuild && <> <button type="button" className="link" disabled={index.isPending} onClick={() => index.mutate()}>Index them</button></>}</>
             )}
           </p>
+          {index.error && <p className="error-text small" role="alert">Could not index them: {(index.error as Error).message}</p>}
           <ul className="run-hits">
             {hits.map((h) => (
               <li key={h.thread_id}>

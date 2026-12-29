@@ -66,7 +66,7 @@ from agentcanvas.errors import Unavailable
 from agentcanvas.log import get_logger
 from agentcanvas.runtime.types import CLIENT_TOOL
 from agentcanvas.security.profile import conversation_days
-from agentcanvas.services import legal_holds, org_settings
+from agentcanvas.services import legal_holds, org_settings, skipped_mail
 from agentcanvas.services.approvers import Approvers
 from agentcanvas.services.files import expire_files, forget_deleted_blobs
 from agentcanvas.services.incidents import HIGH_RISK_DAYS, high_risk_deployments
@@ -240,6 +240,8 @@ class RetentionJob:
         await self.expire_audit(now)
         await self.expire_memory(now, [org_id for org_id, _ in orgs])
         await self.expire_trigger_samples(now)
+        async with self.db.sessionmaker() as s:
+            await skipped_mail.expire(s, now)
         await self.expire_sessions(now)
         await self.expire_support(now)
         await self.archive_runs(now)

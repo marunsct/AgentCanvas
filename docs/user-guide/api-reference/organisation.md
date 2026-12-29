@@ -468,9 +468,10 @@ Remove Member
 Erase a member (GDPR Art. 17): remove them, revoke their API tokens and app-connector sign-ins, delete their
 long-term memories, Copilot chats and bulk runs (with each row's input), and, when asked, the conversations they
 started. Their account's email and name are removed when they belong to no other organisation; audit entries keep
-their id. Also for someone already removed who belongs nowhere else. Admins, with a real sign-in.
+their id. Also for someone already removed who belongs nowhere else. Needs the permission `data.export` too, and, as
+for removing, a role that can do no less than theirs. With a real sign-in.
 
-- **Sign-in:** permission `data.export` (built-in roles from admin up)
+- **Sign-in:** permission `members.manage` (built-in roles from admin up)
 - **Clients:** Python `erase_member`, TypeScript `eraseMember`
 
 | Parameter | In | Type | Required | Description |

@@ -69,6 +69,7 @@ from agentcanvas.services.deployments import KEY_PREFIX, Check, DeploymentServic
 from agentcanvas.services.disclosure import AI_HEADER, GeneratedBy, marked
 from agentcanvas.services.projects import PROJECT_OF
 from agentcanvas.services.redeploy import thread_version
+from agentcanvas.services.rollout import OverrideReason
 from agentcanvas.services.run_results import ResultRepo, RunResult, from_handle
 from agentcanvas.services.share import visitor_hash
 from agentcanvas.services.testcases import TestCaseService
@@ -84,8 +85,8 @@ WAIT_TIMEOUT_S = 300.0
 class PublishIn(BaseModel):
     environment: str = Field("prod", pattern=r"^[a-z][a-z0-9-]{0,30}$")
     message: str = Field("", max_length=500)
-    override_reason: str | None = Field(
-        None, max_length=500, description="admins: publish although the release gate fails (audited)"
+    override_reason: OverrideReason = Field(
+        None, description="admins: publish although the release gate fails (audited)"
     )
 
 
@@ -575,6 +576,14 @@ class ApiResult(BaseModel):
     output: dict[str, Any] | None = None
     interrupts: list[dict[str, Any]] = Field(default_factory=list)
     error: str | None = None
+    continued_as: str | None = Field(
+        default=None,
+        description="for a paused run whose pause was answered since: the id of the run that went on from it (the "
+        "newest, when it paused again), which GET answers too",
+    )
+    continued_status: Literal["success", "interrupted", "error", "cancelled", "running"] | None = Field(
+        default=None, description="how the run named in `continued_as` is"
+    )
     generated_by: GeneratedBy = Field(
         default_factory=GeneratedBy, description="marks the output as AI-generated (AI Act Art. 50)"
     )
@@ -940,8 +949,9 @@ async def api_run_get(
     session: AsyncSession = Depends(get_session),
 ) -> ApiResult:
     """A run of this deployment: `running` while it works (or waits for a run slot), then its output, the pauses it
-    waits for, or its error. Any server answers; a run another deployment made (or, signed in, another person) is not
-    found."""
+    waits for, or its error. A paused run stays `interrupted`; once its pause is answered, `continued_as` names the
+    run that went on: read that one for the final output. Any server answers; a run another deployment made (or,
+    signed in, another person) is not found."""
     dep = caller[0]
     if (mine := bound_end_user(request, dep)) is not None:  # polled often: a key holder's needs no extra query
         await own_run(session, dep, run_id, mine)
@@ -1099,6 +1109,7 @@ async def api_resume(
     h = await request.app.state.runner.start(
         wf, thread_id=thread_id, resume=ResumeSpec(body.value, iid),
         deployment_id=dep.id, version_id=version_id, caller_run_id=nesting.caller(request.headers.get(nesting.HEADER)),
+        keep_callback=False,
     )  # fmt: skip
     await _add_callback(session, dep, h, callback)
     await session.close()

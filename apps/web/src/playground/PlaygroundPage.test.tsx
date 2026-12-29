@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { useMe } from "../api/session";
 import { takesTemperature } from "./playground";
 
 const models = [
@@ -164,5 +165,27 @@ describe("PlaygroundPage conversation kept in the tab", () => {
     renderPage();
     expect(screen.queryByText("from before")).toBeNull();
     expect(sessionStorage.getItem("agentcanvas.playground")).toBeNull();
+  });
+});
+
+describe("PlaygroundPage for a role that lacks a permission", () => {
+  afterEach(() => useMe.setState((s) => ({ me: { ...s.me, project_permissions: undefined } })));
+  const may = (...permissions: string[]) => useMe.setState((s) => ({ me: { ...s.me, project_permissions: permissions } }));
+
+  it("offers no workflow to someone who may only try models", async () => {
+    may("run.start");
+    renderPage();
+    expect((screen.getByTestId("pg-make") as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText("Your role in this project cannot make workflows.")).toBeTruthy();
+    await say("one");
+    expect(sent).toHaveLength(1);
+  });
+
+  it("sends nothing for someone who may only build", async () => {
+    may("workflow.edit");
+    renderPage();
+    expect((screen.getByTestId("pg-make") as HTMLButtonElement).disabled).toBe(false);
+    await say("one");
+    expect(sent).toHaveLength(0);
   });
 });

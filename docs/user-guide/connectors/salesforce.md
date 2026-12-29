@@ -19,7 +19,7 @@ Triggers (checked on a schedule, for workflows that start when something happens
 
 | Trigger | What starts it |
 |---|---|
-| **New record** (`new_record`) | A record of an object is created (a lead, a case, an opportunity…), optionally only one a SOQL condition matches. |
+| **New record** (`new_record`) | A record of an object is created (a lead, a case, an opportunity…), optionally only one a SOQL condition matches. One a workflow creates counts too: a workflow this starts must not create another in the same place. |
 
 Scopes it asks for when someone connects:
 

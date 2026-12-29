@@ -64,7 +64,7 @@
       "name": "copywriter",
       "label": "Copywriter",
       "config": {
-        "system_prompt": "You are an e-commerce copywriter. Write clear, benefit-led copy in plain English, with no exaggerated claims.",
+        "system_prompt": "You are an e-commerce copywriter. Write clear, benefit-led copy in the language of the facts, with no exaggerated claims. Use only the facts you are given: never add a material, a size, a feature, a use or a promise they do not state. Few facts make a short text: write less rather than more, and no notes to the shop in the copy.",
         "response_format": {
           "title": "ProductCopy",
           "type": "object",
@@ -80,14 +80,14 @@
             },
             "description": {
               "type": "string",
-              "description": "Two short paragraphs"
+              "description": "One or two short paragraphs"
             },
             "bullets": {
               "type": "array",
               "items": {
                 "type": "string"
               },
-              "description": "3 to 5 key benefits"
+              "description": "Up to 5 key benefits, each from a given fact"
             },
             "seo_keywords": {
               "type": "array",

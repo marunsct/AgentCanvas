@@ -8,6 +8,7 @@ import io
 import json
 import socket
 import zipfile
+from itertools import pairwise
 
 import httpx
 import pytest
@@ -30,8 +31,18 @@ def test_chunking_strategies():
     sentences = ks.chunk_text("One. Two! Three? " * 40, strategy="sentences", size=100)
     assert len(sentences) > 3 and all(len(c["text"]) <= 100 for c in sentences)
     fixed = ks.chunk_text("x" * 1000, strategy="fixed", size=400, overlap=100, page=3)
-    assert [len(c["text"]) for c in fixed] == [400, 400, 400, 100] and fixed[0]["page"] == 3
+    assert [len(c["text"]) for c in fixed] == [400, 400, 400] and fixed[0]["page"] == 3
     assert ks.chunk_text("word " * 500, strategy="paragraphs", size=300)  # a long paragraph is split at words
+
+
+@pytest.mark.parametrize("length", [1, 99, 100, 101, 780, 800, 801, 1500, 1501, 5000])
+def test_fixed_windows_cover_the_text_and_none_repeats_the_one_before(length):
+    """A text a little shorter than a window gave a second chunk that held only the end of the first: found twice, it
+    took two of a search's places."""
+    text = "".join(chr(0x4E00 + i) for i in range(length))  # each character once
+    parts = [c["text"] for c in ks.chunk_text(text, strategy="fixed", size=800, overlap=100)]
+    assert all(b not in a for a, b in pairwise(parts))
+    assert parts[0] + "".join(p[100:] for p in parts[1:]) == text
 
 
 def test_markdown_headings_are_parsed_in_linear_time():
@@ -57,6 +68,8 @@ def test_html_without_end_tags_keeps_its_body():
     assert kn.html_text("<head><title>T</title><p>Body text")[1] == "Body text"  # no <body> tag either
     page = "<body><header><nav><a>Home</a><a>About</a></header><main><p>Carry over 5 days.</p></main><footer>(c)"
     assert kn.html_text(page)[1] == "Carry over 5 days."
+    icon = "<title>Leave</title><p>25 days<svg><title>Calendar icon</title></svg>"
+    assert kn.html_text(icon) == ("Leave", "25 days")  # a picture's title is not the page's
     assert kn.html_text("<div><nav>menu</nav><p>a<p>b</div><svg><path/><text>x</text></svg>c")[1] == "a\n\nb\n\nc"
 
 
@@ -87,6 +100,37 @@ def test_builtin_embedder_matches_word_forms_and_typos():
     assert ks.cosine(a, b) > ks.cosine(a, c) + 0.2
     assert ks.builtin_embed(["vacaton"]) and ks.cosine(*ks.builtin_embed(["vacaton days", "vacation days"])) > 0.6
     assert ks.builtin_embed(["same"]) == ks.builtin_embed(["same"])  # deterministic: exports search the same way
+
+
+@pytest.mark.parametrize(
+    ("query", "found"),
+    [
+        ("Müller", "de"),
+        ("отпуск", "ru"),
+        ("ΑΔΕΙΑ", "el"),
+        ("休暇", "ja"),
+        ("naïve", "fr"),
+        ("l'été", "fr"),
+        ("25", "de"),
+    ],
+)
+def test_words_of_every_script_are_found(query, found):
+    """Only a to z counted as letters: "Müller" was searched for as "m" and "ller", and a word in another script not
+    at all."""
+    texts = {
+        "de": "Frau Müller genehmigt 25 Tage Urlaub",
+        "ru": "Каждый сотрудник получает отпуск",
+        "el": "Κάθε εργαζόμενος παίρνει αδεια",
+        "ja": "有給 休暇 は 毎年 です",
+        "fr": "Une idée naïve pour l'été",
+        "en": "The mill is closed in July",
+    }
+    chunks = [{"id": k, "doc_id": k, "title": "", "source": k, "text": t} for k, t in texts.items()]
+    for c, v in zip(chunks, ks.builtin_embed([c["text"] for c in chunks]), strict=True):
+        c["vector"] = v
+    for mode in ("keyword", "semantic", "hybrid"):
+        hits = ks.search(ks.Index(chunks), query, mode=mode, top_k=1)
+        assert [h["doc_id"] for h in hits] == [found], mode
 
 
 def _index() -> ks.Index:
@@ -269,10 +313,19 @@ def test_jsonl_round_trip_recomputes_builtin_vectors():
     assert '"vector"' not in text  # recomputed on load: smaller exports
     header, chunks = ks.load_jsonl(text)
     assert header["knowledge_base"] == "hr" and chunks[0]["vector"] == index.chunks[0]["vector"]
+    index.chunks[0]["text"] = "one\u2028two\u2029three\x85four"  # line ends to Python, not to JSON
+    assert ks.load_jsonl(ks.dump_jsonl("hr", {}, index.chunks))[1][0]["text"] == "one\u2028two\u2029three\x85four"
     provider = ks.dump_jsonl("hr", {"model": "openai:text-embedding-3-small"}, index.chunks)
     assert '"vector"' in provider
     with pytest.raises(ValueError, match="not a knowledge base file"):
         ks.load_jsonl('{"id": 1}\n')
+
+
+def test_a_document_with_unicode_line_separators_survives_the_export():
+    """PDF text often holds U+2028; JSON keeps it as it is, and str.splitlines() would cut the line there."""
+    kept = ks.dump_jsonl("hr", {"model": "builtin"}, [{**_index().chunks[0], "text": "a\u2028b\u2029c\x85d"}])
+    assert "\u2028" in kept
+    assert [c["text"] for c in ks.load_jsonl(kept)[1]] == ["a\u2028b\u2029c\x85d"]
 
 
 # --------------------------------------------------------------------- extraction ----
@@ -323,6 +376,7 @@ def test_extract_files():
     title, text = kn.extract("help.html", html.encode())
     assert title == "Help" and "evil" not in text and "## Refunds" in text and "Within 30 days." in text
     assert kn.extract("notes.md", b"# Notes\n\nhello") == ("Notes", "# Notes\n\nhello")
+    assert kn.extract("notes.md", b"\xef\xbb\xbf# Notes\n\nhello") == ("Notes", "# Notes\n\nhello")  # Notepad's BOM
     with pytest.raises(Exception, match="unsupported file type"):
         kn.extract("tool.exe", b"MZ")
     with pytest.raises(Exception, match="binary"):
@@ -481,6 +535,60 @@ async def test_web_pages_are_fetched_safely(app, api_client):
         await api_client.post(f"{k}/documents/url", json={"url": "https://shop.example/image.png"})
     ).status_code == 422
     assert (await api_client.post(f"{k}/documents/url", json={"url": "https://shop.example/gone"})).status_code == 422
+
+
+NOTE = "Öffnungszeiten: 9–17 Uhr, Kaffee 2 €, “fragen”"  # noqa: RUF001
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "cp1252", "utf-16", "utf-16-be", "utf-32"])
+def test_text_files_are_read_in_the_encoding_they_were_written_in(encoding):
+    data = NOTE.encode(encoding)
+    if encoding == "utf-16-be":  # Python writes no byte order mark for it, Windows does
+        data = b"\xfe\xff" + data
+    assert kn.extract("hours.txt", data) == ("hours", NOTE)
+    assert kn.extract("hours.md", data)[1] == NOTE and kn.extract("hours.html", data)[1] == NOTE
+
+
+def test_a_damaged_character_and_a_binary_file():
+    damaged = "Größe, Maß, Süd".encode() + b" \xff"
+    assert kn.extract("a.txt", damaged)[1] == "Größe, Maß, Süd \ufffd"  # still UTF-8
+    for data in (b"\x7fELF\x00\x01", b"text\x00more"):
+        with pytest.raises(kn.InvalidInput, match="binary"):
+            kn.extract("a.txt", data)
+
+
+@pytest.mark.parametrize(("header", "head", "encoding"), [
+    ("text/html; charset=shift_jis", "", "shift_jis"),
+    ("text/html", '<meta charset="shift_jis">', "shift_jis"),
+    ("text/html", '<meta http-equiv="Content-Type" content="text/html; charset=iso-8859-2">', "iso-8859-2"),
+    ("text/html; charset=iso-8859-1", "", "cp1252"),
+    ("text/html", '<meta charset="utf-16">', "utf-8"),
+    ("text/html; charset=nonsense", "", "utf-8"),
+    ("text/html; charset=base64", "", "utf-8"),
+    ("text/html", "", "cp1252"),
+])  # fmt: skip
+async def test_a_web_page_is_read_in_the_encoding_it_names(header, head, encoding):
+    text = {"shift_jis": "営業時間は九時から", "iso-8859-2": "Zażółć gęślą jaźń"}.get(encoding, NOTE)
+    page = f"<html><head>{head}<title>Hours</title></head><body><p>{text}</p></body></html>".encode(encoding)
+    site = httpx.MockTransport(lambda _r: httpx.Response(200, content=page, headers={"content-type": header}))
+    assert (await kn.fetch_url("https://shop.example/hours", site))[1:] == ("Hours", text)
+
+
+@pytest.mark.parametrize(("error", "says"), [
+    (httpx.ReadTimeout("slow"), "slow.example did not answer within"),
+    (httpx.ConnectTimeout("slow"), "slow.example did not answer within"),
+    (httpx.ConnectError("refused"), "slow.example could not be read"),
+    (httpx.RemoteProtocolError("cut off"), "slow.example could not be read"),
+])  # fmt: skip
+async def test_a_page_that_does_not_answer_is_said_not_a_server_error(app, api_client, error, says):
+    kb = await new_kb(api_client, "slow")
+
+    def serve(request: httpx.Request) -> httpx.Response:
+        raise error
+
+    app.state.knowledge_transport = httpx.MockTransport(serve)
+    r = await api_client.post(f"/v1/knowledge/{kb['id']}/documents/url", json={"url": "https://slow.example/a"})
+    assert r.status_code == 422 and says in r.json()["detail"], r.text
 
 
 async def test_viewers_search_but_do_not_change(app, api_client):
@@ -656,3 +764,34 @@ async def test_the_export_plan_names_the_knowledge_bases_the_workflow_searches_a
     assert plan["knowledge"] == [{"name": "handbook", "found": True}]
     other = (await api_client.post("/v1/projects/prj_default/workflows", json={"name": "Plain"})).json()
     assert "knowledge" not in (await api_client.get(f"/v1/workflows/{other['id']}/export/plan")).json()["prerequisites"]
+
+
+async def test_a_sitemap_with_an_unreadable_link_gives_the_others():
+    def site(request: httpx.Request) -> httpx.Response:
+        body = "".join(
+            f"<loc>{u}</loc>"
+            for u in ["http://[::1", "https://example.com:99999/x", "https://example.com/a", "ftp://example.com/b"]
+        )
+        kind = "urlset" if request.url.path == "/pages.xml" else "sitemapindex"
+        if kind == "sitemapindex":
+            body = body.replace("https://example.com/a", "https://example.com/pages.xml")
+        return httpx.Response(200, text=f"<{kind}>{body}</{kind}>")
+
+    found = await kn.fetch_sitemap("https://example.com/sitemap.xml", httpx.MockTransport(site))
+    assert found == ["https://example.com/a"]
+    with pytest.raises(Exception, match="not a sitemap"):
+        kn.sitemap_urls(b"<html/>")
+
+
+def test_a_heading_style_with_a_huge_number_is_no_heading():
+    """The number of a Word style is anything its author typed: it was the number of # written before the text."""
+    import docx
+
+    d = docx.Document()
+    for name in ("Heading 50000000", "Heading ²"):
+        d.styles.add_style(name, docx.enum.style.WD_STYLE_TYPE.PARAGRAPH)
+        d.add_paragraph("Leave", style=name)
+    d.add_heading("Pay", level=2)
+    out = io.BytesIO()
+    d.save(out)
+    assert kn.extract("a.docx", out.getvalue())[1] == "Leave\n\nLeave\n\n## Pay"

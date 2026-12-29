@@ -12,7 +12,8 @@ from test_publish import make_greeter
 from test_retention import age, converse
 
 from agentcanvas.api.deps import CurrentUser, current_user
-from agentcanvas.db.models import AppUser, AuditLog, Membership, Organization, StoredFile, Thread
+from agentcanvas.db.models import AppUser, AuditLog, LegalHold, Membership, Organization, StoredFile, Thread
+from agentcanvas.services.legal_holds import Held
 
 HOLDS = "/v1/org/legal-holds"
 
@@ -291,3 +292,57 @@ async def test_the_memory_inspector_does_not_delete_what_a_hold_keeps(app, api_c
     for x in (h, e, o):
         await release(api_client, x["id"])
     assert (await erase(("memories",))).json() == {"deleted": 3}
+
+
+def test_a_held_persons_memories_are_kept_and_nobody_elses():
+    """The namespaces retention and the memory inspector ask about: the organisation first, then the labels."""
+    held = Held.of(ORG, [
+        LegalHold(id="hold_u", org_id=ORG, scope="user", target_id="usr_1", reason="r"),
+        LegalHold(id="hold_e", org_id=ORG, scope="end_user", target_id="ana:1", reason="r"),
+    ])  # fmt: skip
+    for labels, by in [
+        (("usr_1",), "hold_u"),
+        (("notes", "usr_1"), "hold_u"),
+        (("api:dep_1:ana:1", "notes"), "hold_e"),  # of any deployment; the id itself may hold a colon
+        (("usr_10",), None),
+        (("api:dep_1:ana",), None),
+        (("api:dep_1:ana:10",), None),
+        (("web:dep_1:ana:1",), None),
+        (("ana:1",), None),  # not a label an API caller's memories get
+        ((), None),
+    ]:
+        found = held.covering_namespace((ORG, *labels))
+        assert (found.id if found else None) == by, labels
+        assert held.holds_namespace((ORG, *labels)) == (by is not None), labels
+    assert not held.holds_namespace(("usr_1", "notes"))  # the first is the organisation's own
+
+
+async def test_which_files_each_scope_keeps(app, api_client):
+    """An end user's files are known only through their runs: while one is held, no deployment's file is free."""
+    other = (await api_client.post("/v1/projects", json={"name": "Other"})).json()["id"]
+    _, dep, _ = await published(api_client)
+    _, second, _ = await published(api_client)
+    old = datetime.now(UTC) - timedelta(days=500)
+    files = {
+        "ours": ("prj_default", None, None), "theirs": (other, None, None), "sent": ("prj_default", dep, None),
+        "sent2": ("prj_default", second, None), "bys": ("prj_default", None, "usr_1"),
+    }  # fmt: skip
+    async with app.state.db.sessionmaker() as s:
+        for name, (project, deployment, by) in files.items():
+            s.add(StoredFile(id=f"fil_{name}", project_id=project, name=name, media_type="text/plain", size=1,
+                             sha256="x", data=b"x", deployment_id=deployment, created_by=by,
+                             last_used_at=old))  # fmt: skip
+        await s.commit()
+    for scope, target, kept in [
+        ("project", "prj_default", {"ours", "sent", "sent2", "bys"}),
+        ("deployment", dep, {"sent"}),
+        ("user", "usr_1", {"bys"}),
+        ("end_user", "bob", {"sent", "sent2"}),
+        ("workflow", "wf_1", set()),
+    ]:
+        held = Held.of(ORG, [LegalHold(id="h", org_id=ORG, scope=scope, target_id=target, reason="r")])
+        async with app.state.db.sessionmaker() as s:
+            free = set(await s.scalars(select(StoredFile.name).where(*held.free_files(StoredFile))))
+            assert free == set(files) - kept, scope
+            if scope == "end_user":  # the caller knows whose the files are
+                assert not held.free_files(StoredFile, whose_known=True)

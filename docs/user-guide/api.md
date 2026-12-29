@@ -96,6 +96,13 @@ Every error answers with a problem document ([RFC 9457](https://www.rfc-editor.o
 | `/errors/unavailable` | 503 | Something the call needs is not available right now, or the server is too busy: try again later, after `Retry-After` seconds when the answer has one |
 | `/errors/internal` | 500 | A bug on the server: quote `request_id` |
 
+A caller outside your organisation (a deployment's key or access token, a share page, a form, a webhook, a chat app)
+is told less: when new runs are held, a policy or a safety rule refuses the run, a spending cap is reached or the
+organisation is closed, the status and `type` are the same, but `detail` is a neutral sentence without the admin's
+reason, the rule's name or amounts, and `policies`, `errors` and `hold_id` are left out. The same goes for a run's
+`error` and its public streams, which carry no `ac.policy` event and no rule's name. Members read the whole reason in
+the editor, on the trigger, on the run and on the Safety page; the server's log has it with the request's id.
+
 Other statuses (`404` for an unknown address, `405`) have `type` `about:blank`.
 
 ## Pages

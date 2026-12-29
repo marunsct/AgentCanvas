@@ -21,6 +21,7 @@ from typing import Any, Literal
 
 from agentcanvas import designs
 from agentcanvas.copilot.asked import results_not_questions
+from agentcanvas.copilot.mend import Shown, written_calls
 from agentcanvas.copilot.pack import Pack
 from agentcanvas.copilot.settings import ResolvedModel, local_address
 from agentcanvas.copilot.tools import (
@@ -55,6 +56,10 @@ CALL_TIMEOUT_S = 300.0  # one model call, a cloud model's: asked once more when 
 LOCAL_CALL_TIMEOUT_S = 1_200.0  # a local server's: it queues requests (8 at a time on the owner's), never asked twice
 MAX_RETRIES = 3  # replies per turn sent back for another try: empty, or with tool calls whose arguments are not JSON
 NUDGE_EMPTY = "(Your last reply was empty. Answer the person in plain words, or call one of your tools.)"
+NUDGE_NOTHING = (  # small models answer "Done, accept the proposal" without having called a tool
+    "(AgentCanvas: this turn proposed nothing, so the person sees no change on the canvas. If they asked for one, make "
+    "it now with propose_changes. If they only asked a question, call no tool: your answer stands and is not repeated.)"
+)
 EMPTY_REPLY = (
     "the model sent an empty reply (no text and no tool call); try again, or choose a stronger model in the "
     "Copilot's model menu"
@@ -147,6 +152,12 @@ def framework_note(framework: str) -> str:
             "Agents SDK from the Export box; it lists what does not carry over before the download."
         )
     return note
+
+
+def sentences(parts: list[str]) -> str:
+    """The summaries of a turn's changes as one text for the person."""
+    said = [p.strip().rstrip(";") for p in parts if p.strip()]
+    return " ".join(p if p[-1] in ".!?" else f"{p}." for p in said) if len(said) > 1 else "".join(said)
 
 
 def _now() -> str:
@@ -319,6 +330,11 @@ class ContextFull(Exception):
     """The model refused the request for not fitting its context window, even after trimming it."""
 
 
+def asks(said: list[str]) -> bool:
+    """Whether an answer ends by asking the person something: it is then right that nothing was proposed."""
+    return bool(said) and any(q in said[-1][-300:] for q in "?\uff1f\u061f")  # also the Chinese and the Arabic one
+
+
 class CopilotTurn:
     """One answer to one message: streams events and leaves the updated conversation in `messages`/`proposals`."""
 
@@ -459,6 +475,8 @@ class CopilotTurn:
         entry: dict[str, Any] = {"role": "assistant", "content": "\n\n".join(said), "at": _now()}
         if proposal is not None:
             entry["proposal_id"] = proposal["id"]
+        elif self._turn[1] == "build" and not asks(said):
+            entry["unchanged"] = True  # said under the answer: a model may write "done" all the same
         if self.ctx.sources:
             entry["sources"] = list(self.ctx.sources)
         return entry
@@ -470,6 +488,7 @@ class CopilotTurn:
     async def _steps(
         self, messages: list[dict[str, Any]], tools: list[dict[str, Any]], allowed: list[str], said: list[str]
     ) -> AsyncIterator[dict[str, Any]]:
+        checked = self._turn[1] != "build"  # whether a turn that proposed nothing was asked about it
         retries = 0  # replies sent back for another try: empty, or with tool calls that could not be read
         try:
             for step in range(MAX_STEPS):
@@ -479,18 +498,39 @@ class CopilotTurn:
                 if step == MAX_STEPS - WRAP_UP:
                     messages.append({"role": "user", "content": NUDGE_END})
                 reply: dict[str, Any] = {}
-                async for item in self._streamed(self._call(messages, tools)):
-                    if isinstance(item, str):
-                        yield {"type": "text_delta", "text": item}
-                    else:
-                        reply = item
+                shown = Shown()
+                again = messages[-1].get("content") == NUDGE_NOTHING  # its text counts only when it does something
+                try:
+                    async for item in self._streamed(self._call(messages, tools)):
+                        if not isinstance(item, str):
+                            reply = item
+                        elif (piece := shown.add(item)) and not again:
+                            yield {"type": "text_delta", "text": piece}
+                except Exception:
+                    if again:  # the answer was there before we asked once more: it stands
+                        break
+                    raise
+                if (held := shown.rest()) and not again:
+                    yield {"type": "text_delta", "text": held}
+                if not reply["tool_calls"] and not reply.get("invalid_tool_calls"):
+                    # a local model may write its calls into the answer: people saw the markup, and nothing was done
+                    clean, written = written_calls(reply["content"])
+                    calls = [{**c, "id": f"written_{step}_{i}"} for i, c in enumerate(written)]
+                    reply = {**reply, "content": clean, "tool_calls": calls}
+                if again and not reply["tool_calls"] and not reply.get("invalid_tool_calls"):
+                    break  # a question was asked, and its answer is there already
                 if reply["content"].strip():
                     said.append(reply["content"].strip())
                     yield {"type": "text", "text": reply["content"].strip()}
                 calls, invalid = reply["tool_calls"], list(reply.get("invalid_tool_calls") or [])
                 if not calls and not invalid:
                     if said:
-                        break
+                        if checked or step >= MAX_STEPS - WRAP_UP or asks(said) or not self._unchanged():
+                            break
+                        checked = True
+                        messages.append({"role": "assistant", "content": reply["content"]})
+                        messages.append({"role": "user", "content": NUDGE_NOTHING})
+                        continue
                     # nothing said and nothing called (a weak or local model can do this): ask once more, then say so
                     retries += 1
                     if retries > MAX_RETRIES:
@@ -633,14 +673,17 @@ class CopilotTurn:
             tuple((f["path"], hash(f["content"])) for f in p.files),
         )
 
+    def _unchanged(self) -> bool:
+        return not self.ctx.proposal or bool(self.carried and self._size() == self._carried_size)
+
     async def _proposal(self) -> dict[str, Any] | None:
-        if not self.ctx.proposal or (self.carried and self._size() == self._carried_size):
+        if self._unchanged():
             return None  # nothing proposed, or only the open proposal carried over unchanged (it stays open)
         results_not_questions(self.ctx, self.before)
         diags = await self.ctx.validate(self.ctx.workflow)
         stored = {
             "id": new_id("prop"),
-            "summary": "; ".join(self.ctx.proposal.summary) or "Changes to the workflow",
+            "summary": sentences(self.ctx.proposal.summary) or "Changes to the workflow",
             "commands": self.ctx.proposal.commands,
             "tests": self.ctx.proposal.tests,
             "notes": self.ctx.proposal.notes,

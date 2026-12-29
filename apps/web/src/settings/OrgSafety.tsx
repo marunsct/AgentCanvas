@@ -147,7 +147,7 @@ function OrgGuards() {
           </tbody>
         </table>
       )}
-      {trying && <TryGuard guard={trying} />}
+      {trying && <TryGuard key={trying.id} guard={trying} />}
       {last === remove && remove.error && <p className="error-text small" role="alert">Could not delete the guard: {(remove.error as Error).message}</p>}
       {!admin && <p className="muted small">Your role can see the guards; an admin can add, change or delete them.</p>}
       {admin && !draft && <button type="button" className="primary" onClick={() => edit(null)}>Add a guard</button>}
@@ -616,7 +616,7 @@ function GuardDecisions() {
           </tbody>
         </table>
       )}
-      {q.data && q.data.events.length > 0 && (
+      {(outcome || (q.data && q.data.events.length > 0)) && (
         <>
           <h3>Latest</h3>
           <label className="row gap small">Show
@@ -625,7 +625,8 @@ function GuardDecisions() {
               {Object.entries(OUTCOME).map(([k, v]) => <option key={k} value={k}>{v.toLowerCase()}</option>)}
             </select>
           </label>
-          <table className="table" aria-label="latest decisions">
+          {q.data?.events.length === 0 && <p className="muted small">None of these in the last seven days.</p>}
+          {q.data && q.data.events.length > 0 && <table className="table" aria-label="latest decisions">
             <thead><tr><th>When</th><th>Guard</th><th>Checked</th><th>Outcome</th><th>Found</th><th>Run</th></tr></thead>
             <tbody>
               {q.data.events.map((e) => (
@@ -639,7 +640,7 @@ function GuardDecisions() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table>}
         </>
       )}
     </section>

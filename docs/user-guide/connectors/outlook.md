@@ -20,7 +20,7 @@ Triggers (checked on a schedule, for workflows that start when something happens
 
 | Trigger | What starts it |
 |---|---|
-| **New e-mail in a folder** (`new_email`) | An e-mail arrives in a folder of the mailbox (the inbox by default). |
+| **New e-mail in a folder** (`new_email`) | An e-mail arrives in a folder of the mailbox (the inbox by default). One a workflow sends to this mailbox itself counts too. |
 
 Scopes it asks for when someone connects:
 

@@ -10,7 +10,7 @@ import { waitingFor } from "../inspector/wait";
 import { Markdown } from "../ui/Markdown";
 import { ValueEditor } from "./ValueEditor";
 import { ValueView } from "./ValueView";
-import { ready, same, typedAnswer } from "./value";
+import { fieldLabel, isEmpty, ready, same, typedAnswer } from "./value";
 
 export interface PendingInterrupt {
   id: string;
@@ -51,7 +51,7 @@ export function DecisionCard({ intr, step, onDecide, busy, onStop }: {
       {intr.kind === "tool_approval"
         ? <ToolApproval requests={(payload.action_requests as ActionRequest[]) ?? []} onDecide={onDecide} busy={busy} />
         : intr.kind === "approval"
-          ? <ValueApproval value={payload.value} onDecide={onDecide} busy={busy} />
+          ? <><About about={payload.about} /><ValueApproval value={payload.value} onDecide={onDecide} busy={busy} /></>
           : <InputRequest payload={payload} onDecide={onDecide} busy={busy} />}
     </div>
   );
@@ -111,6 +111,18 @@ function ToolApproval({ requests, onDecide, busy }: { requests: ActionRequest[];
   );
 }
 
+/** The fields the step shows beside what it asks (its "Also show"), such as the message a draft answers. */
+function About({ about }: { about: unknown }) {
+  const t = useT();
+  const read = about && typeof about === "object" ? Object.entries(about).filter(([, v]) => !isEmpty(v)) : [];
+  if (!read.length) return null;
+  return (
+    <section className="decision-about" aria-label={t("inbox.card.about")} data-testid="decision-about">
+      {read.map(([name, value]) => <div key={name}><b className="small">{fieldLabel(name)}</b><ValueView value={value} /></div>)}
+    </section>
+  );
+}
+
 function ValueApproval({ value: asked, onDecide, busy }: { value: unknown; onDecide: (v: unknown) => void; busy?: boolean }) {
   const t = useT();
   const value = asked ?? null; // a step with nothing to show
@@ -137,7 +149,7 @@ function ValueApproval({ value: asked, onDecide, busy }: { value: unknown; onDec
   );
 }
 
-const OURS = ["kind", "canvas_node_id", "prompt", "question", "error", "response_schema"];
+const OURS = ["kind", "canvas_node_id", "prompt", "question", "error", "response_schema", "asked_by", "can_decline"];
 
 function InputRequest({ payload, onDecide, busy }: { payload: Record<string, unknown>; onDecide: (v: unknown) => void; busy?: boolean }) {
   const t = useT();
@@ -147,6 +159,7 @@ function InputRequest({ payload, onDecide, busy }: { payload: Record<string, unk
   const rest = Object.fromEntries(Object.entries(payload).filter(([k]) => !OURS.includes(k)));
   return (
     <>
+      {typeof payload.asked_by === "string" && payload.asked_by && <p className="muted small">{t("inbox.card.askedBy", { tool: payload.asked_by })}</p>}
       {typeof question === "string" && question && <Markdown text={question} />}
       {typeof payload.error === "string" && <p className="error-text" role="alert">{t("inbox.card.tryAgain", { why: payload.error })}</p>}
       {Object.keys(rest).length > 0 && <div className="value-view" data-testid="decision-value"><ValueView value={rest} /></div>}
@@ -157,6 +170,9 @@ function InputRequest({ payload, onDecide, busy }: { payload: Record<string, unk
           <input placeholder={t("inbox.card.answer")} value={draft} onChange={(e) => setDraft(e.target.value)} aria-label={t("inbox.card.answerLabel")} />
           <button type="submit" className="primary" disabled={busy || !draft.trim()}>{t("inbox.card.sendAnswer")}</button>
         </form>
+      )}
+      {payload.can_decline === true && (
+        <button type="button" disabled={busy} onClick={() => onDecide({ action: "decline" })}>{t("inbox.card.decline")}</button>
       )}
     </>
   );

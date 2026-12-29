@@ -1,9 +1,12 @@
 """What a backup is (OPS-6), shared by `ops.backup` and `ops.restore`.
 
-A backup is three files under one name, `agentcanvas-<UTC time>[-<label>]`, in the backup target
+A backup is three files (with SQLite, four) under one name, `agentcanvas-<UTC time>[-<label>]`, in the backup target
 (`AGENTCANVAS_BACKUP_TARGET`: a folder or a bucket):
 
 - `<name>.dump`: the database (`pg_dump --format=custom`; with SQLite, a copy of the database file);
+- `<name>.checkpoints.sqlite`, with SQLite only: a copy, of the same instant, of the file beside the database that
+  holds the conversations' saved state and long-term memory (Postgres has them in the database). A backup made before
+  releases copied it lacks it: it restores all the same, and the restore says what is missing;
 - `<name>.workspaces.tar.gz`: the workspaces. With a volume (`AGENTCANVAS_WORKSPACE_STORAGE=volume`) the folder
   itself, every git repository with its history; with `object`, each project's published git bundle
   (`<project>/<commit>.bundle`) and `heads.json`. Either restores into either kind of server;
@@ -37,7 +40,9 @@ from agentcanvas.storage import blob, s3_files
 
 NAME = re.compile(r"^agentcanvas-\d{8}T\d{6}Z(-[a-z0-9][a-z0-9-]{0,40})?$")
 DUMP, WORKSPACES, MANIFEST = ".dump", ".workspaces.tar.gz", ".manifest.json"
-SUFFIXES = (MANIFEST, WORKSPACES, DUMP)
+# never ending in DUMP: an earlier release restoring this backup would take the first such file for the database
+CHECKPOINTS = ".checkpoints.sqlite"
+SUFFIXES = (MANIFEST, WORKSPACES, CHECKPOINTS, DUMP)
 KEY_CHECK = b"agentcanvas backup key check v1"
 # beside the workspaces: lock files, probes, a restore that was cut off, and what a disk's file system keeps for itself
 SKIP = re.compile(r"^(?:\.(?:.*\.lock|doctor-.*|readyz-.*|restore-.*)|lost\+found)$")
@@ -186,12 +191,25 @@ class Manifest:
     files: dict[str, dict[str, Any]] = field(default_factory=dict)  # file name -> {bytes, sha256}
     keys: dict[str, Any] = field(default_factory=dict)
     blob_store: str = "db"
+    # where the conversations' saved state is: "database" (Postgres: in the dump), "file" (SQLite: CHECKPOINTS),
+    # "none" (SQLite: the server had none yet), "" (not known: made by backup.sh or an earlier release)
+    conversations: str = ""
+
+    @property
+    def lacks(self) -> str | None:
+        """What this backup should hold and does not, in words."""
+        if self.database != "sqlite" or self.conversations in ("file", "none"):
+            return None
+        return ("the backup lacks the conversations' saved state and long-term memory (the .checkpoints file beside a "
+                "SQLite database, which it was made without): runs that were waiting for a person or a time cannot go "
+                "on, and conversations start without what was said before")  # fmt: skip
 
     def render(self) -> str:
         """JSON with each file on one line (restore.sh reads a file's sha256 from its line)."""
         head = {
             "created": self.created, "version": self.version, "alembic_revision": self.alembic_revision,
             "database": self.database, "workspaces": self.workspaces, "blob_store": self.blob_store,
+            "conversations": self.conversations,
         }  # fmt: skip
         lines = [f"  {json.dumps(k)}: {json.dumps(v)}," for k, v in head.items()]
         lines.append(f'  "keys": {json.dumps(self.keys, sort_keys=True)},')
@@ -208,6 +226,7 @@ class Manifest:
                 database=str(data.get("database", "postgresql")),
                 workspaces=str(data.get("workspaces", "volume")), files=dict(data["files"]),
                 keys=dict(data.get("keys") or {}), blob_store=str(data.get("blob_store", "db")),
+                conversations=str(data.get("conversations", "")),
             )  # fmt: skip
         except (ValueError, KeyError, TypeError) as exc:
             raise Refused(f"{name}{MANIFEST} is not a backup manifest: {exc}") from exc

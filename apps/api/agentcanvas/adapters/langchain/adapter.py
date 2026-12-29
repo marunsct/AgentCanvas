@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import copy
 import logging
@@ -10,13 +11,13 @@ import warnings
 from collections import OrderedDict
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
 
 from langchain_core.runnables import RunnableConfig
 from langgraph._internal._constants import CONFIG_KEY_STRICT_RESUME  # no public name yet (1.2.20)
-from langgraph.errors import GraphRecursionError, UnknownInterruptError
+from langgraph.errors import GraphRecursionError, InvalidUpdateError, UnknownInterruptError
 from langgraph.types import Command
 
 from agentcanvas.adapters.langchain import nodes as ac
@@ -24,8 +25,16 @@ from agentcanvas.adapters.langchain.actions import PREVIEW_KEY
 from agentcanvas.adapters.langchain.codegen import generate
 from agentcanvas.adapters.langchain.events import UsageTracker, jsonable, nested_index, node_index, translate
 from agentcanvas.adapters.langchain.interpreter import build_from_plan, prepare
-from agentcanvas.adapters.langchain.persistence import MemoryEmbedding, Persistence, copy_thread, open_persistence
+from agentcanvas.adapters.langchain.persistence import (
+    FIRST_SAVE,
+    MemoryEmbedding,
+    Persistence,
+    announcing,
+    copy_thread,
+    open_persistence,
+)
 from agentcanvas.adapters.langchain.plan import lower
+from agentcanvas.errors import InvalidInput
 from agentcanvas.ir.canonical import ir_hash
 from agentcanvas.ir.contract import output_names
 from agentcanvas.ir.models import Workflow
@@ -45,6 +54,14 @@ STREAM_MODES = ["tasks", "updates", "messages", "custom"]
 warnings.filterwarnings("ignore", message=".*langchain.mcp.*beta.*")  # surfaced as I010 diagnostics instead
 
 
+@dataclass
+class _Graph:
+    resources: Any  # kept alive: the key has its id
+    graph: Any
+    plan: Any
+    tools: list[object]  # which lists of its MCP servers' tools it was built with (`Resources.mcp_lists`)
+
+
 class LangChainAdapter:
     id = "langchain"
     manifest = all_manifests()["langchain"]
@@ -54,8 +71,8 @@ class LangChainAdapter:
         self.memory_embedding: MemoryEmbedding | None = (
             None  # set before `persistence`: long-term memory's semantic index
         )
-        # (IR, resources, workspace, secrets) -> (resources, graph, run warnings from building it: MCP tool drift)
-        self._graphs: OrderedDict[tuple[str, int, str, str, str], tuple[Any, Any, list[dict[str, Any]]]] = OrderedDict()
+        # (IR, resources, workspace, secrets) -> the graph built from them
+        self._graphs: OrderedDict[tuple[str, int, str, str, str], _Graph] = OrderedDict()
         self._cache_size = graph_cache_size
         self._shared = self.new_resources()
 
@@ -101,17 +118,23 @@ class LangChainAdapter:
             raise RuntimeError("persistence is not open; use `async with adapter.persistence(url)`")
         return self._p
 
-    async def graph(self, wf: Workflow, resources: ac.Resources) -> Any:
-        """Compiled graph for (IR, resources), cached: rebuilding per run is wasteful for real models."""
+    async def graph(self, wf: Workflow, resources: ac.Resources, *, reading: bool = False) -> Any:
+        """Compiled graph for (IR, resources), cached: rebuilding per run is wasteful for real models. Its MCP servers'
+        tools are looked at again when they were read a while ago (`Resources.load_mcp`), and the graph is built anew
+        when they changed; `reading` a conversation's state calls no tool, so it does not ask."""
         key = _graph_key(wf, resources)
-        if key in self._graphs:
-            self._graphs.move_to_end(key)
-            return self._graphs[key][1]
+        if (kept := self._graphs.get(key)) is not None:
+            if not reading:
+                await prepare(kept.plan, resources)
+            if reading or resources.mcp_lists(_mcp_servers(kept.plan)) == kept.tools:
+                self._graphs.move_to_end(key)
+                return kept.graph
         p = self._persist()
         plan = lower(wf, _registry(resources))
         await prepare(plan, resources)  # MCP tool discovery happens before the (synchronous) build
         graph = build_from_plan(plan, resources, checkpointer=p.checkpointer, store=p.store)
-        self._graphs[key] = (resources, graph, _mcp_warnings(plan, resources))
+        self._graphs[key] = _Graph(resources, graph, plan, resources.mcp_lists(_mcp_servers(plan)))
+        self._graphs.move_to_end(key)
         if len(self._graphs) > self._cache_size:
             self._graphs.popitem(last=False)
         return graph
@@ -119,7 +142,7 @@ class LangChainAdapter:
     def _graph_warnings(self, wf: Workflow, resources: ac.Resources) -> list[dict[str, Any]]:
         """The warnings every run of the cached graph carries (MCP tools that pinning left out)."""
         entry = self._graphs.get(_graph_key(wf, resources))
-        return entry[2] if entry is not None else []
+        return _mcp_warnings(entry.plan, resources) if entry is not None else []
 
     async def _read_graph(self, wf: Workflow, resources: ac.Resources) -> Any:
         """A graph to read or edit a conversation's state with: the run's own when it can be built, else one whose
@@ -127,12 +150,12 @@ class LangChainAdapter:
         (reading state needs only the checkpointer). Opening a conversation no longer fails because a tool server is
         down (R-5). The fallback is never cached, so runs never see it."""
         try:
-            return await self.graph(wf, resources)
+            return await self.graph(wf, resources, reading=True)
         except Exception:  # noqa: BLE001 - an MCP server down, its address refused, a connector gone: without its tools
             logging.getLogger(__name__).warning("reading %s without the tools that could not be loaded", wf.id)
         plan = lower(wf, _registry(resources))
         reader = copy.copy(resources)
-        reader.reading, reader._mcp = True, dict(resources._mcp)
+        reader.reading, reader._mcp, reader._mcp_read = True, dict(resources._mcp), dict(resources._mcp_read)
         for pr in plan.mcp:
             try:
                 await reader.load_mcp(pr.resource.name, pr.resource.config)
@@ -350,6 +373,13 @@ class LangChainAdapter:
             id2name = {n.id: n.name for n in wf.nodes}
             kwargs["interrupt_before"] = [id2name[i] for i in spec.breakpoints_before if i in id2name] or None
             kwargs["interrupt_after"] = [id2name[i] for i in spec.breakpoints_after if i in id2name] or None
+        # its input is saved before its first step starts: a run that saved nothing did nothing, so when its server is
+        # lost it can start again (services/redeploy.py). The first part comes before that step, which waits for it
+        saved: asyncio.Event | None = None
+        if spec.input is not None and spec.resume is None and kwargs["durability"] != "exit" and graph.checkpointer:
+            announcing(graph.checkpointer)
+            saved = asyncio.Event()
+        first_save = FIRST_SAVE.set(saved)
         usage = UsageTracker(names)
         cfg["callbacks"] = [usage]
         secrets = getattr(resources, "_secrets", None) or {}
@@ -359,6 +389,9 @@ class LangChainAdapter:
         started: dict[str, float] = {}
         try:
             async for part in graph.astream(graph_input, cfg, **kwargs):
+                if saved is not None:
+                    await saved.wait()
+                    saved = None
                 for ev in translate(part, names, nested):
                     if ev["type"] == "STEP_STARTED":
                         started[ev["task_id"]] = time.perf_counter()
@@ -396,6 +429,7 @@ class LangChainAdapter:
         finally:
             with contextlib.suppress(ValueError):  # closed from another context (e.g. cancelled run)
                 _SECRETS.reset(token)
+                FIRST_SAVE.reset(first_save)
             redaction.__exit__(None, None, None)
             if spec.on_usage is not None:  # cancelled or timed out: the stream is closed, the usage still counts
                 for record in usage.drain():
@@ -488,7 +522,10 @@ class LangChainAdapter:
         graph = await self._read_graph(wf, resources)
         node = wf.node(as_node) if as_node else None
         node_name = node.name if node else as_node  # accept canvas id or node name
-        new_cfg = await graph.aupdate_state(self._config(wf, thread_id, checkpoint_id), values, as_node=node_name)
+        try:
+            new_cfg = await graph.aupdate_state(self._config(wf, thread_id, checkpoint_id), values, as_node=node_name)
+        except InvalidUpdateError as exc:  # no such step, or it must be named, or a value the state does not take
+            raise InvalidInput(f"the state cannot be changed: {exc}") from None
         return new_cfg["configurable"]["checkpoint_id"]
 
     async def copy_thread(
@@ -498,6 +535,10 @@ class LangChainAdapter:
         await copy_thread(self._persist().checkpointer, src_thread, dst_thread)
         state = await self.get_state(wf, dst_thread, resources)
         return checkpoint_id or state.checkpoint_id or ""
+
+    async def saved_by(self, thread_id: str) -> tuple[bool, str | None]:
+        saved = await self._persist().checkpointer.aget_tuple({"configurable": {"thread_id": thread_id}})
+        return saved is not None, ((saved.metadata or {}).get("run_id") if saved is not None else None)
 
     async def delete_thread(self, thread_id: str) -> None:
         await self._persist().checkpointer.adelete_thread(thread_id)
@@ -542,7 +583,11 @@ def _graph_key(wf: Workflow, resources: ac.Resources) -> tuple[str, int, str, st
 
 
 def _mcp_warnings(plan: Any, resources: ac.Resources) -> list[dict[str, Any]]:
-    return resources.mcp_warnings([(pr.resource.name, pr.resource.config) for pr in plan.mcp])
+    return resources.mcp_warnings(_mcp_servers(plan))
+
+
+def _mcp_servers(plan: Any) -> list[tuple[str, dict[str, Any]]]:
+    return [(pr.resource.name, pr.resource.config) for pr in plan.mcp]
 
 
 def _registry(resources: Any) -> Any:

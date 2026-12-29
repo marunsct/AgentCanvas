@@ -51,21 +51,23 @@ function Account({ a }: { a: ServiceAccountOut }) {
   const [limits, setLimits] = useState<Limits>(NO_LIMITS);
   const [made, setMade] = useState<ServiceAccountTokenCreated | null>(null);
   const [rule, setRule] = useState<FederationRule | null>(null);
-  const refresh = () => void qc.invalidateQueries({ queryKey: ["service-accounts"] }).then(() => qc.invalidateQueries({ queryKey: ["service-account-tokens", a.id] }));
+  const refresh = () => qc.invalidateQueries({ queryKey: ["service-accounts"] }).then(() => qc.invalidateQueries({ queryKey: ["service-account-tokens", a.id] }));
   const change = useMutation({
     mutationFn: (body: Record<string, unknown>) => apiFetch<ServiceAccountOut>(path, { method: "PATCH", json: body }),
-    onSuccess: () => { toast("Saved the service account"); setRule(null); refresh(); },
+    // pending until the account is read again: the trusted providers are sent as one list, and a second change made
+    // from the old one brought back a provider just removed
+    onSuccess: () => { toast("Saved the service account"); setRule(null); return refresh(); },
   });
   const create = useMutation({
     mutationFn: () => apiFetch<ServiceAccountTokenCreated>(`${path}/tokens`, { method: "POST", json: { name: name.trim(), ...limits } }),
-    onSuccess: (t) => { setMade(t); setName(""); setLimits(NO_LIMITS); refresh(); },
+    onSuccess: (t) => { setMade(t); setName(""); setLimits(NO_LIMITS); void refresh(); },
   });
   const revoke = useMutation({
     mutationFn: (id: string) => apiFetch(`${path}/tokens/${encodeURIComponent(id)}`, { method: "DELETE" }),
-    onSuccess: () => { toast("Revoked the token"); refresh(); },
+    onSuccess: () => { toast("Revoked the token"); void refresh(); },
   });
   const remove = useMutation({
-    mutationFn: () => apiFetch(path, { method: "DELETE" }), onSuccess: () => { toast("Deleted the service account"); refresh(); },
+    mutationFn: () => apiFetch(path, { method: "DELETE" }), onSuccess: () => { toast("Deleted the service account"); void refresh(); },
   });
   const problem = rule ? ruleProblem(rule) : null;
   const error = latestError(change, create, revoke, remove);
@@ -113,7 +115,9 @@ function Account({ a }: { a: ServiceAccountOut }) {
                   <td>{state !== "active" ? state : t.expires_at ? new Date(t.expires_at).toLocaleString() : "never"}</td>
                   <td>{t.last_used_at ? ago(t.last_used_at) : "never"}</td>
                   <td className="actions">{state === "active" && (
-                    <button type="button" className="link small" aria-label={`revoke ${t.name}`} onClick={() => revoke.mutate(t.id)}>Revoke</button>
+                    <button type="button" className="link small" aria-label={`revoke ${t.name}`} onClick={() => void confirmDialog({
+                      title: `Revoke "${t.name}"?`, body: "Scripts that use it stop working at once.", confirm: "Revoke", danger: true,
+                    }).then((yes) => { if (yes) revoke.mutate(t.id); })}>Revoke</button>
                   )}</td>
                 </tr>
               );
@@ -133,7 +137,7 @@ function Account({ a }: { a: ServiceAccountOut }) {
           <li key={`${f.issuer}-${f.subject}-${i}`} className="row gap wrap small">
             <code>{f.issuer}</code> <span>audience <code>{f.audience}</code></span> <span>subject <code>{f.subject}</code></span>
             {Object.entries(f.claims ?? {}).map(([k, v]) => <span key={k}>{k} <code>{v}</code></span>)}
-            <button type="button" className="link small" aria-label={`remove ${f.subject}`}
+            <button type="button" className="link small" aria-label={`remove ${f.subject}`} disabled={change.isPending}
               onClick={() => change.mutate({ federations: a.federations.filter((_, j) => j !== i) })}>Remove</button>
           </li>
         ))}

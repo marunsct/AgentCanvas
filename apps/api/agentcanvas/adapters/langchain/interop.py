@@ -8,18 +8,20 @@ point. Frameworks are imported only when such a step runs, so none of them is a 
 from __future__ import annotations
 
 import asyncio
+import functools
 import inspect
 import json
 import uuid
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 from langchain_core.messages import AIMessage
 from langchain_core.tools import ToolException
 from langgraph.config import get_stream_writer
+from langgraph.errors import GraphBubbleUp
 from langgraph.types import interrupt
 
 from agentcanvas.expr import render_template
@@ -265,11 +267,13 @@ def framework_agent_node(
         except Exception as exc:
             raise AgentError(f"the {label} agent '{name}' failed: {type(exc).__name__}: {exc}") from exc
         if framework == "callable" and isinstance(answer, dict):  # a function may update several fields
+            answer = {k: await check(v) for k, v in answer.items()} if check else answer
             _trace(node=name, framework=framework, input=text, output=json.dumps(answer, default=str))
-            return {k: await check(v) for k, v in answer.items()} if check else answer
+            return answer
         reply = _text(answer)
+        reply = await check(reply) if check else reply  # before anything records it
         _trace(node=name, framework=framework, input=text, output=reply)
-        return _update(output, name, await check(reply) if check else reply)
+        return _update(output, name, reply)
 
     run.__name__ = name
     return run
@@ -366,15 +370,52 @@ def _answers_given() -> int:
     return len(getattr(pad, "resume", None) or []) + (pending is not None)
 
 
+A2A_V1 = "1.0"
+_NO_SUCH_METHOD, _OTHER_VERSION = -32601, -32009  # nothing ran: the agent speaks another version of A2A
+
+
+class _Refused(AgentError):
+    def __init__(self, said: str, code: Any):
+        super().__init__(said)
+        self.code = code
+
+
 async def _rpc(client: Any, target: _Target, method: str, params: dict[str, Any]) -> dict[str, Any]:
     body = {"jsonrpc": "2.0", "id": uuid.uuid4().hex, "method": method, "params": params}
     r = await client.post(target.url, json=body, headers=target.headers, extensions=target.extensions)
-    if r.status_code >= 400:
+    try:
+        reply = r.json()
+    except ValueError:
+        reply = None
+    error = reply.get("error") if isinstance(reply, dict) else None
+    if isinstance(error, dict):
+        raise _Refused(f"the remote agent refused: {error.get('message', error)}", error.get("code"))
+    if r.status_code >= 400 or not isinstance(reply, dict) or error:
         raise AgentError(f"the remote agent answered HTTP {r.status_code}: {r.text[:300]}")
-    reply = r.json()
-    if reply.get("error"):
-        raise AgentError(f"the remote agent refused: {reply['error'].get('message', reply['error'])}")
     return reply.get("result") or {}
+
+
+async def _a2a_send(client: Any, target: _Target, text: str, task: str | None, context: str | None) -> dict[str, Any]:
+    """Send one message, in the version of A2A the agent speaks (its card says so; for a bare address 0.3 is tried
+    first). The answer, a task or a message, comes back in 0.3's shape."""
+    message: dict[str, Any] = {"messageId": uuid.uuid4().hex, **({"taskId": task} if task else {}),
+                               **({"contextId": context} if context else {})}  # fmt: skip
+    if target.version != A2A_V1:
+        old = {**message, "kind": "message", "role": "user", "parts": [{"kind": "text", "text": text}]}
+        try:
+            return await _rpc(client, target, "message/send", {"message": old})
+        except _Refused as exc:
+            if target.version or exc.code not in (_NO_SUCH_METHOD, _OTHER_VERSION):
+                raise
+    v1 = replace(target, headers={**target.headers, "A2A-Version": A2A_V1})
+    params = {"message": {**message, "role": "ROLE_USER", "parts": [{"text": text}]}, **target.params}
+    result = await _rpc(client, v1, "SendMessage", params)
+    if isinstance(said := result.get("message"), dict):
+        return {**said, "kind": "message"}
+    done = result.get("task") or {}
+    status = done.get("status") or {}
+    state = str(status.get("state") or "").removeprefix("TASK_STATE_").lower().replace("_", "-")
+    return {**done, "kind": "task", "status": {**status, "state": state or "completed"}}
 
 
 def a2a_agent_node(
@@ -392,7 +433,7 @@ def a2a_agent_node(
     transport: Any = None,
     check: Check | None = None,
 ) -> Callable:
-    """A remote agent over A2A (`message/send`). Its questions (`input-required`) pause the run as an Input step
+    """A remote agent over A2A (1.0 or 0.3). Its questions (`input-required`) pause the run as an Input step
     would; the answer goes back on the same task."""
     import httpx
 
@@ -418,16 +459,10 @@ def a2a_agent_node(
                     "conversation cannot be continued without sending its first message again. Run it again."
                 )
             for turn in range(20):  # an agent asking more than 20 questions in one step is stuck
-                message: dict[str, Any] = {"kind": "message", "role": "user", "messageId": uuid.uuid4().hex,
-                                           "parts": [{"kind": "text", "text": message_text}]}  # fmt: skip
-                if task_id:
-                    message["taskId"] = task_id
-                if context_id:
-                    message["contextId"] = context_id
                 if turn < len(done):
                     result = done[turn]
                 else:
-                    result = await _rpc(client, endpoint, "message/send", {"message": message})
+                    result = await _a2a_send(client, endpoint, message_text, task_id, context_id)
                     if key:
                         await REPLIES.add(*key, result)
                 reply, task_id, context_id, status = _a2a_text(result)
@@ -440,8 +475,9 @@ def a2a_agent_node(
                     await REPLIES.drop(*key)  # done, or failed: a retry of the step sends the task again
                 if status in ("failed", "rejected", "canceled"):
                     raise AgentError(f"the remote agent '{name}' {status} the task: {reply or 'no reason given'}")
+                reply = await check(reply) if check else reply  # before anything records it
                 _trace(node=name, framework="a2a", input=text, output=reply, task=task_id)
-                return _update(output, name, await check(reply) if check else reply)
+                return _update(output, name, reply)
         raise AgentError(f"the remote agent '{name}' kept asking questions; stopped after 20")
 
     run.__name__ = name
@@ -453,6 +489,8 @@ class _Target:
     url: str  # with the checked IP in place of the host name
     headers: dict[str, str]
     extensions: dict[str, Any] | None  # TLS still checks the certificate of the name
+    version: str = ""  # the version of A2A spoken there; "": not known
+    params: dict[str, Any] = field(default_factory=dict)  # what the card's interface wants in each request
 
 
 async def _pinned(url: str, headers: dict[str, str], private_ok: bool, checked: bool = True) -> _Target:
@@ -481,17 +519,28 @@ async def _pinned(url: str, headers: dict[str, str], private_ok: bool, checked: 
 async def _a2a_endpoint(
     client: Any, url: str, headers: dict[str, str], private_ok: bool, checked: bool = True
 ) -> _Target:
-    """The JSON-RPC address: `url` itself, or the `url` its Agent Card names when `url` is a card."""
+    """The JSON-RPC address: `url` itself, or the one its Agent Card names when `url` is a card: the first of
+    `supportedInterfaces` (A2A 1.0: "the first entry is preferred") we speak, else the `url` of a 0.3 card."""
     card = await _pinned(url, headers, private_ok, checked)
     if not url.split("?", 1)[0].endswith(".json"):
         return card
     r = await client.get(card.url, headers=card.headers, extensions=card.extensions)
     if r.status_code >= 400:
         raise AgentError(f"could not read the agent card at {url}: HTTP {r.status_code}")
-    endpoint = str((r.json() or {}).get("url") or "")
-    if not endpoint:
-        raise AgentError(f"the agent card at {url} names no address")
-    return await _pinned(endpoint, headers, private_ok, checked)
+    said = r.json() or {}
+    offered = [i for i in said.get("supportedInterfaces") or [] if isinstance(i, dict) and i.get("url")]
+    for i in offered:
+        version = str(i.get("protocolVersion") or A2A_V1)
+        if str(i.get("protocolBinding", "")).upper() == "JSONRPC" and version.startswith(("1.", "0.3")):
+            found = await _pinned(str(i["url"]), headers, private_ok, checked)
+            tenant = {"tenant": i["tenant"]} if i.get("tenant") else {}
+            return replace(found, version=A2A_V1 if version.startswith("1.") else "0.3", params=tenant)
+    if endpoint := str(said.get("url") or ""):
+        return replace(await _pinned(endpoint, headers, private_ok, checked), version="0.3")
+    if offered:
+        ways = ", ".join(sorted({f"{i.get('protocolBinding')} {i.get('protocolVersion')}" for i in offered}))
+        raise AgentError(f"the agent at {url} offers {ways}; this step speaks A2A 1.0 and 0.3 over JSONRPC")
+    raise AgentError(f"the agent card at {url} names no address")
 
 
 def dry_run_node(*, name: str, framework: str, output: str, sent: Callable[[Any], Any]) -> Callable:
@@ -525,19 +574,30 @@ def mcp_agent_node(
         if tool not in found:
             have = ", ".join(found) or "none"
             raise AgentError(f"'{name}': the connected server has no tool '{tool}' (it has: {have})")
-        args = {k: render_template(v, state) for k, v in arguments.items()}
+        from agentcanvas.adapters.langchain.nodes import Withheld, tool_arguments
+
+        args = tool_arguments(found[tool], arguments, state)
         if approve and not _approve(node_id, name, "mcp", json.dumps(args)):
             _trace(node=name, framework="mcp", input=json.dumps(args), skipped=True)
             return {}
+        # the step reads the tool's error itself: a model would be told it as an answer
+        called = found[tool].model_copy(update={"handle_tool_error": False})
         try:
-            answer = await found[tool].ainvoke(args)
+            answer = await called.ainvoke(args)
+        except GraphBubbleUp:  # the server asks a person something: the run pauses here
+            raise
+        except ToolException as exc:
+            if not isinstance(exc, Withheld) or exc.failed:
+                raise AgentError(f"the tool '{tool}' that '{name}' calls answered with an error: {exc}") from None
+            answer = str(exc)  # a guard held the answer back
         except Exception as exc:
             raise AgentError(f"the MCP agent '{name}' failed: {type(exc).__name__}: {exc}") from exc
         if isinstance(answer, list):  # MCP content blocks
             answer = "\n".join(b.get("text", "") if isinstance(b, dict) else str(b) for b in answer)
         reply = _text(answer)
+        reply = await check(reply) if check else reply  # before anything records it
         _trace(node=name, framework="mcp", input=json.dumps(args), output=reply, tool=tool)
-        return _update(output, name, await check(reply) if check else reply)
+        return _update(output, name, reply)
 
     run.__name__ = name
     return run
@@ -632,12 +692,11 @@ def _conversation(state: Any) -> str:
     return f"The conversation so far:\n{earlier}\n\nThe latest message:\n{turns[-1][1]}"
 
 
-# (thread, namespace, step, nth approval) -> the tool call a person was asked about, so that a designed agent's rerun
-# after the pause only uses the decision for that exact call (interrupts resume by position, not by content)
-# Kept in this process only: after a restart, or on another replica, the rerun refuses the call and the agent asks
-# again (fails closed). Bounded, so pauses nobody answers do not pile up.
-_ASKED: OrderedDict[tuple[str, str, str, int], str] = OrderedDict()
-_ASKED_MAX = 10_000
+def _is_mcp(t: Any) -> bool:
+    return "mcp" in (getattr(t, "metadata", None) or {})
+
+
+WAITING = "This tool call is waiting for a person. Do not call it again; say you are waiting."
 
 
 def part_contract(output: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -687,16 +746,19 @@ def designed_agent_node(
 
     `source` (or an imported `module`) is the agent written in that framework's own style by `agentcanvas.designs`:
     `build(tools, model=, base_url=, api_key=)` and `ask(agent, text)`. The canvas model reaches it through the model
-    bridge, the canvas tools as plain functions; tools in `approve_tools` ask a person first, as in a LangGraph agent
-    (the step then runs again from the start with the answer, so the model is asked again).
+    bridge, the canvas tools as plain functions; tools in `approve_tools` ask a person first, as in a LangGraph agent.
+    The step then runs again from its start, with the answers the model and the tools gave before the pause
+    (rerun.py), so the approved call is the one the person saw and nothing runs twice.
 
     `contract` (S28) is the agent's typed boundary (`designs.contract`): its answer must match the output schema, or
     the step fails saying how. `module` may be a part (`parts.PartModule`): the agent then runs in its framework's own
     environment. `check`: what a tool answered as the agent may read it (the server's organisation guards)."""
     from langgraph.config import get_config
-    from langgraph.errors import GraphBubbleUp, GraphInterrupt
+    from langgraph.errors import GraphInterrupt
 
+    from agentcanvas.adapters.langchain import mcp_questions
     from agentcanvas.adapters.langchain.bridge import model_bridge
+    from agentcanvas.adapters.langchain.rerun import Journal, Key
 
     approve = set(approve_tools or [])
     loaded: dict[str, Any] = {"module": module}
@@ -724,40 +786,111 @@ def designed_agent_node(
             ) from None
         config = get_config()
         waiting: list[GraphInterrupt] = []
-        conf = config.get("configurable") or {}
-        where = (str(conf.get("thread_id")), str(conf.get("checkpoint_ns", "")), node_id)
-        asked_count = 0
+        # a tool of an MCP server may ask a person something itself
+        journal = Journal(dict(config)) if approve or any(_is_mcp(t) for t in tools) else None
+        decided: dict[Key, bool] = {}  # what a person answered, per call they were asked about
+        told: dict[Key, list[Any]] = {}  # what a person answered a tool that asked, per call
+        if journal is not None:
+            await journal.load()
+            for at, pause in enumerate(list(journal.pauses)):
+                call_, payload = pause["call"], pause.get("payload")
+                try:
+                    said = interrupt(payload) if payload else _approve(node_id, name, framework, call_)
+                except GraphInterrupt:
+                    if at or not journal.settled:  # not answered yet: the same question again
+                        raise
+                    journal.reset()  # the step is run again from its checkpoint (time travel): everything anew
+                    break
+                if payload:
+                    told.setdefault((call_, pause["nth"]), []).append(said)
+                else:
+                    decided[(call_, sum(1 for c, _ in decided if c == call_) + 1)] = said
 
-        async def call(t: Any, args: dict[str, Any]) -> Any:
-            nonlocal asked_count
-            # `approve_tools` names tool blocks (or the tools they give): a block's tools carry its name
-            if t.name in approve or (getattr(t, "metadata", None) or {}).get("ac_resource") in approve:
-                from langchain_core.runnables.config import var_child_runnable_config
+        async def ask_first(j: Journal, key: Key) -> str | None:
+            """What the agent is told instead of the call running, or None: a person approved this very call."""
+            from langchain_core.runnables.config import var_child_runnable_config
 
-                asking = json.dumps({"tool": t.name, "args": args}, sort_keys=True, default=str)
-                slot = (*where, asked_count)
-                asked_count += 1
+            if key in j.started:
+                return ("This tool call was approved and started, but the run stopped before its answer was kept. It "
+                        "was not run again: say that somebody has to check whether it went through.")  # fmt: skip
+            if key not in decided:
+                if j.paused:  # one question at a time: this call is asked about when the step goes on
+                    return WAITING
+                j.ask(key)
+                await j.save()
                 token = var_child_runnable_config.set(config)  # frameworks may run tools outside the step's context
                 try:
-                    allowed = _approve(node_id, name, framework, asking)
+                    decided[key] = _approve(node_id, name, framework, key[0])
                 except GraphInterrupt as asked:
-                    _ASKED[slot] = asking
-                    while len(_ASKED) > _ASKED_MAX:
-                        _ASKED.popitem(last=False)
                     waiting.append(asked)
-                    return (
-                        "This tool call is waiting for a person's approval. Do not call it again; say you are waiting."
-                    )
+                    return WAITING
                 finally:
                     var_child_runnable_config.reset(token)
-                # the step reran from its start: a decision only counts for the very call the person saw
-                if _ASKED.pop(slot, None) != asking:
-                    return (
-                        "This tool call was not run: it differs from the call a person approved or rejected. "
-                        "Tell the person what you wanted to do so they can ask again."
-                    )
-                if not allowed:
-                    return "A person rejected this tool call. Do not try it again."
+                j.paused = False
+            if not decided[key]:
+                return "A person rejected this tool call. Do not try it again."
+            j.start(key)
+            await j.save()
+            return None
+
+        def tool_asks(j: Journal, key: Key, held: list[Any], payload: dict[str, Any]) -> Any:
+            """What a person answers the tool's question; without an answer yet the call stops here (GraphBubbleUp)."""
+            from langchain_core.runnables.config import var_child_runnable_config
+
+            if held:
+                return held.pop(0)
+            if j.paused:  # one question at a time
+                raise GraphBubbleUp
+            j.ask(key, payload)
+            token = var_child_runnable_config.set(config)
+            try:
+                said = interrupt(payload)
+            except GraphInterrupt as asked:
+                waiting.append(asked)
+                raise
+            finally:
+                var_child_runnable_config.reset(token)
+            j.paused = False
+            return said
+
+        async def call(t: Any, args: dict[str, Any]) -> Any:
+            if journal is None:
+                return await answer_of(t, args)
+            key = journal.key(json.dumps({"tool": t.name, "args": args}, sort_keys=True, default=str))
+            if (known := journal.done.get(key)) is not None:  # it ran before the pause
+                if "error" in known:
+                    raise ToolException(known["error"])
+                return known["answer"]
+            # `approve_tools` names tool blocks (or the tools they give): a block's tools carry its name
+            gated = t.name in approve or (getattr(t, "metadata", None) or {}).get("ac_resource") in approve
+            if gated and (instead := await ask_first(journal, key)) is not None:
+                if key in decided:
+                    journal.finish(key, answer=instead)
+                return instead
+            keep = gated or key in told  # it may have changed something: never run again
+            token = mcp_questions.PAUSE.set(functools.partial(tool_asks, journal, key, told.get(key, [])))
+            try:
+                answer = await answer_of(t, args)
+            except GraphBubbleUp:
+                if not journal.paused:
+                    raise
+                journal.hold(key)
+                return WAITING
+            except Exception as exc:
+                journal.finish(
+                    key, error=str(exc) if isinstance(exc, ToolException) else f"{type(exc).__name__}: {exc}"
+                )
+                if keep:
+                    await journal.save()
+                raise
+            finally:
+                mcp_questions.PAUSE.reset(token)
+            journal.finish(key, answer=answer)
+            if keep:
+                await journal.save()
+            return answer
+
+        async def answer_of(t: Any, args: dict[str, Any]) -> Any:
             if check is None:
                 return await t.ainvoke(args, config=config)
             try:
@@ -772,7 +905,7 @@ def designed_agent_node(
         functions = [plain_tool(t, call) for t in tools]
         text = _conversation(state)
         bridge = await model_bridge()
-        with bridge.serving(model, config) as key:
+        with bridge.serving(model, config, journal) as key:
             base_url = bridge.root + ("/v1" if api == "openai" else "")
             try:
                 mod = agent_module()
@@ -780,10 +913,16 @@ def designed_agent_node(
                 answer = await mod.ask(agent, text)
             except Exception as exc:
                 if waiting:
+                    await journal.save()  # type: ignore[union-attr] - only a journal's step asks
                     raise waiting[0] from None
                 raise AgentError(f"the {label} agent '{name}' failed: {type(exc).__name__}: {exc}") from exc
         if waiting:  # a tool asked for approval: pause here, as a LangGraph agent would
+            await journal.save()  # type: ignore[union-attr]
             raise waiting[0]
+        left = [k[0] for k, allowed in decided.items() if allowed and journal and not journal.made(k)]
+        if left:  # never passed over in silence
+            raise AgentError(f"the {label} agent '{name}' did not make the call a person approved, so it was not run: "
+                             f"{left[0]}")  # fmt: skip
         if output_schema is not None:
             from agentcanvas.adapters.langchain.parts import check_answer
 

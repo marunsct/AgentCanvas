@@ -10,15 +10,114 @@ Merging, deleting branches and anything outward-facing stay with you: work is de
 - No version bump or tag (yours to decide); `CHANGELOG.md` "Unreleased" and `HARDENING.md` are kept current.
 - Prefer checks that grow with the product (driven by the OpenAPI document or the template list) over lists to maintain.
 
-## 2026-12-27 (three urgent fixes)
+## 2026-12-27 (test as three personas)
 
-- E135 (an approval nobody reads) is an error in the editor, on publishing and for exports, but not for a version that is
-  published already (`build_errors`): an update must not stop running workflows. The changelog asks people to look at them.
+Judgment calls made while fixing what the unit, functional and end-user testers found, on `claude/persona-tests`.
+
+### PT-1: cited sources are named by title and page, never by address
+Visitors of a public chat page read them, and an address can point into a private site. The list comes from "Save the
+sources in" of a Search knowledge step: leave it empty to show none. Reverse: `cited` in `services/share.py`.
+
+### PT-2: what a local model gets nearly right is read, and the Copilot is told
+Refusing it cost a build half of its steps. Only forms with one meaning are mended, the reply says how it was read
+(`read_as`), and nothing is mended that needs a permission. Reverse: `copilot/mend.py`.
+
+### PT-3: "Also show" is chosen by the builder, not filled in by us
+Showing every field to an approver would show data to people who should not see it (a reviewer in Slack, say). The
+templates and the Copilot set it. Reverse: `also_show` in `core.approval.json`.
+
+### PT-4: errors of conditions and templates name the field, not its value
+The run error is seen by more people than the run's data. Reverse: `ExpressionError` in `expr.py`.
+
+### PT-5: the server refuses rather than repairs
+- Half a character (a lone surrogate) is a 422 for the whole API; it was saved and broke the lists that held it.
+- SendGrid deliveries older than a day after signing are refused: long enough for its retries.
+- Whole numbers in forms stay under 2^63.
+
+### PT-6: app connectors
+- One workflow's Slack post no longer starts another one through the same app: that was the price of ending the loop. Where
+  an app cannot tell our items from a person's, the trigger's help warns about loops instead. Reverse: `own` in the
+  connector's manifest.
+- "Retries" never repeats a step that acts when its outcome is unknown, also for our own Send steps.
+- Google Sheets steps that hold a bare `Q4` are warned about (W038), not changed: the person may have meant the cell.
+- HubSpot: `/oauth/2026-09/token`, from its newest documentation; its migration guide names an older one.
+
+### PT-7: schemas and patterns other people write
+- One checker for all of them (`schema_check.py`, also in the exports). Patterns run on RE2, which cannot hang. Lookarounds and
+  backreferences run only where they are provably short; others are refused on save (E004) or when used. What cannot be
+  checked is never valid. One second per value.
+- A pattern in an imported OpenAPI file that we cannot check is dropped: the service checks it.
+- For the answers of MCP servers a private method of the `mcp` package is replaced; a test notices when it disappears.
+- Not refused on save, only when used: the types of data fields and the schema files of events.
+- TypeScript exports read 1.0 as whole and round whole numbers above 2^53, as JavaScript does.
+
+### PT-8: an approval must be read
+- E135 is an error in the editor, on publishing and for exports, but not for a version that is published already, in any
+  framework (`build_errors`): an update must not stop running workflows. The changelog asks people to look at them.
 - Any step between the approval and the action that reads the decision counts, also an AI step or a script: we cannot see
-  what it does with it.
-- Who asked is kept in the run's labels. A claimed address can only refuse, never allow.
-- One checker for every JSON Schema people write (`schema_check.py`, also in the exports). Patterns run on RE2; what cannot
-  be checked is refused on save (E004) or when used, and is never valid. One second per value.
+  what it does with it. An action that shows the decision itself is a message about the decision.
+- The Copilot's extra question costs one model call for each answer in Build mode that proposed nothing and asked nothing.
+  In Ask mode there is none.
+
+### PT-9: messages, triggers and sign-in
+- Who asked is kept in the run's labels. A claimed address can only refuse, never allow. Visitors of forms and share links
+  are anonymous and cannot be recognised (documented).
+- A caller that answers a pause through `resume` is called back only if it asks for that.
+- Only named app presets answer 200 to a repeat; our own signed webhooks keep the documented 409.
+- An e-mail trigger's list of mails that started nothing: the last ten, seven days, encrypted, for builders only.
+- No invitation e-mail is sent: the product has none; the page says so.
+- Answers to a form are checked in forms, apps and share links; runs started over the API stay unchecked (documented).
+- The rest of a refused SCIM request, such as switching the person off, still applies.
+
+### PT-10: releases, evaluation and backups
+- The project's model address and key go only to models of the same provider.
+- Fine-tuning uses the version that ran, and leaves out examples with unknown fields, saying why.
+- SQLite backups gain `<name>.checkpoints.sqlite`. Restoring an older one keeps the server's own file and says what is
+  missing.
+- Retrying a bulk run repeats rows that never started freely; rows that failed after starting need `repeat_started`.
+
+### PT-11: models, AI tools and exports
+- Budgets, spending caps, guards that do not answer and refused addresses or secrets end the run even inside a tool, and
+  "Retry tools" never retries them; any other error of a tool goes to the agent.
+- After a crash an approved call is not repeated; the agent is told to have someone check.
+- Lists of MCP tools live 30 seconds and secrets at most `AGENTCANVAS_KMS_CACHE_S`; both fail closed.
+- `langchain.mcp.elicitation.interrupt` is replaced in our process, so that MCP questions reach the Inbox.
+- Connect asks a sign-in server with a made-up refresh token whether it still knows us. Credentials an admin entered are
+  never replaced.
+
+### PT-12: templates and the editor
+- A click on a block opens its settings only while Run waits for input; over a result, or in another tab, a line offers them.
+- A path on a model's word matches its first word, whatever its case and marks. The cases are spelled out because Mastra has
+  no `(?i)`.
+- Model steps of the templates stop after 5 minutes and are tried three times.
+- The tool selector keeps all tools when the model gives no choice.
+- W136 (no knowledge base) and W137 (example address) are warnings, also when publishing.
+- Open: `github_issues_to_slack` can still post the agent's own failure text to Slack.
+
+### PT-13: settings, roles and permissions
+- When the list of approved connectors only warns, an app that is not on it still runs (W099).
+- Exports keep the workflow's own step limit; the server's limit is the server's.
+- `DomainError.outside` names the neutral text an outside caller gets. The reason goes to the log (`request.refused`) and, for
+  webhooks and forms, to the trigger.
+- After a run stops for approval, the focus goes to the card, not to Approve.
+- Imports never delete tables, and never send a stored key to a server that a file names.
+- Open: an unguarded workflow's own error
+  text and "budget exceeded" still reach API callers. The editor's W031 does not know the server's step limit.
+
+### PT-14: smaller choices in the web app
+- Pages with several actions show the error of the last action only.
+- "Copy" of everything leaves out the arrows from Start and to Finish, as those two are not copied.
+- Event streams end lines only at CR and LF.
+
+### PT-15: erasing a member needs both permissions
+The owner asked me to follow my own suggestion. Erasing removes the member and answers a data-subject request, so it needs
+`members.manage` and `data.export`, and the check that removing has: nobody erases someone whose role can do more than
+theirs. A custom role for data protection that erases people needs Manage members added. Reverse: `erase_member` in
+`api/v1/org.py` and its line in `security/permissions.py`.
+
+### PT-16: GitHub runs the server tests in two halves
+This branch adds about 900 tests and the one job ran past its hour. Two jobs take every other test file each; the checks are
+called `api (0)` and `api (1)` now. Reverse: `matrix.half` in `.github/workflows/ci.yml`.
 
 ## 2026-12-26 (end-to-end browser test)
 

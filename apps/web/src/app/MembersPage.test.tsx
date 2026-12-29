@@ -5,23 +5,27 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const apiFetch = vi.hoisted(() => vi.fn());
 const apiDownload = vi.hoisted(() => vi.fn());
+const lacks = vi.hoisted(() => new Set<string>());
 const dialog = vi.hoisted(() => ({ promptDialog: vi.fn(), confirmDialog: vi.fn(), toast: vi.fn() }));
 vi.mock("../api/client", () => ({ ApiError: class extends Error {}, apiFetch, apiDownload }));
 vi.mock("../api/auth", () => ({ maturaMode: () => false }));
 vi.mock("../api/session", () => ({
-  useCan: () => true, useCanOrg: () => true, usePermission: () => true, orgPortalUrl: () => null,
+  useCan: () => true, useCanOrg: () => true, usePermission: (p: string) => !lacks.has(p), orgPortalUrl: () => null,
   useMe: (pick: (s: unknown) => unknown) => pick({ me: { id: "usr_me" } }),
 }));
 vi.mock("../ui/dialog", () => dialog);
 
 const { MembersPage } = await import("./MembersPage");
 
-afterEach(() => { cleanup(); apiFetch.mockReset(); apiDownload.mockReset(); for (const f of Object.values(dialog)) f.mockReset(); });
+afterEach(() => { cleanup(); lacks.clear(); apiFetch.mockReset(); apiDownload.mockReset(); for (const f of Object.values(dialog)) f.mockReset(); });
 
 const ana = { user_id: "usr_ana", email: "ana@example.com", display_name: "Ana", role: "builder", invited: false, accepted: true, deactivated: false };
 
 async function renderIt() {
-  apiFetch.mockImplementation(async (path: string) => (path === "/org/members" ? [ana] : { account_erased: true }));
+  apiFetch.mockImplementation(async (path: string, init?: { method?: string; json?: { email: string; role: string } }) =>
+    path !== "/org/members" ? { account_erased: true }
+      : init?.method === "PUT" ? { ...ana, user_id: "usr_new", display_name: null, ...init.json, invited: !init.json!.email.startsWith("known"), accepted: true }
+        : [ana]);
   await act(async () => {
     render(<QueryClientProvider client={new QueryClient({ defaultOptions: { mutations: { retry: false } } })}><MembersPage /></QueryClientProvider>);
   });
@@ -42,6 +46,14 @@ describe("Members: data-subject requests", () => {
     dialog.promptDialog.mockResolvedValue(null);
     await act(async () => { fireEvent.click(await screen.findByRole("button", { name: "Erase…" })); });
     expect(apiFetch).not.toHaveBeenCalledWith(expect.stringContaining("/erase"), expect.anything());
+  });
+
+  it("offers neither export nor erase to who manages members only", async () => {
+    lacks.add("data.export");
+    await renderIt();
+    expect(await screen.findByRole("button", { name: "Remove" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Export data" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Erase…" })).toBeNull();
   });
 
   it("downloads a member's data", async () => {
@@ -97,7 +109,11 @@ describe("Members: inviting", () => {
     expect(sent()).toEqual([]);
     await invite("bo@example.com", "viewer");
     expect(sent()).toEqual([{ email: "bo@example.com", role: "viewer" }]);
-    expect(dialog.toast).toHaveBeenCalledWith("Invited bo@example.com as viewer");
+    const said = await screen.findByTestId("invited"); // it stays: the address in it is to be passed on
+    expect(said.textContent).toContain("bo@example.com is invited as viewer. No e-mail was sent: pass this address on to them.");
+    expect(said.querySelector("code")?.textContent).toBe(`${location.origin}/`);
+    await invite("known@example.com", "viewer"); // has an account here already
+    expect(screen.getByTestId("invited").textContent).toContain("known@example.com is a member now, as viewer. No e-mail was sent");
     expect(dialog.confirmDialog).not.toHaveBeenCalled();
     // an address without a domain name is a typing mistake
     const box = screen.getByLabelText("email") as HTMLInputElement;

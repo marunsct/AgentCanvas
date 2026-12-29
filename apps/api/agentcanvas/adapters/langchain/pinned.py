@@ -29,6 +29,8 @@ class RefusedAddress(OSError):
     """The host resolves to a private, loopback, link-local (cloud metadata), reserved or multicast address (or, where
     private addresses are allowed, to a link-local or metadata one)."""
 
+    ends_run = True  # also when it comes up inside a tool an agent called (`nodes.ends_run`)
+
 
 def _literal(host: str) -> list[str] | None:
     try:

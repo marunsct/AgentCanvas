@@ -21,7 +21,7 @@ Triggers (checked on a schedule, for workflows that start when something happens
 
 | Trigger | What starts it |
 |---|---|
-| **New event in a calendar** (`new_event`) | An event added to a calendar (primary, or a calendar's id). An event that was there before the trigger started counts once, the first time it is changed. |
+| **New event in a calendar** (`new_event`) | An event added to a calendar (primary, or a calendar's id). An event that was there before the trigger started counts once, the first time it is changed. One a workflow creates counts too: a workflow this starts must not create another in the same place. |
 
 Scopes it asks for when someone connects:
 

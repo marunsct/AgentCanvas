@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import json
+import random
 
 import httpx
 import pytest
@@ -202,6 +203,37 @@ def test_yaml_is_read_without_aliases_and_swagger_2_is_named():
         openapi.load(json.dumps({"swagger": "2.0", "paths": {}}))
     with pytest.raises(InvalidInput, match="larger than"):
         openapi.load("x" * (openapi.MAX_DOCUMENT_BYTES + 1))
+
+
+JUNK = [None, True, -1, 1.5, "", "#/a", [], {}, [None], [1], {"a": 1}, {None: 3}, {"$ref": "#/paths"}, {"$ref": 5},
+        "https://x.example.com:99999/", "https://[::1", float("nan"), 10**400]  # fmt: skip
+
+
+def _places(node, here=()):
+    if here:
+        yield here
+    for k, v in node.items() if isinstance(node, dict) else enumerate(node) if isinstance(node, list) else ():
+        yield from _places(v, (*here, k))
+
+
+def test_a_damaged_document_is_read_or_refused_plainly():
+    """The document is someone else's: a list where an object belongs, a port that is none. Each was a 500."""
+    rng = random.Random(7)
+    for _ in range(600):
+        doc = copy.deepcopy(PETS)
+        for _ in range(rng.randint(1, 3)):
+            *way, last = rng.choice(list(_places(doc)))
+            parent = doc
+            for key in way:
+                parent = parent[key]
+            parent[last] = copy.deepcopy(rng.choice(JUNK))
+        try:
+            openapi.generate(doc, connector_id="pets")
+        except InvalidInput as exc:
+            assert str(exc)
+    for text in ('{"a":' * 100_000, "[" * 100_000, "- " * 3_000, "\x00", "{"):
+        with pytest.raises(InvalidInput):
+            openapi.load(text)
 
 
 def test_deep_and_wide_schemas_are_cut_short_and_said():

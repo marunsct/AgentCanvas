@@ -69,6 +69,16 @@ describe("names (W-10)", () => {
     expect(useEditor.getState().wf!.description).toBe("Sorts");
   });
 
+  it("selects the name of a new data field, to type over it", () => {
+    useEditor.setState({ dispatch: useEditor.getInitialState().dispatch });
+    render(withQueries(<StateDesigner />));
+    fireEvent.click(screen.getByRole("button", { name: "+ Data field" }));
+    const box = (screen.getAllByLabelText("data field name") as HTMLInputElement[]).at(-1)!;
+    expect(box.value).toMatch(/^field_\d+$/);
+    expect(document.activeElement).toBe(box);
+    expect([box.selectionStart, box.selectionEnd]).toEqual([0, box.value.length]);
+  });
+
   it("says why a data field name cannot be used", () => {
     render(withQueries(<StateDesigner />));
     const [first, second] = screen.getAllByLabelText("data field name") as HTMLInputElement[];
@@ -88,7 +98,7 @@ describe("names (W-10)", () => {
     fireEvent.click(screen.getByRole("button", { name: /Update (it|them) to priority/ }));
     const wf = useEditor.getState().wf!;
     expect(JSON.stringify(wf.nodes)).not.toMatch(/state\.urgency\b/);
-    expect(wf.nodes.find((n) => n.id === "n_rt")!.config).toMatchObject({ cases: [{ when: 'state.priority == "high"' }] });
+    expect(wf.nodes.find((n) => n.id === "n_rt")!.config).toMatchObject({ cases: [{ when: expect.stringMatching(/^state\.priority\.matches\(/) }] });
   });
 
   it("rewrites only whole references", () => {

@@ -184,14 +184,14 @@ export class EventStream implements AsyncIterable<ServerEvent> {
         const { value, done } = await reader.read();
         if (done) break;
         buffer += value;
-        const lines = buffer.split(/\r\n|\r|\n/);
+        const lines = buffer.split(/\r\n|\r(?!$)|\n/); // a \r at the end may be half of a \r\n
         buffer = lines.pop() ?? "";
         for (const line of lines) {
           const ev = parser.feed(line);
           if (ev) yield ev;
         }
       }
-      for (const line of [buffer, ""]) {
+      for (const line of [buffer.replace(/\r$/, ""), ""]) {
         const ev = parser.feed(line);
         if (ev) yield ev;
       }

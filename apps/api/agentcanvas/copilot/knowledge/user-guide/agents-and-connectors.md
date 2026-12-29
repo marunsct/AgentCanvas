@@ -56,7 +56,8 @@ which shows what will be sent on an approval card; a rejection skips the agent.
   an **AI agent** block **Designed for** its framework, or call your code from a **Script** step. Only an operator
   who trusts every builder with the server's own keys turns it on (`AGENTCANVAS_ALLOW_UNISOLATED_SCRIPTS=true` with
   `inprocess`, see [deploy.md](deploy.md)).
-- **Remote agents (A2A)**: when the remote agent asks for more information (`input-required`), the run pauses and
+- **Remote agents (A2A)**: A2A 1.0 and 0.3 over JSON-RPC, as the Agent Card says (for a bare endpoint, 0.3 is tried
+  first). When the remote agent asks for more information (`input-required`), the run pauses and
   the question appears in the Inbox; the answer goes back to the same task. Addresses on private networks are
   refused unless you turn on **Allow private network**; a link-local or cloud metadata address (`169.254.169.254`)
   is refused even then, for remote agents, web API tools and app connectors alike. Put keys in **Headers** as secrets. What the remote agent
@@ -277,6 +278,15 @@ buying something. To let it click, type or upload only with a person's say-so, a
 (`browser_navigate`, `browser_snapshot`) needs no approval. The canvas warns (**W028**) about each of those tools an
 agent can use without approval, wherever the browser runs.
 
+### When an app's server asks a question
+
+Some tools ask before they do their work ("Which seat?"). The run then pauses and the question arrives in the **Inbox**
+(and in chat, e-mail approvals and the MCP and A2A clients of the published agent) as a form with the fields the server
+asked for, naming the tool that asks. An answer that does not fit the form is asked for again; **Do not answer** tells
+the server so, and the tool decides what to do then. When a server wants somebody to open an address, approving means
+it may count on it. This works in agents, in the **Remote agent (MCP)** step and in agents designed for another
+framework. It needs a server that asks the way MCP `2026-07-28` does.
+
 ### Published tools are pinned
 
 An app's server can change after you reviewed its tools: a new tool appears, or a description is rewritten to steer
@@ -293,8 +303,11 @@ the agent (a "rug pull" or tool poisoning). A published agent does not pick such
   only while their fingerprint is unchanged. A tool the server added since is left out. A tool whose description,
   arguments or annotations changed is left out too; set **When a published tool changes** to **fail** on the block
   to stop the run instead.
+- A server's list of tools is read again when a run starts or goes on and the list is older than 30 seconds. So a
+  change reaches no run that starts later than that; if the server cannot be asked, the run stops with an error
+  rather than going on with the old list. A run that is under way keeps the tools it started with.
 - The run shows a warning naming what was left out. Runs you start in the editor are not pinned, so you see what
-  the server offers now.
+  the server offers now (the list is at most 30 seconds old).
 - The editor shows the change on the block (**W045** in Problems) until you publish again, and the deployment list
   of the API carries it as `tool_drift`. Each change is written once to the audit log (`mcp_tool_drift`, with the
   run, the deployment and the tool names) and forwarded like other
@@ -327,7 +340,7 @@ one shared key. Each person connects their own account, once:
 
 Behind the scenes AgentCanvas follows the MCP authorization standard against whatever server the block points at: it finds
 the server's sign-in settings itself, uses the server's client-metadata-document support or registers itself with the
-server, and signs in with PKCE. Tokens are stored encrypted with the organisation's key and renewed as needed; if the app
+server, and signs in with PKCE. It registers again by itself when the server no longer knows it. Tokens are stored encrypted with the organisation's key and renewed as needed; if the app
 revokes access, the connection shows *expired* and runs say to connect it again. A provider that supports neither client
 metadata documents nor dynamic registration (GitHub and Slack style) needs an app made at the provider: an admin registers the
 redirect address shown under **Settings › My app sign-ins › Sign-in credentials** there, then enters the client id and secret with

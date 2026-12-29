@@ -38,6 +38,7 @@ current.
 | `services/knowledge.py` full request forgery | only public addresses, connected to by the checked IP, and each redirect is checked again |
 | `api/v1/setup.py` and `api/v1/connectors.py`, request forgery | asking a chosen server is the feature; the address is checked when connecting, no redirects |
 | `storage/blob.py` partial request forgery | the operator sets host and bucket; the project id is only an encoded query value |
+| `apps/web/src/ui/Markdown.tsx` cross-site scripting through DOM text (PR 162) | the text becomes React elements, never HTML, and a link is kept only when it is http, https, mailto or a page of the app |
 | `security/token_hash.py` weak hash | the values are the server's own 24-byte random ones |
 | `services/teams.py` weak hash | a cache key in memory, never stored |
 | `protocols.py` weak hash | the ETag of a public document |
