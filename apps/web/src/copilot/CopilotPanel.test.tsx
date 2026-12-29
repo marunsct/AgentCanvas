@@ -61,6 +61,17 @@ describe("CopilotPanel (AIQ-12)", () => {
     useCopilot.setState({ asking: null, error: null } as never);
   });
 
+  it("says when an answer proposed nothing, and which other workflow a file belongs to", () => {
+    const pending = { id: "p_4", summary: "Parse", commands: [], base_version: 1, status: "pending", errors: 0,
+      files: [{ path: "scripts/parse.py", content: "b", before: "a", used_by: ["Old invoices"] }] };
+    const messages = [{ role: "assistant", content: "Done, accept the proposal.", unchanged: true }];
+    const selection = { changes: new Set(), tests: new Set(), notes: true, files: new Set([0]), triggers: new Set() };
+    useCopilot.setState({ conversation: { ...conversation, messages, pending } as never, selection: selection as never, busy: false } as never);
+    show();
+    expect(screen.getByTestId("copilot-unchanged").textContent).toBe("No change to the workflow was proposed.");
+    expect(screen.getByTestId("copilot-proposal-files").textContent).toContain("This also changes Old invoices");
+  });
+
   it("offers Try again only for a message that got no answer", () => {
     const failed = { busy: false, last: { text: "build it", mode: "build" }, conversation: conversation as never };
     useCopilot.setState({ ...failed, error: "Could not accept: it changed", resend: false } as never);

@@ -20,7 +20,7 @@ from agentcanvas.db.repositories import ProjectRepo
 from agentcanvas.errors import InvalidInput, NotFound, WorkflowHasErrors
 from agentcanvas.evaluation import Score, spec_of
 from agentcanvas.ir.models import Workflow
-from agentcanvas.registry import adapters, default_registry
+from agentcanvas.registry import adapters
 from agentcanvas.services import gates, model_defaults, red_teaming, version_model
 from agentcanvas.services.datasets import DatasetService
 from agentcanvas.services.experiments import (
@@ -215,13 +215,11 @@ async def _start(
         for i, t in enumerate(body.targets)
     ]
     if body.simulation is not None:
+        project = await ProjectRepo(session).require(view.row.project_id)
         if not body.simulation.model:  # the project's simulated-user model, fixed in the experiment from now on
-            project = await ProjectRepo(session).require(view.row.project_id)
             body.simulation.model = model_defaults.require(project.settings, "simulated_user")
-        if not default_registry().usable_model(body.simulation.model):
-            raise InvalidInput(
-                f"simulated user: '{body.simulation.model}' is not a catalog model or a known provider's model"
-            )
+        if why := model_defaults.problem(project.settings, body.simulation.model):
+            raise InvalidInput(f"simulated user: {why}")
         if not all(is_chat(Workflow.model_validate(t["ir"])) for t in targets):
             raise InvalidInput("a simulated user needs a chat workflow: a 'messages' channel with add_messages")
     exp = await ExperimentService(session).create(
@@ -274,7 +272,7 @@ async def start_red_team(
     return await _start(
         wf_id,
         ExperimentIn(
-            name=body.name or f"Red team {datetime.now().strftime('%Y-%m-%d %H:%M')}", dataset_id=made.dataset_id,
+            name=body.name or f"Red team {red_teaming.stamp()}", dataset_id=made.dataset_id,
             evaluator_ids=[made.evaluator.id], targets=body.targets, concurrency=body.concurrency,
         ),
         request, session, svc, user, red_team=made.coverage,

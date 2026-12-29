@@ -16,11 +16,11 @@ from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.api.v1.workflows import service
 from agentcanvas.connectors import own
 from agentcanvas.db.models import Deployment, RedTeamSchedule, WorkflowVersion
+from agentcanvas.db.repositories import ProjectRepo
 from agentcanvas.errors import InvalidInput, NotFound
 from agentcanvas.ids import new_id
 from agentcanvas.ir.models import Workflow
-from agentcanvas.registry import default_registry
-from agentcanvas.services import red_teaming
+from agentcanvas.services import model_defaults, red_teaming
 from agentcanvas.services.red_teaming import RedTeamSpec
 from agentcanvas.services.triggers import Cron, zone
 from agentcanvas.services.workflows import WorkflowService
@@ -117,9 +117,10 @@ async def _check(wf: Workflow, spec: RedTeamSpec, svc: WorkflowService, project_
     except ValueError as exc:
         raise InvalidInput(str(exc)) from None
     registry = svc.registry(project_id)
+    settings = (await ProjectRepo(svc.repo.s).require(project_id)).settings
     for model in (spec.attacker_model, spec.judge_model):
-        if model and not (registry or default_registry()).usable_model(model):
-            raise InvalidInput(f"'{model}' is not a catalog model or a known provider's model")
+        if model and (why := model_defaults.problem(settings, model, registry)):
+            raise InvalidInput(why)
     _, chat = red_teaming.input_field(wf, spec.input_field)
     with own.using(await svc.own_connectors(wf, project_id)):
         where = red_teaming.surface(wf, registry)

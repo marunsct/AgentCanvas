@@ -119,10 +119,10 @@ class Azure(HttpHost):
         outside = [p for p in (root_files or {}) if folder and not p.startswith(f"{folder}/")]
         there.update(await self.file_ids(start, outside))
         create, update, gone = changes(wanted, there, {f"{folder}/{p}" if folder else p for p in delete})
-        ref = {"name": _heads(branch), "oldObjectId": NO_COMMIT if created else head}
         if not (create or update or gone):  # no empty commit: a new branch starts at the default branch's tip
             if created:
-                await self.az("POST", "/refs", json=[{**ref, "newObjectId": head}])
+                new = {"name": _heads(branch), "oldObjectId": NO_COMMIT, "newObjectId": head}
+                await self.az("POST", "/refs", json=[new])
             return Pushed(commit=head, url=self.tree_url(branch, folder), branch=branch, created_branch=created,
                           files=len(files), changed=False)  # fmt: skip
 
@@ -132,7 +132,10 @@ class Azure(HttpHost):
         made = [{"changeType": "add", "item": {"path": f"/{p}"}, "newContent": content(p)} for p in create]
         made += [{"changeType": "edit", "item": {"path": f"/{p}"}, "newContent": content(p)} for p in update]
         made += [{"changeType": "delete", "item": {"path": f"/{p}"}} for p in gone]
-        body = {"refUpdates": [ref], "commits": [{"comment": message, "parents": [head], "changes": made}]}
+        # `oldObjectId` is the commit the push builds on: the branch's tip, or for a new branch the commit it starts
+        # from (zeros are for a repository's first commit). Pushes - Create, "Update a file in a new branch".
+        ref = {"name": _heads(branch), "oldObjectId": head}
+        body = {"refUpdates": [ref], "commits": [{"comment": message, "changes": made}]}
         done = await self.az("POST", "/pushes", json=body)
         commit = str(((done.get("commits") or [{}])[0]).get("commitId") or "")
         return Pushed(commit=commit, url=self.tree_url(branch, folder), branch=branch, created_branch=created,

@@ -16,7 +16,7 @@ from test_protocols import _publish
 from agentcanvas.db.models import InterruptTask, Run, Thread
 from agentcanvas.ir.models import Workflow
 from agentcanvas.registry.adapters import all_manifests
-from agentcanvas.runtime.types import ResumeSpec, interrupt_kind
+from agentcanvas.runtime.types import CLIENT_TOOL, ResumeSpec, interrupt_kind
 
 P = "/v1/projects/prj_default"
 CHART = {"name": "show_chart", "description": "Draws a chart in the page",
@@ -120,6 +120,42 @@ async def test_a_tool_call_the_application_never_answers_expires_like_an_approva
         assert (await s.get(Thread, h.thread_id)).status == "idle"
         run = await s.get(Run, h.run_id)
         assert run is not None and run.status == "cancelled" and "tool's result" in (run.error or "")
+
+
+async def test_only_a_wait_for_a_tools_result_expires_that_way(app, api_client):
+    """What else a conversation of a deployment stops for (a breakpoint, a decision in the Inbox, a restart, a
+    question beside the tool) is not the application's to answer: the job leaves its run alone."""
+    wf, dep = await _chat(app, api_client, ["unused"])
+    now = datetime.now(UTC)
+    asks, breakpoint = {"id": "i1", "kind": CLIENT_TOOL}, {"id": "i2", "kind": "breakpoint"}
+    cases: dict[str, dict] = {
+        "tool": {"interrupts": [asks, {**asks, "id": "i3"}]},
+        "breakpoint": {"interrupts": [breakpoint]},
+        "both": {"interrupts": [asks, breakpoint]},
+        "nothing": {"interrupts": None},
+        "restarted": {"interrupts": [asks], "handover": True},
+        "inbox": {"interrupts": [asks]},
+        "answered": {"interrupts": [asks]},  # its last run took the result and waits for something else
+    }
+    async with app.state.db.sessionmaker() as s:
+        for name, run in cases.items():
+            s.add(Thread(id=f"th_{name}", workflow_id=wf.id, deployment_id=dep, status="interrupted", updated_at=now))
+            await s.flush()
+            s.add(
+                Run(id=f"run_{name}", thread_id=f"th_{name}", ir_hash="h", status="interrupted", started_at=now, **run)
+            )
+        await s.flush()
+        s.add(Run(id="run_later", thread_id="th_answered", ir_hash="h", status="interrupted", interrupts=[breakpoint],
+                  started_at=now + timedelta(seconds=1)))  # fmt: skip
+        s.add(InterruptTask(id="int_1", thread_id="th_inbox", run_id="run_inbox", kind="approval", status="pending",
+                            canvas_node_id="n_a", payload={}))  # fmt: skip
+        await s.commit()
+    assert await app.state.retention.expire_tool_calls(now + timedelta(days=91)) == 1
+    async with app.state.db.sessionmaker() as s:
+        runs = {r.id: r.status for r in (await s.scalars(select(Run))).all()}
+        threads = {t.id: t.status for t in (await s.scalars(select(Thread))).all()}
+    assert runs.pop("run_tool") == "cancelled" and threads.pop("th_tool") == "idle"
+    assert set(runs.values()) == {"interrupted"} == set(threads.values())
 
 
 async def test_the_model_is_offered_the_tools_and_shown_the_context_as_information(app, api_client):

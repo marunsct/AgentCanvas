@@ -226,6 +226,7 @@ async def test_public_pages_follow_the_networks_the_limit_and_one_organisation(a
             assert r.status_code == 403 and r.json()["code"] == "network_not_allowed", (name, r.text)
         assert (await allow(api_client)).status_code == 200
 
+        app.state.ratelimit.window_s = 10**10  # no new window (a full minute) begins between two requests
         limits = {"limits": {"rate_limit_per_share_client": 1}}
         assert (await api_client.put("/v1/org/settings", json=limits)).status_code == 200
         for name, url in pages.items():

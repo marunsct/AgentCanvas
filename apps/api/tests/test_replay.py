@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 P = "/v1/projects/prj_default"
 
 
@@ -41,7 +43,8 @@ async def test_production_run_becomes_a_regression_test(app, api_client):
     cur = (await api_client.get(f"/v1/workflows/{wf['id']}")).json()  # a new version routes differently
     ir = cur["ir"]
     urgency = res["output"]["urgency"]
-    next(n for n in ir["nodes"] if n["id"] == "n_rt")["config"]["cases"][0]["when"] = f'state.urgency == "{urgency}"'
+    case_ = next(n for n in ir["nodes"] if n["id"] == "n_rt")["config"]["cases"][0]
+    case_["when"] = f"state.urgency == {json.dumps(urgency)}"
     await api_client.put(f"/v1/workflows/{wf['id']}", json={"ir": ir}, headers={"If-Match": str(cur["version"])})
     red = (await api_client.post(base, json={})).json()
     assert red["failed"] == 1 and any(f.startswith("route:") for f in red["results"][0]["failures"])

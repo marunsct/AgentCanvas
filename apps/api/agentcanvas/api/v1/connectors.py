@@ -412,7 +412,7 @@ async def try_action(
     _service(user, body.service)
     which = await _which(session, user, connector_id, body.connection_id) if body.service else None
     with connectors.acting_as(user.org_id, user.id, service_ok=user.role == "admin", connection_id=which):
-        shown = await connectors.preview(connector_id, action, body.args)
+        shown = await connectors.preview(connector_id, action, body.args, "service" if body.service else "starter")
         if not body.send:
             return ConnectorTryOut(request=shown, result=None)
         result = await connectors.execute(

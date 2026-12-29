@@ -33,15 +33,30 @@ function showTab(tab: PublishTab) {
   document.getElementById(panelId("publish", tab))?.animate?.([{ background: "var(--accent-soft)" }, { background: "transparent" }], 1200);
 }
 
-/** Where an "open" fix goes: a page (`/settings/…`), a Publish tab (`publish:triggers`), a side tab (`run`, `tests`)
+/** Open one section of a tab ("Share as an app or a chat widget"): all of them are folded, and "Set up the share link"
+ * led to four closed lines. The section is drawn once its deployments are read, so wait for it a little. */
+async function unfold(tab: PublishTab, section: string) {
+  for (let i = 0; i < 30; i += 1) {
+    const box = document.getElementById(panelId("publish", tab))?.querySelector<HTMLDetailsElement>(`details[data-section="${section}"]`);
+    if (box) {
+      box.open = true;
+      box.querySelector("summary")?.focus({ preventScroll: true });
+      box.scrollIntoView?.({ block: "nearest" });
+      return;
+    }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
+/** Where an "open" fix goes: a page (`/settings/…`), a Publish tab (`publish:triggers`) or a section of it (`publish:share:website`), a side tab (`run`, `tests`)
  * or a step on the canvas (`node:n_send`). Outside the editor (`editor`: its address) the last two lead into it. */
 export function openTarget(to: string, navigate: (path: string) => void, editor?: string) {
   const ui = useUi.getState();
   if (to.startsWith("/")) navigate(to);
   else if (to.startsWith("publish:")) {
-    const tab = to.slice("publish:".length) as PublishTab;
+    const [tab, section] = to.slice("publish:".length).split(":") as [PublishTab, string | undefined];
     ui.setPublish(tab);
-    requestAnimationFrame(() => showTab(tab)); // once it is the selected one
+    requestAnimationFrame(() => { showTab(tab); if (section) void unfold(tab, section); }); // once it is the selected one
   }
   else if (editor && (to === "run" || to === "tests")) navigate(`${editor}?side=${to}`);
   else if (editor && to.startsWith("node:")) navigate(`${editor}?node=${encodeURIComponent(to.slice("node:".length))}`);
@@ -79,6 +94,8 @@ export function GoLive({ wfId, outside = false }: { wfId: string; outside?: bool
   };
   const data = list.data;
   const left = data ? data.checks.filter((c) => c.status === "todo" || c.status === "warn") : [];
+  // one main button: the first thing left to do. It stood on the last one (what starts it) while the steps before were open
+  const next = data?.checks.find((c) => c.fix && c.status === "todo")?.id;
   return (
     <details className="go-live" data-testid="go-live" open={!data || left.length > 0}>
       <summary>
@@ -101,7 +118,7 @@ export function GoLive({ wfId, outside = false }: { wfId: string; outside?: bool
                 <span className="muted small">{c.why}</span>
               </div>
               {c.fix && c.status !== "ok" && (
-                <button type="button" className={`small${c.fix.kind === "action" ? " primary" : ""}`}
+                <button type="button" className={`small${c.id === next ? " primary" : ""}`}
                   disabled={(c.fix.kind !== "open" && !canBuild) || act.isPending} data-testid={`go-live-fix-${c.id}`}
                   title={c.fix.kind !== "open" && !canBuild ? t("common.needsBuilder") : undefined}
                   onClick={() => void fix(c, c.fix!)}>{c.fix.label}</button>

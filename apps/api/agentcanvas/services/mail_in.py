@@ -26,11 +26,12 @@ text), `full_text`, `message_id` (for a Send email step's "reply to message"), `
 `MAX_ATTACHMENTS`, each no larger than an upload may be; the others are listed in `attachments_skipped`). A mapping
 (`input_mapping`, templates over `body`, as for webhooks) picks what fills each input field.
 
-What is never run: an automatic message (`Auto-Submitted` other than `no`, `Precedence: bulk/junk/list/auto_reply`,
-auto-reply markers, bounces and delivery reports), so a workflow that answers mail never answers a robot (and two
-robots never answer each other for ever); mail from senders outside `senders`, when it is set (a filter, not a
-proof: a From line can be forged); and an e-mail seen before (its Message-ID, else its bytes' hash, remembered for
-30 days in the events' dedup table, so a second replica or a service's retry does not run it twice).
+What is never run: an automatic message (`Auto-Submitted` other than `no`, `Precedence: bulk/junk/list/auto_reply`, a
+mailing list's or newsletter's `List-Id`, `List-Post` or `List-Unsubscribe`, auto-reply markers, bounces and delivery
+reports), so a workflow that answers mail never answers a robot (and two robots never answer each other for ever);
+mail from senders outside `senders`, when it is set (a filter, not a proof: a From line can be forged); and an e-mail
+seen before (its Message-ID, else its bytes' hash, remembered for 30 days in the events' dedup table, so a second
+replica or a service's retry does not run it twice).
 """
 
 from __future__ import annotations
@@ -66,12 +67,15 @@ from agentcanvas.errors import Conflict, DomainError, InvalidInput, Unavailable
 from agentcanvas.expr import ExpressionError
 from agentcanvas.security.kms import Keyring
 from agentcanvas.services import files as files_
+from agentcanvas.services import skipped_mail
+from agentcanvas.services.approvers import STARTED_BY, member_with
 from agentcanvas.services.run_hold import RunsHeld
-from agentcanvas.services.webhook_auth import Delivery
+from agentcanvas.services.webhook_auth import Delivery, decoded
 
 log = structlog.get_logger()
 
 MAX_TEXT = 100_000  # characters of a message's text kept
+MAX_LINK = 500  # characters of a link's address
 MAX_SUBJECT = 1000
 MAX_ADDRESSES = 50  # of each kind (to, cc, reply-to)
 MAX_ATTACHMENTS = 10
@@ -160,33 +164,73 @@ FIELDS: dict[str, str] = {
 
 
 class _Text(HTMLParser):
-    """HTML to plain text: blocks on lines of their own, list items marked, scripts and styles left out."""
+    """HTML to plain text: blocks on lines of their own, list items marked, a table row's cells apart, a link's
+    address after its words (as text: nothing opens it), scripts and styles left out."""
+
+    CELL: ClassVar = "\x1f"  # between two cells, until `html_to_text` writes it
 
     BLOCK: ClassVar = {"p", "div", "br", "tr", "li", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "hr"}
     SKIP: ClassVar = {"script", "style", "head", "title", "noscript", "template"}
+    IN_HEAD: ClassVar = SKIP | {"meta", "link", "base"}  # anything else starts the body: </head> is optional
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.out: list[str] = []
         self.skipping = 0
+        self.in_head = False
+        self.link: tuple[str, int] | None = None  # the open link's address, and where its words start in `out`
 
     def handle_starttag(self, tag: str, attrs: Any) -> None:
-        if tag in self.SKIP:
+        if self.in_head and tag not in self.IN_HEAD:
+            self.in_head, self.skipping = False, 0
+        if tag == "head":
+            self.in_head = True
+        elif tag in self.SKIP:
             self.skipping += 1
+        elif tag == "a":
+            self._end_link()
+            if shown := _shown_link(dict(attrs).get("href")):
+                self.link = (shown, len(self.out))
+        elif tag in ("td", "th"):
+            self.out.append(self.CELL)
         elif tag in self.BLOCK:
             self.out.append("\n")
             if tag == "li":
                 self.out.append("- ")
 
     def handle_endtag(self, tag: str) -> None:
-        if tag in self.SKIP:
+        if tag == "head":
+            self.in_head, self.skipping = False, 0
+        elif tag in self.SKIP:
             self.skipping = max(0, self.skipping - 1)
+        elif tag == "a":
+            self._end_link()
         elif tag in self.BLOCK:
             self.out.append("\n")
 
     def handle_data(self, data: str) -> None:
-        if not self.skipping:
-            self.out.append(data)
+        if not self.skipping and not self.in_head:
+            self.out.append(data.replace(self.CELL, " "))
+
+    def _end_link(self) -> None:
+        if self.link is None:
+            return
+        (address, start), self.link = self.link, None
+        words = "".join("".join(self.out[start:]).split())
+        if (
+            words
+            and address not in words
+            and words.rstrip("/") not in (address, address.partition("://")[2].rstrip("/"))
+        ):
+            self.out.append(f" ({address})")
+
+
+def _shown_link(href: str | None) -> str | None:
+    """A link's address as a mail's text shows it: a web address, or a mailto link's e-mail address."""
+    href = "".join(c for c in (href or "") if c.isprintable() and not c.isspace())[:MAX_LINK]
+    if href[:7].lower() == "mailto:":
+        return href[7:].partition("?")[0] or None
+    return href if href[:8].lower().startswith(("http://", "https://")) else None
 
 
 def html_to_text(html: str) -> str:
@@ -196,9 +240,15 @@ def html_to_text(html: str) -> str:
         parser.close()
     except Exception:  # noqa: BLE001 - a broken page still gives what was read
         pass
-    lines = [" ".join(line.split()) for line in "".join(parser.out).splitlines()]
+    parser._end_link()
+    lines = [" ".join(_row(line).split()) for line in "".join(parser.out).splitlines()]
     text = "\n".join(lines)
     return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+def _row(line: str) -> str:
+    cells = [c.strip() for c in line.split(_Text.CELL)]
+    return " | ".join(cells).strip(" |") if len(cells) > 1 else line
 
 
 # where the quoted part of a reply starts: "On … wrote:" (and its translations), Outlook's separators and header
@@ -216,20 +266,42 @@ _OUTLOOK_FROM = re.compile(r"^\s*\**(From|Von|De|Van|Da)\**\s*:\s*\S", re.I)
 _OUTLOOK_NEXT = re.compile(r"^\s*\**(Sent|Date|Gesendet|Datum|Envoyé|Enviado|Verzonden|To|An|À)\**\s*:", re.I)
 
 
-def strip_quoted(text: str) -> str:
-    """The new part of a reply: up to where the quoted message starts (a reply header, an Outlook header block, or
-    the `>` lines that end it). The whole text when nothing is left (an answer written between quoted lines)."""
+# a forwarded message: the marker mail programs write above it, or (Outlook writes none) how the subject starts
+_FORWARDED = re.compile(
+    r"^\s*(-{2,}\s*(Forwarded message|Weitergeleitete Nachricht|Message transféré|Mensaje reenviado|"
+    r"Doorgestuurd bericht|Messaggio inoltrato)\s*-{2,}|Begin forwarded message:|Anfang der weitergeleiteten "
+    r"(Nachricht|E-Mail):|Début du message (transféré|réexpédié)\s*:|Inicio del mensaje reenviado:|"
+    r"Begin doorgestuurd bericht:|Inizio messaggio inoltrato:)\s*$",
+    re.I,
+)
+_FORWARD_SUBJECT = re.compile(r"^\s*(Fwd?|WG|TR|RV|ENC|Doorst)\s*:", re.I)
+
+
+def _quote_starts(text: str, subject: str) -> int | None:
+    """The line the quoted part of a reply starts at (past the last one: nothing is quoted); None for a forwarded
+    message: who forwards an e-mail sends what is in it."""
+    if _FORWARD_SUBJECT.match(subject):
+        return None
     lines = text.splitlines()
-    cut = len(lines)
     for i, line in enumerate(lines):
+        if _FORWARDED.match(line):
+            return None
         joined = line + " " + (lines[i + 1] if i + 1 < len(lines) else "")
         if any(p.match(line) or p.match(joined) for p in _REPLY_HEADER):
-            cut = i
-            break
+            return i
         if _OUTLOOK_FROM.match(line) and any(_OUTLOOK_NEXT.match(n) for n in lines[i + 1 : i + 4]):
-            cut = i
-            break
-    kept = lines[:cut]
+            return i
+    return len(lines)
+
+
+def strip_quoted(text: str, subject: str = "") -> str:
+    """The new part of a reply: up to where the quoted message starts (a reply header, an Outlook header block, or
+    the `>` lines that end it). The whole text of a forwarded message, and when nothing is left (an answer written
+    between quoted lines)."""
+    cut = _quote_starts(text, subject)
+    if cut is None:
+        return text.strip()
+    kept = text.splitlines()[:cut]
     while kept and (not kept[-1].strip() or kept[-1].lstrip().startswith(">")):
         kept.pop()
     out = "\n".join(kept).strip()
@@ -240,14 +312,16 @@ Header = Callable[[str], str]
 
 
 def automatic(header: Header, sender: str, content_type: str = "") -> str | None:
-    """Why an e-mail is an automatic one (RFC 3834's Auto-Submitted, bulk precedence, auto-reply markers, a bounce or
-    a delivery report), or None for one a person sent."""
+    """Why an e-mail is an automatic one (RFC 3834's Auto-Submitted, bulk precedence, a mailing list's or a
+    newsletter's own headers, auto-reply markers, a bounce or a delivery report), or None for one a person sent."""
     auto = header("auto-submitted").strip().lower()
     if auto and auto != "no":
         return f"it is an automatic message (Auto-Submitted: {auto[:40]})"
     precedence = header("precedence").strip().lower()
     if precedence in ("bulk", "junk", "list", "auto_reply"):
         return f"it is an automatic message (Precedence: {precedence})"
+    if header("list-id") or header("list-unsubscribe") or header("list-post"):  # RFC 2919, RFC 2369
+        return "it is from a mailing list or a newsletter"
     if header("x-autoreply") or header("x-autorespond") or header("x-auto-reply"):
         return "it is an automatic reply"
     local = sender.lower().partition("@")[0]
@@ -287,12 +361,15 @@ def build(
     first = _addresses(sender or header("from"))
     name, address = first[0] if first else ("", "")
     full = (text or html_to_text(html)).replace("\r\n", "\n").strip()[:MAX_TEXT]
-    new = (stripped.strip() if stripped and stripped.strip() else strip_quoted(full))[:MAX_TEXT]
+    subject = _one_line(header("subject"), MAX_SUBJECT)
+    # the mail service's own cut, but never of a forwarded message
+    cut = stripped.strip() if stripped and _quote_starts(full, subject) is not None else ""
+    new = (cut or strip_quoted(full, subject))[:MAX_TEXT]
     mail = Mail(
         sender=address, sender_name=name,
         to=[a for _, a in _addresses(header("to"))], cc=[a for _, a in _addresses(header("cc"))],
         reply_to=[a for _, a in _addresses(header("reply-to"))],
-        subject=_one_line(header("subject"), MAX_SUBJECT), text=new, full_text=full,
+        subject=subject, text=new, full_text=full,
         message_id=_one_line(header("message-id"), 300), in_reply_to=_one_line(header("in-reply-to"), 300),
         date=_date(header("date")), raw_hash=raw_hash, skipped=list(skipped or []),
     )  # fmt: skip
@@ -372,6 +449,13 @@ def _content(part: Any) -> str:
         return data.decode("utf-8", errors="replace") if isinstance(data, bytes) else ""
 
 
+def _mailbox(given: dict[str, Any]) -> str:
+    """`"Name" <address>` of a name and address given apart, the name quoted: one with a `"` or a `<` in it must not
+    read as another address."""
+    name = str(given.get("Name") or "").replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{name}" <{given.get("Email") or ""}>'
+
+
 def from_postmark(body: Any, raw: bytes) -> Mail:
     """Postmark's inbound webhook: JSON with the message's parts (Postmark has already cut the quoted reply)."""
     if not isinstance(body, dict):
@@ -383,11 +467,11 @@ def from_postmark(body: Any, raw: bytes) -> Mail:
     def joined(key: str, plain: str) -> str:
         found = body.get(key)
         if isinstance(found, list):
-            return ", ".join(f'"{x.get("Name", "")}" <{x.get("Email", "")}>' for x in found if isinstance(x, dict))
+            return ", ".join(_mailbox(x) for x in found if isinstance(x, dict))
         return str(body.get(plain) or "")
 
     known = {
-        "from": f'"{full.get("Name", "")}" <{full.get("Email")}>' if full.get("Email") else str(body.get("From") or ""),
+        "from": _mailbox(full) if full.get("Email") else str(body.get("From") or ""),
         "to": joined("ToFull", "To"), "cc": joined("CcFull", "Cc"), "reply-to": str(body.get("ReplyTo") or ""),
         "subject": str(body.get("Subject") or ""), "date": str(body.get("Date") or ""),
     }  # fmt: skip
@@ -419,7 +503,7 @@ def from_mailgun(d: Delivery) -> Mail:
     attachments as files. A route to a URL ending in `mime` posts the whole message (`body-mime`) instead."""
     form = dict(d.form())
     if form.get("body-mime"):
-        return parse_mime(form["body-mime"].encode())
+        return parse_mime(d.raw("body-mime") or form["body-mime"].encode())  # its bytes: a part names its own set
     try:
         listed = json.loads(form.get("message-headers") or "[]")
     except ValueError:
@@ -435,23 +519,33 @@ def from_mailgun(d: Delivery) -> Mail:
     )  # fmt: skip
 
 
+def _object(text: str | None) -> dict[str, Any]:
+    """A form field that holds a JSON object ({} when it does not)."""
+    try:
+        found = json.loads(text or "{}")
+    except (ValueError, RecursionError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
 def from_sendgrid(d: Delivery) -> Mail:
     """SendGrid Inbound Parse: the whole message (`email`, with "POST the raw, full MIME message") or its parts, the
-    headers as one block of text, and attachments as files."""
+    headers as one block of text, and attachments as files. Each part comes in the character set the sender wrote it
+    in, which only the `charsets` field names."""
     form = dict(d.form())
     if form.get("email"):
-        return parse_mime(form["email"].encode())
+        return parse_mime(d.raw("email") or form["email"].encode())
+    for name, charset in _object(form.get("charsets")).items():
+        if name in form and isinstance(charset, str) and (data := d.raw(name)) is not None:
+            form[name] = decoded(data, charset)
     parsed = HeaderParser(policy=policy.compat32).parsestr(form.get("headers") or "")
     pairs = [(k, str(v)) for k, v in parsed.items()]
     known = [(k, form[k]) for k in ("from", "to", "cc", "subject") if form.get(k)]
     header = _getter([*known, *pairs])
-    try:
-        info = json.loads(form.get("attachment-info") or "{}")
-    except ValueError:
-        info = {}
+    info = _object(form.get("attachment-info"))
     attachments = []
     for f in d.files():
-        found = info.get(f.field) if isinstance(info, dict) else None
+        found = info.get(f.field)
         meta: dict[str, Any] = found if isinstance(found, dict) else {}
         name = files_.safe_name(str(meta.get("filename") or f.filename or f.field))
         attachments.append(Attachment(name, str(meta.get("type") or f.content_type), f.data))
@@ -532,6 +626,7 @@ class Outcome:
     sample: bool = False
     duplicate: bool = False
     skipped: str | None = None
+    why: str = ""  # which kind of skip (services/skipped_mail.py)
 
     def answer(self) -> dict[str, Any]:
         out: dict[str, Any] = {"run_id": self.run_id, "thread_id": self.thread_id}
@@ -545,6 +640,19 @@ class Outcome:
 
 
 async def handle(svc: Any, runner: Any, db: Any, trig: Trigger, mail: Mail, now: datetime, max_bytes: int) -> Outcome:
+    """What an e-mail asks for (`_handle`); one that is not run is remembered, so its trigger shows it and why."""
+    try:
+        out = await _handle(svc, runner, db, trig, mail, now, max_bytes)
+    except DomainError as exc:
+        if not isinstance(exc, Unavailable):  # a passing failure is tried again
+            await skipped_mail.note(svc, trig, mail, skipped_mail.REFUSED, str(exc) or type(exc).__name__, now)
+        raise
+    if out.skipped:
+        await skipped_mail.note(svc, trig, mail, out.why, out.skipped.removeprefix("not run: "), now)
+    return out
+
+
+async def _handle(svc: Any, runner: Any, db: Any, trig: Trigger, mail: Mail, now: datetime, max_bytes: int) -> Outcome:
     """Start the run an e-mail asks for (or keep it as the listened-for sample, or skip it: an automatic message, a
     sender not allowed, one seen before). `svc`: a `TriggerService`. Raises what the run's start raised (the claim
     on the e-mail is given back first, so it is tried again)."""
@@ -556,10 +664,10 @@ async def handle(svc: Any, runner: Any, db: Any, trig: Trigger, mail: Mail, now:
             return Outcome(sample=True)
     if mail.automatic and trig.config.get("skip_automatic", True):
         log.info("mail.automatic", trigger=trig.id, why=mail.automatic)
-        return Outcome(skipped=f"not run: {mail.automatic}")
+        return Outcome(skipped=f"not run: {mail.automatic}", why=skipped_mail.AUTOMATIC)
     if not sender_allowed(mail.sender, trig.config.get("senders")):
         log.info("mail.sender_refused", trigger=trig.id)
-        return Outcome(skipped="not run: the sender is not one this trigger takes mail from")
+        return Outcome(skipped="not run: the sender is not one this trigger takes mail from", why=skipped_mail.SENDER)
     wf, kw = await svc.target(trig)
     channels = [c.name for c in wf.state.channels]
     body = input_body(mail, store_files=wants_files(trig.config, channels), max_bytes=max_bytes)
@@ -572,12 +680,15 @@ async def handle(svc: Any, runner: Any, db: Any, trig: Trigger, mail: Mail, now:
     except Conflict:
         return Outcome(duplicate=True)
     try:
-        h = await runner.start(wf, input=payload, origin="trigger", trigger_id=trig.id, **kw)
+        # who wrote it, for steps they may not decide themselves; the address is only the sender's word
+        member = await member_with(svc.s, mail.sender)
+        labels = {STARTED_BY: member} if member else None
+        h = await runner.start(wf, input=payload, origin="trigger", trigger_id=trig.id, labels=labels, **kw)
     except RunsHeld as exc:  # an admin holds new runs: this e-mail is skipped, as a schedule's minute is (SEC-10)
         await svc.release_delivery(claim)
         await mark_skipped(db, trig.id, skipped(exc))
         await note_skipped(db, trig, {"message_id": mail.message_id})
-        return Outcome(skipped=exc.detail)
+        return Outcome(skipped=exc.detail, why=skipped_mail.HELD)
     except BaseException:
         await svc.release_delivery(claim)
         raise
@@ -657,8 +768,51 @@ def imap_connect(name: str, address: str, port: int, security: str, timeout: flo
     return session
 
 
+def utf7(name: str) -> str:
+    """A folder's name as IMAP writes it (RFC 3501's modified UTF-7): `Aufträge` is `Auftr&AOQ-ge`."""
+    out, other = [], ""
+
+    def flush() -> None:
+        nonlocal other
+        if other:
+            coded = base64.b64encode(other.encode("utf-16-be", "surrogatepass")).decode().rstrip("=")
+            out.append(f"&{coded.replace('/', ',')}-")
+            other = ""
+
+    for c in name:
+        if " " <= c <= "~":
+            flush()
+            out.append("&-" if c == "&" else c)
+        else:
+            other += c
+    flush()
+    return "".join(out)
+
+
+def _is_utf7(name: str) -> bool:
+    """Whether a name is written IMAP's way already (copied from a mail server's own list)."""
+
+    def read(m: re.Match[str]) -> str:
+        coded = m[1].replace(",", "/")
+        return base64.b64decode(coded + "=" * (-len(coded) % 4)).decode("utf-16-be") if coded else "&"
+
+    try:
+        return utf7(re.sub(r"&([^-]*)-", read, name)) == name
+    except ValueError:  # not base64, not UTF-16
+        return False
+
+
 def _quoted(folder: str) -> str:
+    folder = folder if _is_utf7(folder) else utf7(folder)
     return '"' + folder.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def _login(session: imaplib.IMAP4, conn: Connection) -> None:
+    user, password = str(conn.config.get("username") or ""), str(conn.secret.get("password") or "")
+    if user.isascii() and password.isascii():
+        session.login(user, password)
+    else:  # LOGIN takes ASCII only
+        session.authenticate("PLAIN", lambda _: f"\0{user}\0{password}".encode())
 
 
 _STATUS = re.compile(rb"(UIDNEXT|UIDVALIDITY)\s+(\d+)", re.I)
@@ -691,7 +845,6 @@ class ImapSource:
         host, port, security = _server(conn)
         address = await _address(host, port, public_only)
         folder = str(config.get("folder") or "INBOX")
-        password = str(conn.secret.get("password") or "")
 
         def read() -> tuple[list[Fetched], dict[str, Any]]:
             try:
@@ -699,7 +852,7 @@ class ImapSource:
             except (OSError, imaplib.IMAP4.error, ssl.SSLError) as exc:
                 raise MailError(f"could not reach the mail server: {type(exc).__name__}: {str(exc)[:200]}") from None
             try:
-                session.login(str(conn.config.get("username") or ""), password)
+                _login(session, conn)
                 uidnext, validity = _status(session, folder)
                 last = state.get("last_uid") if state.get("uidvalidity") == validity else None
                 if not isinstance(last, int):  # the first round, or the folder was made again: from now on
@@ -777,7 +930,7 @@ async def test_imap(conn: Connection, *, public_only: bool) -> None:
         except (OSError, imaplib.IMAP4.error, ssl.SSLError) as exc:
             raise ActionError(f"{type(exc).__name__}: {str(exc)[:200]}") from None
         try:
-            session.login(str(conn.config.get("username") or ""), str(conn.secret.get("password") or ""))
+            _login(session, conn)
             _status(session, "INBOX")
         except (imaplib.IMAP4.error, OSError, ssl.SSLError, MailError) as exc:
             raise ActionError(f"the mail server: {str(exc)[:200]}") from None
@@ -870,7 +1023,10 @@ class MailPoller:
                     conn, trig.config, state, limit=self.limit, max_bytes=self.max_bytes,
                     public_only=self.settings.edition == "hosted",
                 )  # fmt: skip
-            except MailError as exc:
+            except Exception as exc:
+                if not isinstance(exc, MailError):  # nobody foresaw it: whoever made the trigger is told all the same
+                    log.warning("mail.poll_failed", trigger=trig.id, exc_info=True)
+                    exc = MailError(f"reading the mailbox failed: {type(exc).__name__}: {str(exc)[:300]}")
                 await self._outcome(trig.id, {"last_error": str(exc)[:500], "failures": Trigger.failures + 1})
                 return []
             started: list[str] = []
@@ -879,6 +1035,7 @@ class MailPoller:
             for i, msg in enumerate(fetched):
                 if msg.raw is None:
                     notes.append(f"an e-mail of {msg.size / (1024 * 1024):.1f} MB was larger than may be read")
+                    await self._too_large(trig, notes[-1], now)
                     continue
                 try:
                     out = await self._one(trig, msg.raw, now)
@@ -903,6 +1060,12 @@ class MailPoller:
             if not fetched and trig.last_error and state:  # read again without trouble
                 await self._outcome(trig.id, {"last_error": None, "failures": 0})
             return started
+
+    async def _too_large(self, trig: Trigger, detail: str, now: datetime) -> None:
+        from agentcanvas.services.triggers import TriggerService
+
+        async with self.db.sessionmaker() as s:
+            await skipped_mail.note(TriggerService(s, self.keyring), trig, None, skipped_mail.TOO_LARGE, detail, now)
 
     async def _one(self, trig: Trigger, raw: bytes, now: datetime) -> Outcome:
         from agentcanvas.services.triggers import TriggerService

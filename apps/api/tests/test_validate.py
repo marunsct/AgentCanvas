@@ -477,3 +477,108 @@ def test_a_prompt_that_passes_no_data_is_warned_about(triage):
     for c in triage.state.channels:
         c.io = "out"
     assert not warned()  # the run is started with nothing: there is no data to pass on
+
+
+def test_reading_a_field_of_an_ask_ai_answer_is_warned_about(triage):
+    """A Copilot built "score the lead as JSON", then a path on `state.score.tier`: its run failed there."""
+
+    def warned() -> list[str]:
+        return [d.node_id or "" for d in validate(triage) if d.code == "W036"]
+
+    step = next(n for n in triage.nodes if n.type == "core.llm")
+    later = next(n for n in triage.nodes if n.type == "core.router")
+    name = step.config["output"]
+    for whole in (f"state.{name}", f'state.{name}.contains("hot")', f"state.{name}2.tier"):
+        later.config["cases"][0]["when"] = whole
+        assert not warned(), whole
+    for part in (f'state.{name}.tier == "hot"', f"state.{name}[0]"):
+        later.config["cases"][0]["when"] = part
+        assert warned() == [step.id], part
+
+
+MAIL = {"to": "a@example.com", "subject": "s", "body": "b", "output": "email_result"}
+
+
+def test_a_send_step_whose_failure_nobody_sees_is_warned_about(triage):
+    """A reply with no address was "sent": the step went on, and the run succeeded."""
+    from agentcanvas.ir.models import Channel, Node
+
+    triage.state.channels.append(Channel(name="email_result"))
+    mail = Node(id="n_mail", type="action.email", name="send", config=dict(MAIL))
+    triage.nodes.append(mail)
+
+    def warned() -> list[str]:
+        return [d.node_id or "" for d in validate(triage) if d.code == "W037"]
+
+    assert not warned()  # it stops the run
+    mail.config["on_error"] = "continue"
+    assert warned() == ["n_mail"]
+    router = next(n for n in triage.nodes if n.type == "core.router")
+    router.config["cases"][0]["when"] = "state.email_result.ok == true"
+    assert not warned()
+
+
+def test_a_step_that_acts_whatever_the_person_decides_is_an_error(triage):
+    """The Copilot built write -> approve -> send: Reject was pressed twice, and both e-mails arrived."""
+    from agentcanvas.validation import build_errors
+
+    names = ("draft", "approved", "email_result")
+    ask = Node(id="n_ok", type="core.approval", name="ask", config={"show": "draft", "output": "approved"})
+    mail = Node(id="n_mail", type="action.email", name="send", config=dict(MAIL))
+    path = Node(id="n_path", type="core.router", name="path", config={
+        "cases": [{"name": "yes", "when": "state.approved == true"}], "default": "no"})  # fmt: skip
+    wf = triage.model_copy(update={
+        "state": StateSchema(channels=[Channel(name=n) for n in names]), "resources": [], "nodes": [ask, mail],
+        "edges": [flow("e1", "START", "n_ok"), flow("e2", "n_ok", "n_mail"), flow("e3", "n_mail", "END")],
+    })  # fmt: skip
+
+    def found() -> list:
+        return [d for d in validate(wf) if d.code == "E135"]
+
+    assert [d.node_id for d in found()] == ["n_mail"] and "'send' runs even when the person rejects" in found()[
+        0
+    ].message
+    assert "E135" not in {d.code for d in build_errors(validate(wf))}  # a published version keeps running
+    mail.config["body"] = "{{ state.approved }}"  # it tells somebody what was decided
+    assert not found()
+    mail.config["body"] = "b"
+    app = {"connector": "slack", "action": "post_message", "arguments": {"channel": "C1", "text": "b"}}
+    for asks_itself in (False, True):
+        config = {**app, "approve": asks_itself}
+        wf.nodes = [ask, Node(id="n_mail", type="connector.action", name="send", config=config)]
+        assert bool(found()) is not asks_itself
+    wf.nodes = [ask, path, mail]
+    wf.edges = [flow("e1", "START", "n_ok"), flow("e2", "n_ok", "n_path"), flow("e3", "n_path", "n_mail", "yes"),
+                flow("e4", "n_path", "END", "no"), flow("e5", "n_mail", "END")]  # fmt: skip
+    assert not found()
+    path.config["cases"][0]["when"] = 'state.draft == ""'  # a path that looks at something else
+    assert [d.node_id for d in found()] == ["n_mail"]
+    code = Node(id="n_path", type="core.script", name="path", config={"import_path": "scripts.x:run"})
+    wf.nodes = [ask, code, mail]  # its code gets the whole state: it may look
+    wf.edges = [flow("e1", "START", "n_ok"), flow("e2", "n_ok", "n_path"), flow("e3", "n_path", "n_mail")]
+    assert not found()
+
+
+@pytest.mark.parametrize("when", ['state.priority.toLowerCase() == "high"', "len(state.message) > 3", "today() > 1"])
+def test_a_condition_with_a_function_there_is_not_is_an_error(triage, when):
+    """It said "No problems", and every run failed there."""
+    router = next(n for n in triage.nodes if n.type == "core.router")
+    router.config["cases"][0]["when"] = when
+    assert [d.message for d in validate(triage) if d.code == "E013" and "conditions have no" in d.message]
+    for fine in ('state.message.matches("(?i)high")', "size(state.message) > 3", "[1, 2].exists(x, x > 1)",
+                 "has(state.message)", 'state.message.startsWith("a")', 'duration("1h") > duration("1m")'):  # fmt: skip
+        router.config["cases"][0]["when"] = fine
+        assert "E013" not in codes(triage), fine
+
+
+@pytest.mark.parametrize("text", ["{{ state.message|date('%d') }}", "{{ now() }}", "{{ state.message.toUpperCase() }}",
+                                  "{% if state.message is empty %}x{% endif %}"])  # fmt: skip
+def test_a_template_with_a_filter_or_function_there_is_not_is_an_error(triage, text):
+    step = next(n for n in triage.nodes if n.type == "core.llm")
+    step.config["prompt"] = "{{ state.message }}" + text
+    assert [d.message for d in validate(triage) if d.code == "E014" and "templates have no" in d.message]
+    for fine in ("{{ state.message.upper()|title }}", "{% for x in range(3) %}{{ loop.index }}{{ x }}{% endfor %}",
+                 "{% macro m(x) %}{{ x }}{% endmacro %}{{ m(1) }}", "{{ state.message is defined }}",
+                 "{% for x in state.message %}{{ loop.cycle('a', 'b') }}{% endfor %}"):  # fmt: skip
+        step.config["prompt"] = "{{ state.message }}" + fine
+        assert "E014" not in codes(triage), fine

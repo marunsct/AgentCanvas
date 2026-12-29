@@ -75,7 +75,7 @@ export function ShareSection({ deployment }: { deployment: DeploymentOut }) {
   const saving = "title" in (save.variables ?? {}); // the Save button's: its failure is said there, not above the form
   const error = (share.error ?? (saving ? null : save.error) ?? regenerate.error) as Error | null;
   return (
-    <details className="connect share-box small" data-testid={`share-${deployment.environment}`}>
+    <details className="connect share-box small" data-section="website" data-testid={`share-${deployment.environment}`}>
       <summary>{t("shareLink.title")}</summary>
       <p>
         {t("shareLink.intro")}

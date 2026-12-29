@@ -10,6 +10,9 @@ describe("typed rules", () => {
     expect(() => scoresBelow("polite below 0.7", ["polite"])).toThrow("“polite below 0.7” cannot be read");
     expect(() => scoresBelow("polite < 7", ["polite"])).toThrow("polite must be a number from 0 to 1");
     expect(() => scoresBelow("polit < 0.7", ["polite"])).toThrow("this workflow has no evaluator named “polit”");
+    expect(scoresBelow("polite < 0,7, exact<0.5", ["polite", "exact"])).toEqual({ polite: 0.7, exact: 0.5 });
+    expect(numberIn("0,7", "alert below", 0, 1)).toBe(0.7);
+    expect(() => numberIn("1,000,5", "alert below", 0, 1)).toThrow("must be a number");
     expect(numberIn("", "alert below", 0, 1)).toBeNull();
     expect(() => numberIn("abc", "alert below", 0, 1)).toThrow("alert below must be a number from 0 to 1");
   });

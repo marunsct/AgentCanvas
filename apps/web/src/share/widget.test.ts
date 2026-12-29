@@ -65,6 +65,15 @@ describe("widget.js postMessage API (G-15)", () => {
     });
   });
 
+  it("closes on Escape pressed inside the chat, which has the keyboard, and gives it back to its button", () => {
+    toWidget({ agentcanvas: 1, type: "open" });
+    deliver({ agentcanvas: 1, type: "escape" }, window, location.origin); // not the chat's own frame
+    expect(panel().style.display).toBe("block");
+    deliver({ agentcanvas: 1, type: "escape" }, frame()!.contentWindow, APP);
+    expect(panel().style.display).toBe("none");
+    expect(document.activeElement).toBe(document.querySelector("[data-agentcanvas-widget] > button"));
+  });
+
   it("ignores commands that do not come from the page itself", async () => {
     const other = document.createElement("iframe"); // e.g. an ad frame on the same page
     document.body.appendChild(other);

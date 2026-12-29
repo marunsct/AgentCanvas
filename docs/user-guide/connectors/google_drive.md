@@ -19,7 +19,7 @@ Triggers (checked on a schedule, for workflows that start when something happens
 
 | Trigger | What starts it |
 |---|---|
-| **New file in a folder** (`new_file`) | A file is created in a folder (one moved in from elsewhere keeps its first creation time and is not seen). |
+| **New file in a folder** (`new_file`) | A file is created in a folder (one moved in from elsewhere keeps its first creation time and is not seen). One a workflow creates counts too: a workflow this starts must not create another in the same place. |
 
 Scopes it asks for when someone connects:
 

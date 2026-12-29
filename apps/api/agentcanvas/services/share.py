@@ -235,10 +235,43 @@ def _last_ai(messages: Any) -> str | None:
     return None
 
 
+_CITES = re.compile(r"\[(\d{1,3}(?:\s*,\s*\d{1,3})*)\]")
+_MARKUP = re.compile(
+    r"[\[\]<>`*|\\\s]+"
+)  # a title is text of a document: it brings no markup, no mention, no line of its own
+
+
+def cited(text: str, output: dict[str, Any]) -> str:
+    """`text` with the documents it cites under it: `[1]` said nothing to a reader who cannot see the workflow. The
+    list is the one a Search knowledge step saves ("Save the sources in"); only the numbers the text cites are named,
+    by title and page: a file's path or address stays inside."""
+    numbers = {int(n) for m in _CITES.finditer(text) for n in m.group(1).split(",")}
+    lines: dict[int, str] = {}
+    for v in output.values() if numbers else ():
+        if not isinstance(v, list):
+            continue
+        for s in v:
+            # passages have a cite too, and their text: they are what the model read, not the list to show
+            if isinstance(s, dict) and s.get("cite") in numbers and "text" not in s and s.get("title"):
+                title = _MARKUP.sub(" ", str(s["title"])).strip()[:120]
+                lines.setdefault(s["cite"], title + (f", p. {s['page']}" if s.get("page") else ""))
+    if not lines or all(title in text for title in lines.values()):  # it names them itself
+        return text
+    return text.rstrip() + "\n\n" + "\n".join(f"- [{n}] {lines[n]}" for n in sorted(lines))
+
+
 def answer_text(output: dict[str, Any] | None, shape: InputShape) -> str:
     """The visitor-facing answer in a run's output: the last assistant message of a chat workflow, else the most
-    answer-like text field or assistant message, else the output as JSON."""
+    answer-like text field or assistant message (each with the documents it cites), else the output as JSON."""
     out = dict(output or {})
+    text = _answer(out, shape)
+    if text is not None:
+        return cited(text, out)
+    return json.dumps(out, indent=2, default=str, ensure_ascii=False) if out else ""
+
+
+def _answer(out: dict[str, Any], shape: InputShape) -> str | None:
+    """The answer among the fields of an output, None when no field reads as one. Takes the question out of `out`."""
     if shape.chat and shape.field:
         return _last_ai(out.get(shape.field)) or ""
     if shape.field:
@@ -253,11 +286,7 @@ def answer_text(output: dict[str, Any] | None, shape: InputShape) -> str:
     for k in ANSWER_FIELDS:
         if k in strings:
             return strings[k]
-    if len(strings) == 1:
-        return next(iter(strings.values()))
-    if not out:
-        return ""
-    return json.dumps(out, indent=2, default=str, ensure_ascii=False)
+    return next(iter(strings.values())) if len(strings) == 1 else None
 
 
 def question_of(interrupt: dict[str, Any]) -> str:

@@ -286,7 +286,7 @@
     {
       "name": "new_issue",
       "title": "New issue in a repository",
-      "description": "An issue (or pull request) opened in a repository.",
+      "description": "An issue (or pull request) opened in a repository. One a workflow creates counts too: a workflow this starts must not create another in the same place.",
       "scopes": ["repo"],
       "input_schema": {
         "type": "object",
@@ -311,7 +311,7 @@
     }
   ],
   "lists": [
-    {"name": "list_repositories", "title": "Your repositories, the last changed first", "description": "Your repositories, the last changed first, to pick one.", "effect": "read", "scopes": ["repo"], "input_schema": {"type": "object", "properties": {}, "additionalProperties": false}, "request": {"method": "GET", "path": "/user/repos", "query": {"sort": "pushed", "per_page": 100}}, "paginate": {"style": "link"}}
+    {"name": "list_repositories", "title": "Your repositories, the last changed first", "description": "Your repositories, the last changed first, to pick one.", "effect": "read", "scopes": ["repo"], "input_schema": {"type": "object", "properties": {}, "additionalProperties": false}, "request": {"method": "GET", "path": "/user/repos", "headers": {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}, "query": {"sort": "pushed", "per_page": 100}}, "paginate": {"style": "link"}}
   ],
   "pickers": {
     "owner": {"title": "an owner", "action": "list_repositories", "value": "owner.login", "label": "owner.login"},

@@ -8,11 +8,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyAll, type Command } from "../ir/commands";
 import type { CanvasData } from "./irToFlow";
 
-const flow: { nodes: Node<CanvasData>[]; change: (c: NodeChange[]) => void } = { nodes: [], change: () => undefined };
+const flow: {
+  nodes: Node<CanvasData>[]; change: (c: NodeChange[]) => void; press: (e: Partial<MouseEvent>, n: { id: string }) => void; pane: () => void;
+} = { nodes: [], change: () => undefined, press: () => undefined, pane: () => undefined };
 vi.mock("@xyflow/react", async (original) => ({
   ...(await original<object>()),
-  ReactFlow: (p: { nodes: Node<CanvasData>[]; onNodesChange: (c: NodeChange[]) => void }) => {
+  ReactFlow: (p: { nodes: Node<CanvasData>[]; onNodesChange: (c: NodeChange[]) => void; onNodeClick: typeof flow.press; onPaneClick: () => void }) => {
     flow.nodes = p.nodes;
+    flow.press = p.onNodeClick;
+    flow.pane = p.onPaneClick;
     flow.change = p.onNodesChange;
     return null;
   },
@@ -52,6 +56,29 @@ describe("the selection", () => {
     const at = flow.nodes.find((n) => n.data.name === "classify_2")!.position;
     press("v");
     expect(flow.nodes.find((n) => n.data.name === "classify_3")!.position).not.toEqual(at); // it landed on the first copy
+  });
+
+  it("tells the side panel what a person clicked, but not while they pick several blocks", async () => {
+    const { useUi } = await import("../editor/ui");
+    act(() => flow.press({}, { id: "n_cls" }));
+    expect(useUi.getState().picked?.id).toBe("n_cls");
+    act(() => flow.press({ ctrlKey: true }, { id: "n_esc" }));
+    expect(useUi.getState().picked?.id).toBe("n_cls");
+    act(() => flow.pane());
+    expect(useUi.getState().picked?.id).toBeNull();
+  });
+
+  it("leaves the other blocks where they are when one is added and connected", () => {
+    const places = () => Object.fromEntries(flow.nodes.filter((n) => n.id !== "END").map((n) => [n.id, n.position]));
+    const before = places();
+    act(() => addElement("core.agent", { x: 40, y: 900 }, undefined, (id) => [
+      { op: "Connect", edge: { id: "e_new", kind: "flow", source: { node: "START" }, target: { node: id } } },
+      { op: "Disconnect", id: triage().edges.find((e) => e.source.node === "START")!.id },
+    ]));
+    expect(places()).toMatchObject(before);
+    act(() => addElement("core.agent")); // by double click: under the rest, on top of nothing
+    const spots = Object.values(places()).map((p) => `${p.x},${p.y}`);
+    expect(new Set(spots).size).toBe(spots.length);
   });
 
   it("is the added block alone", () => {

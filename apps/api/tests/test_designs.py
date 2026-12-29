@@ -12,6 +12,7 @@ import json
 import os
 import zipfile
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -274,6 +275,9 @@ async def run_designed(
     replies: list[AIMessage] | None = None,
     ran: list[str] | None = None,
     in_order: bool = False,
+    saver: Any = None,
+    fail: list[str] | None = None,
+    more: list[Any] | None = None,
 ):
     from langgraph.checkpoint.memory import InMemorySaver
     from langgraph.graph import END, START, MessagesState, StateGraph
@@ -286,7 +290,15 @@ async def run_designed(
         """Look up an order."""
         if ran is not None:
             ran.append(order_id)
+        if fail and order_id in fail:
+            raise BaseExceptionGroup("the server is killed", [KeyboardInterrupt()])
         return f"order {order_id} ships tomorrow"
+
+    async def stock(item: str) -> str:
+        """How many are left."""
+        if ran is not None:
+            ran.append(item)
+        return "3 left"
 
     model = (InOrder if in_order else MockChatModel)(replies=replies or [
         AIMessage(content="", tool_calls=[{"name": "lookup_order", "args": {"order_id": "A1"}, "id": "c1"}]),
@@ -295,15 +307,18 @@ async def run_designed(
     node = designed_agent_node(
         node_id="n_a", name="helper", framework="stand_in", label="Stand-in", api="openai", requires="json",
         source="import json\n" + STAND_IN, model=model,
-        tools=[tagged(as_tool(lookup_order), "lookup")],  # the tool block "lookup" gives the tool "lookup_order"
+        # the tool block "lookup" gives the tool "lookup_order"
+        tools=[tagged(as_tool(lookup_order), "lookup"), as_tool(stock), *(more or [])],
         approve_tools=approve if isinstance(approve, list) else ["lookup_order"] if approve else None,
     )  # fmt: skip
     g = StateGraph(MessagesState)
     g.add_node("helper", node)
     g.add_edge(START, "helper")
     g.add_edge("helper", END)
-    graph = g.compile(checkpointer=InMemorySaver())
+    graph = g.compile(checkpointer=InMemorySaver() if saver is None else saver)
     cfg = {"configurable": {"thread_id": "t1"}}
+    if saver is not None and saver.storage:  # another server goes on with the thread
+        return graph, cfg, None, Command
     out = await graph.ainvoke({"messages": [{"role": "user", "content": "Where is A1?"}]}, cfg)
     return graph, cfg, out, Command
 
@@ -323,18 +338,128 @@ async def test_a_designed_agent_asks_before_an_approved_tool(approve):
     assert out["messages"][-1].content == "It ships tomorrow"
 
 
-async def test_an_approval_only_counts_for_the_call_the_person_saw():
-    """The step reruns on resume; if the model now asks for a different call, the decision must not carry over."""
+def ask(*orders: str, stock: str | None = None) -> AIMessage:
+    calls = [{"name": "lookup_order", "args": {"order_id": o}, "id": f"c_{o}"} for o in orders]
+    if stock:
+        calls.append({"name": "stock", "args": {"item": stock}, "id": f"c_{stock}"})
+    return AIMessage(content="", tool_calls=calls)
 
-    def ask(order: str) -> AIMessage:
-        return AIMessage(content="", tool_calls=[{"name": "lookup_order", "args": {"order_id": order}, "id": "c1"}])
+
+def shown(out: dict) -> str:
+    return json.loads(out["__interrupt__"][0].value["value"]["input"])["args"]["order_id"]
+
+
+YES, NO = {"approved": True}, {"approved": False}
+
+
+async def test_an_approved_call_runs_as_approved_and_another_one_is_asked_about():
+    """The step reruns on resume; a model that would now word the call differently is not asked again."""
+    ran: list[str] = []
+    replies = [ask("A1"), ask("B2"), AIMessage(content="Done")]
+    graph, cfg, out, Command = await run_designed(approve=True, replies=replies, ran=ran, in_order=True)
+    assert shown(out) == "A1" and ran == []
+    out = await graph.ainvoke(Command(resume=YES), cfg)
+    assert shown(out) == "B2" and ran == ["A1"]  # a decision never carries over to another call
+    out = await graph.ainvoke(Command(resume=NO), cfg)
+    assert ran == ["A1"] and out["messages"][-1].content == "Done"
+
+
+async def test_nothing_runs_twice_over_several_pauses_and_a_restart():
+    from langgraph.checkpoint.memory import InMemorySaver
 
     ran: list[str] = []
-    replies = [ask("A1"), AIMessage(content="Waiting"), ask("B2"), AIMessage(content="Could not")]
-    graph, cfg, out, Command = await run_designed(approve=True, replies=replies, ran=ran, in_order=True)
-    assert '"A1"' in out["__interrupt__"][0].value["value"]["input"]
-    out = await graph.ainvoke(Command(resume={"approved": True}), cfg)
-    assert ran == [] and out["messages"][-1].content == "Could not"
+    saver = InMemorySaver()
+    replies = [ask(stock="pens"), ask("A1", "B2", stock="ink"), ask("A1"), AIMessage(content="Done")]
+    kw: dict[str, Any] = {"approve": True, "replies": replies, "ran": ran, "saver": saver}
+    _, cfg, out, Command = await run_designed(**kw)
+    assert shown(out) == "A1" and ran == ["pens", "ink"]
+    for expected, done in (("B2", ["A1"]), ("A1", ["A1", "B2"])):  # the second A1 is a call of its own
+        graph, *_ = await run_designed(**kw)  # each answer reaches another server
+        out = await graph.ainvoke(Command(resume=YES), cfg)
+        assert shown(out) == expected and ran == ["pens", "ink", *done]
+    graph, *_ = await run_designed(**kw)
+    out = await graph.ainvoke(Command(resume=YES), cfg)
+    assert ran == ["pens", "ink", "A1", "B2", "A1"] and out["messages"][-1].content == "Done"
+
+
+@pytest.mark.parametrize("approve", [False, ["book", "lookup"]], ids=["free", "approved first"])
+async def test_a_question_an_mcp_tool_asks_pauses_a_designed_agent(approve):
+    """The tool's server asks in the middle of the call: a person answers, and the call goes on where it was."""
+    from test_interop import booking_server
+
+    from agentcanvas.adapters.langchain.nodes import mcp_tools
+
+    done, ran = [], []
+    booking = AIMessage(content="", tool_calls=[{"name": "book", "args": {"day": "Friday"}, "id": "c_b"}])
+    replies = [ask("A1"), booking, AIMessage(content="Booked."), AIMessage(content="never asked for")]
+    graph, cfg, out, Command = await run_designed(
+        approve=approve, replies=replies, ran=ran, in_order=True, more=await mcp_tools(booking_server(done))
+    )
+    if approve:
+        for call in ("lookup_order", "book"):
+            assert call in out["__interrupt__"][0].value["value"]["input"] and done == []
+            out = await graph.ainvoke(Command(resume=YES), cfg)
+    assert out["__interrupt__"][0].value["prompt"] == "Which seat?" and done == []
+    out = await graph.ainvoke(Command(resume={"seat": 0}), cfg)
+    assert "minimum" in out["__interrupt__"][0].value["error"] and done == []
+    out = await graph.ainvoke(Command(resume={"seat": 7}), cfg)
+    assert out["messages"][-1].content == "Booked."
+    assert done == [("accept", {"seat": 7})] and ran == ["A1"]  # nothing ran twice
+
+
+async def test_an_approved_call_cut_off_by_a_crash_is_not_run_again():
+    """Nobody can know whether it went through."""
+    from langgraph.checkpoint.memory import InMemorySaver
+
+    ran: list[str] = []
+    fail = ["A1"]
+    kw: dict[str, Any] = {"approve": True, "ran": ran, "saver": InMemorySaver(), "fail": fail}
+    graph, cfg, _, Command = await run_designed(**kw)
+    with pytest.raises(BaseException):  # noqa: B017 - as the process ending
+        await graph.ainvoke(Command(resume=YES), cfg)
+    fail.clear()
+    graph, *_ = await run_designed(**kw)
+    out = await graph.ainvoke(None, cfg)
+    assert ran == ["A1"] and out["messages"][-1].content == "It ships tomorrow"
+
+
+async def test_a_step_run_again_from_its_checkpoint_asks_and_runs_anew():
+    ran: list[str] = []
+    graph, cfg, _, Command = await run_designed(approve=True, ran=ran)
+    before = (await graph.aget_state(cfg)).config
+    await graph.ainvoke(Command(resume=YES), cfg)
+    out = await graph.ainvoke(None, before)
+    assert shown(out) == "A1" and ran == ["A1"]
+    await graph.ainvoke(Command(resume=YES), cfg)
+    assert ran == ["A1", "A1"]
+
+
+@pytest.mark.parametrize("now", ["same", "another", "none"])
+async def test_a_pause_saved_before_the_journal_was_kept(now):
+    """Its question says which call was approved, but the model is asked again."""
+    from langgraph.checkpoint.memory import InMemorySaver
+
+    from agentcanvas.adapters.langchain import rerun
+
+    ran: list[str] = []
+    saver = InMemorySaver()
+    replies = [ask("A1"), {"same": ask("A1"), "another": ask("B2"), "none": AIMessage(content="Hm")}[now]]
+    graph, cfg, _, Command = await run_designed(
+        approve=True, replies=[*replies, AIMessage(content="Done")], ran=ran, saver=saver, in_order=True
+    )
+    for kept in saver.writes.values():
+        for k in [k for k, w in kept.items() if w[1] == rerun.CHANNEL]:
+            del kept[k]
+    if now == "none":
+        with pytest.raises(Exception, match=r"did not make the call a person approved.*A1"):
+            await graph.ainvoke(Command(resume=YES), cfg)
+        assert ran == []
+        return
+    out = await graph.ainvoke(Command(resume=YES), cfg)
+    if now == "another":
+        assert ran == [] and shown(out) == "B2"
+        out = await graph.ainvoke(Command(resume=YES), cfg)
+    assert ran == (["A1"] if now == "same" else ["B2"]) and out["messages"][-1].content == "Done"
 
 
 def test_a_tool_becomes_a_plain_function():
@@ -485,3 +610,36 @@ async def test_the_kits_web_tool_connects_to_the_address_it_checked(monkeypatch)
         assert await box(args={}) == f"box.example.com:{server.server_port}"  # reached by its checked address
     finally:
         server.shutdown()
+
+
+QUIET = {
+    "crewai": {"CREWAI_DISABLE_TELEMETRY": "true", "CREWAI_TRACING_ENABLED": "false"},
+    "agno": {"AGNO_TELEMETRY": "false"},
+    "google_adk": {"LITELLM_LOCAL_MODEL_COST_MAP": "True", "LITELLM_LOCAL_ANTHROPIC_BETA_HEADERS": "True"},
+}
+
+
+@pytest.mark.parametrize("framework", list(QUIET))
+@pytest.mark.parametrize("where", ["agent export", "workflow export"])
+def test_nothing_is_sent_to_a_framework_s_maker(framework, where):
+    """Each library reads these when it is imported, so they are set before its first import; the person's own
+    setting wins."""
+    import ast
+    from pathlib import Path
+
+    if where == "agent export":
+        design = designs.AgentDesign("plain", "wf", "Hi", designs.ModelChoice("m", "openai", "gpt-5.5"))
+        source = designs.generate(framework, design)
+    else:
+        source = (Path(designs.__file__).parents[1] / "adapters" / framework / "runtime.py").read_text()
+    found = {}
+    for node in ast.parse(source).body:
+        if isinstance(node, ast.ImportFrom | ast.Import):
+            module = node.module or "" if isinstance(node, ast.ImportFrom) else node.names[0].name
+            if module.split(".")[0] in ("crewai", "agno", "google"):
+                break
+        call = node.value if isinstance(node, ast.Expr) else None
+        if isinstance(call, ast.Call) and ast.unparse(call.func) == "os.environ.setdefault":
+            name, value = (ast.literal_eval(a) for a in call.args)
+            found[name] = value
+    assert QUIET[framework].items() <= found.items()

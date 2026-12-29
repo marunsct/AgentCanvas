@@ -59,7 +59,7 @@ ROUTINE = {
     "api_upload",
     "share_feedback", "share_upload", "share_close_conversation", "a2a_endpoint", "mcp_endpoint", "api_ag_ui",
     "app_run_stream", "app_resume", "app_upload",  # people running the apps shared with them (HELP-6)
-    "preview_batch", "start_batch", "cancel_batch", "cancel_project_batch",  # bulk runs of an app (HELP-7)
+    "preview_batch", "start_batch", "cancel_batch", "cancel_project_batch", "retry_batch",  # bulk runs (HELP-7)
     "send_event", "ask_about_runs",
     "delete_trigger", "listen_trigger", "poll_trigger_now", "chat", "chat_stream", "make_workflow",
     # evaluation: datasets, test cases, evaluators, experiments, annotation, red team
@@ -493,6 +493,18 @@ async def test_sentinel_posts_a_batch_to_the_rule_s_stream_with_an_entra_token()
     rec.status = 403
     with pytest.raises(httpx.HTTPStatusError):
         await dest.send(_event())
+
+
+@pytest.mark.parametrize("cloud", ["com", "us", "cn"])
+async def test_sentinel_s_token_is_for_the_cloud_the_endpoint_is_in(cloud):
+    """Microsoft: "Use the token audience value (scope) for your cloud" (Logs Ingestion API, Request headers)."""
+    azure = FakeAzure()
+    dest = audit_sink.SentinelDestination(
+        f"https://ac-dce.region-1.ingest.monitor.azure.{cloud}", DCR, "Custom-X_CL", credential=azure,
+        client=Receiver(204).client(),
+    )  # fmt: skip
+    await dest.send(_event())
+    assert azure.scopes == [f"https://monitor.azure.{cloud}//.default"]
 
 
 def test_sentinel_sends_its_token_only_to_azure_monitor():

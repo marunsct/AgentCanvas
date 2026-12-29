@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { triage } from "../test/fixtures";
-import { applyAll, applyLocal, CommandError, composePatches, mergePatch } from "./commands";
+import { applyAll, applyLocal, CommandError, composePatches, mergePatch, type Command } from "./commands";
 
 describe("mergePatch (RFC 7396)", () => {
   it("merges, deletes on null and replaces arrays", () => {
@@ -25,6 +25,13 @@ describe("applyLocal mirrors the server commands", () => {
     expect(x.label).toBe("X");
     expect(x.config).toEqual({ values: { summary: "hi" } });
     expect(wf.edges.at(-1)?.id).toBe("ex");
+  });
+
+  it("UpdateMeta changes what it names and keeps the rest", () => {
+    const wf = { ...triage(), description: "before", metadata: { owner: "a" } };
+    expect(applyLocal(wf, { op: "UpdateMeta", name: "New" })).toMatchObject({ name: "New", description: "before", metadata: { owner: "a" }, framework: wf.framework });
+    const other = applyLocal(wf, { op: "UpdateMeta", description: "", metadata: {}, framework: "deepagents" } as Command);
+    expect(other).toMatchObject({ name: wf.name, description: "", metadata: {}, framework: "deepagents" });
   });
 
   it("rejects duplicate ids and unknown targets", () => {

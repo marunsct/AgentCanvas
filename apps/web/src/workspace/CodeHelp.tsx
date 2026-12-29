@@ -46,7 +46,7 @@ export function CodeHelp({ workflowId, path, content, diagnostics, selection, on
   const kind = KIND_LABEL[kindOf(path)];
   return (
     <section className="code-help" aria-label="Copilot code help">
-      <h4>✦ Copilot <span className="muted small">for this {kind.toLowerCase()}</span></h4>
+      <h4>✦ Copilot <span className="muted small">for this {kind[0].toLowerCase() + kind.slice(1)}</span></h4>
       <textarea rows={3} value={instruction} onChange={(e) => setInstruction(e.target.value)} aria-label="what the code should do"
         placeholder="Describe what the code should do, e.g. “return the number of words in text as word_count”. Select lines in the editor to focus on them." />
       <div className="row gap wrap">

@@ -24,8 +24,8 @@ def python_only(node: Node, framework: str) -> None:
 
 
 def require_valid(wf: Workflow, registry: Registry | None = None) -> None:
-    from agentcanvas.validation import validate
+    from agentcanvas.validation import build_errors, validate
 
-    errors = [d.model_dump() for d in validate(wf, registry or default_registry()) if d.severity == "error"]
+    errors = [d.model_dump() for d in build_errors(validate(wf, registry or default_registry()))]
     if errors:
         raise WorkflowHasErrors("; ".join(f"{d['code']} {d['message']}" for d in errors), errors=errors)

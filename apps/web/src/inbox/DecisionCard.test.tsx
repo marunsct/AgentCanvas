@@ -42,6 +42,18 @@ describe("what is asked", () => {
   it.each([[1, "1"], [0, "0"], [false, "No"], [["a", 2], "a2"], [null, "Nothing to show"], ["", "Nothing to show"], [undefined, "Nothing to show"]])(
     "shows %j as %s", (value, text) => { card(value); expect(shown().textContent).toBe(text); });
 
+  it("shows the fields to judge it by, which are read, not decided", () => {
+    const onDecide = vi.fn();
+    const payload = { value: "Dear customer", about: { customer_message: "My brakes **squeak**", order: null } };
+    render(<DecisionCard intr={{ id: "i1", kind: "approval", payload }} onDecide={onDecide} />);
+    const about = screen.getByRole("region", { name: "For you to read" });
+    expect(about.textContent).toBe("Customer messageMy brakes squeak"); // an empty field is left out
+    press("Edit");
+    expect(screen.getAllByRole("textbox")).toHaveLength(1);
+    press("Approve");
+    expect(onDecide).toHaveBeenCalledWith({ approved: true });
+  });
+
   it("runs nothing a text holds: HTML is text, a script link is no link, a web link opens as elsewhere", () => {
     card('<img src=x onerror="alert(1)"><script>alert(1)</script> [pay](javascript:alert(1)) [terms](https://example.com/t)');
     expect(shown().querySelector("img, script")).toBeNull();
@@ -137,6 +149,20 @@ describe("what is sent back", () => {
     type(box("answer"), '{"size": "M"}');
     press("Send answer");
     expect(sent).toHaveBeenCalledWith({ size: "M" });
+  });
+
+  it("shows a connector's question as its form, says who asks, and can leave it unanswered", () => {
+    const onDecide = vi.fn();
+    const schema = { type: "object", properties: { seat: { type: "integer", title: "Seat" } }, required: ["seat"] };
+    render(<DecisionCard onDecide={onDecide} intr={{ id: "i", kind: "input", payload: {
+      kind: "input", prompt: "Which seat?", asked_by: "book", can_decline: true, response_schema: schema } }} />);
+    expect(screen.getByText("Asked by the tool “book”")).toBeTruthy();
+    expect(screen.queryByTestId("decision-value")).toBeNull();
+    fireEvent.change(screen.getByLabelText(/Seat/), { target: { value: "7" } });
+    fireEvent.submit(screen.getByLabelText(/Seat/).closest("form")!);
+    expect(onDecide).toHaveBeenLastCalledWith({ seat: 7 });
+    fireEvent.click(screen.getByRole("button", { name: "Do not answer" }));
+    expect(onDecide).toHaveBeenLastCalledWith({ action: "decline" });
   });
 
   it("sends no empty answer", () => {

@@ -26,6 +26,7 @@ from agentcanvas.api.deps import (
     get_session,
     get_settings_dep,
     members_here,
+    org_state,
     web_sign_in,
 )
 from agentcanvas.db.models import AppUser, AuditLog, Organization
@@ -35,7 +36,7 @@ from agentcanvas.log import get_logger
 from agentcanvas.security import oidc_code
 from agentcanvas.security.auth import identity_for
 from agentcanvas.services import matura as matura_svc
-from agentcanvas.services import mfa, sessions
+from agentcanvas.services import mfa, offboarding, sessions
 from agentcanvas.services import operator as operator_svc
 from agentcanvas.settings import Settings
 
@@ -99,6 +100,11 @@ class MeOut(BaseModel):
     operator: bool = Field(
         False, description="an operator of this service (AGENTCANVAS_OPERATOR_EMAILS): the operator console is theirs"
     )
+    org_closed: str | None = Field(
+        None,
+        description="why this organisation refuses every other request (suspended, being deleted); only an operator, "
+        "or an admin while it is being deleted, still gets this answer then. Null: it is open",
+    )
 
 
 @public_router.get("/auth/config", response_model=AuthConfig)
@@ -136,6 +142,7 @@ async def me(
     portal = matura_svc.portal_link(settings, user.org_id) if settings.auth_mode == "matura" else None
     row = await session.get(AppUser, user.id)
     prefs = Preferences.model_validate((row.preferences if row else None) or {})
+    closed = (await org_state(request, session, user.org_id))[1]
     accept = request.headers.get("accept-language")
     locale = prefs.locale or i18n.resolve(await i18n.org_choice(session, settings, user.org_id), accept)
     return MeOut(
@@ -146,6 +153,7 @@ async def me(
         service_account_id=user.service_account_id, scopes=_listed(user.scopes),
         project_ids=_listed(user.token_projects), environments=_listed(user.token_environments),
         operator=operator_svc.is_operator(settings, user),
+        org_closed=offboarding.refusal(closed).detail if closed is not None else None,
     )  # fmt: skip
 
 

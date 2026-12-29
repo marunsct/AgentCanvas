@@ -4,6 +4,7 @@ import type { FormInfo, FormSent, FormStatus, TriggerFormField } from "../api/ge
 import type { Channel, WF } from "../ir/model";
 import { t } from "../i18n";
 import { invalidFields } from "../api/invalid";
+import { localeHeaders } from "../api/locale";
 
 export type { FormInfo, FormSent, FormStatus };
 export type FormField = TriggerFormField;
@@ -43,7 +44,7 @@ export async function loadForm(token: string): Promise<FormInfo> {
 /** Send the form; `website` is the field people never see (robots fill it in). */
 export async function sendForm(token: string, values: Record<string, unknown>, website = ""): Promise<FormSent> {
   const res = await fetch(`${BASE}/${encodeURIComponent(token)}`, {
-    method: "POST", credentials: "omit", headers: { "content-type": "application/json" },
+    method: "POST", credentials: "omit", headers: { "content-type": "application/json", ...localeHeaders() },
     body: JSON.stringify({ values, website }),
   });
   if (!res.ok) throw await problem(res);

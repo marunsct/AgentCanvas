@@ -206,7 +206,7 @@
     {
       "name": "new_email",
       "title": "New e-mail",
-      "description": "A message arrives with a label (the inbox by default). It gives the message's id: read it with Read an e-mail.",
+      "description": "A message arrives with a label (the inbox by default). It gives the message's id: read it with Read an e-mail. One a workflow sends to this mailbox itself counts too.",
       "scopes": ["https://www.googleapis.com/auth/gmail.readonly"],
       "input_schema": {
         "type": "object",

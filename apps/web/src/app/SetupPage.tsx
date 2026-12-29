@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import { apiFetch } from "../api/client";
 import { PROJECT_ID, useChatModels, useModelHealth, useModelProviders, useModels, useSecretNames, useSetup } from "../api/queries";
-import { can } from "../api/session";
+import { can, useMay } from "../api/session";
 import type { ServerModelsOut, TestOut, UsedProjectModel } from "../api/generated";
 import type { SetupOut } from "../api/types";
 import { QueryStatus } from "../ui/QueryStatus";
@@ -12,6 +12,7 @@ import { confirmDialog, toast } from "../ui/dialog";
 import { ModelStatus } from "../ui/ModelStatus";
 import { providerHint } from "../inspector/widgets";
 import { latestError } from "../settings/latest";
+import { useT } from "../i18n";
 import { ModelReach } from "./ModelReach";
 
 export function SetupPage() {
@@ -28,6 +29,8 @@ export function SetupPage() {
   const [model, setModel] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
   const [apiKey, setApiKey] = useState("");
+  const maySaveKey = useMay("secrets.manage");
+  const t = useT();
 
   const provider = providers.data?.find((p) => p.id === providerId);
   const suggestions = useMemo(() => (models.data ?? []).filter((m) => m.provider === providerId), [models.data, providerId]);
@@ -132,18 +135,6 @@ export function SetupPage() {
           </select>
           {provider && <p className="small muted" data-testid="setup-hint">{providerHint(provider)}</p>}
 
-          <label htmlFor="setup-model">Model</label>
-          <input id="setup-model" className="mono" list="setup-models" value={model} required aria-label="model"
-            placeholder={(provider?.example ?? "").split(":").slice(1).join(":") || "model name"} onChange={(e) => setModel(e.target.value)} />
-          <datalist id="setup-models">
-            {(found.data?.ok ? found.data.models : []).map((m) => <option key={`server-${m}`} value={m}>on the server</option>)}
-            {suggestions.map((m) => <option key={m.id} value={m.id.split(":").slice(1).join(":")}>{m.label}</option>)}
-          </datalist>
-          {found.data?.ok && <p className="small muted" data-testid="setup-found">
-            {found.data.models.length ? `Found ${found.data.models.length} on the server: pick one in the Model box.` : "The server lists no models: load or pull one first."}
-          </p>}
-          {found.data && !found.data.ok && <p className="small error-text" data-testid="setup-found">Could not list the server's models: {found.data.error}</p>}
-
           {showUrl && <>
             <label htmlFor="setup-url">{provider?.id === "azure_openai" ? "Endpoint (optional)" : "Server address"}</label>
             <input id="setup-url" className="mono" value={baseUrl} aria-label="base URL" required={provider?.base_url_required}
@@ -155,8 +146,22 @@ export function SetupPage() {
             <input id="setup-key" type="password" autoComplete="off" value={apiKey} aria-label="API key"
               placeholder={keySaved ? "saved — leave empty to keep it" : `stored as the project secret ${keyName}`}
               onChange={(e) => setApiKey(e.target.value)} />
-            <p className="small muted">Stored encrypted as the project secret <code>{keyName}</code>. It is never shown again.</p>
+            {maySaveKey
+              ? <p className="small muted">Stored encrypted as the project secret <code>{keyName}</code>. It is never shown again.</p>
+              : <p className="small muted" data-testid="setup-key-refused">{t("setup.keyNotYours", { name: keyName ?? "" })}</p>}
           </>}
+
+          <label htmlFor="setup-model">Model</label>
+          <input id="setup-model" className="mono" list="setup-models" value={model} required aria-label="model"
+            placeholder={(provider?.example ?? "").split(":").slice(1).join(":").replace(/^<.*>$/, "") || "the model's name on the server"} onChange={(e) => setModel(e.target.value)} />
+          <datalist id="setup-models">
+            {(found.data?.ok ? found.data.models : []).map((m) => <option key={`server-${m}`} value={m}>on the server</option>)}
+            {suggestions.map((m) => <option key={m.id} value={m.id.split(":").slice(1).join(":")}>{m.label}</option>)}
+          </datalist>
+          {found.data?.ok && <p className="small muted" data-testid="setup-found">
+            {found.data.models.length ? `Found ${found.data.models.length} on the server: pick one in the Model box.` : "The server lists no models: load or pull one first."}
+          </p>}
+          {found.data && !found.data.ok && <p className="small error-text" data-testid="setup-found">Could not list the server's models: {found.data.error}</p>}
 
           <div className="row gap">
             {canList && <button type="button" disabled={found.isPending} onClick={() => found.mutate()} data-testid="setup-find-models">
@@ -165,7 +170,8 @@ export function SetupPage() {
             <button type="button" disabled={!model.trim() || test.isPending} onClick={() => test.mutate()}>
               {test.isPending ? "Testing…" : "Test connection"}
             </button>
-            <button type="submit" className="primary" disabled={!model.trim() || save.isPending}>Save</button>
+            <button type="submit" className="primary" disabled={!model.trim() || save.isPending || Boolean(apiKey.trim() && !maySaveKey)}
+              title={apiKey.trim() && !maySaveKey ? t("setup.keyNotYours", { name: keyName ?? "" }) : undefined}>Save</button>
             {!setup.data?.done && <button type="button" className="link" title="Stop showing “Set up your model” on Workflows; templates keep their own models"
               onClick={() => skip.mutate()}>Not now, hide the reminder</button>}
           </div>

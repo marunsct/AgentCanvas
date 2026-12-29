@@ -51,7 +51,7 @@ async def may_decide(s: AsyncSession, org_id: str, project_id: str, node: dict[s
     """The members who may decide what `node` asks: those it names, with a role that decides at all."""
     policy = Approvers.of((node.get("config") or {}).get("approvers"))
     roles = await project_access.member_roles(s, org_id, project_id)
-    found = await notifier.deciders_of(s, org_id, policy, None, None, project_id)
+    found = await notifier.deciders_of(s, org_id, policy, None, (), project_id)
     named = (*ROLES, RUN_ONLY) if policy.people or policy.groups else ROLES  # a person who only runs apps, by name
     return [uid for uid in found if roles.get(uid) in named]
 

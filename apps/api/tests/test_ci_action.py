@@ -285,6 +285,12 @@ def test_the_pull_request_comment_is_added_then_updated(tmp_path):
     assert "not a pull request" in log and step.requests == []
 
 
+def test_the_answer_is_read_whatever_characters_a_model_wrote(tmp_path):
+    answer = {"command": "run", "ok": True, "output": {"out": "one\u2028two\x85three"}}
+    assert action.parse('{"event": {}}\r\n' + json.dumps(answer, ensure_ascii=False) + "\n") == answer
+    assert action.parse("Traceback…\n") is None and action.parse("") is None and action.parse("[1]\n") is None
+
+
 def test_outputs_cannot_be_broken_by_their_values(tmp_path):
     path = tmp_path / "out"
     action.set_outputs(str(path), {"result": "line\nother<<EOF\nEOF\nmore", "ok": "true"})

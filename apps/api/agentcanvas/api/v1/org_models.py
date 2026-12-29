@@ -25,7 +25,8 @@ from agentcanvas.services import model_stats, org_models, retiring_models
 from agentcanvas.validation import allow_lists
 
 router = APIRouter(prefix="/org", tags=["organisation models"])
-MODEL_ID = r"^[a-z0-9_\-]+:[^\s]+$"
+# a name may hold spaces inside, as a local server's does: "lmstudio:Qwen4 35B"
+MODEL_ID = r"^[a-z0-9_\-]+:[^\s]+( +[^\s]+)*$"
 ModelId = Annotated[
     str,
     BeforeValidator(lambda v: v.strip().lower() if isinstance(v, str) else v),  # before the pattern: OpenAI:X is fine

@@ -272,7 +272,7 @@
     {
       "name": "new_file",
       "title": "New file in a folder",
-      "description": "A file is created in a folder (one moved in from elsewhere keeps its first creation time and is not seen).",
+      "description": "A file is created in a folder (one moved in from elsewhere keeps its first creation time and is not seen). One a workflow creates counts too: a workflow this starts must not create another in the same place.",
       "scopes": [
         "https://www.googleapis.com/auth/drive.readonly"
       ],

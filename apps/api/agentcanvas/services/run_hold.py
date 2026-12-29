@@ -38,6 +38,7 @@ class RunsHeld(Conflict):
     """New runs of this organisation, workflow or deployment are held: nothing new starts until the hold ends."""
 
     title, type_ = "New runs are held", "https://agentcanvas.dev/errors/runs-held"
+    outside = "outside.held"  # the reason is the admin's, for the organisation's members
 
 
 @dataclass(frozen=True)

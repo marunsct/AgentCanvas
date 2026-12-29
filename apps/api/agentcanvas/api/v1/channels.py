@@ -39,6 +39,7 @@ from agentcanvas.db.models import (
     Organization,
     Thread,
 )
+from agentcanvas.db.repositories import has_signed_in
 from agentcanvas.errors import (
     Conflict,
     DomainError,
@@ -293,7 +294,9 @@ async def _say_later(request: Request, binding_id: str, reply: ch.Reply) -> None
 
 async def _say(s: AsyncSession, b: ch.Bound, api: ch.SlackApi, reply: ch.Reply) -> str | None:
     try:
-        return await ch.post(api, reply)
+        ts = await ch.post(api, reply)
+        await ch.works_again(s, b.row)
+        return ts
     except ch.SlackError as exc:
         log.warning("slack.post_failed", binding=b.row.id, error=exc.code)
         if exc.code in ch.FINAL:  # the builder sees why nothing is answered
@@ -317,6 +320,8 @@ class Talk:
     thread_ts: str
     say: Callable[[str, str | None], Awaitable[str | None]]  # (text, the message it replaces) -> the posted one
     labels: Callable[[str | None, bool], dict[str, str]]  # (the "Working on it…" message, AI notice) -> run labels
+    email: Callable[[], Awaitable[str]]  # the address the chat app has for the person ("": it did not say)
+    files: bool  # the message came with files, which are not read: the person is told
 
 
 async def _converse(request: Request, s: AsyncSession, b: ch.Bound, api: ch.SlackApi, msg: ch.Incoming) -> None:
@@ -326,8 +331,25 @@ async def _converse(request: Request, s: AsyncSession, b: ch.Bound, api: ch.Slac
     def labels(progress: str | None, notice: bool) -> dict[str, str]:
         return ch.labels(b.row.id, msg.channel, msg.thread_ts, progress, notice)
 
+    async def email() -> str:
+        try:
+            return _profile_email(await _slack_person(api, msg.user))
+        except ch.SlackError:
+            return ""
+
     me = ch.end_user(b.dep.id, msg.team, msg.user)
-    await _talk(request, s, Talk(b, msg.key, msg.user, msg.text, me, msg.channel, msg.thread_ts, say, labels))
+    talk = Talk(b, msg.key, msg.user, msg.text, me, msg.channel, msg.thread_ts, say, labels, email, msg.files)
+    await _talk(request, s, talk)
+
+
+async def _asked_by(s: AsyncSession, talk: Talk) -> dict[str, str]:
+    """The run labels that say who asked, for the rules against deciding one's own run (`approvers.starters`): the
+    person as the chat app names them, and the member with the address it has for them. That address may be another
+    workspace's word: here it only keeps someone from deciding."""
+    out = {approvers.STARTED_BY_CHAT: talk.user}
+    email = await talk.email()
+    member = await approvers.member_with(s, email) if email else approvers.UNKNOWN
+    return out | ({approvers.STARTED_BY: member} if member else {})
 
 
 async def _talk(request: Request, s: AsyncSession, talk: Talk) -> None:
@@ -339,6 +361,9 @@ async def _talk(request: Request, s: AsyncSession, talk: Talk) -> None:
     wf = await pinned(s, b.dep)
     if input_shape(wf, None).field is None:
         await talk.say(ch.NO_TEXT_INPUT, None)
+        return
+    if not talk.text:
+        await talk.say(ch.FILES_ONLY, None)
         return
     ct = await s.scalar(
         select(ChannelThread).where(ChannelThread.binding_id == b.row.id, ChannelThread.external_key == talk.key)
@@ -366,6 +391,8 @@ async def _talk(request: Request, s: AsyncSession, talk: Talk) -> None:
     except TooManyRequests:
         await talk.say(ch.TOO_MANY, None)
         return
+    if talk.files:
+        await talk.say(ch.FILES_LEFT, None)
     progress = await talk.say(ch.WORKING, None)
     new = thread is None
     thread_id = thread.id if thread is not None else new_id("th")
@@ -385,6 +412,7 @@ async def _talk(request: Request, s: AsyncSession, talk: Talk) -> None:
                 labels=labels, decided_by=None,
             )  # fmt: skip
         else:
+            labels |= await _asked_by(s, talk)
             context = _context(wf, {}, CurrentUser(id=me, org_id=b.org_id, role="api"))
             await runner.start(
                 wf, thread_id=thread_id, input=run_input(input_shape(wf, None), talk.text), context=context,
@@ -479,13 +507,21 @@ async def slack_interaction(
     return Response(status_code=200)
 
 
+async def _slack_person(api: ch.SlackApi, who: str) -> dict[str, Any]:
+    return _obj((await api.call("users.info", user=who)).get("user"))
+
+
+def _profile_email(person: dict[str, Any]) -> str:
+    return str(_obj(person.get("profile")).get("email") or "").strip().lower()
+
+
 async def _slack_email(api: ch.SlackApi, ct: ChannelThread, who: str) -> str:
     """The e-mail address Slack has for its person `who`, when it can be trusted; else `Refusal`."""
     try:
-        found = (await api.call("users.info", user=who)).get("user") or {}
+        found = await _slack_person(api, who)
     except ch.SlackError:
         raise Refusal("Slack could not say who you are just now: try again, or decide in the Inbox.") from None
-    email = str((found.get("profile") or {}).get("email") or "").strip().lower()
+    email = _profile_email(found)
     # a person of another workspace (Slack Connect) has an address that workspace's admins set: never trusted
     if not email or found.get("is_bot") or found.get("deleted") or found.get("team_id") not in (None, ct_team(ct)):
         raise Refusal(NOT_MEMBER)
@@ -521,7 +557,7 @@ async def _decide(
     if settings.auth_mode == "matura" or mfa.server_requires(settings) or mfa.org_requires(own):
         raise Refusal(f"Your organisation decides approvals after a multi-factor sign-in: {inbox}")
     email = await identify(ct)
-    uid = await s.scalar(select(AppUser.id).where(func.lower(AppUser.email) == email).limit(1))
+    uid = await s.scalar(select(AppUser.id).where(func.lower(AppUser.email) == email, has_signed_in()).limit(1))
     member = (
         await s.execute(
             select(Membership.role, Membership.custom_role).where(
@@ -543,11 +579,15 @@ async def _decide(
         raise Refusal("Your role in this project cannot decide approvals: it needs reviewer or above.")
     user = CurrentUser(id=uid, org_id=b.org_id, role=role, email=email, memberships={b.org_id: member_role})
     t = await _thread(s, task.thread_id)
-    if ct.started_by == who and not (await org_settings.of_org(s, settings, b.org_id)).approve_own_runs:
-        raise Refusal("Your organisation does not let you approve a request you made: ask another reviewer.")
+    asked_by = (await approvers.asked_labels(s, [task.id])).get(approvers.STARTED_BY_CHAT) or ct.started_by
+    if asked_by == who:  # known without an address: the chat app names the same person
+        if not (await org_settings.of_org(s, settings, b.org_id)).approve_own_runs:
+            raise Refusal("Your organisation does not let you approve a request you made: ask another reviewer.")
+        if policy.not_initiator:
+            raise Refusal("This step may not be decided by the person who asked for it: ask another reviewer.")
     try:
-        await _not_your_own(s, settings, user, t, [task])
-        await approvers.check(s, [task], approvers.Decider(uid, role, b.org_id), t.created_by)
+        await _not_your_own(s, settings, user, [task])
+        await approvers.check(s, [task], approvers.Decider(uid, role, b.org_id))
     except Forbidden as exc:
         raise Refusal(exc.detail[:1].upper() + exc.detail[1:] + ".") from None
     value = approval_links.decision(task.kind, task.payload, pressed, None)
@@ -725,7 +765,9 @@ async def get_teams_package(dep_id: str, request: Request, session: AsyncSession
 
 async def _teams_say(s: AsyncSession, b: ch.Bound, api: teams.TeamsApi, reply: teams.Reply) -> str | None:
     try:
-        return await teams.post(api, reply)
+        posted = await teams.post(api, reply)
+        await ch.works_again(s, b.row)
+        return posted
     except teams.TeamsError as exc:
         log.warning("teams.post_failed", binding=b.row.id, error=exc.code)
         if exc.code in teams.FINAL and exc.code != "not_found":  # the builder sees why nothing is answered
@@ -763,8 +805,16 @@ async def _teams_answer(request: Request, binding_id: str, msg: teams.Incoming) 
             def labels(progress: str | None, notice: bool) -> dict[str, str]:
                 return teams.labels(b.row.id, msg.conversation, progress, notice)
 
+            async def email() -> str:
+                try:
+                    return str((await api.member(msg.conversation, msg.user)).get("email") or "").strip().lower()
+                except teams.TeamsError:
+                    return ""
+
             me = teams.end_user(b.dep.id, msg.tenant, msg.aad, msg.user)
-            talk = Talk(b, msg.key, msg.user, msg.text, me, msg.conversation, msg.conversation, say, labels)
+            talk = Talk(
+                b, msg.key, msg.user, msg.text, me, msg.conversation, msg.conversation, say, labels, email, msg.files
+            )
             await _talk(request, s, talk)
     except Exception:  # Teams has its answer: what failed is logged, and said in the chat when it can be
         log.exception("teams.answer_failed", binding=binding_id)

@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import json
+import re
+import urllib.parse
+from traceback import walk_tb
 from typing import Any
 
 import psycopg
@@ -14,12 +18,15 @@ from sqlalchemy.exc import TimeoutError as NoConnection
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from structlog.contextvars import get_contextvars
 
-from agentcanvas import i18n
-from agentcanvas.errors import DomainError
+from agentcanvas import i18n, outside
+from agentcanvas.errors import DomainError, InvalidInput
 from agentcanvas.log import get_logger
 
 MEDIA = "application/problem+json"
 log = get_logger(__name__)
+HALF_CHARACTER = (
+    "a text holds half a character (a lone UTF-16 surrogate, as when an emoji is cut in two): it cannot be stored"
+)
 RETRY_BUSY_S = 5  # Retry-After when every database connection is in use
 
 
@@ -57,16 +64,34 @@ def no_connection(exc: Exception) -> JSONResponse | None:
     return resp
 
 
+_SURROGATE = re.compile(rb"\\u[dD][89a-fA-F]|\xed[\xa0-\xbf]")  # either half of a pair, written out or as bytes
+
+
+def whole_text(request: Request) -> None:
+    """422 for a JSON body with half a character in it. SQLite's JSON columns keep one, and then no answer that shows
+    the row can be written, and no page that lists it (Postgres refuses it, as this does)."""
+    held = vars(request)  # what FastAPI read for the route: nothing for a file, or a body the route reads itself
+    if "_json" in held and _SURROGATE.search(held.get("_body") or b""):  # rare, and mostly whole pairs
+        try:
+            json.dumps(held["_json"], ensure_ascii=False).encode()
+        except UnicodeEncodeError:
+            raise InvalidInput(HALF_CHARACTER) from None
+
+
 def install_problem_handlers(app: FastAPI) -> None:
     @app.exception_handler(DomainError)
     async def _domain(request: Request, exc: DomainError) -> JSONResponse:
         locale = i18n.reader(request)
+        detail, fields = exc.detail, exc.extra
+        if exc.outside is not None and not (exc.to_member or getattr(request.state, "user", None) is not None):
+            detail, fields = outside.refusal(exc)
+            log.info("request.refused", path=request.url.path, type=exc.type_, reason=str(exc.detail)[:500])
         extra = {
             k: [i18n.tell(x, locale) if isinstance(x, str) else x for x in v] if isinstance(v, list) else v
-            for k, v in exc.extra.items() if k != "challenge"
+            for k, v in fields.items() if k != "challenge"
         }  # fmt: skip
         # a refusal that knows its message is told in the language of the page that asked (P6); others are English
-        resp = problem(exc.status, exc.title, i18n.tell(exc.detail, locale), exc.type_, **extra)
+        resp = problem(exc.status, exc.title, i18n.tell(detail, locale), exc.type_, **extra)
         if (challenge := exc.extra.get("challenge")) is not None:  # what a 401 asks for (WWW-Authenticate)
             resp.headers["WWW-Authenticate"] = challenge
         if (retry := exc.extra.get("retry_after")) is not None:
@@ -126,6 +151,8 @@ def install_problem_handlers(app: FastAPI) -> None:
         # SQLAlchemy wraps: the domain error's own answer (503). Anything else wrapped is a bug: the 500 below.
         if isinstance(exc.orig, DomainError):
             return await _domain(request, exc.orig)
+        if isinstance(exc.orig, OverflowError):  # a day before year 1 or after 9999 in UTC
+            return _out_of_range()
         raise exc
 
     @app.exception_handler(OverflowError)
@@ -133,9 +160,27 @@ def install_problem_handlers(app: FastAPI) -> None:
         # SQLite's way of saying DataError ("Python int too large to convert to SQLite INTEGER"): the same cause and
         # answer. Any other overflow is a bug and goes on to the 500 below. (Registered for this class, not left to the
         # `Exception` handler, which runs outside the middleware that would let the answer replace the failure.)
-        if "SQLite" not in str(exc):
+        # A date sent at the very edge of the calendar has no UTC time ("date value out of range").
+        if "SQLite" not in str(exc) and "date value" not in str(exc):
             raise exc
         return _out_of_range()
+
+    @app.exception_handler(ValueError)
+    async def _value(request: Request, exc: ValueError) -> JSONResponse:
+        # an address nobody can read ("http://[x", a port over 65535): urllib refuses it with a bare ValueError
+        # wherever it is first taken apart. Any other ValueError is a bug: the 500 below.
+        if isinstance(exc, UnicodeEncodeError) and "surrogates" in exc.reason:
+            return await _domain(request, InvalidInput(HALF_CHARACTER))
+        frames = walk_tb(exc.__traceback__)
+        if isinstance(exc, UnicodeError) or not any(f.f_code.co_filename == urllib.parse.__file__ for f, _ in frames):
+            raise exc
+        log.info("request.unreadable_address", path=request.url.path, error=str(exc)[:200])
+        return problem(
+            422,
+            "Invalid input",
+            f"an address cannot be read: {str(exc)[:200]}",
+            "https://agentcanvas.dev/errors/invalid",
+        )
 
     @app.exception_handler(Exception)
     async def _unexpected(_: Request, exc: Exception) -> JSONResponse:

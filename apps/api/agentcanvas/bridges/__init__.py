@@ -117,6 +117,12 @@ def gaps(wf: Workflow, target: str) -> list[Gap]:
             if n.type == "core.set" and isinstance(values, dict) and (bad := sorted(lists & set(values))):
                 out.append(Gap(True, f"'{n.name}' writes text into the list field '{bad[0]}'; {t.label} expects a "
                                      "list there."))  # fmt: skip
+    used = models(wf).values()
+    if any(m["url"] is None for m in used):
+        out.append(Gap(True, "A model has no address the other framework can call: give its block a Base URL."))
+    if target == "openai_agents" and len({(m["url"], m["key_env"]) for m in used}) > 1:
+        out.append(Gap(True, f"The models have different addresses or keys, and {t.label}'s generated code uses one "
+                             "for all of them: use one address and key for every model."))  # fmt: skip
     gated = {e.source.node for e in wf.flow_edges() if e.target.node != "END"}
     for n in wf.nodes:
         if n.type == "core.approval" and n.id in gated:  # Agent Spec has no yes/no step: it became a question
@@ -135,9 +141,6 @@ def gaps(wf: Workflow, target: str) -> list[Gap]:
     out += [Gap(False, r) for r in report if r.split(":")[0] not in named]  # those are a Must fix above
     out.append(Gap(False, "Runs, approvals, history and traces stay in the other framework: nothing reports back to "
                           "AgentCanvas."))  # fmt: skip
-    if target == "openai_agents":
-        out.append(Gap(False, "The generated code names each model only, so every model uses the first model's "
-                              "address and key."))  # fmt: skip
     seen: set[str] = set()
     return [g for g in sorted(out, key=lambda g: not g.blocks) if not (g.text in seen or seen.add(g.text))]
 
@@ -145,7 +148,7 @@ def gaps(wf: Workflow, target: str) -> list[Gap]:
 def models(wf: Workflow) -> dict[str, dict[str, str | None]]:
     """Agent Spec model config id -> its address and the environment variable holding its key."""
     doc, _ = agentspec.export_flow(wf)
-    secrets = {r.name: r.config.get("api_key") for r in wf.resources if r.type == "model.chat"}
+    blocks = {r.name: r.config for r in wf.resources if r.type == "model.chat"}
     out: dict[str, dict[str, str | None]] = {}
     for comp in doc["$referenced_components"].values():
         if not str(comp.get("component_type", "")).endswith("Config") or "model_id" not in comp:
@@ -153,9 +156,11 @@ def models(wf: Workflow) -> dict[str, dict[str, str | None]]:
         meta = (comp.get("metadata") or {}).get("agentcanvas") or {}
         provider = str(meta.get("model", "")).partition(":")[0]
         url = comp.get("url") or designs.OPENAI_URLS.get(provider)
-        own = secrets.get(str(meta.get("resource")))  # the model's own secret, when it names one
-        key_env = own["$secret"] if isinstance(own, dict) and own.get("$secret") else None
-        out[comp["id"]] = {"url": url or None, "key_env": key_env or designs.KEY_ENVS.get(provider, "MODEL_API_KEY")}
+        own = blocks.get(str(meta.get("resource")), {}).get("api_key")  # the model's own secret, when it names one
+        own_url = blocks.get(str(meta.get("resource")), {}).get("base_url")
+        out[comp["id"]] = {
+            "url": url or None, "key_env": designs.model_key_env(provider, own_url, own),
+        }  # fmt: skip
     return out
 
 

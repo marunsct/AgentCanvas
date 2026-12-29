@@ -9,9 +9,11 @@ is, beside the row, until the batch is deleted.
 
 The batch job (`BatchJob`) starts the rows, at most `concurrency` of a batch at once (a person may pick fewer than the
 server's AGENTCANVAS_BATCH_CONCURRENCY), so one long file does not take every run slot of the organisation. It runs
-where runs run (AGENTCANVAS_ROLE all or worker); each round one server claims a batch for a short lease, so two
-servers never start the same row. A row's conversation id is chosen before its run starts: a server that stops in
-between leaves a row another server finds again (a run on that conversation: it started; none: it starts again).
+where runs run (AGENTCANVAS_ROLE all or worker): a round when one of its rows' runs ends, so the next row starts at
+once, and every `interval_s` whatever happens (rows another server ran, a limit that is over). Each round one server
+claims a batch for a short lease, so two servers never start the same row. A row's conversation id is chosen before its
+run starts: a server that stops in between leaves a row another server finds again (a run on that conversation: it
+started; none: it starts again).
 
 A row that hits a limit (the deployment's calls a minute, the end user's runs a day, a spending cap) or a hold waits
 with the rest of the batch until the limit allows it, and the batch says why. A row refused for any other reason (a
@@ -21,35 +23,43 @@ row has started and none is still running; rows waiting for an approval wait in 
 
 Stopping a batch starts no more rows and stops the rows still running; rows waiting for an approval stay in the
 Inbox, where their approvers can reject them.
+
+**Failed rows again** (`BatchService.retry`), in the same batch once it has ended, so its results file has every row
+once: the row goes back in the queue and gets a new conversation, with the deployment's version of now. A row whose
+run never started did nothing, so it is safe to repeat. One whose run failed may have sent or written something in the
+steps before the error, which nobody can tell from here: it is only repeated when the person says so
+(`repeat_started`).
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import csv
 import io
 import json
 import re
+import time
 from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from functools import reduce
 from typing import Any
 
-from jsonschema import Draft202012Validator
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.exc import TimeoutError as NoConnection
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agentcanvas import i18n, observability
+from agentcanvas import i18n, observability, schema_check
 from agentcanvas.db.models import BatchItem, BatchRun, Deployment, DeploymentApp, Membership, Run, WorkflowRow
-from agentcanvas.errors import DomainError, InvalidInput, NotFound, TooManyRequests, Unavailable
+from agentcanvas.errors import Conflict, DomainError, InvalidInput, NotFound, TooManyRequests, Unavailable
 from agentcanvas.ids import new_id
 from agentcanvas.ir.contract import contract
 from agentcanvas.ir.files import file_refs
 from agentcanvas.ir.models import Workflow
 from agentcanvas.log import get_logger
+from agentcanvas.runtime.runner import NEVER_STARTED
 from agentcanvas.security import run_content
 from agentcanvas.services import rollout, workbooks
 from agentcanvas.services.apps import end_user, form_shape, pinned, read_from_input, result_of
@@ -62,9 +72,11 @@ log = get_logger(__name__)
 MAX_OPEN = 5  # batches one person may have running on one app at once
 MAX_PROBLEMS = 20
 LEASE_S = 30.0  # how long a server holds a batch while it starts its rows
+MIN_PAUSE_S = 0.05  # between two rounds, however quickly rows end
 RETRY_S = 60  # a hold or a limit without its own retry time: look again after this
 MAX_PREVIEW = 3
 MAX_CELL = 20_000  # characters in one cell
+CHECK_S = 10.0  # checking all of a file's cells against the form's fields
 DELIMITERS = (",", ";", "\t")
 # what a row shows as its state, and the word its results file uses
 WORDS = {
@@ -174,6 +186,7 @@ def inputs(wf: Workflow, sheet: Sheet, mapping: dict[str, str]) -> list[dict[str
     if not mapping:
         raise InvalidInput(i18n.said("bulk.noMapping"))
     schemas = contract(wf).input
+    until = time.monotonic() + CHECK_S
     out: list[dict[str, Any]] = []
     problems: list[i18n.Said] = []
     for n, row in enumerate(sheet.rows, start=1):
@@ -186,7 +199,7 @@ def inputs(wf: Workflow, sheet: Sheet, mapping: dict[str, str]) -> list[dict[str
                 problems.append(i18n.said("bulk.row.long", row=n, column=column, n=MAX_CELL))
                 continue
             value = _coerce(cell, schemas.get(name, {}))
-            if errors := list(Draft202012Validator(schemas.get(name, {})).iter_errors(value)):
+            if errors := schema_check.errors(schemas.get(name, {}), value, until=until):
                 problems.append(i18n.said("bulk.row.wrong", row=n, column=column, field=name, why=errors[0].message))
             given[name] = value
         if not given:
@@ -229,6 +242,11 @@ class Row:
     thread_id: str | None
     error: str | None
     output: dict[str, Any] | None = None
+
+    @property
+    def never_started(self) -> bool:
+        """It failed and did nothing: refused before it had a run, or its server stopped before the run's first step."""
+        return self.state == "error" and (self.run_id is None or self.error == NEVER_STARTED)
 
 
 def _state(stored: str, run_status: str | None, run_error: str | None) -> str:
@@ -291,24 +309,33 @@ async def rows(
     return out
 
 
-async def counts(s: AsyncSession, batch_id: str) -> dict[str, int]:
-    """How many rows are in each state."""
+async def counts(s: AsyncSession, batch_id: str) -> tuple[dict[str, int], int]:
+    """How many rows are in each state; and of those that failed, how many never started."""
     found = {k: 0 for k in WORDS}
+    never = 0
     for r in await rows(s, batch_id):
         found[r.state] += 1
-    return found
+        never += r.never_started
+    return found, never
 
 
 async def in_flight(s: AsyncSession, batch_id: str) -> int:
-    """Rows starting or running now (a row waiting for an approval holds no place)."""
+    """Rows starting or running now (a row waiting for an approval holds no place): `_state` "running", counted by the
+    database, since this is asked each time a row ends."""
     latest = _latest(batch_id)
     q = (
-        select(BatchItem.status, Run.status, Run.error)
+        select(func.count())
+        .select_from(BatchItem)
         .outerjoin(latest, latest.c.thread_id == BatchItem.thread_id)
         .outerjoin(Run, Run.id == latest.c.run_id)
-        .where(BatchItem.batch_id == batch_id, BatchItem.status.in_(("starting", "started")))
-    )
-    return sum(1 for r in (await s.execute(q)).all() if _state(r[0], r[1], r[2]) == "running")
+        .where(BatchItem.batch_id == batch_id, or_(
+            BatchItem.status == "starting",
+            and_(BatchItem.status == "started", or_(
+                Run.status.is_(None), Run.status == "running",
+                and_(Run.status == "interrupted", Run.error.is_not(None)))),
+        ))
+    )  # fmt: skip
+    return await s.scalar(q) or 0
 
 
 # --------------------------------------------------------------------------------- the results ----
@@ -372,11 +399,7 @@ class BatchService:
         mapping: dict[str, str], concurrency: int,
     ) -> BatchRun:  # fmt: skip
         """A new batch of `values` (one run input a row), running from now on. Commits."""
-        q = select(func.count(BatchRun.id)).where(
-            BatchRun.deployment_id == dep.id, BatchRun.created_by == user_id, BatchRun.status == "running"
-        )
-        if (await self.s.scalar(q) or 0) >= MAX_OPEN:
-            raise TooManyRequests(i18n.said("bulk.tooMany", n=MAX_OPEN), retry_after=60)
+        await self._room(dep.id, user_id)
         batch = BatchRun(
             id=new_id("bat"), deployment_id=dep.id, org_id=org_id, created_by=user_id, name=name[:200],
             total=len(values), concurrency=concurrency, mapping=mapping,
@@ -389,6 +412,44 @@ class BatchService:
         await self.s.commit()
         await self.s.refresh(batch)
         return batch
+
+    async def _room(self, dep_id: str, user_id: str) -> None:
+        q = select(func.count(BatchRun.id)).where(
+            BatchRun.deployment_id == dep_id, BatchRun.created_by == user_id, BatchRun.status == "running"
+        )
+        if (await self.s.scalar(q) or 0) >= MAX_OPEN:
+            raise TooManyRequests(i18n.said("bulk.tooMany", n=MAX_OPEN), retry_after=60)
+
+    async def retry(self, batch: BatchRun, repeat_started: bool) -> tuple[int, int]:
+        """Queue the failed rows of an ended batch again: those that never started and, with `repeat_started`, those
+        whose run failed. Returns how many of each. Commits."""
+        if batch.status == "running":
+            raise Conflict(i18n.said("bulk.retryRunning"))
+        failed = [r for r in await rows(self.s, batch.id) if r.state == "error"]
+        fresh = [r.position for r in failed if r.never_started]
+        started = [r.position for r in failed if not r.never_started]
+        if not failed:
+            raise Conflict(i18n.said("bulk.retryNone"))
+        if not fresh and not repeat_started:
+            raise Conflict(i18n.said("bulk.retryStarted", n=len(started)))
+        await self._room(batch.deployment_id, batch.created_by)
+        again = await self.s.execute(  # two clicks: one of them wins
+            update(BatchRun)
+            .where(BatchRun.id == batch.id, BatchRun.status != "running")
+            .values(status="running", note=None, ended_at=None, not_before=None, lease_until=None)
+        )
+        if again.rowcount != 1:  # type: ignore[attr-defined]
+            raise Conflict(i18n.said("bulk.retryRunning"))
+        chosen = fresh + (started if repeat_started else [])
+        for at in range(0, len(chosen), 500):
+            await self.s.execute(
+                update(BatchItem)
+                .where(BatchItem.batch_id == batch.id, BatchItem.position.in_(chosen[at : at + 500]))
+                .values(status="queued", thread_id=None, error=None, started_at=None)
+            )
+        await self.s.commit()
+        await self.s.refresh(batch)
+        return len(fresh), len(started) if repeat_started else 0
 
     async def own(self, dep_id: str, user_id: str, batch_id: str) -> BatchRun:
         """One of the person's batches of this app; another's, or another app's, is the same 404 as a missing one."""
@@ -453,6 +514,16 @@ class BatchJob:
         self.db, self.runner, self.admit = db, runner, admit
         self.interval_s, self.lease_s = interval_s, lease_s
         self._task: asyncio.Task | None = None
+        self._wake = asyncio.Event()
+
+    def wake(self) -> None:
+        """Look now, not at the next interval: a batch was made, or one of its rows ended."""
+        self._wake.set()
+
+    async def on_run_finished(self, h: Any, *_: Any) -> None:
+        """Runner finish hook (its row is saved): a row ended or waits for a person: the next may start."""
+        if h.origin == "app" and (h.labels or {}).get("batch"):
+            self.wake()
 
     def start(self) -> None:
         observability.job_started("batch_runs")
@@ -465,13 +536,20 @@ class BatchJob:
             self._task = None
 
     async def _loop(self) -> None:
+        loop = asyncio.get_running_loop()
         while True:
+            self._wake.clear()  # before the round: what ends while it looks gets another
+            began = loop.time()
             try:
                 with observability.job_round("batch_runs"):
                     await self.tick()
             except Exception:
                 log.exception("batch_runs.tick_failed")
-            await asyncio.sleep(self.interval_s)
+            # rows that end together share a round, and rounds never take more than half the time
+            pause = min(self.interval_s, max(MIN_PAUSE_S, loop.time() - began))
+            await asyncio.sleep(pause)
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._wake.wait(), max(0.0, self.interval_s - pause))
 
     async def tick(self, now: datetime | None = None) -> int:
         """Start what the running batches have room for; returns how many rows started."""

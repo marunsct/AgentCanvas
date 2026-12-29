@@ -20,6 +20,7 @@ import asyncio
 import collections
 import concurrent.futures
 import contextlib
+import contextvars
 import json
 import os
 import queue
@@ -48,6 +49,7 @@ WORKER_ENV = {
 TELEMETRY_OFF = {
     "CREWAI_DISABLE_TELEMETRY": "true", "CREWAI_TRACING_ENABLED": "false", "AGNO_TELEMETRY": "false",
     "ADK_DISABLE_TELEMETRY": "true", "OTEL_SDK_DISABLED": "true",
+    "LITELLM_LOCAL_MODEL_COST_MAP": "True", "LITELLM_LOCAL_ANTHROPIC_BETA_HEADERS": "True",  # its own lists, no fetch
 }  # fmt: skip
 
 
@@ -97,6 +99,8 @@ class _Ask:
     loop: asyncio.AbstractEventLoop
     future: asyncio.Future[Any]
     on_call: Callable[..., Awaitable[Any]]
+    # the run's own context (the organisation's guards, whom it acts for), which the thread that reads the worker lacks
+    context: contextvars.Context = field(default_factory=contextvars.copy_context)
     heard: float = field(default_factory=time.monotonic)  # when the part last said something about this ask
     tools: int = 0  # tool calls of this ask running on the host (the part waits for them: not quiet)
 
@@ -112,6 +116,7 @@ class PartProcess:
         )  # fmt: skip
         self._lock = threading.Lock()
         self._asks: dict[int, _Ask] = {}
+        self._calls: set[asyncio.Task[None]] = set()
         self._next = 0
         self.ready: concurrent.futures.Future[dict[str, Any]] = concurrent.futures.Future()
         self.stderr: collections.deque[str] = collections.deque(maxlen=40)
@@ -148,7 +153,7 @@ class PartProcess:
                     self._send({"reply": msg["call"], "error": "the step was stopped"})
                 continue
             if "call" in msg:
-                asyncio.run_coroutine_threadsafe(self._tool(msg, entry), entry.loop)
+                entry.loop.call_soon_threadsafe(self._start_tool, msg, entry)
             elif "answer" in msg or "error" in msg:
                 with self._lock:
                     self._asks.pop(msg["id"], None)
@@ -168,6 +173,11 @@ class PartProcess:
     def why_stopped(self) -> str:
         tail = "\n".join(list(self.stderr)[-12:])
         return "the part's worker stopped" + (f":\n{tail}" if tail else "")
+
+    def _start_tool(self, msg: dict[str, Any], entry: _Ask) -> None:
+        task = entry.loop.create_task(self._tool(msg, entry), context=entry.context.copy())
+        self._calls.add(task)  # the loop keeps only a weak reference
+        task.add_done_callback(self._calls.discard)
 
     async def _tool(self, msg: dict[str, Any], entry: _Ask) -> None:
         entry.tools += 1
@@ -331,9 +341,9 @@ def check_answer(schema: dict[str, Any] | None, answer: Any) -> Any:
             data = json.loads(data)
         except ValueError:
             raise ValueError("it answered in plain text, not the structured output its contract promises") from None
-    import jsonschema
+    from agentcanvas import schema_check
 
-    errors = sorted(jsonschema.Draft202012Validator(schema).iter_errors(data), key=lambda e: list(e.path))
+    errors = sorted(schema_check.errors(schema, data), key=lambda e: list(e.path))
     if errors:
         e = errors[0]
         where = "/".join(str(p) for p in e.path) or "the answer"

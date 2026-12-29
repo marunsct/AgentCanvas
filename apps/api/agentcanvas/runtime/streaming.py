@@ -14,6 +14,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from typing import Any
 
+from agentcanvas import outside
 from agentcanvas.ir.models import Workflow
 
 GUARD_PREFIX = "guard."
@@ -136,7 +137,10 @@ async def public_events(
     events: AsyncIterator[dict[str, Any]], *, guarded: bool, checked: bool = False
 ) -> AsyncIterator[dict[str, Any]]:
     """A run's events for a public stream: all of them, or for a guarded run only `public_event`s."""
-    async for ev in events:
+    async for whole in events:
+        ev = outside.event(whole)  # no policy's or safety rule's name, no server setting (agentcanvas/outside.py)
+        if ev is None:
+            continue
         if not guarded:
             yield ev
         elif (shown := public_event(ev, checked=checked)) is not None:

@@ -61,6 +61,7 @@ class ProjectRegistry:
         self.answer_cache: Callable[[str], Any] | None = None
         self.files: Any = None  # services.files.FileStore (G-5), set at startup
         self.actions: Any = None  # services.actions.ActionService (HELP-1a), set at startup
+        self.refused: set[str] = set()  # projects whose organisation's key is refused (SecretCache.refused)
         self.guards: Any = None  # services.org_guards.OrgGuards (AIQ-02), set at startup
         self.db: Any = None  # the server's Database, set at startup (workspace changes lock through it)
         self._packages: dict[str, tuple[float, list[str]]] = {}  # project id -> (read at, approved Python packages)
@@ -144,6 +145,7 @@ class ProjectRegistry:
             )
             res.variables = self.variables_for(project_id, environment)
             res.environment = environment
+            res.secrets_refused = lambda: project_id in self.refused
             res.mask_values = lambda: self.secret_values(project_id)
             if self.settings.sandbox_mcp and runner is not None:  # local app connectors start in its sandbox
                 res.mcp_sandbox = runner

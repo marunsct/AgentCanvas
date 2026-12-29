@@ -180,7 +180,7 @@
     {
       "name": "new_page",
       "title": "New page in a space",
-      "description": "A page created in a space (its id, from List spaces).",
+      "description": "A page created in a space (its id, from List spaces). One a workflow creates counts too: a workflow this starts must not create another in the same place.",
       "scopes": ["read:page:confluence"],
       "input_schema": {
         "type": "object",

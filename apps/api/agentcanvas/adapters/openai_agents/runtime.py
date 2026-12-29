@@ -20,14 +20,14 @@ from __future__ import annotations
 import json
 import time
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import asdict, dataclass, field
 from typing import Any, Protocol
 
 from agents import Agent, MaxTurnsExceeded, Model, Runner, RunState, set_tracing_disabled
-from jsonschema import Draft202012Validator
 
-from agentcanvas.expr import chosen, decide_prompt, decision, eval_condition, render_template
+from agentcanvas import schema_check
+from agentcanvas.expr import about, chosen, decide_prompt, decision, eval_condition, render_template
 
 set_tracing_disabled(True)  # runs are traced by AgentCanvas (or your own tracer), never sent to OpenAI's
 
@@ -416,58 +416,46 @@ class Run:
         return {output: [{"type": "ai", "role": "assistant", "content": str(final), "name": agent.name}]}
 
     async def _agent(self, agent: Agent[Any], messages: Any, turns: int) -> Any:
-        edits: list[dict[str, Any]] = []
         if self._native is not None and self._answer is not _MISSING:  # a person answered the tool approvals
-            saved = json.loads(self._native)
-            state = await RunState.from_string(agent, saved["state"])
-            edits = saved.get("edits", [])
-            pending = state.get_interruptions()
-            for item, decision in zip(pending, _decisions(self._answer, len(pending)), strict=True):
-                kind = decision.get("type", "approve")
-                if kind == "approve":
+            saved = json.loads(json.loads(self._native)["state"])
+            pending = (await RunState.from_json(agent, saved)).get_interruptions()
+            decisions = _decisions(self._answer, len(pending))
+            asked = [_args(item) for item in pending]
+            for i, decision in enumerate(decisions):
+                if decision.get("type") == "edit":  # the SDK runs a call as the state has it: change it there
+                    asked[i] = (decision.get("edited_action") or {}).get("args") or {}
+                    _with_arguments(saved, str(pending[i].call_id), asked[i], f"call_{uuid.uuid4().hex[:24]}")
+            state = await RunState.from_json(agent, saved)
+            if [_args(item) for item in state.get_interruptions()] != asked:  # calls without an id of their own
+                raise ValueError("the edited tool call could not be told apart from another one: nothing was run")
+            for item, decision in zip(state.get_interruptions(), decisions, strict=True):
+                if decision.get("type", "approve") in ("approve", "edit"):
                     state.approve(item)
-                elif kind == "edit":  # the SDK runs a call as the model made it: ask the model to make it again
-                    args = (decision.get("edited_action") or {}).get("args", {})
-                    edits.append({"name": item.tool_name, "args": args})
-                    state.reject(
-                        item,
-                        rejection_message=(
-                            f"A person changed the arguments of this call to {json.dumps(args)}. Call "
-                            f"{item.tool_name} again with exactly these arguments."
-                        ),
-                    )
                 else:
                     state.reject(item, rejection_message=str(decision.get("message") or "Rejected by a person."))
             result = await Runner.run(agent, state, max_turns=turns)
         else:
             result = await Runner.run(agent, to_input(messages), max_turns=turns)
-        while result.interruptions:
-            items = list(result.interruptions)
-            if not all(_edited(item, edits) for item in items):
-                requests = [
-                    {"name": item.tool_name, "args": _args(item),
-                     "description": f"{agent.name} wants to call {item.tool_name}"}
-                    for item in items
-                ]  # fmt: skip
-                review = [
-                    {"action_name": r["name"], "allowed_decisions": ["approve", "edit", "reject"]} for r in requests
-                ]
-                raise Interrupted(
-                    {"action_requests": requests, "review_configs": review, "canvas_node_id": self.node_id},
-                    native=json.dumps({"state": result.to_state().to_string(), "edits": edits}),
-                )
-            state = result.to_state()  # calls a person already edited, made again as they wrote them: approved
-            for item in items:
-                edits.remove(_edited(item, edits) or {})
-                state.approve(item)
-            result = await Runner.run(agent, state, max_turns=turns)
+        if result.interruptions:
+            requests = [
+                {"name": item.tool_name, "args": _args(item),
+                 "description": f"{agent.name} wants to call {item.tool_name}"}
+                for item in result.interruptions
+            ]  # fmt: skip
+            review = [{"action_name": r["name"], "allowed_decisions": ["approve", "edit", "reject"]} for r in requests]
+            raise Interrupted(
+                {"action_requests": requests, "review_configs": review, "canvas_node_id": self.node_id},
+                native=json.dumps({"state": result.to_state().to_string()}),
+            )
         return result.final_output
 
     # ---- people ----
-    def approval(self, state: dict[str, Any], *, show: str, output: str) -> dict[str, Any]:
-        """Pause until a person approves or rejects `show` (and maybe edits it)."""
+    def approval(self, state: dict[str, Any], *, show: str, output: str, also: Sequence[str] = ()) -> dict[str, Any]:
+        """Pause until a person approves or rejects `show` (and maybe edits it), reading `also` beside it."""
         if self._answer is _MISSING:
-            raise Interrupted({"kind": "approval", "canvas_node_id": self.node_id, "value": state.get(show)})
+            raise Interrupted(
+                {"kind": "approval", "canvas_node_id": self.node_id, "value": state.get(show), **about(state, also)}
+            )
         decision = self._answer if isinstance(self._answer, dict) else {"approved": self._answer}
         approved = decision.get("approved")
         if isinstance(approved, str):  # "no" / "false" must not read as approval
@@ -487,7 +475,7 @@ class Run:
         if self._answer is _MISSING:
             raise Interrupted(request)
         if schema:
-            problems = sorted(Draft202012Validator(schema).iter_errors(self._answer), key=str)
+            problems = sorted(schema_check.errors(schema, self._answer), key=str)
             if problems:
                 raise Interrupted({**request, "error": problems[0].message})
         return {output: self._answer}
@@ -564,6 +552,15 @@ def _args(item: Any) -> dict[str, Any]:
     return args if isinstance(args, dict) else {"input": args}
 
 
-def _edited(item: Any, edits: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """The edit a person made that this re-issued call follows exactly, if any."""
-    return next((e for e in edits if e["name"] == item.tool_name and e["args"] == _args(item)), None)
+def _with_arguments(saved: Any, call_id: str, args: dict[str, Any], new_id: str) -> None:
+    """Make the tool call `call_id` one with other arguments everywhere in a saved run (`RunState.to_json`): the call
+    that is to run, and the conversation, so the model reads what was really asked of the tool. The call gets an id of
+    its own: the SDK keeps which arguments an id was used with and refuses others."""
+    if isinstance(saved, list):
+        for item in saved:
+            _with_arguments(item, call_id, args, new_id)
+    elif isinstance(saved, dict):
+        if saved.get("call_id") == call_id and "arguments" in saved:
+            saved["arguments"], saved["call_id"] = json.dumps(args, ensure_ascii=False), new_id
+        for item in saved.values():
+            _with_arguments(item, call_id, args, new_id)

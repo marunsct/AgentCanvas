@@ -14,7 +14,7 @@
 
 import { randomUUID } from "node:crypto";
 
-import { parse as parseCel } from "@marcbachmann/cel-js";
+import { Environment } from "@marcbachmann/cel-js";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import nunjucks from "nunjucks";
 
@@ -38,6 +38,26 @@ export type Event = Record<string, any>;
  * formatting, and floats with nothing after the point (`2.0` prints `2`).
  */
 const templates = new nunjucks.Environment(null, { autoescape: false, throwOnUndefined: true });
+// Whole and decimal numbers in one sum, as the Python engine (expr.py) computes them: a decimal one.
+const cel = new Environment({ unlistedVariablesAreDyn: true });
+const SUMS: [string, (a: number, b: number) => number][] = [
+  ["+", (a, b) => a + b], ["-", (a, b) => a - b], ["*", (a, b) => a * b], ["/", (a, b) => a / b],
+  ["%", (a, b) => {
+    if (b === 0) throw new Error("modulus or divide by zero");
+    return a % b;
+  }],
+];
+for (const [sign, by] of SUMS) {
+  const sum = (a: any, b: any) => by(Number(a), Number(b));
+  for (const whole of ["int", "uint"]) {
+    cel.registerOperator(`${whole} ${sign} double: double`, sum);
+    cel.registerOperator(`double ${sign} ${whole}: double`, sum);
+  }
+  if (sign === "%") cel.registerOperator("double % double", sum);
+}
+cel.registerOperator("int == double", (a: any, b: any) => a == b); // JavaScript compares the two exactly
+cel.registerOperator("uint == double", (a: any, b: any) => a.valueOf() == b);
+cel.registerOperator("uint == int", (a: any, b: any) => a.valueOf() === b);
 const conditions = new Map<string, (ctx: Record<string, any>) => any>();
 const TRUTHY = "__ac_truthy__";
 const BLOCKED = new Set(["constructor", "prototype", "__proto__", "__defineGetter__", "__defineSetter__",
@@ -169,7 +189,7 @@ export function condition(source: string, state: State): boolean {
   let program = conditions.get(source);
   if (program === undefined) {
     try {
-      program = parseCel(source) as unknown as (ctx: Record<string, any>) => any;
+      program = cel.parse(source) as unknown as (ctx: Record<string, any>) => any;
     } catch (exc) {
       throw new Error(`invalid condition '${source}': ${(exc as Error).message.split("\n")[0]}`);
     }
@@ -537,10 +557,11 @@ export class Run {
   }
 
   // ---- people ----
-  /** Pause until a person approves or rejects `show` (and maybe edits it). */
-  approval(state: State, opts: { show: string; output: string }): Update {
+  /** Pause until a person approves or rejects `show` (and maybe edits it), reading the fields `also` beside it. */
+  approval(state: State, opts: { show: string; output: string; also?: string[] }): Update {
     if (this.answer === MISSING) {
-      throw new Interrupted({ kind: "approval", canvas_node_id: this.nodeId, value: state[opts.show] ?? null });
+      const about = opts.also?.length ? { about: Object.fromEntries(opts.also.map((f) => [f, state[f] ?? null])) } : {};
+      throw new Interrupted({ kind: "approval", canvas_node_id: this.nodeId, value: state[opts.show] ?? null, ...about });
     }
     const decision = isObject(this.answer) ? this.answer : { approved: this.answer };
     let approved = decision.approved;

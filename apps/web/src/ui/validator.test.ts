@@ -40,6 +40,13 @@ describe("interpreting validator", () => {
     expect(es.m["k.1"].__errors).toHaveLength(1);
   });
 
+  it("puts the error of a name with a slash, a tilde, a space or a percent sign on that field", () => {
+    const names = ["application/json", "x~y", "~1", "first name", "50%", "größe"];
+    const s = { type: "object", properties: Object.fromEntries(names.map((n) => [n, { type: "number" }])), additionalProperties: false };
+    const { errorSchema } = validator.validateFormData(Object.fromEntries(names.map((n) => [n, "x"])), s as never);
+    expect(Object.keys(errorSchema).sort()).toEqual([...names].sort()); // "application~1json" was a field the form does not have
+  });
+
   it("never compiles code", () => {
     const original = globalThis.Function;
     globalThis.Function = (() => { throw new Error("eval is blocked"); }) as never;

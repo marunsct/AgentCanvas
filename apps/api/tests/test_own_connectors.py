@@ -350,8 +350,7 @@ async def test_switching_off_replacing_and_removing_count_without_a_restart(app,
     said = "'add': your organisation's own connector 'Petstore' is switched off"
     assert (await problems(cclient, wf_id))["E060"][0].startswith(said)
     refused = await live()
-    assert refused.status_code == 422 and said in refused.json()["detail"], refused.text
-    assert refused.json()["errors"][0]["code"] == "E060"
+    assert refused.status_code == 422 and "Petstore" not in refused.text, refused.text  # a caller is no member
     await switch(cclient, True)
     assert (await live()).status_code == 200 and len(apps.seen) == 2
     # replaced: the next run uses the new requests, not the graph built with the old ones
@@ -366,8 +365,8 @@ async def test_switching_off_replacing_and_removing_count_without_a_restart(app,
     assert (await live()).status_code == 200 and apps.seen[-1][2] == "/v2/animals"
     # removed: gone at once
     assert (await cclient.delete("/v1/org/connectors/pets", headers=A)).status_code == 204
-    assert "no connector of its own by that id" in (await live()).json()["detail"]
-    assert "E060" in await problems(cclient, wf_id)
+    assert (await live()).status_code == 422
+    assert "no connector of its own by that id" in " ".join((await problems(cclient, wf_id))["E060"])
     assert len(apps.seen) == 3
 
 

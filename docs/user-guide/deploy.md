@@ -610,7 +610,9 @@ memories, git connections and pushes, app connector servers that changed tools a
   the server sends its token to Azure Monitor's ingestion hosts only); the rule id is its immutable id
   (`dcr-…`). The server signs in as Azure Key Vault keys do: `AZURE_TENANT_ID`, `AZURE_CLIENT_ID` and
   `AZURE_CLIENT_SECRET`, or workload identity (`AZURE_FEDERATED_TOKEN_FILE`), or a managed identity. Give that
-  identity the **Monitoring Metrics Publisher** role on the rule.
+  identity the **Monitoring Metrics Publisher** role on the rule. In Azure US Government and Azure in China the
+  endpoint ends in `.us` or `.cn` and the token is for that cloud; set `AZURE_AUTHORITY_HOST` to its sign-in address
+  (`https://login.microsoftonline.us` or `https://login.chinacloudapi.cn`).
 - **With `AGENTCANVAS_AUDIT_DATADOG_API_KEY`**, entries go to Datadog Logs, a batch at a time, at the intake of
   `AGENTCANVAS_AUDIT_DATADOG_SITE` (`datadoghq.com` by default; `datadoghq.eu`, `us3.datadoghq.com`,
   `us5.datadoghq.com`, `ap1.datadoghq.com`, `ddog-gov.com`): source `agentcanvas`, service `agentcanvas`, tags
@@ -849,7 +851,7 @@ use:
 | Key | Credentials |
 |---|---|
 | `azure:https://<vault>.vault.azure.net/keys/<name>` (or a Managed HSM, `…managedhsm.azure.net`) | a client secret (`AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`); AKS workload identity (`AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_FEDERATED_TOKEN_FILE`, which the workload identity webhook sets); or, with none of these, the VM's or pod's managed identity (`AZURE_CLIENT_ID` picks a user-assigned one). The key is an RSA key; data keys are wrapped with RSA-OAEP-256. A version at the end of the address pins one; without it the newest wraps and the version that wrapped each data key unwraps it |
-| `vault:<mount>/<key>`, e.g. `vault:transit/agentcanvas` | `VAULT_ADDR` (and `VAULT_NAMESPACE`, `VAULT_CACERT` when you use them), then `VAULT_TOKEN`, or Kubernetes auth: `VAULT_K8S_ROLE` (and `VAULT_K8S_AUTH_PATH`, default `kubernetes`; the service account token from `VAULT_K8S_TOKEN_FILE`, default the pod's own). A token refused early (revoked) is replaced by logging in again once |
+| `vault:<mount>/<key>`, e.g. `vault:transit/agentcanvas` | `VAULT_ADDR` (and `VAULT_NAMESPACE`, `VAULT_CACERT` when you use them), then `VAULT_TOKEN`, or Kubernetes auth: `VAULT_K8S_ROLE` (and `VAULT_K8S_AUTH_PATH`, default `kubernetes`; the service account token from `VAULT_K8S_TOKEN_FILE`, default the pod's own). A token refused early (revoked) is replaced by logging in again once. Its policy needs `update` on `<mount>/encrypt/<key>` and `<mount>/decrypt/<key>`, and not `create`: with `create`, Vault makes a key that does not exist, so a mistyped key name would be accepted (or turn that off for the mount: `vault write <mount>/config/keys disable_upsert=true`) |
 
 The same credentials reach the keys organisation admins name as their own (`AGENTCANVAS_KMS_ORG_KEYS`, BYOK):
 an Azure key must be on a Key Vault or Managed HSM address, and a Vault key is always on this server's

@@ -165,3 +165,27 @@ async def test_a_proposal_lists_the_problems_it_leaves(app, api_client):
     assert all(p["code"] and p["message"] for p in proposal["problems"])
     pending = (await api_client.get(f"/v1/workflows/{wf_id}/copilot")).json()["pending"]
     assert pending["problems"] == proposal["problems"]
+
+
+async def test_a_file_another_workflow_runs_is_not_changed_by_accident(app, api_client):
+    """Both workflows had a scripts/parse_invoice.py: the older one then stored "Unknown" and no amount."""
+    await api_client.put(SETTINGS, json={"source": "separate", "model": "anthropic:claude-haiku-4-5"})
+    path = "scripts/shared_parse.py"
+    older, mine = await new_workflow(api_client), await new_workflow(api_client)
+    pid = older["project_id"]
+    code = "def run(state: dict) -> dict:\n    return {}\n"
+    app.state.projects.workspace(pid).write(path, code, "test")
+    ir = older["ir"]
+    ir["nodes"] = [{"id": "n_s", "type": "core.script", "name": "parse",
+                    "config": {"import_path": "scripts.shared_parse:run"}}]  # fmt: skip
+    r = await api_client.put(
+        f"/v1/workflows/{older['id']}", json={"ir": ir}, headers={"If-Match": str(older["version"])}
+    )
+    assert r.status_code == 200, r.text
+    changed = code + "# more\n"
+    script(app, call("propose_file", path=path, content=changed),
+           call("propose_file", path=path, content=changed, shared=True), "Done.")  # fmt: skip
+    events = await ask(api_client, mine["id"], "parse invoices")
+    refused, taken = of(events, "tool")
+    assert not refused["ok"] and older["name"] in refused["error"] and "another file name" in refused["error"]
+    assert taken["ok"] and of(events, "proposal")[-1]["proposal"]["files"][0]["used_by"] == [older["name"]]

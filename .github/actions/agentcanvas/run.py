@@ -88,8 +88,9 @@ def command_property(value: str) -> str:
 
 # ------------------------------------------------------------------------------------------- the answer ----
 def parse(stdout: str) -> dict[str, Any] | None:
-    """The command's JSON answer: its one line (`runs tail` writes a line per event first, then the answer)."""
-    for line in reversed([ln for ln in stdout.splitlines() if ln.strip()]):
+    """The command's JSON answer: its one line (`runs tail` writes a line per event first, then the answer). Split at
+    line feeds only: `splitlines` also splits at U+2028 and others, which the answer's texts may hold."""
+    for line in reversed([ln for ln in stdout.split("\n") if ln.strip()]):
         try:
             doc = json.loads(line)
         except ValueError:

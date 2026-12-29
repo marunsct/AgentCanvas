@@ -3,7 +3,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { apiFetch } from "../api/client";
 import { PROJECT_ID } from "../api/queries";
-import { canOrg } from "../api/session";
+import { useCanOrg } from "../api/session";
+import { latestError } from "../settings/latest";
+import { QueryStatus } from "../ui/QueryStatus";
 
 type Kind = "langfuse" | "phoenix" | "datadog" | "otlp";
 type Ref = { $secret: string };
@@ -16,8 +18,17 @@ type Out = { config: Config | null; guides: Record<Kind, string>; defaults: Reco
 const LABELS: Record<Kind, string> = { langfuse: "Langfuse", phoenix: "Arize Phoenix", datadog: "Datadog (through the Agent)", otlp: "Other (OTLP over HTTP)" };
 const ref = (name: string): Ref | null => (name.trim() ? { $secret: name.trim() } : null);
 
+/** The headers to save: those only the API can set stay as they are, with the Authorization secret named here. One
+ * stored as plain text is not shown, so it goes only when a secret takes its place. */
+export function otlpHeaders(saved: Config["headers"], secret: string): Config["headers"] {
+  const { Authorization: was, ...others } = saved ?? {};
+  if (secret) return { ...others, Authorization: { $secret: secret } };
+  return typeof was === "string" ? { ...others, Authorization: was } : others;
+}
+
 export function TraceExportSettings() {
   const qc = useQueryClient();
+  const admin = useCanOrg("admin");
   const key = ["trace-export", PROJECT_ID];
   const q = useQuery({ queryKey: key, queryFn: () => apiFetch<Out>(`/projects/${PROJECT_ID}/trace-export`) });
   const [kind, setKind] = useState<Kind | "">("");
@@ -43,15 +54,15 @@ export function TraceExportSettings() {
         kind, endpoint: endpoint.trim(), include_content: content,
         public_key: kind === "langfuse" ? ref(pk) : null, secret_key: kind === "langfuse" ? ref(sk) : null,
         api_key: kind === "phoenix" ? ref(apiKey) : null,
-        headers: kind === "otlp" && authSecret.trim() ? { Authorization: { $secret: authSecret.trim() } } : {},
+        headers: kind === "otlp" ? otlpHeaders(q.data?.config?.headers, authSecret.trim()) : {},
       },
     }),
     onSuccess: done,
   });
   const off = useMutation({ mutationFn: () => apiFetch<Out>(`/projects/${PROJECT_ID}/trace-export`, { method: "DELETE" }), onSuccess: (o) => { done(o); setKind(""); } });
   const test = useMutation({ mutationFn: () => apiFetch<{ ok: boolean; detail: string }>(`/projects/${PROJECT_ID}/trace-export/test`, { method: "POST" }) });
-  if (!q.data) return null;
-  const admin = canOrg("admin");
+  if (!q.data) return <section className="settings-card"><h2>Observability</h2><QueryStatus q={q} what="where traces go" /></section>;
+  const failed = latestError(save, off, test);
   const savedKind = q.data.config?.kind;
   const pickKind = (k: Kind | "") => { setKind(k); save.reset(); test.reset(); };
 
@@ -111,7 +122,7 @@ export function TraceExportSettings() {
         </div>
       ) : <p className="small muted">Only an admin can change where traces go.</p>}
       {test.data && <p className={`small ${test.data.ok ? "ok-text" : "error-text"}`} role="status">{test.data.detail}</p>}
-      {(save.error || test.error) && <p className="error-text small">{((save.error || test.error) as Error).message}</p>}
+      {failed && <p className="error-text small" role="alert">{failed.message}</p>}
     </section>
   );
 }

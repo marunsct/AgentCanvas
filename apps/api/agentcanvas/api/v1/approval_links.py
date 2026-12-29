@@ -35,6 +35,7 @@ from agentcanvas.db.models import (
     Thread,
     WorkflowRow,
 )
+from agentcanvas.db.repositories import has_signed_in
 from agentcanvas.errors import Conflict, Forbidden, NotFound
 from agentcanvas.runtime.runner import Runner
 from agentcanvas.runtime.types import ResumeSpec
@@ -184,6 +185,8 @@ async def decide_by_link(
     ).first()
     if member is None:
         raise Forbidden("this link was sent to someone who is no longer a member of the organisation")
+    if not await session.scalar(select(has_signed_in()).where(AppUser.id == uid)):
+        raise Forbidden("this link was sent to someone who has not signed in yet: sign in, then decide in the Inbox")
     member_role, custom_role = member
     closed = await offboarding.closed(session, org_id)
     if closed is not None:
@@ -197,8 +200,8 @@ async def decide_by_link(
     user = CurrentUser(id=uid, org_id=org_id, role=role, email=found.email or "", memberships={org_id: member_role})
     request.state.user = user  # the audit log's actor: the person the link was sent to
     t = await _thread(session, task.thread_id)
-    await _not_your_own(session, settings, user, t, [task])
-    await approvers.check(session, [task], approvers.Decider(uid, role, org_id), t.created_by)
+    await _not_your_own(session, settings, user, [task])
+    await approvers.check(session, [task], approvers.Decider(uid, role, org_id))
     value = approval_links.decision(task.kind, task.payload, found.link.action, body.reason)
     note(request, target=f"interrupt_id={task.id}", kind=task.kind, action=found.link.action, via="e-mail link",
          payload_sha256=payload_hash(value))  # fmt: skip

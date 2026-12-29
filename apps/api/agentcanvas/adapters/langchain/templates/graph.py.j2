@@ -78,7 +78,7 @@ def {{ fn }}(resources: ac.Resources | None = None, checkpointer=None, store=Non
 {%- elif n.type == "core.wait" %}
     builder.add_node({{ n.name | py }}, ac.wait_node(node_id={{ n.id | py }}{% for k, v in wait_settings(n.config).items() %}, {{ k }}={{ v | py }}{% endfor %}), {{ meta }})
 {%- elif n.type == "core.approval" %}
-    builder.add_node({{ n.name | py }}, ac.approval_node(node_id={{ n.id | py }}, show={{ n.config.show | py }}, output={{ n.config.output | py }}), {{ meta }})
+    builder.add_node({{ n.name | py }}, ac.approval_node(node_id={{ n.id | py }}, show={{ n.config.show | py }}, output={{ n.config.output | py }}{% if n.config.get('also_show') %}, also={{ n.config.also_show | py }}{% endif %}), {{ meta }})
 {%- elif n.type.startswith("core.memory_") %}
     builder.add_node({{ n.name | py }}, ac.memory_node(op={{ n.type[12:] | py }}, space={{ n.config.get("space", "memories") | py }}, scope={{ n.config.get("scope", "user") | py }}, workflow_id={{ plan.wf.id | py }}, user_key={{ plan.user_key | py }}, key={{ n.config.get("key") | py }}, query={{ n.config.get("query") | py }}, top_k={{ n.config.get("top_k", 5) | py }}, value={{ n.config.get("value") | py }}, output={{ n.config.get("output") | py }}), {{ meta }})
 {%- elif n.type == "core.set" %}

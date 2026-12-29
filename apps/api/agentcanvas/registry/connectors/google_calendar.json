@@ -572,7 +572,7 @@
     {
       "name": "new_event",
       "title": "New event in a calendar",
-      "description": "An event added to a calendar (primary, or a calendar's id). An event that was there before the trigger started counts once, the first time it is changed.",
+      "description": "An event added to a calendar (primary, or a calendar's id). An event that was there before the trigger started counts once, the first time it is changed. One a workflow creates counts too: a workflow this starts must not create another in the same place.",
       "scopes": [
         "https://www.googleapis.com/auth/calendar.readonly"
       ],

@@ -482,7 +482,9 @@ answers at once with the `run_id` (and its address in the `Location` header). As
 slot, then gives the same answer `runs/wait` would have. Any API server answers, also after the one that ran it
 restarted: a finished run's result is kept with the run, for as long as the organisation keeps conversations. A
 run that a server restart stopped is continued by another server, and the `GET` answers with the run that continues
-it (its own `run_id`). Only runs of the deployment whose key you send are found (signed in with OAuth, only your
+it (its own `run_id`). A run that paused for a person or at a Wait step stays `interrupted`: once someone answers (in
+the Inbox, by a link, in Slack) or the time comes, the conversation goes on as another run, and the `GET` names it in
+`continued_as`, with its state in `continued_status`. Read that run for the final output. Only runs of the deployment whose key you send are found (signed in with OAuth, only your
 own); any other id answers `404`.
 
 ### Be called back when a run ends
@@ -496,6 +498,11 @@ and `deployment_id`:
 {"type": "run.finished", "deployment_id": "dep_…", "run_id": "run_…", "thread_id": "th_…",
  "status": "success", "output": {…}, "interrupts": [], "error": null}
 ```
+
+A run that pauses calls back with `"status": "interrupted"`. When its pause is answered later, the run that goes on
+calls back at the same address once it ends, with its own `run_id`, the same `thread_id`, and `first_run_id`, the run
+you started; when that one pauses too, again. If you answer the pause yourself with `resume`, its answer is the
+result: a callback comes only when you name a `callback_url` there too.
 
 - **First create the deployment's callback secret:** **Callback secret** next to the deployment under **Publish ›
   Publish & API** (or `POST /v1/deployments/{id}/callback-secret`, as a builder). It is shown once; creating a new one replaces
@@ -609,7 +616,9 @@ form, the share link shows the same form instead of a chat.) To answer people in
    for example in your visitors' language) but not remove it; the audit log keeps each wording you save.
 3. **Copy link** and send it to people, or **Open the page** to try it yourself. The page works on phones and
    follows the visitor's light or dark setting. Each message, the greeting and the message box take the direction
-   of their own text, so Arabic or Hebrew reads right to left; the page's own buttons and notes are in English.
+   of their own text, so Arabic or Hebrew reads right to left. The page's own buttons and notes are in the language
+   your organisation chose for its public pages, or the visitor's (English or German;
+   [Languages](settings.md#languages)); what you write yourself, such as the greeting, is shown as you wrote it.
 
 Visitors need no account. Each message they send runs the published version, and the answer streams in as it is
 written (when the workflow has a safety block, the answer appears once it has passed the checks). **New
@@ -667,7 +676,7 @@ is an object with `agentcanvas: 1` and a `type`; post to your own window (`locat
 |---|---|
 | `{ agentcanvas: 1, type: "ready" }` | The chat page has loaded (after the first open) |
 | `{ agentcanvas: 1, type: "reply", text, runId, threadId, question }` | An answer arrived (`question: true`: the assistant asks the visitor something) |
-| `{ agentcanvas: 1, type: "opened" }` / `"closed"` | The chat was opened or closed, by a visitor or by a command |
+| `{ agentcanvas: 1, type: "opened" }` / `"closed"` | The chat was opened or closed, by a visitor (the button, or Escape, also inside the chat) or by a command |
 
 ```html
 <button id="help">Ask about my order</button>
@@ -687,7 +696,8 @@ on commands from its own page, never from another frame. Inside the chat frame, 
 (below) decide who may talk to it: a `prefill` from a site that is not on your list is ignored, and the chat page
 sends its events only to a site on the list. If you build the iframe yourself instead of using `widget.js`, send
 `{ agentcanvas: 1, type: "prefill", text }` to the frame (`frame.contentWindow.postMessage(message, "<chat origin>")`)
-and listen for the `ready` and `reply` messages from it; the same rules apply.
+and listen for the `ready`, `reply` and `escape` (the visitor pressed Escape: close your panel) messages from it; the
+same rules apply.
 
 **Which input gets the message.** The visitor's message goes to the workflow's text input: one named like
 `message`, `question`, `query` or `input` if there is one, else a chat message list (`messages`), else its only
@@ -737,10 +747,13 @@ Under **Publish › Triggers & schedules**:
     `X-AgentCanvas-Timestamp: <unix seconds>` and `X-AgentCanvas-Signature: sha256=<hex HMAC-SHA256 of
     "<timestamp>." + body>` using the trigger's secret. Requests older than five minutes are refused.
 
-  Every refused call gets the same `401`, whatever the reason. A call the app sends again (a retry, a redelivery) is
-  refused with `409` rather than run twice: the app's own delivery id when it sends one (GitHub, Shopify, Stripe's
-  event id…), else the same body within ten minutes (send an `Idempotency-Key` header to say two identical bodies
-  are different calls). The body may be JSON or a form (`application/x-www-form-urlencoded`, or
+  Every refused call gets the same `401`, whatever the reason. A call sent again (a retry, a redelivery) never runs
+  twice. An app from the list is told `200` with `{"duplicate": true}`, because it would take a refusal for a failure
+  and send the call again; its calls are told apart by the app's own delivery id (GitHub, Shopify, Stripe's event
+  id…) or their body, and remembered for four days, longer than any of them goes on trying. Everyone else, your own
+  code included, is refused with `409`: the same delivery id within a day, or the same body within ten minutes (send
+  an `Idempotency-Key` header to say two identical bodies are different calls). A call that starts a run is answered
+  `202`; Mailgun and Postmark, which take nothing but `200` for received, get that. The body may be JSON or a form (`application/x-www-form-urlencoded`, or
   `multipart/form-data` as a Mailgun route or a form tool's upload sends it: its text fields are read as a form's,
   and each file is described by its name, kind and size).
 
@@ -781,19 +794,24 @@ Under **Publish › Triggers & schedules**:
 
   Each part of the e-mail that should fill an input field is picked from a list (**Message**, without the quoted
   replies below it; **Subject**; **Sender's address** or **name**; **Whole message text**; **Attachments**…), with
-  a first guess from the field's name; **Wait for a test e-mail** keeps the next e-mail to check the fields instead
+  a first guess from the field's name (a forwarded message is kept whole: only a reply's quoted text is cut);
+  **Wait for a test e-mail** keeps the next e-mail to check the fields instead
   of running it. Without a choice the e-mail's own fields (`from`, `from_name`, `to`, `cc`, `subject`, `text`,
-  `full_text`, `message_id`, `in_reply_to`, `date`, `attachments`) are the input. HTML mail is read as text.
+  `full_text`, `message_id`, `in_reply_to`, `date`, `attachments`) are the input. HTML mail is read as
+  text: a table's cells are kept apart with `|`, and a link's address stands after its words.
   Attachments become files of the run (up to ten, of the kinds a run takes and at most the upload limit each;
   others are listed in `attachments_skipped`) when a field takes files. **Only from** keeps mail from other senders
   out (addresses or domains; a sender's address can be forged, so this is a filter, not a check of who sent it).
-  Automatic mail (out-of-office replies, bounces, mailing lists and newsletters) never starts a run, and an e-mail
+  The trigger lists the last ten e-mails of the past week that did not start a run, with the reason: automatic mail, a
+  sender it does not take, too large, new runs on hold, or a run that could not start. Automatic mail (out-of-office replies, bounces, mailing lists and newsletters) never starts a run, and an e-mail
   seen before (the same `Message-ID`, within 30 days) runs once, however many servers read it.
 - **Form** makes a public page, behind a link, that asks for the input fields you tick, by the labels you give
   them, with a title, a text above the fields, the button's text and what people see once it is sent. Under a field
   you can put a line for the person who fills it in (a data field's own description is your note, and stays out of
-  the page), and say what a text field takes: a short answer (one line), an e-mail address (checked) or a longer
-  text. Tick **Needed** for what must be filled in: a form sent without it is refused, saying which field. Each time it is sent a run starts. The link (`/f/…`) is shown to builders, with **Copy** and **Open**; **New link** stops the
+  the page), and say what a text field takes: a short answer (one line), an e-mail address (checked), a date
+  (picked, and one that exists) or a longer text. A data field whose schema lists choices (`enum`) is a list to choose
+  from, and one with `format: date` or `date-time` a date; another answer is refused, on an app's and a share link's form too.
+  A run started over the API is not checked for this. Tick **Needed** for what must be filled in: a form sent without it is refused, saying which field. Each time it is sent a run starts. The link (`/f/…`) is shown to builders, with **Copy** and **Open**; **New link** stops the
   old one; **Edit the form** changes the page without changing the link. What is sent is read strictly: only the
   form's fields, each of its type; files are sent with the form. Each visitor may send it a few times a minute
   (the operator's `AGENTCANVAS_RATE_LIMIT_PER_FORM_CLIENT`); a form whose workflow's new runs are on hold says it
@@ -839,6 +857,10 @@ Under **Publish › Triggers & schedules**:
     answered with an error, too many requests, the app switched off by an admin) are shown on the trigger and the
     next read tries again.
 
+  A workflow may write to the app that starts it. In Slack, what the app itself posted starts nothing. In the other apps
+  a new item counts whoever made it: a workflow that a new issue starts, and that opens an issue in the same
+  repository, starts itself again and again.
+
   A workflow with an AI step that an e-mail, form or app trigger starts reads text anyone can write. The trigger
   warns until the workflow checks its input with **Check for prompt injection** before the AI step reads it.
 
@@ -862,7 +884,8 @@ read, a delivery that comes twice is refused, and **Listen for a test delivery**
 - It needs no service connection, but the app must be switched on in **Settings › Connectors**. When an admin
   switches it off, calls are refused.
 - An event the app fails to deliver is not looked for later. Where you cannot miss any, check every minute.
-- Slack: edited and deleted messages and replies in a thread start nothing, as when the channel is read.
+- Slack: edited and deleted messages, replies in a thread and what the app itself posted start nothing, as when the
+  channel is read.
 
 Through the API it is a webhook trigger with a `source`; `GET /v1/webhook-push-triggers` lists what can be instant:
 

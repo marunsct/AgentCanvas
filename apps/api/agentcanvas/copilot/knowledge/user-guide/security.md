@@ -28,7 +28,8 @@ database unless the operator points it at another one (`AGENTCANVAS_PERSISTENCE_
 | Each project's workspace (its code and `sandbox.json`) | a git repository per project on the workspaces volume |
 
 Logs and metrics go wherever your platform collects the containers' output and scrapes `/metrics`. A local
-installation with SQLite keeps the database in one file on that computer.
+installation with SQLite keeps the database in two files on that computer: `agentcanvas.db`, and
+`agentcanvas.checkpoints.db` with the conversations' saved state and long-term memory.
 
 ## Encryption
 
@@ -55,7 +56,9 @@ providers use TLS as you configure them (`sslmode` in `DATABASE_URL`; providers'
   organisation's id as encryption context (`agentcanvas:org`) and Google calls as additional authenticated data, so
   the key's policy can allow this organisation only. **Revoking the server's access to the key makes the
   organisation's secrets unreadable**: within `AGENTCANVAS_KMS_CACHE_S` (5 minutes by default) every request that
-  needs them answers 503 and runs that need a secret fail, until access is restored. After rotating the key, **Wrap
+  needs them answers 503 and runs that need a secret fail, until access is restored. The values a running server
+  holds for its runs go with it: they are kept no longer than the data key, then the key service is asked again
+  (once per organisation in that time, not once per run). After rotating the key, **Wrap
   again** (`POST /v1/org/encryption-key/rewrap`) moves the data key to its newest version. The operator chooses which
   kinds are allowed (`AGENTCANVAS_KMS_ORG_KEYS`); a key file on the server never is.
 - **Secrets kept in your secret manager.** A project secret can name where its value lives instead of holding it:

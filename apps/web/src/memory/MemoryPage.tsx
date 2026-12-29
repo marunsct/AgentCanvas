@@ -13,6 +13,7 @@ import { ago, exact } from "../ui/time";
 import { EmptyState } from "../ui/EmptyState";
 import { useDebounced } from "../ui/useDebounced";
 import { Brain } from "lucide-react";
+import { latestError } from "../settings/latest";
 
 
 
@@ -75,7 +76,7 @@ export function MemoryPage() {
               </button>}
             </div>
             <QueryStatus q={items} what="memories" />
-            {(remove.error ?? erase.error) && <p className="error-text small" role="alert">Could not delete: {((remove.error ?? erase.error) as Error).message}</p>}
+            {latestError(remove, erase) && <p className="error-text small" role="alert">Could not delete: {latestError(remove, erase)!.message}</p>}
             <table className="memory-table">
               <thead><tr><th>Key</th><th>Value</th><th>Updated</th><th /></tr></thead>
               <tbody>

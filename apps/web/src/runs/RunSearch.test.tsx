@@ -31,4 +31,15 @@ describe("RunSearch (G-10)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Index them" }));
     await vi.waitFor(() => expect(apiFetch.mock.calls.some(([p]) => String(p).endsWith("/runs/search/index"))).toBe(true));
   });
+
+  it("says why older runs were not indexed", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={qc}><MemoryRouter><RunSearch /></MemoryRouter></QueryClientProvider>);
+    fireEvent.change(screen.getByLabelText("find conversations where"), { target: { value: "refund" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    const index = await screen.findByRole("button", { name: "Index them" });
+    apiFetch.mockRejectedValueOnce(new Error("the embedding model has no key"));
+    fireEvent.click(index);
+    expect((await screen.findByRole("alert")).textContent).toBe("Could not index them: the embedding model has no key");
+  });
 });

@@ -55,6 +55,12 @@ def _strings(value: Any) -> Any:
             yield from _strings(v)
 
 
+def _always(m: Manifest) -> set[tuple[str, str]]:
+    """The headers every action of the connector's own API sends (Notion refuses a call without its version)."""
+    sent = [set(a.request.headers.items()) for a in m.actions if a.request.url is None]
+    return set.intersection(*sent) if sent else set()
+
+
 def review(m: Manifest) -> list[str]:
     """What a reviewer would send back about `m` (nothing: it passes)."""
     problems: list[str] = []
@@ -83,6 +89,10 @@ def review(m: Manifest) -> list[str]:
             if name not in picked and id_like(name, schema):
                 problems.append(f"{a.name}: '{name}' takes the id of something in the app: name the list it is chosen "
                                 "from (options_from), or say why there is none (typed)")  # fmt: skip
+    always = _always(m)
+    for a in [*m.lists, *m.triggers]:
+        if a.request.url is None and (lost := always - set(a.request.headers.items())):
+            problems.append(f"{a.name} does not send {', '.join(sorted(k for k, _ in lost))}, which every action sends")
     for a in m.lists:
         if m.auth.type == "oauth2" and m.id not in NO_SCOPES and not a.scopes:
             problems.append(f"{a.name} names no OAuth scope")

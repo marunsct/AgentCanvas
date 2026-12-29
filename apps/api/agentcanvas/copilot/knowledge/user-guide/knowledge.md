@@ -35,7 +35,7 @@ Create a knowledge base (its name is lower-case letters, digits, `-` and `_`, e.
 **Add documents**:
 
 - **Upload files**: PDF, Word (`.docx`), HTML, Markdown, text, CSV and JSON, and pictures (PNG, JPEG, TIFF, BMP,
-  WebP); up to 20 files at a time, 20 MB each. PDF pages are kept, so citations name the page. Pages of a scanned
+  WebP); up to 20 files at a time, 20 MB each. Text files may be UTF-8, UTF-16 or Windows-1252. PDF pages are kept, so citations name the page. Pages of a scanned
   PDF and picture files are read with OCR ([Tesseract](https://github.com/tesseract-ocr/tesseract), included in the
   Docker image; elsewhere install it and it is found on the path). A page that already has text is not OCR'd. See
   *Reading scans* below.
@@ -169,7 +169,7 @@ noise), and an export ships it without vectors.
 | Only documents where | Optional: metadata the documents must have, e.g. `team` = `{{ state.team }}` (see [Filter by metadata](#filter-by-metadata)) |
 | Rerank | Use the knowledge base's reranker, when it has one (on by default; see [Rerank](#rerank)) |
 | Save the passages in | A list of `{cite, title, text, page, source, score}` |
-| Save the sources in | Optional: the citation list to show under an answer |
+| Save the sources in | Optional: the citation list. The chat page, apps, Slack and Teams name the documents an answer cites as [1], [2] under it, by title and page (never their address); leave this empty to show none |
 
 A passage's `score` and the minimum score are on one scale from 0 to 1, whatever the match:
 

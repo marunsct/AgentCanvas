@@ -23,7 +23,9 @@ The 13 endpoints of this area, as the server of this release describes them. Wha
 ## `POST /v1/hooks/{trigger_id}` { #webhook }
 
 Start a run from a webhook delivery signed by AgentCanvas's signature or by the sending app's own (401 on a
-bad, stale or missing signature, before anything else happens; 409 for a delivery already received).
+bad, stale or missing signature, before anything else happens). A delivery already received starts nothing: 409,
+or, for an app that takes that for a failure and sends it again, 200 with `duplicate: true`. Mailgun and Postmark
+take only 200 for received, so that is what they get instead of 202.
 
 - **Sign-in:** the webhook's signature, or the token in its address
 - **Clients:** Python `webhook`, TypeScript `webhook`

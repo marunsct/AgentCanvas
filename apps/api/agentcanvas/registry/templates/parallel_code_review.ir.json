@@ -117,7 +117,7 @@
                   "max_attempts": 3
                 },
                 "timeout": {
-                  "run_timeout": 60
+                  "run_timeout": 300
                 }
               },
               "config": {
@@ -135,7 +135,7 @@
                   "max_attempts": 3
                 },
                 "timeout": {
-                  "run_timeout": 60
+                  "run_timeout": 300
                 }
               },
               "config": {
@@ -153,7 +153,7 @@
                   "max_attempts": 3
                 },
                 "timeout": {
-                  "run_timeout": 60
+                  "run_timeout": 300
                 }
               },
               "config": {
@@ -171,7 +171,7 @@
                   "max_attempts": 3
                 },
                 "timeout": {
-                  "run_timeout": 60
+                  "run_timeout": 300
                 }
               },
               "config": {
@@ -336,11 +336,11 @@
           "max_attempts": 3
         },
         "timeout": {
-          "run_timeout": 60
+          "run_timeout": 300
         }
       },
       "config": {
-        "prompt": "You are the lead reviewer. Turn the three reviews below into one pull-request review comment.\nStart with exactly one line: 'Verdict: approve' or 'Verdict: request changes'. Request changes when a review reports a security or performance problem that would reach users; otherwise approve.\nThen list the blocking issues, each with the reviewer who found it, then at most five optional suggestions. Merge duplicates and drop anything the change itself does not support.\n\nGoal of the change: {{ state.change_goal }}\n\nWhat the change does:\n{{ state.change_summary }}\n\nSecurity review:\n{{ state.security_findings }}\n\nPerformance review:\n{{ state.performance_findings }}\n\nReadability review:\n{{ state.readability_findings }}\n\nThe change:\n{{ state.diff }}",
+        "prompt": "You are the lead reviewer. Turn the three reviews below into one pull-request review comment.\nStart with exactly one line: 'Verdict: approve' or 'Verdict: request changes'. Request changes when a review reports a problem that would reach users, whichever reviewer found it: a wrong result, a security hole or a performance problem; otherwise approve.\nThen list the blocking issues, each with the reviewer who found it, then at most five optional suggestions. Merge duplicates and drop anything the change itself does not support.\n\nGoal of the change: {{ state.change_goal }}\n\nWhat the change does:\n{{ state.change_summary }}\n\nSecurity review:\n{{ state.security_findings }}\n\nPerformance review:\n{{ state.performance_findings }}\n\nReadability review:\n{{ state.readability_findings }}\n\nThe change:\n{{ state.diff }}",
         "output": "verdict"
       }
     }

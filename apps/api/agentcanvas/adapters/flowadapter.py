@@ -19,8 +19,8 @@ from agentcanvas.ir.models import Workflow
 
 def worker_files(framework: str) -> list[str]:
     """What a flow worker for `framework` needs from AgentCanvas (copied next to it when it starts)."""
-    return ["expr.py", "adapters/supersteps.py", "adapters/flowworker.py", f"adapters/{framework}/runtime.py",
-            f"adapters/{framework}/worker.py"]  # fmt: skip
+    ours = ["expr.py", "schema_check.py", "adapters/supersteps.py", "adapters/flowworker.py"]
+    return [*ours, f"adapters/{framework}/runtime.py", f"adapters/{framework}/worker.py"]
 
 
 class FlowAdapter(CrewAIAdapter):

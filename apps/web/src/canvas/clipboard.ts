@@ -71,11 +71,9 @@ export function pasteCommands(wf: WF, clip: Clip, offset = 40): { commands: Comm
     commands.push({ op: "AddResource", resource: { ...r, id, name } });
   }
   for (const e of clip.edges) {
-    commands.push({
-      op: "Connect",
-      edge: { ...e, id: `e_${ulid()}`, source: { ...e.source, node: idMap.get(e.source.node)! },
-        target: { ...e.target, node: idMap.get(e.target.node)! } },
-    });
+    const source = idMap.get(e.source.node), target = idMap.get(e.target.node);
+    if (!source || !target) continue; // from Start or to Finish: select all picks them, and they are not copied
+    commands.push({ op: "Connect", edge: { ...e, id: `e_${ulid()}`, source: { ...e.source, node: source }, target: { ...e.target, node: target } } });
   }
   const positions: Layout = {};
   for (const [old, pos] of Object.entries(clip.positions)) {

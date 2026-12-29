@@ -7,6 +7,7 @@ import { apiFetch } from "../api/client";
 import type { RunHoldOut, StopRunsOut } from "../api/generated";
 import { useCanOrg } from "../api/session";
 import { confirmDialog, promptDialog, toast } from "../ui/dialog";
+import { latestError } from "./latest";
 
 const HOLDS = ["run-holds"];
 
@@ -55,7 +56,7 @@ export function StopRuns() {
     }
   };
   const active = Array.isArray(holds.data) ? holds.data : [];
-  const error = (stop.error ?? release.error) as Error | null;
+  const error = latestError(stop, release);
   return (
     <section className="settings-card danger-zone" aria-label="Stop all runs">
       <h2>Stop all runs</h2>

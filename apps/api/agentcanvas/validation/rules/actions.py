@@ -1,5 +1,8 @@
 """Rules for flow steps that act (HELP-1a, HELP-1b: Send email, HTTP request, Post message, Add row; `action.*`).
 
+* E135 error — a step that acts comes after an "Ask for approval" step, and on the way nothing reads the decision: it
+  acts whether the person approves or rejects.
+* W037 warning — a step that acts goes on when it fails, and no step reads whether it did.
 * W130 warning — a step that acts sends what an AI step wrote, and the flow can get from that AI step to it without
   passing an "Ask for approval" (or "Ask a person") step: AI-written text would leave the organisation unchecked.
   An Add row step that keeps its row in a table of this project is left out: nothing leaves the project.
@@ -21,7 +24,9 @@ from collections.abc import Iterator
 from typing import Any
 
 from agentcanvas.adapters.langchain.actions import is_action, url_host
+from agentcanvas.connectors import blocks
 from agentcanvas.ir.models import Workflow
+from agentcanvas.registry import default_registry
 from agentcanvas.validation.engine import Diagnostic, ValidationContext, error, rule, warning
 
 GATES = {"core.approval", "core.human_input"}
@@ -58,7 +63,11 @@ def _stays_here(n: Any) -> bool:
 
 def reaches_ungated(ctx: ValidationContext, start: str, target: str) -> bool:
     """Whether the flow can go from `start` to `target` without passing an approval or question step."""
-    gates = {n.id for n in ctx.wf.nodes if n.type in GATES and not n.disabled}
+    return _reaches(ctx, start, target, {n.id for n in ctx.wf.nodes if n.type in GATES and not n.disabled})
+
+
+def _reaches(ctx: ValidationContext, start: str, target: str, gates: set[str]) -> bool:
+    """Whether the flow can go from `start` to `target` without passing one of `gates`."""
     seen: set[str] = set()
     queue = deque(ctx.reach_successors.get(start, set()))
     while queue:
@@ -93,6 +102,72 @@ def ai_content_needs_approval(ctx: ValidationContext) -> Iterator[Diagnostic]:
             node_id=a.id,
             hint="add an “Ask for approval” step between the AI step and this one, showing what will be sent; "
             "dry runs and saved tests only preview it either way",
+        )
+
+
+def _reads_anything(ctx: ValidationContext, n: Any) -> bool:
+    """A step whose code gets the whole state (a script, a subworkflow, a block of the workspace): what it reads
+    cannot be seen here, so it may well look at the decision."""
+    m = ctx.manifest(n)
+    return (
+        m is None
+        or "code_exec" in m.side_effects
+        or n.type == "core.subgraph"
+        or default_registry().get(n.type) is None
+    )
+
+
+@rule
+def rejecting_stops_it(ctx: ValidationContext) -> Iterator[Diagnostic]:
+    """E135: Reject was pressed and the e-mail went out all the same, because no step looked at the answer. A path is
+    fine when a step on it that does not act itself reads the decision (a "Choose a path", a script), and so is a step
+    that acts and reads it: it tells somebody what was decided."""
+    acting = [
+        n for n in ctx.wf.nodes
+        if not n.disabled and (
+            blocks.writes(n.config) and not n.config.get("approve") if n.type == blocks.STEP
+            else is_action(n.type) and not _stays_here(n)
+        )
+    ]  # fmt: skip
+    if not acting:
+        return
+    ids = {n.id for n in acting}
+    for ask in ctx.wf.nodes:
+        decision = str(ask.config.get("output") or "")
+        if ask.type != "core.approval" or ask.disabled or not decision:
+            continue
+        asks = {
+            n.id for n in ctx.wf.nodes
+            if not n.disabled and n.id not in ids and (decision in ctx.reads.get(n.id, ()) or _reads_anything(ctx, n))
+        }  # fmt: skip
+        for a in acting:
+            if decision in ctx.reads.get(a.id, ()) or not _reaches(ctx, ask.id, a.id, asks):
+                continue
+            yield error(
+                "E135",
+                f"'{a.name}' runs even when the person rejects in '{ask.name}': no step reads '{decision}'",
+                node_id=a.id,
+                hint=f"add a “Choose a path” step after '{ask.name}' with the condition state.{decision} == true, "
+                f"lead that path to '{a.name}' and the other one to Finish",
+            )
+
+
+@rule
+def failed_send_is_seen(ctx: ValidationContext) -> Iterator[Diagnostic]:
+    """W037: a step told to go on when it fails, whose result nothing reads: a reply that was never sent (no address,
+    no mail server) ended as a run that succeeded."""
+    for a in ctx.wf.nodes:
+        out = a.config.get("output")
+        if a.disabled or not out or not is_action(a.type) or _stays_here(a) or a.config.get("on_error") != "continue":
+            continue
+        if any(out in ctx.reads.get(n.id, set()) for n in ctx.wf.nodes if n.id != a.id and not n.disabled):
+            continue
+        yield warning(
+            "W037",
+            f"'{a.name}' goes on when it fails and no step looks at '{out}': the run succeeds though nothing was sent",
+            node_id=a.id,
+            path="config.on_error",
+            hint=f"set “If it fails” to stop, or add a “Choose a path” step on state.{out}.ok",
         )
 
 

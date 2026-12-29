@@ -8,6 +8,7 @@ import type { PermissionOut, RoleOut } from "../api/generated";
 import { usePermission, type Role } from "../api/session";
 import { confirmDialog, toast } from "../ui/dialog";
 import { QueryStatus } from "../ui/QueryStatus";
+import { latestError } from "./latest";
 
 const BASES: Role[] = ["user", "viewer", "reviewer", "builder", "admin"];
 const RANK: Record<string, number> = { user: 0, viewer: 1, reviewer: 2, builder: 3, admin: 4 };
@@ -65,7 +66,7 @@ export function OrgRoles() {
     ? { key: r.key, name: r.name, description: r.description, base: r.base, checked: new Set(r.permissions), editing: true }
     : { key: "", name: "", description: "", base: "viewer", checked: basePermissions(perms.data ?? [], "viewer"), editing: false });
   const label = new Map((perms.data ?? []).map((p) => [p.key, p.label]));
-  const error = (save.error ?? remove.error) as Error | null;
+  const error = latestError(save, remove);
   return (
     <section className="settings-card" aria-label="Roles">
       <h2>Roles</h2>

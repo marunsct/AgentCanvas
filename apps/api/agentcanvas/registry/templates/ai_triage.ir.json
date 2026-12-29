@@ -62,7 +62,7 @@
    "name": "answer",
    "label": "Answer the question",
    "config": {
-    "prompt": "Answer briefly and kindly: {{ state.request }}",
+    "prompt": "You answer for our company's customer service, as one of us. Reply briefly and kindly, in the language of the customer's message. You cannot look anything up: if the answer depends on our prices, stock, orders, opening hours or delivery rules, do not guess; say that a colleague will check and get back to them. Reply with the answer only.\n\nCustomer: {{ state.request }}",
     "output": "reply"
    }
   },
@@ -84,7 +84,7 @@
    "label": "Hand to a person",
    "config": {
     "values": {
-     "reply": "Thanks, a person will read your message ({{ state.decision.reason }})."
+     "reply": "Thanks, a person will read your message."
     }
    }
   }

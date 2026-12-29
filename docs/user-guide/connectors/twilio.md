@@ -7,7 +7,7 @@ a Twilio API key's SID and secret, which each person (or an admin, for the servi
 
 | Action | Changes something | What it does |
 |---|---|---|
-| **Check the connection** (`who_am_i`) | no | The Twilio account the connection reaches, and whether it is active. |
+| **Check the connection** (`who_am_i`) | no | The Twilio account the connection reaches, and whether it is active. Needs the Auth token or a Main API key: Twilio does not let a Standard key read the account. |
 | **Send an SMS** (`send_sms`) | yes | Send a text message to a phone number (E.164, e.g. +4915112345678), from one of the account's numbers or a messaging service. |
 | **Send a WhatsApp message** (`send_whatsapp`) | yes | Send a WhatsApp message from the account's WhatsApp sender. Within 24 hours of the person's last message any text may go; otherwise WhatsApp takes only an approved template (content_sid, with content_variables as a JSON object in a string, e.g. {"1": "Ana"}). |
 | **List messages** (`list_messages`) | no | Messages the account sent or received, newest first; with to or from, only those (a WhatsApp number as whatsapp:+4915112345678). |
@@ -24,7 +24,7 @@ a Twilio API key's SID and secret, which each person (or an admin, for the servi
 ## Connect and use it
 
 Once it is switched on, each person opens **Settings › Connectors**, clicks **Connect** and signs in at the app (or pastes a key);
-**Test** runs *Check the connection*. An admin can also connect the organisation's **service** account, which
+**Test** runs *List messages* (a read, which a Standard key may do). An admin can also connect the organisation's **service** account, which
 schedules, webhooks and deployments use. In a workflow, plug a **Business app** block into an agent's tools or use a
 **Do something in an app** step ([Business apps on the canvas](../agents-and-connectors.md#business-apps-on-the-canvas)).
 Actions that change something ask a person first by default.

@@ -38,15 +38,20 @@ class PresidioProvider:
                                 transport=self.transport)  # fmt: skip
         if not isinstance(found, list):
             raise GuardUnavailable(f"{self.conn.name}: Presidio's answer is not a list of findings")
-        matches: list[g.PiiMatch] = []
+        spans: list[g.PiiMatch] = []
         for f in found:
             try:
                 start, end, kind = int(f["start"]), int(f["end"]), str(f["entity_type"]).lower()
             except (KeyError, TypeError, ValueError):
                 raise GuardUnavailable(f"{self.conn.name}: a finding in Presidio's answer cannot be read") from None
-            if 0 <= start < end <= len(text) and not any(start < m.end and m.start < end for m in matches):
-                matches.append(g.PiiMatch(kind, start, end))
-        matches.sort(key=lambda m: m.start)
+            if 0 <= start < end <= len(text):
+                spans.append(g.PiiMatch(kind, start, end))
+        matches: list[g.PiiMatch] = []
+        for m in sorted(spans, key=lambda m: (m.start, -m.end)):  # its findings overlap: an address, and its city
+            if not matches or m.start >= matches[-1].end:
+                matches.append(m)
+            elif m.end > matches[-1].end:  # what only the second one covers is hidden with the first
+                matches[-1] = g.PiiMatch(matches[-1].kind, matches[-1].start, m.end)
         v = g.pii_verdict(matches)
         return GuardVerdict(
             v.flagged, v.reasons, None, v.details, categories=sorted({m.kind for m in matches}),

@@ -13,6 +13,8 @@ import { PageHeader } from "../ui/PageHeader";
 import { QueryStatus } from "../ui/QueryStatus";
 import { actIn, bytes, usd } from "./api";
 import { StatusBadge } from "./OperatorPage";
+import { useT } from "../i18n";
+import { latestError } from "../settings/latest";
 
 /** The operator's ceilings, in the order and words of the organisation's own Limits page (settings/OrgLimits.tsx),
  * with the spending caps after the run limits. Same keys as the API's OperatorQuotas. */
@@ -87,8 +89,12 @@ function Figures({ org }: { org: OrgDetail }) {
   );
 }
 
-/** Suspend (everything refused, runs stopped, nothing deleted) or resume. */
-function Suspension({ org, done }: { org: OrgDetail; done: () => void }) {
+/** Suspend (everything refused, runs stopped, nothing deleted) or resume. For the organisation the operator works in
+ * the page starts over: suspended, only this console is left of the app; resumed, all of it is back. */
+function Suspension({ org, done: refresh }: { org: OrgDetail; done: () => void }) {
+  const t = useT();
+  const own = useMe((s) => s.me.org_id === org.id);
+  const done = () => { if (own) location.reload(); else refresh(); };
   const suspend = useMutation({
     mutationFn: (reason: string) => apiFetch<SuspendOut>(`/operator/orgs/${encodeURIComponent(org.id)}/suspend`, { method: "POST", json: { reason } }),
     onSuccess: (out) => { done(); toast(`Suspended${out.stopped_runs ? `; ${out.stopped_runs} run${out.stopped_runs > 1 ? "s" : ""} stopped` : ""}`); },
@@ -100,7 +106,8 @@ function Suspension({ org, done }: { org: OrgDetail; done: () => void }) {
   const askSuspend = async () => {
     const reason = (await promptDialog({
       title: `Suspend ${org.name}?`,
-      body: "Every sign-in, API token, deployment key, share link and webhook is refused at once, schedules and events start no runs, and its runs in flight stop. Nothing is deleted. Its members read the reason; only an operator can resume it.",
+      body: "Every sign-in, API token, deployment key, share link and webhook is refused at once, schedules and events start no runs, and its runs in flight stop. Nothing is deleted. Its members read the reason; only an operator can resume it."
+        + (own ? ` ${t("operator.suspendOwn")}` : ""),
       confirm: "Suspend", danger: true, input: { label: "Reason, shown to its members", required: true },
     }))?.trim();
     if (reason) suspend.mutate(reason.slice(0, 500));
@@ -108,7 +115,7 @@ function Suspension({ org, done }: { org: OrgDetail; done: () => void }) {
   const askResume = async () => {
     if (await confirmDialog({ title: `Resume ${org.name}?`, body: "Its members can sign in and its runs start again. Runs the suspension stopped stay stopped.", confirm: "Resume" })) resume.mutate();
   };
-  const error = (suspend.error ?? resume.error) as Error | null;
+  const error = latestError(suspend, resume);
   return (
     <section className="settings-card" aria-label="Suspension">
       <h2>Status</h2>
@@ -194,7 +201,7 @@ function Support({ org, done }: { org: OrgDetail; done: () => void }) {
   });
   const open = useMutation({ mutationFn: () => actIn(org.id) });
   const canOpen = signInEnabled() && !maturaMode();
-  const error = (grant.error ?? end.error ?? open.error) as Error | null;
+  const error = latestError(grant, end, open);
   return (
     <section className="settings-card" aria-label="Support access">
       <h2>Support access</h2>

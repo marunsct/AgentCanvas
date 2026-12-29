@@ -21,7 +21,8 @@ Airtable connects with a personal access token instead of OAuth: there is no app
 
 1. An admin switches the connector on in **Settings › Connectors › Airtable**.
 2. Each person creates a token at [airtable.com/create/tokens](https://airtable.com/create/tokens) with the scopes
-   `data.records:read`, `data.records:write` and `user.email:read`, and adds the bases it may reach.
+   `data.records:read`, `data.records:write`, `schema.bases:read` (without it no base or table can be chosen from a
+   list) and `user.email:read`, and adds the bases it may reach.
 3. They paste it on the connector's page (**Connect**). It is stored encrypted and never shown again.
 
 ## Connect and use it

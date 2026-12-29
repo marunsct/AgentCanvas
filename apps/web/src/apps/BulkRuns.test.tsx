@@ -27,13 +27,14 @@ vi.mock("../api/client", () => ({
 }));
 
 const { BulkRuns } = await import("./BulkRuns");
-const { apiDownload } = await import("../api/client");
+const { DialogHost } = await import("../ui/dialog");
+const { apiDownload, apiFetch } = await import("../api/client");
 
 afterEach(() => { cleanup(); posts.length = 0; batches = []; });
 
 function show() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<QueryClientProvider client={qc}><MemoryRouter><BulkRuns appId="dep_1" onOpen={() => {}} /></MemoryRouter></QueryClientProvider>);
+  return render(<QueryClientProvider client={qc}><MemoryRouter><BulkRuns appId="dep_1" onOpen={() => {}} /><DialogHost /></MemoryRouter></QueryClientProvider>);
 }
 
 describe("bulk runs", () => {
@@ -112,6 +113,28 @@ describe("bulk runs", () => {
       expect((await screen.findByTestId("bulk-waiting")).textContent).toBe("2 rows wait for approval in the Inbox.");
       expect(screen.queryByRole("link")).toBeNull();
     } finally { useMe.setState(before); }
+  });
+
+  it("retries failed rows, and asks first when some had started", async () => {
+    const sent = () => vi.mocked(apiFetch).mock.calls.filter(([url]) => String(url).endsWith("/retry")).map(([url, o]) => [url, o?.json]);
+    batches = [{ ...running, status: "done", note: null, counts: { success: 1, error: 2 }, never_started: 1 }];
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Retry 2 failed rows" }));
+    const asked = await screen.findByTestId("dialog");
+    expect(asked.textContent).toContain("1 row failed after starting.");
+    expect(asked.textContent).toContain("1 row never started");
+    expect(sent()).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Run them again" }));
+    await waitFor(() => expect(sent()).toEqual([["/apps/dep_1/batches/bat_1/retry", { repeat_started: true }]]));
+    fireEvent.click(screen.getByRole("button", { name: "Only the 1 row that never started" }));
+    await waitFor(() => expect(sent()[1]).toEqual(["/apps/dep_1/batches/bat_1/retry", { repeat_started: false }]));
+  });
+
+  it("offers no retry while rows are still running", async () => {
+    batches = [{ ...running, counts: { running: 1, error: 2 }, never_started: 2 }];
+    show();
+    await screen.findByTestId("bulk-bat_1");
+    expect(screen.queryByRole("button", { name: /Retry/ })).toBeNull();
   });
 
   it("lists the person's bulk runs with their progress, why they wait and a way to stop them", async () => {

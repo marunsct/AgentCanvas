@@ -123,14 +123,17 @@
         ready = true;
         if (queued !== null) { prefill(queued); queued = null; }
         emit({ type: "ready" });
+      } else if (d.type === "escape") { // pressed in the chat, which has the keyboard while it is open
+        if (open) shut();
       } else if (d.type === "reply") {
         emit({ type: "reply", text: String(d.text || ""), runId: d.runId, threadId: d.threadId, question: !!d.question });
       }
     }
   });
+  function shut() { toggle(false); button.focus(); }
   button.addEventListener("click", function () { toggle(!open); });
   document.addEventListener("keydown", function (e) {
-    if (open && e.key === "Escape") { toggle(false); button.focus(); }
+    if (open && e.key === "Escape") shut();
   });
 
   root.appendChild(panel);

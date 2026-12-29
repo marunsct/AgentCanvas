@@ -887,6 +887,37 @@
       },
       "ApiResult": {
         "properties": {
+          "continued_as": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "for a paused run whose pause was answered since: the id of the run that went on from it (the newest, when it paused again), which GET answers too",
+            "title": "Continued As"
+          },
+          "continued_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "success",
+                  "interrupted",
+                  "error",
+                  "cancelled",
+                  "running"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "how the run named in `continued_as` is",
+            "title": "Continued Status"
+          },
           "error": {
             "anyOf": [
               {
@@ -2608,6 +2639,12 @@
             "description": "the uploaded file's name",
             "title": "Name",
             "type": "string"
+          },
+          "never_started": {
+            "default": 0,
+            "description": "of the rows in error, those whose run never started: they did nothing, so a retry is safe",
+            "title": "Never Started",
+            "type": "integer"
           },
           "note": {
             "anyOf": [
@@ -15421,6 +15458,14 @@
             "title": "Files Written",
             "type": "array"
           },
+          "left_out": {
+            "description": "what else it brings, not made: your role may not manage evaluation",
+            "items": {
+              "type": "string"
+            },
+            "title": "Left Out",
+            "type": "array"
+          },
           "prompts": {
             "description": "saved prompts made in the project",
             "items": {
@@ -17579,6 +17624,18 @@
             "description": "an operator of this service (AGENTCANVAS_OPERATOR_EMAILS): the operator console is theirs",
             "title": "Operator",
             "type": "boolean"
+          },
+          "org_closed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why this organisation refuses every other request (suspended, being deleted); only an operator, or an admin while it is being deleted, still gets this answer then. Null: it is open",
+            "title": "Org Closed"
           },
           "org_id": {
             "title": "Org Id",
@@ -24381,6 +24438,21 @@
             "title": "Name",
             "type": "string"
           },
+          "permissions": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what your role may do in this project",
+            "title": "Permissions"
+          },
           "role": {
             "anyOf": [
               {
@@ -28086,6 +28158,18 @@
           "environments"
         ],
         "title": "RetiringUseOut",
+        "type": "object"
+      },
+      "RetryIn": {
+        "properties": {
+          "repeat_started": {
+            "default": false,
+            "description": "also the rows whose run started and failed: what their steps did before the error (a message sent, a record written) is done again",
+            "title": "Repeat Started",
+            "type": "boolean"
+          }
+        },
+        "title": "RetryIn",
         "type": "object"
       },
       "RetryPolicySpec": {
@@ -33538,6 +33622,49 @@
         "title": "Skipped",
         "type": "object"
       },
+      "SkippedMail": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "sender": {
+            "description": "the address in its From line (empty: it was too large to read)",
+            "title": "Sender",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "why": {
+            "description": "automatic: an auto-reply, a bounce or a mailing list; sender: not one the trigger takes mail from; too_large: not read; held: new runs were on hold; refused: the run could not start (`detail`)",
+            "enum": [
+              "automatic",
+              "sender",
+              "too_large",
+              "held",
+              "refused"
+            ],
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "sender",
+          "subject",
+          "why",
+          "detail"
+        ],
+        "title": "SkippedMail",
+        "type": "object"
+      },
       "SlackIn": {
         "properties": {
           "approvals": {
@@ -38252,6 +38379,14 @@
             "description": "a secret address (auth=token): the path to POST, once",
             "title": "Secret Url"
           },
+          "skipped_mail": {
+            "description": "e-mail: the last e-mails that did not start a run and why, newest first (at most 10, for a week), for builders only",
+            "items": {
+              "$ref": "#/components/schemas/SkippedMail"
+            },
+            "title": "Skipped Mail",
+            "type": "array"
+          },
           "url": {
             "anyOf": [
               {
@@ -38324,7 +38459,7 @@
                 "type": "null"
               }
             ],
-            "description": "text fields: line, email or text (a longer text, also when none is set)",
+            "description": "text fields: line, email, date or text (a longer text, also when none is set)",
             "title": "Input"
           },
           "label": {
@@ -38621,6 +38756,14 @@
             "description": "webhooks: it has what it checks deliveries with",
             "title": "Secret Set",
             "type": "boolean"
+          },
+          "skipped_mail": {
+            "description": "e-mail: the last e-mails that did not start a run and why, newest first (at most 10, for a week), for builders only",
+            "items": {
+              "$ref": "#/components/schemas/SkippedMail"
+            },
+            "title": "Skipped Mail",
+            "type": "array"
           },
           "url": {
             "anyOf": [
@@ -41218,6 +41361,22 @@
               "title": "Group Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "excludedAttributes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Excludedattributes"
+            }
           }
         ],
         "responses": {
@@ -43516,6 +43675,108 @@
           }
         ],
         "summary": "Get Batch Results",
+        "tags": [
+          "apps"
+        ]
+      }
+    },
+    "/v1/apps/{app_id}/batches/{app_batch_id}/retry": {
+      "post": {
+        "description": "Run the failed rows of one of your ended bulk runs again, in the same bulk run and with the app as it is now;\nthe other rows keep their results. Rows whose run never started are always repeated. Rows whose run failed on the\nway are only repeated with `repeat_started`, since nobody can tell what they did before the error; when there are\nno others the answer is 409 and says so. 409 too while the bulk run is running, or when no row failed.",
+        "operationId": "retry_batch_v1_apps__app_id__batches__app_batch_id__retry_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "app_id",
+            "required": true,
+            "schema": {
+              "title": "App Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "app_batch_id",
+            "required": true,
+            "schema": {
+              "title": "App Batch Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/RetryIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Retry Batch",
         "tags": [
           "apps"
         ]
@@ -52681,7 +52942,7 @@
     },
     "/v1/deployments/{dep_id}/runs/{run_id}": {
       "get": {
-        "description": "A run of this deployment: `running` while it works (or waits for a run slot), then its output, the pauses it\nwaits for, or its error. Any server answers; a run another deployment made (or, signed in, another person) is not\nfound.",
+        "description": "A run of this deployment: `running` while it works (or waits for a run slot), then its output, the pauses it\nwaits for, or its error. A paused run stays `interrupted`; once its pause is answered, `continued_as` names the\nrun that went on: read that one for the final output. Any server answers; a run another deployment made (or,\nsigned in, another person) is not found.",
         "operationId": "api_run_get_v1_deployments__dep_id__runs__run_id__get",
         "parameters": [
           {
@@ -55796,7 +56057,7 @@
     },
     "/v1/hooks/{trigger_id}": {
       "post": {
-        "description": "Start a run from a webhook delivery signed by AgentCanvas's signature or by the sending app's own (401 on a\nbad, stale or missing signature, before anything else happens; 409 for a delivery already received).",
+        "description": "Start a run from a webhook delivery signed by AgentCanvas's signature or by the sending app's own (401 on a\nbad, stale or missing signature, before anything else happens). A delivery already received starts nothing: 409,\nor, for an app that takes that for a failure and sends it again, 200 with `duplicate: true`. Mailgun and Postmark\ntake only 200 for received, so that is what they get instead of 202.",
         "operationId": "webhook_v1_hooks__trigger_id__post",
         "parameters": [
           {
@@ -66478,7 +66739,7 @@
     },
     "/v1/org/members/{user_id}/erase": {
       "post": {
-        "description": "Erase a member (GDPR Art. 17): remove them, revoke their API tokens and app-connector sign-ins, delete their\nlong-term memories, Copilot chats and bulk runs (with each row's input), and, when asked, the conversations they\nstarted. Their account's email and name are removed when they belong to no other organisation; audit entries keep\ntheir id. Also for someone already removed who belongs nowhere else. Admins, with a real sign-in.",
+        "description": "Erase a member (GDPR Art. 17): remove them, revoke their API tokens and app-connector sign-ins, delete their\nlong-term memories, Copilot chats and bulk runs (with each row's input), and, when asked, the conversations they\nstarted. Their account's email and name are removed when they belong to no other organisation; audit entries keep\ntheir id. Also for someone already removed who belongs nowhere else. Needs the permission `data.export` too, and, as\nfor removing, a role that can do no less than theirs. With a real sign-in.",
         "operationId": "erase_member_v1_org_members__user_id__erase_post",
         "parameters": [
           {
@@ -78749,7 +79010,7 @@
         ]
       },
       "put": {
-        "description": "Save the default model (and its key as a project secret) and mark setup as done. A model the organisation\ndoes not allow (Settings > Models) is refused. Drafts whose blocks follow the project's model use it from their\nnext run; published versions keep the model they were saved with (`GET .../setup/reach` lists them).",
+        "description": "Save the default model (and its key as a project secret, for which the caller must be allowed to manage\nsecrets) and mark setup as done. A model the organisation does not allow (Settings > Models) is refused. Drafts\nwhose blocks follow the project's model use it from their next run; published versions keep the model they were\nsaved with (`GET .../setup/reach` lists them).",
         "operationId": "put_setup_v1_projects__project_id__setup_put",
         "parameters": [
           {

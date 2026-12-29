@@ -126,6 +126,34 @@ async def test_a_server_that_takes_client_id_metadata_documents_is_told_to_fetch
     assert (await client.post("/v1/connections/callback", json=back, headers=ALICE)).status_code == 200
 
 
+async def test_a_server_that_forgot_our_client_gets_a_new_registration(app, client, world):
+    """Its data was reset: only the person's browser would hear "unknown client", and Connect failed for everyone
+    until an admin deleted the client."""
+    from agentcanvas.db.models import OAuthClient
+
+    await connect(client, world)
+    await connect(client, world, headers=BOB, who="bob")
+    assert len(world.registrations) == 1  # one registration serves everyone while the server knows it
+    world.forgotten = {"dcr_1"}
+    world.refresh.clear()
+    await connect(client, world)
+    assert len(world.registrations) == 2
+    await connect(client, world, headers=BOB, who="bob")
+    assert len(world.registrations) == 2
+    async with app.state.db.sessionmaker() as s:
+        [kept] = (await s.scalars(select(OAuthClient))).all()
+        assert kept.client_id == "dcr_2" and kept.resources is None
+
+
+async def test_credentials_an_admin_entered_are_never_replaced_by_a_registration(client, world):
+    put = await client.put("/v1/connections/clients", headers=ALICE,
+                           json={"server_url": MCP, "client_id": "acme", "client_secret": "made-up"})  # fmt: skip
+    assert put.status_code == 200, put.text
+    world.forgotten = {"acme"}
+    assert "client_id=acme" in (await authorize(client)).json()["authorization_url"]
+    assert world.registrations == []
+
+
 async def test_the_metadata_document_needs_a_public_https_address(app, client):
     app.state.settings = app.state.settings.model_copy(update={"public_url": "http://localhost:5173"})
     assert (await client.get("/v1/oauth/client-metadata.json")).status_code == 404

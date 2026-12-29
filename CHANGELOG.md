@@ -7,6 +7,162 @@ All notable changes to AgentCanvas. Versions follow [semver](https://semver.org)
 The product pass ([PLAN.md](docs/developer/history/product-plan-2026-10.md): one app shell, Settings, the Copilot), the hardening passes and the deep
 review of 2026-10-29 ([HARDENING.md](docs/developer/hardening.md)); no version has been tagged for them yet.
 
+### Test as three personas, 2026-12-27
+
+A unit tester (server and web), functional testers (every connector, trigger, integration and release feature, against
+independent stand-ins of the hosted products) and an end user with a real local model
+([report](docs/developer/persona-test-2026-12-27.md)).
+
+#### For the people who use it
+- Ask for approval has a new setting, **Also show**: fields to judge the value by, such as the message a draft answers.
+  They stand above the value in the Inbox, on approval links, and in Slack, Teams, MCP and exported projects. The templates
+  and the Copilot use it.
+- Answers from documents name the sources they cite under the answer, on the chat page and in apps, Slack and Teams.
+- The Inbox follows a run after your decision and says when it fails later on.
+- Runs: a failed condition or template says in words which field is wrong, without the data; a test that ended at a question
+  no longer reads as waiting for a person.
+- The go-live checklist has one main button, on the first thing left to do, and "Set up the share link" opens that section.
+- On a phone the block palette can be used again (it was 25 px high), and a failed run's row on Runs can be read.
+- Settings, Models: a local server's address is asked before its model. Home says the model's state in German too.
+- New warnings: W036, a field read from an Ask AI answer that is plain text; W037, a send step that goes on when it fails
+  and whose failure no step looks at.
+
+#### Copilot
+- Common slips of local models are mended and named instead of refused: quoted lists, settings in the wrong place, calls
+  written as text, form fields as objects with labels, a time limit as a plain number. In four everyday requests to a local
+  model, refused calls fell from 21 to 6.
+
+#### Approvals, checks and the Copilot
+- **An e-mail went out though the person pressed Reject**, when no step read the decision; the Copilot built such workflows.
+  That is an error now (E135), and Go live says so. **Workflows that are published already keep running as they are: open
+  those with an approval once and look for E135.**
+- A condition or a template with a function or filter there is not (`toLowerCase()`, `|date`) is an error in the editor;
+  it said "No problems" and every run failed.
+- The Copilot no longer answers "Done, accept the proposal" with nothing proposed: it is asked once more, and an answer
+  without a proposal says so.
+- The Copilot does not change a script that another workflow runs too, unless it is told to; the proposal names that one.
+
+#### Messages, triggers and sign-in
+- **The person who asked in Slack, Teams, by e-mail or through the API could approve their own request**, in a step that
+  excludes the person who asked. Now they cannot; someone in a chat whom we cannot identify may not decide there either.
+- A paused API run names the run that continued it (`continued_as`, `continued_status`), and the callback comes again with
+  the outcome.
+- E-mail triggers keep forwarded text, table cells, link addresses and older character sets, recognise newsletters, and
+  list the mails that started nothing, with the reason. Folders and passwords may have umlauts; so may domains.
+- Webhooks of named apps get 200 when a message is repeated, and repeats are remembered for four days.
+- Instant GitHub triggers accept GitHub's usual form encoding.
+- Our notices carry a date, an id and a mark that they are automatic.
+- Slack and Teams bots say that files are not read; an old error clears after the next message that goes out.
+- Signing in again at once after signing out works.
+- Inviting someone says that no e-mail was sent, and shows the address to pass on.
+- Forms offer choices and date boxes, and refuse other answers.
+- SCIM refuses a new address for someone who has signed in (409). Invited people who never signed in are not asked to
+  approve and cannot decide.
+
+#### Releases, evaluation and backups
+- A blank reason no longer publishes over a failed gate.
+- A run whose server is killed before its first step starts again with its input; it failed with "Received no input for
+  __start__".
+- Spending caps count runs that follow each other quickly at once.
+- SQLite backups hold paused runs and conversations too, and verifying one reports what is missing.
+- Drift alerts notice a burst of bad runs within a minute.
+- Judges, simulated users, red teams, re-ranking and generated examples use the project's own model server and key.
+- Fine-tuning exports hold the prompt the model read.
+- Bulk runs start the next row when one ends, and can retry the rows that failed.
+- Experiment progress counts every repeat. A dataset CSV with no input column is refused.
+- SQLite: start times of runs include milliseconds.
+
+#### Settings, roles and permissions
+- Saving a key, a workflow, a connection or code through another action (a template, a pack, an import, the Copilot) needs that
+  thing's own permission.
+- An operator whose own organisation is suspended can still resume it. The last operator cannot be taken away.
+- **Changed:** erasing a member needs Manage members as well as Export data, and a role that can do no less than theirs. A
+  custom role with only Export data could remove anyone, an admin too. Admins notice nothing.
+- The list of approved connectors covers business apps too, in the editor, templates, imports, publishing and at a run's start.
+- `AGENTCANVAS_RECURSION_LIMIT` caps every run in every framework. **Changed:** its default is 10000 (it was 50, and unused).
+- **Changed:** callers from outside get a neutral text when something is refused, without the `policies` and `errors` fields;
+  members see the reason in the log and on the trigger.
+- A stored model key goes only to the provider's address or to the server it was saved with.
+- Azure and gateway models set up in Settings work, and their key is required. Names of models may contain spaces, and prices
+  saved for names with capitals are used.
+- Project files carry the columns of tables and the default model. A damaged zip is refused with a sentence.
+- The keyboard focus is visible on the canvas, a test run is announced, and Escape closes the chat widget. People who only run
+  apps see only their own settings.
+
+#### Templates and the editor
+- Drafts of the templates are the text only, in the reader's language, and mark what is unknown as [check: …]. Fields a text
+  does not give stay empty. The blog post writer asks what should change.
+- An approval shows who gets the message, and a missing address is asked for before anything is drafted.
+- Paths follow "**High**" as well as "high".
+- Problems warns about a missing knowledge base and about example.com addresses.
+- The help under a failed run fits the failure. "Pick tools first" works with servers that refuse typed answers.
+- Without a model key, the support triage example still gets its one-word answer.
+- "Ask for approval" offers "+ New yes/no field". Clicking a block leads to its settings after a run, the result stands above
+  the steps, and blocks no longer jump when one is added.
+
+#### Models, AI tools and exports
+- The tests of an exported project end when an answer has a field that may be empty; they asked the fake model for ever.
+- **What an organisation guard hides in a tool's answer is hidden everywhere**, in every framework: the raw answer still went to
+  the caller and into the stored run, and agents of other frameworks inside a LangGraph flow had no guards at all.
+- Models with their own address are called only there, with their own key.
+- A local model that keeps a request waiting for more than two minutes is no longer cut off (a limit of the client library, which
+  the Copilot reported as "did not answer within 20 minutes").
+- Approved or edited tool calls run once, exactly as approved. Changed MCP tools are noticed within 30 seconds.
+- **Changed:** a failing Python tool no longer ends a LangGraph run, the agent reads the error; an MCP step fails when its
+  tool reports an error.
+- Questions of MCP servers appear in the Inbox. A2A 1.0 agents work.
+- The first commands in an export's README work. CrewAI and Agno exports send no telemetry; ADK exports fetch no price list.
+- Knowledge reads UTF-16 and Windows-1252 files. LangSmith, web pages and S3 give clear messages instead of a 500.
+- A key service that revokes the organisation's key takes the secrets back. Connect registers again when a sign-in server
+  forgot us.
+- Fixed: embeddings requests, time limits of private addresses, inputs and quotes in Agent Spec previews, tool names in
+  traces, the MCP registry check, the first push to Azure DevOps, Sentinel in other clouds.
+
+#### App connectors
+- A field named `items`, `keys` or `values` is read as the field; a list from an app came out as program text.
+- Google Sheets, Add a row: the sheet chosen from the list gets the row, also one named like a cell (Q4). **Steps set up
+  before still hold the bare name: a new warning, W038, says where to choose the sheet again.**
+- Notion's page and database lists work again.
+- Slack, New message: the app's own posts start nothing; a workflow that replied in its channel answered itself for ever.
+- Google Calendar: a new trigger starts nothing for older events.
+- Twilio: Test works with a Standard API key and no longer marks the connection expired.
+- Retries work on app steps. A write that may have been done is never repeated, and says that it may have been done.
+- A write that Slack or Linear refused stays an error when the run continues, and is tried again.
+- A revoked Slack or Linear token is noticed: it is renewed, or the connection asks to be made again.
+- HubSpot's new token address is used (the old one ends on 2027-02-16); existing connections move when they renew.
+- Connector set-up lists the scopes to add; app errors name the wrong field and why; trying a Jira, Confluence or
+  Salesforce action through the API works.
+
+#### Web app
+- The Copilot, annotation queues, datasets and links to other projects no longer carry over what was open before.
+- Copilot conversations, webhooks, notifications, labels, indexing and exports say why when they fail.
+- A run whose stream is cut is still followed and can be stopped. Text with Unicode line separators is read whole.
+- Tokens, service accounts, schedules, wait steps, uploads and downloads: smaller corrections.
+
+#### Security
+- **A `$ref` with an address in a JSON Schema made the server fetch it**, past the address checks, also `file://`. Anyone who
+  may edit a workflow could write one, and so could an imported OpenAPI file or an MCP server. Nothing is fetched any more.
+- A pattern in a JSON Schema can no longer stop the server; one that cannot be checked is refused when it is saved, or
+  counts as not valid.
+- One template or condition builds at most 200 MB in all.
+
+#### Server
+- Conditions compare and compute with whole and decimal numbers together: `score >= 0.8` failed the run when the score was
+  exactly 1. `3 / 2.0` is 1.5 (it was 1); `7 / 2` stays 3.
+- Schedules accept `FRI-SUN`. Red-team runs are named in UTC. A refused fork leaves no conversation behind.
+- A personal data export holds every memory; it stopped at 10,000.
+- Templates: width, precision, repeat and filters are checked before the text is made; one could take gigabytes.
+- Postmark: a sender's display name can no longer pass as an allowed address.
+- Guards: an organisation's own pattern hides every match, however many, and what overlapping Presidio findings cover.
+- Webhooks: an unsigned `Idempotency-Key` no longer makes a copy of a signed delivery count as new, a SendGrid delivery
+  signed more than a day ago is refused, and so is a Twilio body its signature does not cover.
+- Connectors: `.` and `..` as a path argument reach no other address of a service.
+- Knowledge: words of every script are found. **Index a knowledge base in another script again if it uses the built-in
+  embeddings.** Files with a byte order mark and unusual sitemaps are read, and no chunk repeats the one before it.
+- Forms refuse a number no run can keep before they thank the visitor. HTML mail without `</head>` keeps its text.
+- Half a character, unreadable addresses, odd dates and damaged OpenAPI files are answered with 422 instead of 500.
+- The next run of a schedule is right when the clocks go back.
+
 ### End-to-end browser test of 2026-12-26
 
 Every page, menu and option was used in the browser, with a scripted and with a real local model; these are the fixes.

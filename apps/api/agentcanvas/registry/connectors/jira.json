@@ -386,7 +386,7 @@
     {
       "name": "new_issue",
       "title": "New issue in a project",
-      "description": "An issue is created in a project.",
+      "description": "An issue is created in a project. One a workflow creates counts too: a workflow this starts must not create another in the same place.",
       "scopes": [
         "read:jira-work"
       ],

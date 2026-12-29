@@ -196,6 +196,9 @@ function ProposalCard({ pending, busy: answering, canBuild }: { pending: Proposa
               <li key={f.path}>
                 <label className="row"><input type="checkbox" checked={sel.files.has(i)} disabled={busy} onChange={() => toggleFile(i)} />
                   <code>{f.path}</code> <span className="muted">{f.before == null ? "new" : "changed"}</span></label>
+                {f.used_by && f.used_by.length > 0 && (
+                  <p className="warn-text small">This also changes {f.used_by.join(", ")}, which runs the same file.</p>
+                )}
                 <FilePreview before={f.before} content={f.content} />
               </li>
             ))}
@@ -323,6 +326,7 @@ export function CopilotPanel() {
                 ? <Markdown text={m.content || (m.proposal_id ? "Proposed changes." : "")} />
                 : m.content}
               {m.stopped && <span className="badge small" title="You stopped this answer">stopped</span>}
+              {m.unchanged && <p className="muted small" data-testid="copilot-unchanged">No change to the workflow was proposed.</p>}
               {m.role === "assistant" && m.sources && m.sources.length > 0 && <Sources sources={m.sources} />}
               {m.role === "assistant" && m.usage && <AnswerCost m={m} />}
             </div>

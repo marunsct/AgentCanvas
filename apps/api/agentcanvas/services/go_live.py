@@ -8,7 +8,8 @@ of three kinds:
   (pointed at the published version), send failure alerts to me, save the last good run as a test, tell the people who
   approve (services/approver_notices.py);
 - `edit`: a change of the workflow the editor makes as an ordinary edit (undo works), e.g. a daily spending limit;
-- `open`: where to do it: an app page (`/settings/models`), a tab of the Publish drawer (`publish:<tab>`), the Run tab
+- `open`: where to do it: an app page (`/settings/models`), a tab of the Publish drawer (`publish:<tab>`, with the
+  section to open in it: `publish:share:website`), the Run tab
   (`run`), the saved tests (`tests`) or a step (`node:<id>`).
 
 Nothing here starts a run or sends anything; the model check asks whether the model answers as the Run tab does
@@ -365,6 +366,9 @@ def _approvals(say: Say, wf: Workflow, doc: dict[str, Any], diagnostics: list[Di
     acting = [n for n in _walk(doc.get("nodes")) if _acts(n)]
     if not acting:
         return say.check("approvals", "skip", "none")
+    ignored = next((d for d in diagnostics if d.code == "E135"), None)
+    if ignored and (node := next((n for n in acting if n.get("id") == ignored.node_id), None)):
+        return say.check("approvals", "todo", "ignored", say.open("step", f"node:{node['id']}"), step=_label(node))
     w130 = [d for d in diagnostics if d.code == "W130"]
     if w130:
         node = next((n for n in acting if n.get("id") == w130[0].node_id), None)
@@ -478,24 +482,32 @@ async def _reach(s: AsyncSession, deps: list[Deployment]) -> dict[str, bool]:
     return {"website": bool(shares), "app": bool(apps), "slack": "slack" in kinds, "teams": "teams" in kinds}
 
 
-def _share(say: Say, where: str, reach: dict[str, bool]) -> GoLiveCheck | None:
+def _share(say: Say, where: str, reach: dict[str, bool], published: bool) -> GoLiveCheck | None:
     if where not in SHARES:
         return None
     if reach.get(where):
         return say.check("share", "ok", "ok", where=where)
-    fix = GoLiveFix(kind="open", label=say("fix.share", where=where), to="publish:share")
-    return say.check("share", "todo", "none", fix, where=where)
+    fix = GoLiveFix(kind="open", label=say("fix.share", where=where), to=f"publish:share:{where}")
+    return say.check("share", "todo", "none" if published else "unpublished", fix, where=where)
 
 
 def _ai_notice(
-    say: Say, doc: dict[str, Any], diagnostics: list[Diagnostic], reach: dict[str, bool], where: str | None
+    say: Say,
+    wf: Workflow,
+    doc: dict[str, Any],
+    diagnostics: list[Diagnostic],
+    reach: dict[str, bool],
+    where: str | None,
 ) -> GoLiveCheck:
-    if any(d.code == "W130" for d in diagnostics):
+    if any(d.code in ("W130", "E135") for d in diagnostics) or _unread(wf, doc):
         return say.check("ai_notice", "warn", "unread")
     if where in SHARES or any(reach.values()):
         return say.check("ai_notice", "ok", "pages")
-    if any(_acts(n) for n in _walk(doc.get("nodes"))):
-        return say.check("ai_notice", "ok", "approved")
+    steps = list(_walk(doc.get("nodes")))
+    if any(_acts(n) for n in steps):
+        asks = any(n.get("type") == "core.approval" or (n.get("config") or {}).get("approve") for n in steps)
+        # beside "No step waits for a person", "a person approves" was said of a workflow that sends fixed text only
+        return say.check("ai_notice", "ok", "approved" if asks else "fixed")
     return say.check("ai_notice", "skip", "none")
 
 
@@ -568,12 +580,12 @@ async def checklist(
         await _tests(s, say, row.id),
         _approvals(say, wf, doc, diagnostics),
         await _approvers_told(s, project, doc, settings, caller),
-        _ai_notice(say, doc, diagnostics, reach, where),
+        _ai_notice(say, wf, doc, diagnostics, reach, where),
         await _spending(s, say, wf, row, settings),
         await _alerts(s, say, row.id, settings, email),
         await _published(s, say, row, deps, default),
     ]
-    if where and (shared := _share(say, where, reach)) is not None:
+    if where and (shared := _share(say, where, reach, bool(deps))) is not None:
         checks.append(shared)
     rule = await draft_triggers.rule(s, row.project_id, row.id)
     checks.append(await _trigger(say, triggers, deps, where, trigger_warnings, rule))

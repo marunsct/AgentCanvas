@@ -79,6 +79,7 @@ from agentcanvas.services import gates
 from agentcanvas.services.gitsync import ir_bytes, parse_ir, safe_relative, slug
 from agentcanvas.services.variables import SECRET_LIKE
 from agentcanvas.workspace.store import workflow_key
+from agentcanvas.zips import UNREADABLE
 
 FORMAT = 1
 ROOT = "agentcanvas.yaml"
@@ -572,7 +573,7 @@ class SecretKind(Kind):
         out: dict[str, Any] = {}
         given = root.get("secrets") or {}
         if isinstance(given, list):  # a list of names: every environment's
-            given = {n: [EVERY] for n in given}
+            given = {str(n): [EVERY] for n in given}
         for name, envs in _mapping(given, ROOT, "secrets: NAME: [environments]").items():
             if not SECRET_NAME.match(str(name)):
                 raise InvalidInput(f"{ROOT}: secret '{name}' is not an UPPER_SNAKE_CASE name", file=ROOT)
@@ -806,8 +807,6 @@ class EvaluatorKind(Kind):
         return (spec.get("kind") in ("composite", "pairwise"), item.name)
 
     async def apply(self, ctx: Ctx, item: Item) -> str | None:
-        from agentcanvas.evaluation import check_config
-
         wf, ev = split(item.name)
         wf_id = ctx.wf_id(wf)
         assert wf_id is not None
@@ -824,7 +823,7 @@ class EvaluatorKind(Kind):
                 await ctx.session.commit()
                 return None
         spec = item.after
-        config = check_config(spec["kind"], await _with_judge(ctx, spec["kind"], spec["config"]))
+        config = await _evaluator_config(ctx, spec["kind"], spec["config"])
         if spec["kind"] == "composite":
             for part in config.get("evaluators", []):
                 other = found.get(part)
@@ -841,14 +840,15 @@ class EvaluatorKind(Kind):
         return None
 
 
-async def _with_judge(ctx: Ctx, kind: str, config: dict[str, Any]) -> dict[str, Any]:
-    from agentcanvas.evaluation import JUDGES
+async def _evaluator_config(ctx: Ctx, kind: str, config: dict[str, Any]) -> dict[str, Any]:
+    from agentcanvas.evaluation import JUDGES, check_config
     from agentcanvas.services import model_defaults
 
-    if kind not in JUDGES or config.get("model"):
-        return config
     project = await ctx.session.get(Project, ctx.project_id)
-    return {**config, "model": model_defaults.require(project.settings if project else None, "judge")}
+    settings = project.settings if project else None
+    if kind in JUDGES and not config.get("model"):
+        config = {**config, "model": model_defaults.require(settings, "judge")}
+    return check_config(kind, config, lambda model: model_defaults.problem(settings, model))
 
 
 # ---- datasets
@@ -894,7 +894,7 @@ class DatasetKind(Kind):
                 if not safe_relative(rel) or path not in files:
                     raise InvalidInput(f"{index_path}: dataset '{name}': no file {path}", file=index_path)
                 examples = []
-                for n, line in enumerate(files[path].splitlines(), 1):
+                for n, line in enumerate(files[path].split("\n"), 1):  # not splitlines(): it cuts at U+2028
                     if not line.strip():
                         continue
                     try:
@@ -1739,7 +1739,7 @@ def from_upload(files: dict[str, str] | None, archive: str | None) -> Files:
 def _unzip(raw: bytes) -> Files:
     try:
         zf = zipfile.ZipFile(io.BytesIO(raw))
-    except zipfile.BadZipFile:
+    except UNREADABLE:
         raise InvalidInput("`archive` is not a zip file") from None
     infos = [i for i in zf.infolist() if not i.is_dir()]
     if len(infos) > MAX_FILES:
@@ -1752,7 +1752,7 @@ def _unzip(raw: bytes) -> Files:
         try:
             with zf.open(i) as fh:
                 data = fh.read(left + 1)  # what the header says is not trusted
-        except (zipfile.BadZipFile, RuntimeError, NotImplementedError, OSError, EOFError) as exc:  # encrypted, damaged
+        except UNREADABLE as exc:  # encrypted, damaged
             raise InvalidInput(f"{i.filename[:200]} cannot be read from the zip: {exc}") from None
         left -= len(data)
         if left < 0:

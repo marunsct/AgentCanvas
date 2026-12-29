@@ -21,10 +21,9 @@ from dataclasses import asdict, dataclass, field
 from types import SimpleNamespace
 from typing import Any
 
-from jsonschema import Draft202012Validator
-
+from agentcanvas import schema_check
 from agentcanvas.errors import WorkflowHasErrors
-from agentcanvas.expr import eval_condition, render_template
+from agentcanvas.expr import about, eval_condition, render_template
 from agentcanvas.ir.contract import output_names
 from agentcanvas.ir.models import Node, Workflow
 from agentcanvas.registry import default_registry
@@ -126,9 +125,9 @@ class EchoAdapter:
 
     # ------------------------------------------------------------ compile ----
     def _check(self, wf: Workflow, registry: Any = None) -> None:
-        from agentcanvas.validation import validate
+        from agentcanvas.validation import build_errors, validate
 
-        errors = [d.model_dump() for d in validate(wf, registry or default_registry()) if d.severity == "error"]
+        errors = [d.model_dump() for d in build_errors(validate(wf, registry or default_registry()))]
         if errors:
             raise WorkflowHasErrors("; ".join(f"{d['code']} {d['message']}" for d in errors), errors=errors)
 
@@ -329,7 +328,14 @@ class EchoAdapter:
             return {cfg["output"]: text}
         if node.type == "core.approval":
             if node.id not in answers:
-                raise Interrupted({"kind": "approval", "canvas_node_id": node.id, "value": values.get(cfg["show"])})
+                raise Interrupted(
+                    {
+                        "kind": "approval",
+                        "canvas_node_id": node.id,
+                        "value": values.get(cfg["show"]),
+                        **about(values, cfg.get("also_show")),
+                    }
+                )
             decision = answers[node.id]
             decision = decision if isinstance(decision, dict) else {"approved": decision}
             approved = decision.get("approved")
@@ -349,7 +355,7 @@ class EchoAdapter:
                 raise Interrupted(request)
             answer = answers[node.id]
             if cfg.get("response_schema"):
-                problems = sorted(Draft202012Validator(cfg["response_schema"]).iter_errors(answer), key=str)
+                problems = sorted(schema_check.errors(cfg["response_schema"], answer), key=str)
                 if problems:
                     answers.pop(node.id)
                     raise Interrupted({**request, "error": problems[0].message})

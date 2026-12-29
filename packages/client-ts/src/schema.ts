@@ -203,6 +203,10 @@ export interface ApiEndUserIn {
 }
 
 export interface ApiResult {
+  /** for a paused run whose pause was answered since: the id of the run that went on from it (the newest, when it paused again), which GET answers too */
+  continued_as?: string | null;
+  /** how the run named in `continued_as` is */
+  continued_status?: "success" | "interrupted" | "error" | "cancelled" | "running" | null;
   error?: string | null;
   /** marks the output as AI-generated (AI Act Art. 50) */
   generated_by?: GeneratedBy;
@@ -555,6 +559,8 @@ export interface BatchOut {
   id: string;
   /** the uploaded file's name */
   name: string;
+  /** of the rows in error, those whose run never started: they did nothing, so a retry is safe */
+  never_started?: number;
   /** why its rows wait, or why it stopped */
   note?: string | null;
   /** the member whose runs these are */
@@ -3164,6 +3170,8 @@ export interface KitOut {
   /** already in the workspace: left as they were */
   files_kept?: string[];
   files_written?: string[];
+  /** what else it brings, not made: your role may not manage evaluation */
+  left_out?: string[];
   /** saved prompts made in the project */
   prompts?: string[];
   /** the project's own: left as they were */
@@ -3632,6 +3640,8 @@ export interface MeOut {
   memberships: { [key: string]: string };
   /** an operator of this service (AGENTCANVAS_OPERATOR_EMAILS): the operator console is theirs */
   operator?: boolean;
+  /** why this organisation refuses every other request (suspended, being deleted); only an operator, or an admin while it is being deleted, still gets this answer then. Null: it is open */
+  org_closed?: string | null;
   org_id: string;
   org_names?: { [key: string]: string };
   /** what you may do in the organisation (a project may give you more) */
@@ -4955,6 +4965,8 @@ export interface ProjectOut {
   created_at: string;
   id: string;
   name: string;
+  /** what your role may do in this project */
+  permissions?: string[] | null;
   /** your role in this project */
   role?: "admin" | "builder" | "reviewer" | "viewer" | "user" | null;
   workspace_id?: string | null;
@@ -5739,6 +5751,11 @@ export interface RetiringUseOut {
   project_name: string;
   workflow_id: string;
   workflow_name: string;
+}
+
+export interface RetryIn {
+  /** also the rows whose run started and failed: what their steps did before the error (a message sent, a record written) is done again */
+  repeat_started?: boolean;
 }
 
 export interface RetryPolicySpec {
@@ -6763,6 +6780,16 @@ export interface Skipped {
   ref: string;
 }
 
+export interface SkippedMail {
+  at: string;
+  detail: string;
+  /** the address in its From line (empty: it was too large to read) */
+  sender: string;
+  subject: string;
+  /** automatic: an auto-reply, a bounce or a mailing list; sender: not one the trigger takes mail from; too_large: not read; held: new runs were on hold; refused: the run could not start (`detail`) */
+  why: "automatic" | "sender" | "too_large" | "held" | "refused";
+}
+
 export interface SlackIn {
   /** approvals may be decided with Slack's buttons */
   approvals?: boolean | null;
@@ -7696,6 +7723,8 @@ export interface TriggerCreated {
   secret_set?: boolean;
   /** a secret address (auth=token): the path to POST, once */
   secret_url?: string | null;
+  /** e-mail: the last e-mails that did not start a run and why, newest first (at most 10, for a week), for builders only */
+  skipped_mail?: SkippedMail[];
   /** webhooks and e-mail a mail service posts: where to POST (a secret address shows its token only when made: `secret_url`) */
   url?: string | null;
   /** what would stop this trigger's runs from working */
@@ -7708,7 +7737,7 @@ export interface TriggerFormField {
   /** a line under the field, for the person who fills it in */
   description?: string | null;
   file?: boolean;
-  /** text fields: line, email or text (a longer text, also when none is set) */
+  /** text fields: line, email, date or text (a longer text, also when none is set) */
   input?: string | null;
   /** what people see; the field's name when none is set */
   label?: string | null;
@@ -7767,6 +7796,8 @@ export interface TriggerOut {
   sample_at?: string | null;
   /** webhooks: it has what it checks deliveries with */
   secret_set?: boolean;
+  /** e-mail: the last e-mails that did not start a run and why, newest first (at most 10, for a week), for builders only */
+  skipped_mail?: SkippedMail[];
   /** webhooks and e-mail a mail service posts: where to POST (a secret address shows its token only when made: `secret_url`) */
   url?: string | null;
   /** what would stop this trigger's runs from working */

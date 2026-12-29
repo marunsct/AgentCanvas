@@ -104,6 +104,7 @@ async def test_a_proposed_trigger_is_checked_with_its_real_names(app, cclient): 
     await refused({"kind": "app", "config": {**config, "input_mapping": {"who": "{{ body.id"}}}, "trigger #0")
     await refused({"kind": "cron", "config": {"schedule": "every monday"}}, "trigger #0")
     await refused({"kind": "webhook", "config": {}}, "one of app, cron, form")
+    await refused({"kind": "form", "config": {"fields": [["who"]]}}, "config.fields.0: ")  # says which setting
     assert not ctx.proposal
     assert "propose_triggers" not in READ_ONLY and {"list_apps", "list_connections"} <= set(READ_ONLY)
     assert Proposal(triggers=[NEW_TICKET])  # a proposal of its own
@@ -154,3 +155,14 @@ async def test_a_viewer_asks_but_cannot_have_a_trigger_made(app, cclient):  # no
     assert r.status_code == 403 and await made(app, wf_id) == []
     r = await cclient.post(f"/v1/workflows/{wf_id}/copilot/messages", json={"text": "add it", "mode": "build"})
     assert r.status_code == 403
+
+
+async def test_a_form_whose_fields_are_objects_is_read(app, cclient):  # noqa: F811
+    """The way models write a form; four tries in a row were refused for it with "should be a valid string"."""
+    ctx = await context(app, await workflow(cclient))
+    asked = {"name": "who", "label": "Your name", "type": "string", "required": True}
+    form = {"kind": "form", "config": {"title": "Contact", "fields": [asked]}}
+    out = await run_tool(ctx, "propose_triggers", {"triggers": [form]}, ["propose_triggers"])
+    assert out["ok"], out
+    config = ctx.proposal.triggers[-1]["config"]
+    assert (config["fields"], config["labels"], config["required"]) == (["who"], {"who": "Your name"}, ["who"])

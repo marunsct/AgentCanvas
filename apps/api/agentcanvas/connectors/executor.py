@@ -23,8 +23,8 @@ from typing import Any
 from urllib.parse import parse_qs, quote, urljoin, urlsplit
 
 import httpx
-from jsonschema import Draft202012Validator
 
+from agentcanvas import schema_check
 from agentcanvas.connectors import hooks
 from agentcanvas.connectors.manifest import (
     Action,
@@ -47,20 +47,30 @@ MAX_WAIT_S = 30.0  # a Retry-After longer than this is not waited for: the call 
 RETRIES = 2  # waits after 429 (or 503 for a read) before giving up
 _REF = re.compile(r"^\{\{\s*([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*)\s*\}\}$")
 _MISSING = object()
+# failures that come once the request is on its way: the app may have carried it out
+AFTER_SENDING = (httpx.ReadTimeout, httpx.WriteTimeout, httpx.ReadError, httpx.WriteError, httpx.CloseError,
+                 httpx.RemoteProtocolError)  # fmt: skip
 
 
 class ConnectorError(UpstreamError):
-    """The provider refused or failed a call (its status is kept for the caller), or answered something unusable."""
+    """The provider refused or failed a call (its status is kept for the caller), or answered something unusable.
+    `sent`: False when the provider did nothing (it refused the call, or never got it), None when it is not known.
+    `passing`: whether the same call may work a moment later (the provider was down), so a step's retries try it."""
 
-    def __init__(self, detail: str, provider_status: int | None = None):
+    def __init__(
+        self, detail: str, provider_status: int | None = None, *, sent: bool | None = None, passing: bool | None = None
+    ):  # fmt: skip
         super().__init__(detail)
         self.provider_status = provider_status
+        self.sent = sent
+        self.passing = passing if passing is not None else (provider_status or 0) >= 500 or provider_status == 408
 
 
 class RateLimited(TooManyRequests):
     def __init__(self, detail: str, retry_after: float | None):
         super().__init__(detail)
         self.retry_after = retry_after
+        self.passing = retry_after is None or retry_after <= MAX_WAIT_S
 
 
 def _default_client(public_only: bool, timeout: float) -> httpx.AsyncClient:
@@ -87,7 +97,7 @@ def pick(value: Any, path: str | None) -> Any:
     for part in path.split("."):
         if isinstance(value, dict):
             value = value.get(part)
-        elif isinstance(value, list) and part.isdigit() and int(part) < len(value):
+        elif isinstance(value, list) and part.isdecimal() and int(part) < len(value):
             value = value[int(part)]
         else:
             return None
@@ -136,6 +146,39 @@ def _quoted(value: Any) -> Any:
     return quote(str(value), safe="")
 
 
+def _reasons(body: dict[str, Any]) -> list[str]:
+    """What an error's answer says beside its message: the fields that are wrong and why (GitHub's `errors`, Zendesk's
+    `details`, ServiceNow's `error.detail`, Linear's text for people)."""
+    inner = body.get("error")
+    out: list[str] = []
+    if isinstance(inner, dict) and isinstance(inner.get("detail"), str):
+        out.append(inner["detail"])
+    listed = body.get("errors")
+    for e in listed[:3] if isinstance(listed, list) else []:
+        if isinstance(e, str):
+            out.append(e)
+        elif isinstance(e, dict):
+            shown = pick(e, "extensions.userPresentableMessage")
+            why = next((str(v) for v in (shown, e.get("message"), e.get("code")) if v), "")
+            where = e.get("field")
+            out.append(f"{where}: {why}" if isinstance(where, str) and where not in why else why)
+    details = body.get("details")
+    for name, found in list(details.items())[:3] if isinstance(details, dict) else []:
+        first = found[0] if isinstance(found, list) and found else found
+        why = (first.get("description") or first.get("error")) if isinstance(first, dict) else first
+        if isinstance(why, str):
+            out.append(why if str(name).lower() in why.lower() else f"{name}: {why}")
+    return [r for r in out if r]
+
+
+def _page_title(text: str) -> str:
+    """An error page's title: its HTML says nothing to a person (a proxy's 502)."""
+    if not re.match(r"\s*<(!doctype|html)", text, re.I):
+        return text
+    m = re.search(r"<title[^>]*>([^<]*)", text, re.I)
+    return m.group(1).strip() if m else ""
+
+
 def _detail(body: Any, text: str) -> str:
     """A provider's own words about an error, short; never anything we sent."""
     found: Any = None
@@ -155,8 +198,11 @@ def _detail(body: Any, text: str) -> str:
             found = "; ".join(f"{k}: {v}" for k, v in list(body["errors"].items())[:3])  # Jira's field errors
         if isinstance(found, dict):
             found = found.get("message") or found.get("code")
+        said = str(found or "")
+        more = [r for r in dict.fromkeys(_reasons(body)) if r not in said]
+        found = f"{said} ({'; '.join(more)})" if said and more else said or "; ".join(more)
     elif text:
-        found = text
+        found = _page_title(text)
     return f": {str(found)[:300]}" if found else ""
 
 
@@ -208,7 +254,7 @@ def _order(value: Any) -> tuple[int, float, str]:
 def check_args(action: Action | Trigger, args: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(args, dict):
         raise InvalidInput(f"{action.name}: the arguments are an object")
-    error = next(iter(Draft202012Validator(action.input_schema).iter_errors(args)), None)
+    error = schema_check.first(action.input_schema, args)
     if error is not None:
         where = ".".join(str(p) for p in error.absolute_path)
         raise InvalidInput(f"{action.name}: {where + ': ' if where else ''}{error.message[:300]}")
@@ -244,6 +290,7 @@ class Spec:
     headers: dict[str, str]
     body: Any
     body_type: str
+    may_refuse: bool = False  # a 401 here says nothing about the key (Request.may_refuse)
 
 
 @dataclass
@@ -328,6 +375,8 @@ class Calls:
                 url = render(req.url, quoted)
             else:
                 url = render(self.manifest.base_url, names).rstrip("/") + render(req.path or "/", quoted)
+            if any(part in (".", "..") for part in url.partition("?")[0].split("/")):  # quoting leaves dots as they are
+                raise InvalidInput("connector request: '.' and '..' cannot be part of its address")
             q = {k: v for k, v in fill(req.query, names).items() if v is not None and v != ""}
         else:
             q = {}  # a next-page address carries its own query
@@ -340,7 +389,7 @@ class Calls:
             body = fill(req.body, names) if req.body is not None else None
         if action is not None and (build_body := hooks.get(self.manifest, "build_body")) is not None:
             body = build_body(action, names.get("args") or {}, body)
-        return Spec(req.method, url, q, headers, body, req.body_type)
+        return Spec(req.method, url, q, headers, body, req.body_type, req.may_refuse)
 
     def preview(self, spec: Spec) -> dict[str, Any]:
         """What would be sent, with the credential left out."""
@@ -404,8 +453,9 @@ class Calls:
                 finally:
                     await r.aclose()
             except (httpx.HTTPError, OSError) as exc:
-                raise ConnectorError(f"cannot reach {host}: {type(exc).__name__}: {str(exc)[:200]}") from None
-            if r.status_code == 401 and signed and cred.renew is not None and not renewed:
+                raise self._no_answer(host or "", exc, write=not retry_503) from None
+            signed_out = r.status_code == 401 or self._signed_out(r.status_code, bytes(content))
+            if signed_out and signed and cred.renew is not None and not renewed and not spec.may_refuse:
                 secret, renewed = await cred.renew(secret), True
                 cred.secret = secret
                 continue
@@ -429,19 +479,54 @@ class Calls:
                 body = None
             return Answer(r.status_code, r.headers, bytes(content), body)
 
+    def _signed_out(self, status: int, content: bytes) -> bool:
+        """Whether an answer without a 401 refuses the token all the same (Slack: 200 with `token_revoked`)."""
+        if not self.manifest.error_signin or not self.manifest.error_code_path or status not in (200, 400):
+            return False
+        try:
+            body = httpx.Response(200, content=content).json()
+        except ValueError:
+            return False
+        return pick(body, self.manifest.error_code_path) in self.manifest.error_signin
+
+    def _refused(self, ans: Answer) -> bool | None:
+        """`ConnectorError.sent` of an error in an answer that says 200: refused, so nothing was done, unless its code
+        says otherwise or part of the work came back beside it (GraphQL's `data`)."""
+        done = pick(ans.json, "data")
+        part = any(v is not None for v in done.values()) if isinstance(done, dict) else False
+        return (
+            None
+            if part or pick(ans.json, self.manifest.error_code_path or "-") in self.manifest.error_unsure
+            else False
+        )
+
+    def _no_answer(self, host: str, exc: Exception, *, write: bool) -> ConnectorError:
+        """The failure of a call nothing came back for: never reached the app, or sent and not answered."""
+        if not isinstance(exc, AFTER_SENDING):
+            return ConnectorError(
+                f"cannot reach {host}: {type(exc).__name__}: {str(exc)[:200]}", sent=False, passing=True
+            )
+        said = "gave no answer in time" if isinstance(exc, httpx.TimeoutException) else "broke off before it answered"
+        doubt = f": it may have been done, so look in {self.manifest.title} before you try again" if write else ""
+        return ConnectorError(f"{host} {said} ({type(exc).__name__}){doubt}", passing=True)
+
     def parse(self, ans: Answer) -> Any:
         title = self.manifest.title
         if 300 <= ans.status < 400:
             raise ConnectorError(f"{title} answered {ans.status} (a redirect, which is not followed)", ans.status)
         if ans.status >= 400:
             text = ans.content[:300].decode("utf-8", errors="replace") if ans.json is None else ""
-            raise ConnectorError(f"{title} answered {ans.status}{_detail(ans.json, text)}", ans.status)
+            nothing = ans.status < 500 and ans.status != 408  # refused: it did nothing
+            raise ConnectorError(f"{title} answered {ans.status}{_detail(ans.json, text)}", ans.status,
+                                 sent=False if nothing else None)  # fmt: skip
         if self.manifest.error_path and pick(ans.json, self.manifest.error_path):  # GraphQL: 200 with `errors`
             found = pick(ans.json, self.manifest.error_path)
-            raise ConnectorError(f"{title} refused the call{_detail({'errors': found}, '')}", ans.status)
+            raise ConnectorError(f"{title} refused the call{_detail({'errors': found}, '')}", ans.status,
+                                 sent=self._refused(ans))  # fmt: skip
         if self.manifest.error_ok_path and pick(ans.json, self.manifest.error_ok_path) is False:
             why = pick(ans.json, self.manifest.error_message_path) if self.manifest.error_message_path else None
-            raise ConnectorError(f"{title} refused the call{': ' + str(why)[:300] if why else ''}", ans.status)
+            raise ConnectorError(f"{title} refused the call{': ' + str(why)[:300] if why else ''}", ans.status,
+                                 sent=self._refused(ans))  # fmt: skip
         if ans.json is None and ans.content and _is_text(ans.headers.get("content-type", "")):
             return ans.content.decode("utf-8", errors="replace")  # an exported document, a CSV: its text
         return ans.json
@@ -456,9 +541,14 @@ class Calls:
     async def action(self, act: Action, args: dict[str, Any], max_items: int | None = None) -> dict[str, Any]:
         names = self.names(args=args)
         if act.lookup is not None:
-            found = self.parse(await self.send(self.build(act.lookup, names), retry_503=True))
+            try:
+                found = self.parse(await self.send(self.build(act.lookup, names), retry_503=True))
+            except ConnectorError as exc:
+                exc.sent = False  # it only read what the action needs to know: the action itself was not asked for
+                raise
             if not isinstance(found, dict):
-                raise ConnectorError(f"{self.manifest.title} did not say what '{act.title}' needs to know first")
+                raise ConnectorError(f"{self.manifest.title} did not say what '{act.title}' needs to know first",
+                                     sent=False)  # fmt: skip
             names["found"] = found
         if act.paginate is None:  # a 503 may have done a write: only a read is sent again
             spec = self.build(act.request, names, action=act.name)
@@ -579,10 +669,13 @@ class Calls:
         at_cursor: list[str] = []  # what is at the cursor now, for a place kept without ids
         given: Any = None
         last, pages = True, 0
+        left_out: list[tuple[Any, str]] = []  # (cursor, id) of what this connection wrote itself: read, not an event
+        mine: list[Any] = []
 
-        def take(page: Page) -> bool:
+        async def take(page: Page) -> bool:
             """Keep a page's new items; whether an item from before the cursor was among them."""
             older = False
+            own = trigger.own
             for item in page.items:
                 key, ident = pick(item, trigger.cursor.field), pick(item, trigger.id_path)
                 if ident is None or key is None:
@@ -598,6 +691,13 @@ class Calls:
                     continue
                 if any(pick(item, path) == value for path, value in trigger.exclude.items()):
                     continue
+                if own is not None and (by := pick(item, own.field)) is not None:
+                    if not mine:
+                        answer = self.parse(await self.send(self.build(own.request, names), retry_503=True))
+                        mine.append(pick(answer, own.path))
+                    if by in mine:
+                        left_out.append((key, ident))
+                        continue
                 rows[ident] = {"id": ident, "cursor": key, "data": item}
             return older
 
@@ -607,13 +707,13 @@ class Calls:
             found = pick(body, trigger.items_path)
             if not isinstance(found, list):
                 raise ConnectorError(f"{self.manifest.title}'s answer has no list of items where expected")
-            take(Page(found, body, True))
+            await take(Page(found, body, True))
             given = pick(body, trigger.next_cursor_path) if trigger.next_cursor_path else None
         else:
             order = trigger.order if cursor is not None else None
             async for page in self._pages(trigger.request, trigger.paginate, names, trigger.items_path,
                                           kind="trigger", name=trigger.name):  # fmt: skip
-                older = take(page)
+                older = await take(page)
                 last, pages = page.last, pages + 1
                 given = pick(page.body, trigger.next_cursor_path) if trigger.next_cursor_path else None
                 if order == "newest_first" and older:
@@ -622,12 +722,14 @@ class Calls:
                 if order == "oldest_first" and len(rows) > max_items:
                     break  # enough for this poll: the next one goes on from here
         new = sorted(rows.values(), key=lambda r: _order(r["cursor"]))
+        newest = max((c for c, _ in left_out), key=_order, default=None)
         if first:  # start after everything there is now
-            ends = [r["cursor"] for r in new] + ([given] if given not in (None, "") else [])
-            if not ends and trigger.cursor.start_now:  # nothing yet: from the time of this first poll
-                ends = [names["now"]]
+            ends = [r["cursor"] for r in new] + [c for c in (given, newest) if c not in (None, "")]
+            if trigger.cursor.start_now:  # never from before this first poll: the app's own "start here next time"
+                ends.append(names["now"])  # may be older (Google Calendar: when the calendar last changed)
             end = max(ends, key=_order) if ends else None
-            there = [r["id"] for r in new if _order(r["cursor"]) == _order(end)]
+            read = [(r["cursor"], r["id"]) for r in new] + left_out
+            there = [ident for at, ident in read if _order(at) == _order(end)]
             return Polled(new[:max_items], end, there)
         out = Polled(new[:max_items], cursor, list(dict.fromkeys([*(seen or []), *at_cursor])), start=cursor,
                      before=list(dict.fromkeys([*(seen or []), *at_cursor])), rows=new,
@@ -638,6 +740,10 @@ class Calls:
             if out.cursor is None or _order(given) > _order(out.cursor):  # the app's own "start here next time"
                 out.seen = [r["id"] for r in new if _order(r["cursor"]) == _order(given)]
             out.cursor = given
+        if complete and newest is not None and (out.cursor is None or _order(newest) >= _order(out.cursor)):
+            if out.cursor is None or _order(newest) > _order(out.cursor):  # its own writes are not read again
+                out.cursor, out.seen = newest, []
+            out.seen = [*out.seen, *(ident for at, ident in left_out if _order(at) == _order(newest))]
         if not last and not (trigger.order == "oldest_first" and cursor is not None and new):
             out.note = f"{self.manifest.title} had more new items than one check reads ({pages} pages): " + (
                 "nothing new was found in them" if not new else "the oldest of them were not read"

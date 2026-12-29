@@ -12,17 +12,21 @@ export interface InputField {
   kind: FieldKind; // lines: a list of texts, one per line; list: any other list, as JSON; message: a conversation's first message
   label?: string; // what people see instead of the name: the data field's schema `title` (a form trigger's labels)
   description?: string;
-  input?: "line" | "email"; // a short text in a one-line box, an e-mail address in one of its own (a form trigger's)
+  input?: "line" | "email" | "date" | "datetime"; // a short text in a one-line box, an e-mail address or a date in one of its own (a form trigger's; a date also by the data field's `format`)
+  options?: Choice[]; // the data field's choices (its schema's `enum`): a list's items take several of them
   required?: boolean; // a form that must have it (the page marks it; the server refuses it empty)
   primary: boolean; // shown at once; the others are behind "More fields" and sent only once filled in
   properties?: string[]; // an object's property names (the placeholder of its JSON)
 }
 
+/** One of a data field's choices, as its schema's `enum` has it. */
+export type Choice = string | number;
+
 /** A field's text as the form edits it (a checkbox's state for a yes/no field). */
 export type Draft = string | boolean;
 
 const isInput = (c: Channel) => (c.io ?? "inout") === "inout" || c.io === "in";
-const schemaOf = (c: Channel) => (c.type ?? {}) as { type?: string; title?: string; items?: { type?: string }; properties?: Record<string, unknown>; "x-input"?: string; "x-required"?: boolean };
+const schemaOf = (c: Channel) => (c.type ?? {}) as { type?: string; title?: string; format?: string; enum?: unknown[]; items?: { type?: string; enum?: unknown[] }; properties?: Record<string, unknown>; "x-input"?: string; "x-required"?: boolean };
 
 /** The workflow's sample input (`metadata.sample_input`, kept from its template), or {}. */
 export function sampleOf(wf: WF): Record<string, unknown> {
@@ -44,6 +48,22 @@ function kindOf(c: Channel, sample: unknown): FieldKind {
     }
     default: return "string";
   }
+}
+
+/** What a field may be chosen from: its schema's `enum`, or its list's (lines of texts only). */
+function optionsOf(c: Channel, kind: FieldKind): Choice[] | undefined {
+  const s = schemaOf(c);
+  const from = kind === "lines" ? s.items?.enum : kind === "string" || kind === "number" || kind === "integer" ? s.enum : undefined;
+  const all = Array.isArray(from) ? from.filter((o): o is Choice => typeof o === "string" || typeof o === "number") : [];
+  return all.length ? all : undefined;
+}
+
+/** Text that says a day (or a day and a time) that exists: 2027-02-31 does not. */
+function realDay(text: string, time: boolean): boolean {
+  const m = (time ? /^(\d{4})-(\d\d)-(\d\d)[Tt ]([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d{1,6})?)?([Zz]|[+-]\d\d:\d\d)?$/ : /^(\d{4})-(\d\d)-(\d\d)$/).exec(text);
+  if (!m) return false;
+  const day = new Date(`${m[1]}-${m[2]}-${m[3]}T00:00:00Z`);
+  return !Number.isNaN(day.getTime()) && day.getUTCDate() === Number(m[3]);
 }
 
 /** Fields a block's text reads (`state.tone`, `state["tone"]`) that no block writes (its outputs, a Set values
@@ -85,11 +105,15 @@ export function inputFields(wf: WF, files = false): InputField[] {
   return channels.map((c) => {
     const props = schemaOf(c).properties;
     const title = schemaOf(c).title;
-    const input = schemaOf(c)["x-input"];
+    const kind = kindOf(c, sample[c.name]);
+    const format = kind === "string" ? schemaOf(c).format : undefined;
+    const input = format === "date" ? "date" : format === "date-time" ? "datetime" : schemaOf(c)["x-input"];
+    const options = optionsOf(c, kind);
     return {
-      name: c.name, kind: kindOf(c, sample[c.name]), description: c.description ?? undefined, primary: main.has(c.name),
+      name: c.name, kind, description: c.description ?? undefined, primary: main.has(c.name),
       ...(typeof title === "string" && title.trim() ? { label: title.trim() } : {}),
-      ...(input === "line" || input === "email" ? { input } : {}),
+      ...(input === "line" || input === "email" || input === "date" || input === "datetime" ? { input } : {}),
+      ...(options ? { options } : {}),
       ...(schemaOf(c)["x-required"] === true ? { required: true } : {}),
       ...(props && typeof props === "object" ? { properties: Object.keys(props) } : {}),
     };
@@ -116,15 +140,26 @@ export function toDraft(f: InputField, value: unknown): Draft {
 export function fromDraft(f: InputField, draft: Draft): { value?: unknown; error?: string } {
   if (f.kind === "boolean") return { value: draft === true };
   const text = String(draft);
+  if (f.options && f.kind !== "lines") {
+    if (!text) return f.kind === "string" ? { value: "" } : {};
+    const chosen = f.options.find((o) => String(o) === text);
+    return chosen === undefined ? { error: t("input.error.choice", { choices: f.options.join(", ") }) } : { value: chosen };
+  }
   switch (f.kind) {
-    case "string": return { value: text };
+    case "string":
+      if (text && (f.input === "date" || f.input === "datetime") && !realDay(text, f.input === "datetime")) return { error: f.input === "date" ? t("input.error.date") : t("input.error.datetime") };
+      return { value: text };
     case "number": case "integer": {
       if (!text.trim()) return {};
       const n = Number(text);
       if (!Number.isFinite(n)) return { error: t("input.error.number") };
       return f.kind === "integer" && !Number.isInteger(n) ? { error: t("input.error.integer") } : { value: n };
     }
-    case "lines": return { value: text.split("\n").map((l) => l.trim()).filter(Boolean) };
+    case "lines": {
+      const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
+      const known = f.options?.map(String);
+      return known && lines.some((l) => !known.includes(l)) ? { error: t("input.error.choice", { choices: known.join(", ") }) } : { value: lines };
+    }
     case "message": return text.trim() ? { value: [{ role: "user", content: text.trim() }] } : {};
     case "list": case "object": {
       if (!text.trim()) return { value: f.kind === "list" ? [] : {} };

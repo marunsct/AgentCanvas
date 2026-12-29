@@ -10,12 +10,15 @@ import hmac
 import json
 import logging
 import time
+from datetime import UTC, datetime, timedelta
 from urllib.parse import urlencode
 
 import pytest
+from sqlalchemy import select
 from test_publish import make_greeter
 from test_ratelimit import limits  # noqa: F401 - fixture
 
+from agentcanvas.db.models import EventDedup
 from agentcanvas.services import webhook_auth as wa
 from agentcanvas.services.triggers import map_input, sample_of
 
@@ -89,6 +92,8 @@ def test_twilio_matches_its_published_vector():
     check("twilio", "12345", jbody, {"content-type": "application/json", "X-Twilio-Signature": jsig}, jurl)
     assert refused("twilio", "12345", jbody + b" ", {"content-type": "application/json", "X-Twilio-Signature": jsig},
                    jurl)  # fmt: skip
+    for other in ("text/plain", "multipart/form-data; boundary=x", ""):  # a body the signature says nothing about
+        assert refused("twilio", "12345", b'{"Caller":"me"}', {"content-type": other, "X-Twilio-Signature": jsig}, jurl)
 
 
 def test_stripe_signs_timestamp_dot_body_and_accepts_any_v1():
@@ -145,6 +150,7 @@ def test_sendgrid_signed_event_webhook_is_an_ecdsa_signature_over_timestamp_and_
     check("sendgrid", pem.decode(), body, headers)
     assert refused("sendgrid", shown, body + b" ", headers)
     assert refused("sendgrid", shown, body, {**headers, "X-Twilio-Email-Event-Webhook-Timestamp": "1700000001"})
+    assert refused("sendgrid", shown, body, headers, now=NOW + 2 * 86400)  # a copy somebody kept
     with pytest.raises(ValueError):
         wa.load_public_key("not a key")
 
@@ -154,6 +160,8 @@ def test_postmark_basic_credentials_and_generic_hmac():
     check("postmark", wa.hash_token("pw-123"), b"{}", good)
     bad = {"Authorization": "Basic " + base64.b64encode(b"agentcanvas:pw-124").decode()}
     assert refused("postmark", wa.hash_token("pw-123"), b"{}", bad)
+    for value in ("", "a", "/w==", "é", "agentcanvas:pw-123"):  # not base64, or not of text
+        assert refused("postmark", wa.hash_token(""), b"{}", {"Authorization": f"Basic {value}"}) is (value != "")
     spec = {"signature_header": ["X-Acme-Sig"], "algorithm": "sha512", "encoding": "base64", "prefix": "v1,",
             "payload": "{timestamp}:{body}", "timestamp_header": "X-Acme-Time", "tolerance_s": 60}  # fmt: skip
     body = b'{"a":1}'
@@ -166,13 +174,54 @@ def test_postmark_basic_credentials_and_generic_hmac():
         wa.HmacSpec(payload="{timestamp}")  # the body must be signed
     with pytest.raises(ValueError):
         wa.HmacSpec(payload="{body}{secret}")
+    with pytest.raises(ValueError):
+        wa.HmacSpec(payload="{body}}")
+    assert wa.timestamp_of("2023-11-15T00:13:20+02:00") == wa.timestamp_of("1700000000000") == NOW
+    assert wa.timestamp_of("2023-11-14T22:13:20") == NOW  # without a zone: UTC
+
+
+def test_what_is_not_signed_in_full_is_refused_whatever_is_missing():
+    """Each part of a signature a caller may leave out, or fill with nothing."""
+    key, ts, token = "key-mailgun", str(int(NOW)), "a" * 50
+    sig = hmac.new(key.encode(), (ts + token).encode(), hashlib.sha256).hexdigest()
+    whole = {"timestamp": ts, "token": token, "signature": sig}
+    js = {"content-type": "application/json"}
+    for part in whole:
+        for value in (None, ""):
+            assert refused("mailgun", key, json.dumps({"signature": {**whole, part: value}}).encode(), js)
+            assert refused("mailgun", key, urlencode({**whole, part: value or ""}).encode(), FORM)
+    unsigned = {**whole, "token": "", "signature": hmac.new(key.encode(), ts.encode(), hashlib.sha256).hexdigest()}
+    assert refused("mailgun", key, urlencode(unsigned).encode(), FORM)  # no token: nothing tells deliveries apart
+    for body in (b"[]", b'{"signature": "x"}', b"{", b"", b"[" * 200_000):
+        assert refused("mailgun", key, body, js)
+    for headers in ({}, {"X-Twilio-Email-Event-Webhook-Signature": "AA=="},
+                    {"X-Twilio-Email-Event-Webhook-Timestamp": ts}):  # fmt: skip
+        assert refused("sendgrid", "unused", b"[]", headers)
+    for header in ("", "t", "t=1700000000", f"v1={'0' * 64}", "t=1,t=2,v1=x"):
+        assert refused("stripe", "whsec_x", b"{}", {"Stripe-Signature": header})
+
+
+@pytest.mark.parametrize("sent", ["nan", "inf", "-inf", "NaN", "soon", "", "9" * 400, "1e999"])
+def test_a_time_that_is_none_is_never_fresh(sent):
+    """`nan` compares false with everything, so it is neither too old nor too new."""
+    spec = {"payload": "{timestamp}.{body}", "timestamp_header": "X-Time", "tolerance_s": 60}
+    sig = hmac.new(b"g", sent.encode() + b".{}", hashlib.sha256).hexdigest()
+    with pytest.raises(wa.Refused):
+        wa.check(wa.preset("generic"), "g", wa.Delivery(b"{}", {"X-Signature": sig, "X-Time": sent}), NOW, spec)
+
+
+@pytest.mark.parametrize("name", ["", "X Sig", "X-Sig:", "X-Sig\r\nHost", "x" * 101])
+def test_a_signature_header_is_a_header_name(name):
+    with pytest.raises(ValueError, match="not a header name"):
+        wa.HmacSpec(signature_header=[name])
 
 
 def test_every_preset_reads():
     presets = wa.presets()
     assert {"github", "stripe", "slack", "shopify", "zendesk", "typeform", "twilio", "mailgun", "sendgrid",
             "postmark", "generic"} <= set(presets)  # fmt: skip
-    for p in presets.values():
+    for p in presets.values():  # a sender that signs the time has it checked: a kept copy is refused one day
+        assert p.tolerance_s or "{timestamp}" not in p.payload, p.label
         assert p.setup and (p.scheme == "basic" or p.scheme in ("mailgun",) or p.signature_header)
 
 
@@ -195,6 +244,32 @@ def test_form_bodies_and_typed_mappings():
     assert map_input(mapping, body)["n"] == "42"  # a trigger made before keeps its text values
     headers = {"x-github-event": "push"}
     assert map_input({"ev": "{{ headers['x-github-event'] }}"}, {}, headers=headers) == {"ev": "push"}
+
+
+def test_a_body_that_cannot_be_read_is_refused_each_time_it_is_asked_for():
+    """The form was marked as read before it was: asked again (for its delivery id, then for its input) a broken one
+    was an empty form, and the run started with nothing."""
+    many = b"&".join(b"a=1" for _ in range(wa.MAX_FIELDS + 1))
+    multipart = {"content-type": "multipart/form-data; boundary=x"}
+    for body, headers in [(b"a=\xff", FORM), (many, FORM), (b"--x\r\n", multipart), (b"a=1", {
+                          "content-type": "multipart/form-data"})]:  # fmt: skip
+        d = wa.Delivery(body, headers)
+        for _ in range(2):
+            with pytest.raises(ValueError):
+                wa.parse_body(d)
+    for body in (b"[" * 200_000, b"\xff{}", b"{'a': 1}"):
+        with pytest.raises(ValueError):
+            wa.parse_body(wa.Delivery(body, {}))
+    with pytest.raises(ValueError, match="multipart"):
+        wa.parse_body(wa.Delivery(b"{}", {"content-type": "multipart/mixed; boundary=x"}))
+    assert wa.parse_body(wa.Delivery(b" \n", {})) == {}
+
+
+def test_a_path_into_a_body_steps_over_what_is_not_there():
+    body = {"a": [{"b": 1}, {"b": None}], "7": "x"}
+    assert wa.at_path(body, "a.0.b") == 1 and wa.at_path(body, "7") == "x"
+    for path in ("a.2.b", "a.-1.b", "a.\u00b2.b", "a.x", "a.0.b.c", "a.1.b", "", "nope"):
+        assert wa.at_path(body, path) is None
 
 
 def test_a_sample_is_trimmed_and_keeps_no_credentials():
@@ -298,7 +373,7 @@ async def test_a_github_preset_delivery_runs_once_per_delivery_id(app, api_clien
     ok = await _done(app, await api_client.post(trig["url"], content=body, headers=headers))
     assert (await api_client.get(f"/v1/threads/{ok['thread_id']}")).json()["values"]["out"] == "Hello octocat"
     again = await api_client.post(trig["url"], content=body, headers=headers)  # GitHub's redelivery: same id
-    assert again.status_code == 409
+    assert again.status_code == 200 and again.json() == {"run_id": None, "thread_id": None, "duplicate": True}
 
 
 async def test_an_app_that_gives_its_own_secret_is_refused_until_it_is_set(app, api_client):
@@ -316,7 +391,84 @@ async def test_an_app_that_gives_its_own_secret_is_refused_until_it_is_set(app, 
     await _done(app, await api_client.post(trig["url"], content=body, headers=headers))
     v1b = hmac.new(b"whsec_from_stripe", f"{t + 1}.".encode() + body, hashlib.sha256).hexdigest()
     retry = {**headers, "Stripe-Signature": f"t={t + 1},v1={v1b}"}  # Stripe's retry: signed again, same event id
-    assert (await api_client.post(trig["url"], content=body, headers=retry)).status_code == 409
+    again = await api_client.post(trig["url"], content=body, headers=retry)
+    assert again.status_code == 200 and again.json() == {
+        "run_id": None,
+        "thread_id": None,
+        "duplicate": True,
+    }  # a refusal would be sent again
+
+
+async def test_a_copy_of_a_signed_delivery_is_the_same_delivery_whatever_header_it_adds(app, api_client):
+    """No signature covers an `Idempotency-Key` header: someone who holds a signed delivery could send it again and
+    again within its five minutes, a new key each time, and start a run with each."""
+    wf = await make_greeter(api_client)
+    trig = await _hook(api_client, wf, {"auth": "preset", "preset": "stripe"}, secret="whsec_from_stripe")
+    body, t = json.dumps({"id": "evt_9", "who": "Stripe"}).encode(), int(time.time())
+    v1 = hmac.new(b"whsec_from_stripe", f"{t}.".encode() + body, hashlib.sha256).hexdigest()
+    headers = {"content-type": "application/json", "Stripe-Signature": f"t={t},v1={v1}"}
+    await _done(app, await api_client.post(trig["url"], content=body, headers=headers))
+    copy = await api_client.post(trig["url"], content=body, headers={**headers, "Idempotency-Key": "another"})
+    assert copy.status_code == 200 and copy.json() == {"run_id": None, "thread_id": None, "duplicate": True}
+
+
+def test_presets_remember_a_delivery_longer_than_any_app_sends_it_again():
+    presets = wa.presets()
+    assert {p.id for p in presets.values() if p.dedup_window_s < 4 * 86400} == {"generic"}  # Stripe: three days
+    assert {p.id for p in presets.values() if p.repeats == "conflict"} == {"generic"}
+    assert {p.id for p in presets.values() if p.received_status == 200} == {"mailgun", "postmark"}
+
+
+async def test_a_delivery_sent_again_days_later_is_still_the_same(app, api_client):
+    """Stripe tries for three days; one remembered by a server from before (for a day, under another name) counts."""
+    wf = await make_greeter(api_client)
+    trig = await _hook(api_client, wf, {"auth": "preset", "preset": "stripe"}, secret="whsec_from_stripe")
+
+    async def deliver(event: str):
+        body, t = json.dumps({"id": event, "who": "Stripe"}).encode(), int(time.time())
+        v1 = hmac.new(b"whsec_from_stripe", f"{t}.".encode() + body, hashlib.sha256).hexdigest()
+        headers = {"content-type": "application/json", "Stripe-Signature": f"t={t},v1={v1}"}
+        return await api_client.post(trig["url"], content=body, headers=headers)
+
+    await _done(app, await deliver("evt_old"))
+    async with app.state.db.sessionmaker() as s:
+        [claim] = (await s.scalars(select(EventDedup))).all()
+        claim.created_at = datetime.now(UTC) - timedelta(days=3)
+        old = EventDedup(id="dd_old", project_id=claim.project_id, handler=f"webhook:{trig['id']}:86400s",
+                         value="id:evt_before", event_id="", created_at=datetime.now(UTC))  # fmt: skip
+        s.add(old)
+        await s.commit()
+    assert (await deliver("evt_old")).json()["duplicate"] and (await deliver("evt_before")).json()["duplicate"]
+    await _done(app, await deliver("evt_new"))
+
+
+async def test_postmark_takes_only_200_for_received(app, api_client):
+    wf = await make_greeter(api_client)
+    trig = await _hook(api_client, wf, {"auth": "preset", "preset": "postmark",
+                                        "input_mapping": {"who": "{{ body.Name }}"}})  # fmt: skip
+    creds = base64.b64encode(f"agentcanvas:{trig['secret']}".encode()).decode()
+    headers = {"content-type": "application/json", "authorization": f"Basic {creds}"}
+    first = await api_client.post(trig["url"], content=b'{"Name": "Ada"}', headers=headers)
+    again = await api_client.post(trig["url"], content=b'{"Name": "Ada"}', headers=headers)
+    assert first.status_code == again.status_code == 200, first.text
+    assert first.json()["run_id"] and again.json() == {"run_id": None, "thread_id": None, "duplicate": True}
+
+
+async def test_a_delivery_that_is_not_ours_is_refused_alike_whatever_it_holds(api_client):
+    """A timestamp of hundreds of digits (no float holds it) and a body nested thousands deep were a 500 before the
+    signature was checked: an answer only an existing trigger gave."""
+    wf = await make_greeter(api_client)
+    ours = await _hook(api_client, wf, {"auth": "agentcanvas"})
+    mailgun = await _hook(api_client, wf, {"auth": "preset", "preset": "mailgun"}, secret="key-from-mailgun")
+    signed = {"X-AgentCanvas-Signature": "sha256=x", "X-AgentCanvas-Timestamp": "9" * 400}
+    js = {"content-type": "application/json"}
+    answers = [
+        await api_client.post(ours["url"], content=b"{}", headers=signed),
+        await api_client.post("/v1/hooks/trg_nope", content=b"{}", headers=signed),
+        await api_client.post(mailgun["url"], content=b"[" * 200_000, headers=js),
+    ]
+    assert [r.status_code for r in answers] == [401, 401, 401]
+    assert answers[0].json() == answers[1].json() == answers[2].json()
 
 
 async def test_bad_presets_and_secrets_are_refused(api_client):

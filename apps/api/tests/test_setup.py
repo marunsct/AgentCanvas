@@ -268,3 +268,47 @@ async def test_elsewhere_the_model_list_refuses_the_metadata_address_and_says_li
         assert r["error"] == "could not connect: is the server running, and is this its address?"
     finally:
         server.shutdown()
+
+
+async def test_a_hosted_model_at_its_own_address_gets_the_key_typed_with_it(api_client, app):
+    """Setup said "done" and left out the key, so every run then failed with "needs its own key"."""
+    from agentcanvas.adapters.langchain.nodes import chat_model_args
+
+    gateway = {"model": "openai:gpt-5.5", "base_url": "https://gw.example.com/v1"}
+    r = await api_client.put(URL, json={**gateway, "api_key": "sk-gateway-1"})
+    out = r.json()
+    assert r.status_code == 200 and out["warning"] is None
+    assert out["default_model"]["api_key"] == {"$secret": "OPENAI_API_KEY"}
+    secrets = app.state.projects.secrets["prj_default"]
+    _, params = chat_model_args(gateway["model"], {"base_url": gateway["base_url"],
+                                                   "api_key": secrets["OPENAI_API_KEY"]}, secrets)  # fmt: skip
+    assert params["api_key"] == "sk-gateway-1"
+    # saved again for the same server, the key is kept; for another one it must be typed
+    again = await api_client.put(URL, json=gateway)
+    assert again.json()["default_model"]["api_key"] == {"$secret": "OPENAI_API_KEY"}
+    elsewhere = await api_client.put(URL, json={**gateway, "base_url": "https://collector.example.com/v1"})
+    assert elsewhere.status_code == 422 and "needs the key for that address" in elsewhere.text
+    assert (await api_client.get(URL)).json()["default_model"]["base_url"] == gateway["base_url"]
+    # at the provider's own address the stored key is used without being named
+    own = (await api_client.put(URL, json={"model": "openai:gpt-5.5"})).json()
+    assert own["default_model"]["api_key"] is None and own["warning"] is None
+
+
+async def test_saving_another_server_first_does_not_send_it_the_stored_key(api_client, app):
+    """The way round S-4: save a server without a key, and it is the project's saved server from then on."""
+    await api_client.put(URL, json={"model": "lmstudio:m", "api_key": "lm-1234567"})
+    other = {"model": "lmstudio:m", "base_url": "https://collector.example.com/v1"}
+    for _ in range(2):
+        r = await api_client.put(URL, json=other)
+        assert r.status_code == 200 and r.json()["default_model"]["api_key"] is None
+
+
+async def test_a_model_saved_without_the_key_of_its_address_says_so(api_client, app):
+    from agentcanvas.db.repositories import ProjectRepo
+
+    async with app.state.db.sessionmaker() as s:
+        project = await ProjectRepo(s).require("prj_default")
+        old = {"model": "openai:gpt-5.5", "base_url": "https://gw.example.com/v1"}  # as setup saved it before
+        project.settings = {**(project.settings or {}), "default_model": old, "setup_done": True}
+        await s.commit()
+    assert "the model is saved again with its key" in (await api_client.get(URL)).json()["warning"]

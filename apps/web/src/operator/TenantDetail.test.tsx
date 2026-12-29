@@ -94,6 +94,23 @@ describe("the operator console › one organisation", () => {
     expect(apiFetch).toHaveBeenCalledWith("/operator/orgs/org_acme/resume", { method: "POST" });
   });
 
+  it("says that the operator's own organisation closes for them too, and starts the page over", async () => {
+    const reload = vi.fn();
+    Object.defineProperty(window, "location", { value: { reload, href: "http://localhost/" }, configurable: true });
+    serve(() => detail({ id: "org_ops" }), { status: "suspended", stopped_runs: 0 });
+    renderIt();
+    dialogs.prompt.mockResolvedValueOnce("a test");
+    await act(async () => { fireEvent.click(await screen.findByRole("button", { name: "Suspend…" })); });
+    expect(dialogs.prompt.mock.calls[0][0].body).toContain("You work in this organisation yourself");
+    await waitFor(() => expect(reload).toHaveBeenCalled());
+    cleanup();
+    serve(() => detail());
+    renderIt();
+    dialogs.prompt.mockResolvedValueOnce(null);
+    await act(async () => { fireEvent.click(await screen.findByRole("button", { name: "Suspend…" })); });
+    expect(dialogs.prompt.mock.calls[1][0].body).not.toContain("yourself");
+  });
+
   it("does not suspend when the reason is left out", async () => {
     serve(() => detail());
     renderIt();

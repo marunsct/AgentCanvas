@@ -9,6 +9,9 @@ be minutes behind the database), so the database can name what is not there:
 - **code**: the versions that are live (deployments switched on, and the candidates of their rollouts) and use workspace
   code, whose commit is not in the project's workspace history. Every run of them is refused ("Workspace code
   missing") until the workflow is published again or the workspace comes back with its history;
+- **paused runs**: the runs that wait in the Inbox (or for a time) whose conversation has no saved state: answering
+  them ends in an error. With SQLite that state is in a file of its own beside the database, which a copy made by hand
+  (or a backup made before backups had it) leaves out;
 - **blobs**: the attached files, archived runs, gallery packs, export parts and published workspaces (object storage)
   that a row names and the blob store does not have. A row's key and the store's list are read in the same order side by
   side, so this takes little memory whatever their number.
@@ -23,6 +26,7 @@ import argparse
 import asyncio
 import json
 import os
+import sqlite3
 import sys
 import tempfile
 import time
@@ -32,19 +36,22 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import collate, or_, select
+from sqlalchemy import bindparam, collate, or_, select, text
 
 from agentcanvas.db.models import (
     Deployment,
     DeploymentRollout,
     GalleryItem,
+    InterruptTask,
     OrgExportPart,
     Project,
     Run,
     StoredFile,
+    Thread,
     WorkflowRow,
     WorkflowVersion,
 )
+from agentcanvas.db.session import checkpoints_beside
 from agentcanvas.settings import Settings
 from agentcanvas.storage import blob
 from agentcanvas.workspace import remote, versions
@@ -81,6 +88,13 @@ class CodeReport:
 class BlobReport:
     named: int = 0  # rows that name a blob
     missing: list[str] = field(default_factory=list)  # their keys
+
+
+@dataclass
+class PausedReport:
+    waiting: int = 0  # conversations with something pending
+    missing: list[str] = field(default_factory=list)  # those without the state to go on from (workflow, conversation)
+    unchecked: str = ""  # why their state could not be looked at
 
 
 # ---------------------------------------------------------------------------------------------------- code ----
@@ -158,6 +172,59 @@ async def _using_code(db: Any, version_ids: list[str]) -> set[str]:
     return using
 
 
+# --------------------------------------------------------------------------------------------- paused runs ----
+async def missing_state(db: Any) -> PausedReport:
+    """The conversations with a pending question whose saved state (LangGraph's `checkpoints` table: in the database,
+    or with SQLite in the file beside it) is gone. A framework that keeps its own state has it on the conversation."""
+    q = (
+        select(Thread.id, WorkflowRow.name)
+        .join(WorkflowRow, WorkflowRow.id == Thread.workflow_id)
+        .where(Thread.paused_state.is_(None), Thread.id.in_(
+            select(InterruptTask.thread_id).where(InterruptTask.status == "pending")))
+        .order_by(WorkflowRow.name, Thread.id)
+    )  # fmt: skip
+    async with db.sessionmaker() as s:
+        waiting = [(row[0], row[1]) for row in (await s.execute(q)).all()]
+    out = PausedReport(waiting=len(waiting))
+    if not waiting:
+        return out
+    try:
+        have = await _with_state(db, [t for t, _ in waiting])
+    except Exception as exc:  # noqa: BLE001 - said, as what could not be looked at
+        out.unchecked = f"{type(exc).__name__}: {' '.join(str(exc).split())[:200]}"
+        return out
+    out.missing = [f"{name}, conversation {thread}" for thread, name in waiting if thread not in have]
+    return out
+
+
+async def _with_state(db: Any, threads: list[str]) -> set[str]:
+    found: set[str] = set()
+    batches = [threads[at : at + 500] for at in range(0, len(threads), 500)]
+    if db.is_postgres:
+        q = text("SELECT DISTINCT thread_id FROM checkpoints WHERE thread_id IN :ids")
+        async with db.sessionmaker() as s:
+            for batch in batches:
+                found |= set(await s.scalars(q.bindparams(bindparam("ids", expanding=True)), {"ids": batch}))
+        return found
+    file = checkpoints_beside(Path(db.engine.url.database or ""))
+    if not file.is_file():
+        return found
+
+    def look() -> None:
+        conn = sqlite3.connect(f"{file.resolve().as_uri()}?mode=ro", uri=True, timeout=15)
+        try:
+            if conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'checkpoints'").fetchone() is None:
+                return
+            sql = "SELECT DISTINCT thread_id FROM checkpoints WHERE thread_id IN (SELECT value FROM json_each(?))"
+            for batch in batches:
+                found.update(r[0] for r in conn.execute(sql, (json.dumps(batch),)))
+        finally:
+            conn.close()
+
+    await asyncio.to_thread(look)
+    return found
+
+
 # --------------------------------------------------------------------------------------------------- blobs ----
 KINDS: dict[str, tuple[str, Any]] = {  # what it is called here -> the prefix of its keys, the column that names them
     "attached files": ("files/", StoredFile.blob_key),
@@ -232,13 +299,16 @@ async def missing_blobs(db: Any, settings: Settings, store: blob.BlobStore | Non
 class Report:
     code: CodeReport
     blobs: dict[str, BlobReport]
+    paused: PausedReport = field(default_factory=PausedReport)
 
     @property
     def complete(self) -> bool:
-        return not self.code.missing and not self.code.unchecked and not any(b.missing for b in self.blobs.values())
+        unsure = self.code.unchecked or self.paused.unchecked
+        gone = self.code.missing or self.paused.missing or any(b.missing for b in self.blobs.values())
+        return not gone and not unsure
 
     def as_dict(self) -> dict[str, Any]:
-        return {"complete": self.complete, "code": asdict(self.code),
+        return {"complete": self.complete, "code": asdict(self.code), "paused": asdict(self.paused),
                 "blobs": {kind: asdict(b) for kind, b in self.blobs.items()}}  # fmt: skip
 
     def text(self) -> str:
@@ -249,6 +319,13 @@ class Report:
                          "the commits (docs/user-guide/disaster-recovery.md#after-a-restore)")  # fmt: skip
         if self.code.unchecked:
             lines.append(f"  not checked: {', '.join(self.code.unchecked)}")
+        lines.append(f"paused runs: {self.paused.waiting}, {len(self.paused.missing)} without the state to go on from")
+        lines += _some(self.paused.missing)
+        if self.paused.missing:
+            lines.append("  answering them ends in an error: bring back the .checkpoints file that belongs to this "
+                         "database, or start them again (see 'After a restore' in the guide)")  # fmt: skip
+        if self.paused.unchecked:
+            lines.append(f"  not checked: {self.paused.unchecked}")
         for kind, b in self.blobs.items():
             lines.append(f"{kind}: {b.named} in the blob store, {len(b.missing)} not there")
             lines += _some(b.missing)
@@ -263,7 +340,8 @@ def _some(found: list[str]) -> list[str]:
 async def check(db: Any, settings: Settings) -> Report:
     store = blob.from_settings(settings)
     try:
-        return Report(await missing_code(db, settings, store), await missing_blobs(db, settings, store))
+        code = await missing_code(db, settings, store)
+        return Report(code, await missing_blobs(db, settings, store), await missing_state(db))
     finally:
         if store is not None:
             await store.aclose()

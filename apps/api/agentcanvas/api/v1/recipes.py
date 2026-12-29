@@ -140,7 +140,7 @@ async def apply_recipe(
         doc = recipes.build(r, answers, template, locale)
     except ValueError as exc:  # the recipe no longer fits its template: a bug of this server, said plainly
         raise InvalidInput(i18n.said("recipe.failed", why=str(exc))) from exc
-    view, added = await create_with_kit(request, svc, project_id, body.name or shown_as.name, None, user.id, doc=doc)
+    view, added = await create_with_kit(request, svc, project_id, body.name or shown_as.name, None, user, doc=doc)
     wf_id = view.row.id
     made = [i18n.t("recipe.makes.workflow", locale, name=view.row.name)]
     skipped: list[str] = []
@@ -176,7 +176,11 @@ async def apply_recipe(
             made.append(i18n.t(f"recipe.made.{what}", locale, to=", ".join(to)))
             rules += 1
         tests = TestCaseService(session)
-        for i, case in enumerate(recipes.tests_of(r, answers, say)):
+        samples = recipes.tests_of(r, answers, say)
+        if (samples or added.left_out) and "eval.manage" not in (user.permissions or frozenset()):
+            samples = []
+            skipped.append(i18n.t("recipe.skipped.tests", locale))
+        for i, case in enumerate(samples):
             row = await tests.add(
                 wf_id, name=case.name, input=case.input, expect=Expect.model_validate(case.expect),
                 mocks=case.mocks, pins=case.pins, created_by=creator,

@@ -9,6 +9,8 @@ from __future__ import annotations
 import os
 from typing import Literal
 
+os.environ.setdefault("AGNO_TELEMETRY", "false")  # nothing about your runs goes to Agno
+
 from agno.agent import Agent
 from agno.models.openai.like import OpenAILike
 from pydantic import BaseModel, Field

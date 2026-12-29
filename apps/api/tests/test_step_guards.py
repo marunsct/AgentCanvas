@@ -75,7 +75,26 @@ async def test_an_mcp_step(guarded):
     step = ("ask", "agent.mcp", {"tool": "research", "output": "answer", "arguments": {"question": "why"}})
     wired = ("srv", "mcp.server", {"url": "https://mcp.example.com/mcp"})
     out = await _step(step, [ch("answer", io="out")], {}, resources=[wired], overrides={"srv": server})
-    assert out["answer"] == (HIDDEN if action == "redact" else WITHHELD) and _once(rg, action)
+    # checked inside the tool's call, before the run's events and traces have it: so the note says "tool"
+    withheld = WITHHELD.replace("this step's", "this tool's")
+    assert out["answer"] == (HIDDEN if action == "redact" else withheld) and _once(rg, action)
+
+
+async def test_an_mcp_steps_error_is_checked_too(guarded):
+    from fastmcp.exceptions import ToolError
+
+    assert guarded
+    server = FastMCP("srv")
+
+    @server.tool
+    def research(question: str) -> str:
+        raise ToolError(SAID)
+
+    step = ("ask", "agent.mcp", {"tool": "research", "output": "answer", "arguments": {"question": "why"}})
+    wired = ("srv", "mcp.server", {"url": "https://mcp.example.com/mcp"})
+    with pytest.raises(Exception, match="answered with an error") as failed:
+        await _step(step, [ch("answer", io="out")], {}, resources=[wired], overrides={"srv": server})
+    assert SAID not in str(failed.value)
 
 
 @pytest.mark.parametrize("answers", ["text", "fields"])

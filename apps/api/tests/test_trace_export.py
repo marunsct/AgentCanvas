@@ -113,6 +113,36 @@ def test_spans_redact_and_can_leave_content_out():
     assert not any("input.value" in r["attrs"] or "output.value" in r["attrs"] for r in bare)
 
 
+def test_a_tool_call_s_span_names_the_tool_and_its_error():
+    """The events as the recorder writes them (`UsageTracker`), whichever framework the run was on."""
+    from uuid import uuid4
+
+    from agentcanvas.adapters.langchain.events import UsageTracker
+    from agentcanvas.runtime.runner import RunHandle
+    from agentcanvas.services.trace_export import spans
+
+    tracker = UsageTracker({})
+    for error in (None, ValueError("no order 123-45-6789")):
+        run_id = uuid4()
+        tracker.on_tool_start({"name": "lookup_order"}, "", run_id=run_id, inputs={"order_id": "A1"},
+                              metadata={"ac_resource": "orders"})  # fmt: skip
+        if error:
+            tracker.on_tool_error(error, run_id=run_id)
+        else:
+            tracker.on_tool_end("shipped", run_id=run_id)
+    calls = tracker.drain_tool_io()
+    h = RunHandle(run_id="run_1", thread_id="th_1", workflow_id="wf_1", workflow_name="W", trace_redact=["ssn"])
+    h.input = {"ssn": "123-45-6789"}
+    h.events = [{"type": "RUN_STARTED"}, *({"type": "CUSTOM", "name": "ac.tool_io", "value": c} for c in calls)]
+    h.event_times = [1_000, 2_000, 3_000]
+    _, ok, failed = spans(h, "success", None, content=True)
+    assert ok["name"] == "execute_tool lookup_order" and ok["attrs"]["gen_ai.tool.name"] == "lookup_order"
+    assert ok["attrs"]["output.value"] == "shipped" and ok["error"] is None
+    assert failed["error"] == failed["attrs"]["output.value"] == "ValueError: no order [redacted]"
+    _, _, bare = spans(h, "success", None, content=False)
+    assert bare["error"] == "the tool failed" and "output.value" not in bare["attrs"]
+
+
 def test_new_credentials_replace_the_old_pipeline():
     from agentcanvas.services.trace_export import Exporter
 

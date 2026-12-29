@@ -43,13 +43,16 @@ export function OrgWebhooks() {
       body: `The secret ${h.url} checks signatures with now stops at once: your system refuses the events until it has the new one.`,
     })) change.mutate({ id: h.id, json: { new_secret: true } });
   };
+  const drop = useMutation({
+    mutationFn: (id: string) => apiFetch(`/org/webhooks/${id}`, { method: "DELETE" }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: KEY }),
+  });
   const remove = async (h: WebhookOut) => {
     if (!await confirmDialog({ title: "Delete this event webhook?", body: `${h.url} will get no more events; its delivery log goes too.`, confirm: "Delete", danger: true })) return;
-    await apiFetch(`/org/webhooks/${h.id}`, { method: "DELETE" });
-    void qc.invalidateQueries({ queryKey: KEY });
+    drop.mutate(h.id);
   };
   if (!hooks.data) return <section className="settings-card"><h2>Event webhooks</h2><QueryStatus q={hooks} what="the event webhooks" /></section>;
-  const failed = latestError(create, change);
+  const failed = latestError(create, change, drop);
   const flip = (t: string) => setPicked(picked.includes(t) ? picked.filter((x) => x !== t) : [...picked, t]);
   return (
     <section className="settings-card" aria-label="Event webhooks">
@@ -113,6 +116,7 @@ function Deliveries({ hookId }: { hookId: string }) {
   return (
     <div className="small">
       <button type="button" className="small" disabled={act.isPending} onClick={() => act.mutate(`/org/webhooks/${hookId}/test`)}>Send test</button>
+      {act.error && <p className="error-text" role="alert">{(act.error as Error).message}</p>}
       {!q.data ? <QueryStatus q={q} what="the deliveries" /> : !q.data.length ? <p className="muted">No deliveries in the last 30 days.</p> : (
         <table className="small" aria-label="deliveries">
           <thead><tr><th>When</th><th>Event</th><th>Status</th><th>Attempts</th><th>Last answer</th><th /></tr></thead>

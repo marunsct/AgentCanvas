@@ -14,11 +14,11 @@ from __future__ import annotations
 import asyncio
 import time
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import Response
-from pydantic import BaseModel, Field, create_model
+from pydantic import BaseModel, Field, StringConstraints, create_model
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -124,7 +124,9 @@ class QuotasOut(BaseModel):
 
 
 class SuspendIn(BaseModel):
-    reason: str = Field(min_length=1, max_length=500, description="shown to the organisation's members")
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)] = Field(
+        description="shown to the organisation's members"
+    )
 
 
 class SuspendOut(BaseModel):
@@ -134,7 +136,9 @@ class SuspendOut(BaseModel):
 
 class SupportIn(BaseModel):
     hours: float = Field(4, gt=0, le=operator.MAX_SUPPORT_HOURS, description="how long the seat lasts")
-    reason: str = Field(min_length=1, max_length=500, description="shown to the organisation's admins")
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)] = Field(
+        description="shown to the organisation's admins"
+    )
 
 
 class SupportOut(BaseModel):

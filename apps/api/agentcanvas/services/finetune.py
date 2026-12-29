@@ -8,6 +8,11 @@ Two sources, one file format at the end:
   step asked for, their results, and its answer, taken from the events the run kept.
 - **A dataset version.** Each example's input is the user message and its reference answer the assistant's.
 
+An agent's model reads a system prompt and the conversation. The model of a step with a prompt of its own (Ask AI,
+Decide with AI) reads one message only: that prompt with the workflow's fields filled in, so this is the user message
+of its examples (`asked_by`), never the template. When what a field held at that moment is not known, the example is
+left out and the reason said.
+
 Formats: `openai` is OpenAI's chat fine-tuning format (`{"messages": [...], "tools": [...]}`, tool calls as
 `tool_calls` with JSON-string arguments); `messages` is a plain one (`{"messages": [...], "metadata": {...}}`, tool
 calls with their arguments as objects, scores and ids in `metadata`) for other trainers.
@@ -22,11 +27,14 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agentcanvas.db.models import Run, RunScore, Thread
-from agentcanvas.ir.models import Workflow
+from agentcanvas.db.models import Run, RunScore, Thread, WorkflowVersion
+from agentcanvas.expr import ExpressionError, decide_prompt, render_template
+from agentcanvas.ir.models import Node, Workflow
+from agentcanvas.registry import default_registry
 from agentcanvas.runtime.trajectory import was_clipped
 from agentcanvas.services import run_archive
 from agentcanvas.services.run_search import strings
+from agentcanvas.validation.analysis import node_writes, state_refs
 
 Format = Literal["openai", "messages"]
 HUMAN = ("annotation", "feedback")
@@ -58,13 +66,90 @@ def user_text(input: Any) -> str:
     return " ".join(strings(input)).strip()
 
 
-def system_prompt(wf: Workflow | None) -> str:
-    """The first system prompt written on the workflow's agents and AI steps."""
-    for n in wf.nodes if wf else []:
-        text = n.config.get("system_prompt") or n.config.get("prompt")
-        if isinstance(text, str) and text.strip():
-            return text.strip()
-    return ""
+class Unknown(Exception):
+    """What the model read cannot be told: why."""
+
+
+def _text(node: Node, key: str) -> str:
+    text = node.config.get(key)
+    return text.strip() if isinstance(text, str) else ""
+
+
+def _asks(node: Node) -> bool:
+    """A step whose model reads its prompt alone (Ask AI, Decide with AI): a person's step asks no model."""
+    return node.type in ("core.llm", "core.decide") and bool(_text(node, "prompt"))
+
+
+def answering(wf: Workflow | None, node_id: str | None = None, fields: Any = ()) -> Node | None:
+    """The step an example teaches: the one that answered (a run), the one that writes the reference's field (a
+    dataset), else the first with a prompt."""
+    steps = [n for n in (wf.nodes if wf else []) if _asks(n) or _text(n, "system_prompt")]
+    if node_id is not None and wf is not None and (found := next((n for n in wf.nodes if n.id == node_id), None)):
+        return found
+    writer = next((n for n in steps if n.config.get("output") in set(fields)), None)
+    return writer or (steps[0] if steps else None)
+
+
+def _writes(wf: Workflow, ids: set[str]) -> set[str]:
+    reg = default_registry()
+    return set().union(*(node_writes(n, m) for n in wf.nodes if n.id in ids and (m := reg.get(n.type))))
+
+
+def _before(wf: Workflow, node_id: str) -> set[str]:
+    """The steps that may run before this one."""
+    found: set[str] = set()
+    todo = [node_id]
+    while todo:
+        at = todo.pop()
+        new = {e.source.node for e in wf.edges if e.kind != "wiring" and e.target.node == at} - found
+        found |= new
+        todo += new
+    return found
+
+
+def asked_by(wf: Workflow, node: Node, input: Any, events: list[dict[str, Any]] | None = None) -> str:
+    """The message the model of `node` read: its prompt with the fields filled in, from the input and, for a run
+    (its `events`), what the steps before it wrote as far as the run kept it. Raises `Unknown`."""
+    state = {c.name: c.default for c in wf.state.channels if c.default is not None}
+    state |= input if isinstance(input, dict) else {}
+    if events is None:
+        written = _writes(wf, _before(wf, node.id))
+    else:
+        ran = [e.get("node") for e in events if e.get("type") == "STEP_STARTED"]
+        last = len(ran) - 1 - ran[::-1].index(node.id) if node.id in ran else len(ran)
+        written = _writes(wf, {str(n) for n in ran[:last]})
+        after = _writes(wf, {str(n) for n in ran[last:]})
+        done = next((e for e in reversed(events) if e.get("type") == "RUN_FINISHED"), {}).get("output") or {}
+        for name in written - after:  # its last value is the one the step read
+            if name in done and not was_clipped(done[name]):
+                state[name] = done[name]
+                written = written - {name}
+    prompt = _text(node, "prompt")
+    if unknown := sorted(state_refs(prompt, "template") & written):
+        gone = "wrote and the run did not keep" if events is not None else "writes: the example does not have it"
+        raise Unknown(f"the prompt uses `{unknown[0]}`, which an earlier step {gone}")
+    try:
+        text = render_template(prompt, state)
+    except ExpressionError as exc:
+        raise Unknown(f"its prompt cannot be filled in: {exc}"[:300]) from None
+    if node.type == "core.decide":
+        text = decide_prompt(text, {c["route"]: c.get("description", "") for c in node.config.get("cases") or []})
+    return text
+
+
+def opening(
+    wf: Workflow | None, node: Node | None, system: str | None, input: Any, events: list[dict[str, Any]] | None = None
+) -> list[dict[str, Any]]:
+    """The messages before the answer: the system message (`system`, typed by the person; None: the step's own) and
+    what the user, or the step's prompt, said. Raises `Unknown`; without anything asked: no messages."""
+    if wf is not None and node is not None and _asks(node):
+        asked, own = asked_by(wf, node, input, events), ""
+    else:
+        asked, own = user_text(input), _text(node, "system_prompt") if node is not None else ""
+    if not asked:
+        return []
+    said = system if system is not None else own
+    return [*([{"role": "system", "content": said}] if said else []), {"role": "user", "content": asked}]
 
 
 def accepted(scores: list[RunScore], min_score: float, include_online: bool) -> tuple[bool, str]:
@@ -220,7 +305,7 @@ class FinetuneService:
             found = await self.s.scalars(select(RunScore).where(RunScore.run_id.in_([r.id for r in runs])))
             for sc in found:
                 scores.setdefault(sc.run_id, []).append(sc)
-        sys_msg = system if system is not None else system_prompt(wf)
+        ran = await self._versions(runs)
         out = Exported(examples=[])
         for run in runs:
             if len(out.examples) >= limit:
@@ -230,16 +315,26 @@ class FinetuneService:
                 if run_ids is not None:  # asked for by name: say why it is not in
                     out.skipped.append(Skipped(ref=run.id, reason=why))
                 continue
-            asked = user_text((run.recording or {}).get("input"))
-            replies = turns(run.events or [])
-            if not asked or not replies or replies[-1]["role"] != "assistant":
+            events = run.events or []
+            its_wf = ran.get(run.workflow_version_id or "", wf)  # the prompt it ran with, not today's
+            step = answering(its_wf, next((
+                str((e.get("value") or {}).get("canvas_node_id")) for e in reversed(events)
+                if e.get("type") == "ac.model_reply"), None))  # fmt: skip
+            try:
+                before = opening(its_wf, step, system, (run.recording or {}).get("input"), events)
+            except Unknown as exc:
+                out.skipped.append(Skipped(ref=run.id, reason=str(exc)))
+                continue
+            replies = turns(events)
+            if step is not None and _asks(step):  # asked again in a loop: each time a conversation of its own
+                replies = replies[-1:]
+            if not before or not replies or replies[-1]["role"] != "assistant":
                 out.skipped.append(Skipped(ref=run.id, reason="no recorded input and answer to learn from"))
                 continue
-            if why := incomplete(run.events or [], replies):
+            if why := incomplete(events, replies):
                 out.skipped.append(Skipped(ref=run.id, reason=why))
                 continue
-            messages = [*([{"role": "system", "content": sys_msg}] if sys_msg else []),
-                        {"role": "user", "content": asked}, *replies]  # fmt: skip
+            messages = [*before, *replies]
             human = [s for s in scores[run.id] if s.source in HUMAN]
             meta = {"run_id": run.id, "thread_id": run.thread_id, "workflow_id": wf_id,
                     "scores": {s.evaluator: s.score for s in scores[run.id]}, "reviewed_by": len(human)}  # fmt: skip
@@ -251,23 +346,36 @@ class FinetuneService:
             ]
         return out
 
+    async def _versions(self, runs: list[Run]) -> dict[str, Workflow]:
+        """The workflow versions the runs ran, by id."""
+        ids = {r.workflow_version_id for r in runs if r.workflow_version_id}
+        if not ids:
+            return {}
+        rows = await self.s.execute(select(WorkflowVersion.id, WorkflowVersion.ir).where(WorkflowVersion.id.in_(ids)))
+        return {i: Workflow.model_validate(ir) for i, ir in rows.all()}
+
     @staticmethod
     def from_examples(
         examples: list[dict[str, Any]], ds_id: str, fmt: Format, system: str | None, wf: Workflow | None, limit: int
     ) -> Exported:
-        sys_msg = system if system is not None else system_prompt(wf)
         out = Exported(examples=[])
         for ex in examples:
             if len(out.examples) >= limit:
                 break
-            asked, answer = user_text(ex.get("input")), " ".join(strings(ex.get("reference"))).strip()
-            if not asked or not answer:
+            reference = ex.get("reference")
+            answer = " ".join(strings(reference)).strip()
+            step = answering(wf, fields=reference if isinstance(reference, dict) else ())
+            try:
+                before = opening(wf, step, system, ex.get("input")) if answer else []
+            except Unknown as exc:
+                out.skipped.append(Skipped(ref=str(ex.get("id")), reason=str(exc)))
+                continue
+            if not before:
                 out.skipped.append(
                     Skipped(ref=str(ex.get("id")), reason="the example has no input text or no reference answer")
                 )
                 continue
-            messages = [*([{"role": "system", "content": sys_msg}] if sys_msg else []),
-                        {"role": "user", "content": asked}, {"role": "assistant", "content": answer}]  # fmt: skip
+            messages = [*before, {"role": "assistant", "content": answer}]
             out.examples.append(
                 render(messages, fmt, {"dataset_id": ds_id, "example_id": ex.get("id"), "split": ex.get("split")})
             )

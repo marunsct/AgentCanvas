@@ -54,8 +54,9 @@ def test_times_are_in_the_steps_time_zone_unless_they_say():
     for bad in ("tomorrow", "2026-13-01", ""):
         with pytest.raises(waits.WaitError):
             waits.parse_time(bad)
-    with pytest.raises(waits.WaitError, match="time zone"):
-        waits.parse_time("2026-12-01T09:00", "Mars/Olympus")
+    for zone in ("Mars/Olympus", "Europe", "../etc/passwd", "a\0b", "Z" * 5000):  # the last is no file name
+        with pytest.raises(waits.WaitError, match="time zone"):
+            waits.parse_time("2026-12-01T09:00", zone)
 
 
 def test_a_wait_lasts_up_to_a_year():
@@ -66,6 +67,24 @@ def test_a_wait_lasts_up_to_a_year():
     with pytest.raises(waits.WaitError, match="up to 366 days"):
         waits.due_at("until", now=now, until="2030-01-01")
     assert waits.due_at("event", now=now, timeout="2h") == now + timedelta(hours=2)
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"mode": "for", "duration": "3000000d"}, {"mode": "for", "duration": "P9999999D"},
+        {"mode": "for", "duration": float("nan")}, {"mode": "for", "duration": "nan"},
+        {"mode": "for", "duration": "9" * 400}, {"mode": "event", "timeout": 1e12},
+        {"mode": "until", "until": "0001-01-01", "timezone": "Asia/Tokyo"},
+        {"mode": "until", "until": "9999-12-31T23:59", "timezone": "America/New_York"},
+        {"mode": "until", "until": "9999-12-31T23:59"}, {"mode": "never"},
+    ],
+)  # fmt: skip
+def test_a_time_outside_the_calendar_is_said_in_words(settings):
+    """A template can give any number: "date value out of range" and "cannot convert float NaN to integer" were what
+    the run ended with."""
+    with pytest.raises(waits.WaitError, match=r"Wait|wait|duration"):
+        waits.due_at(now=datetime(2026, 12, 1, tzinfo=UTC), **settings)
 
 
 def test_event_names():

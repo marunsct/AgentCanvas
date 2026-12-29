@@ -14,17 +14,18 @@ from __future__ import annotations
 import csv
 import io
 import json
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from jsonschema import Draft202012Validator
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
+from agentcanvas import schema_check
 from agentcanvas.db.models import Dataset, DatasetVersion, Run, TestCase, Thread, WorkflowRow
 from agentcanvas.db.repositories import RECORDED_RUN
 from agentcanvas.errors import Conflict, InvalidInput, NotFound
@@ -36,6 +37,7 @@ from agentcanvas.runtime.types import REPLAYABLE
 from agentcanvas.services import run_archive
 
 MAX_EXAMPLES = 10_000
+CHECK_S = 10.0  # checking all of them against the workflow's inputs
 
 
 class ExampleRun(BaseModel):
@@ -138,7 +140,7 @@ def parse_csv(content: str, wf: Workflow, mapping: Mapping | None) -> list[Examp
 
 
 def _parse_csv(content: str, wf: Workflow, mapping: Mapping | None) -> list[Example]:
-    reader = csv.DictReader(io.StringIO(content))
+    reader = csv.DictReader(io.StringIO(content.removeprefix("\ufeff")))  # Excel starts a CSV with a byte order mark
     columns = reader.fieldnames or []
     terms = contract(wf)
     fields = terms.input
@@ -155,6 +157,11 @@ def _parse_csv(content: str, wf: Workflow, mapping: Mapping | None) -> list[Exam
     ]
     if missing:
         raise InvalidInput(f"the file has no column {', '.join(repr(c) for c in missing)}")
+    if columns and fields and not mapping.input:  # every example would run with an empty input
+        raise InvalidInput(
+            f"no column of the file fills an input of this workflow: name one like an input "
+            f"({', '.join(fields)}). The file's columns: {', '.join(columns)}"
+        )
     used = {*mapping.input.values(), *mapping.reference.values(), mapping.split}
     out = []
     for row in reader:
@@ -174,7 +181,7 @@ def parse_jsonl(content: str) -> list[Example]:
     """One object per line: {input, reference, context, trajectory, split, metadata}. LangSmith-style
     {inputs, outputs} lines are accepted too."""
     out = []
-    for n, line in enumerate(content.splitlines(), start=1):
+    for n, line in enumerate(content.removeprefix("\ufeff").split("\n"), start=1):  # U+2028 in a text ends no line
         if not line.strip():
             continue
         try:
@@ -184,7 +191,7 @@ def parse_jsonl(content: str) -> list[Example]:
             if "inputs" in obj and "input" not in obj:
                 obj = {**obj, "input": obj.pop("inputs"), "reference": obj.pop("outputs", {}) or {}}
             out.append(Example.model_validate({k: v for k, v in obj.items() if k != "id"}))
-        except (ValueError, ValidationError) as exc:
+        except (ValueError, ValidationError, RecursionError) as exc:
             raise InvalidInput(f"line {n}: {str(exc).splitlines()[0]}") from None
     return out
 
@@ -192,12 +199,13 @@ def parse_jsonl(content: str) -> list[Example]:
 def check(wf: Workflow, examples: list[Example], first: int = 1) -> None:
     """Every example's input must fit the workflow's input contract (422 listing the first problems)."""
     fields = contract(wf).input
+    until = time.monotonic() + CHECK_S
     problems = []
     for n, ex in enumerate(examples, start=first):
         for name, value in ex.input.items():
             if name not in fields:
                 problems.append(f"example {n}: '{name}' is not an input of this workflow")
-            elif errors := list(Draft202012Validator(fields[name]).iter_errors(value)):
+            elif errors := schema_check.errors(fields[name], value, until=until):
                 problems.append(f"example {n}: '{name}': {errors[0].message}")
         if len(problems) >= 20:
             break

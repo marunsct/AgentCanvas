@@ -70,7 +70,9 @@ class FrameworkAdapter(Protocol):
 
 
 class ThreadStateAbility(Protocol):
-    """`thread_state` (read, edit, copy and delete a conversation) and `time_travel` (history, replay)."""
+    """`thread_state` (read, edit, copy and delete a conversation) and `time_travel` (history, replay). A run with an
+    input saves it before its first step starts (unless its durability is "exit"): one whose server was lost and that
+    saved nothing (`saved_by`) had not begun, so it is started again."""
 
     async def get_state(
         self, wf: Workflow, thread_id: str, resources: Any, checkpoint_id: str | None = None
@@ -98,6 +100,10 @@ class ThreadStateAbility(Protocol):
     async def copy_thread(
         self, wf: Workflow, src_thread: str, dst_thread: str, resources: Any, checkpoint_id: str | None
     ) -> str: ...
+
+    async def saved_by(self, thread_id: str) -> tuple[bool, str | None]:
+        """Whether the conversation has a saved state, and the id of the run that saved the latest."""
+        ...
 
     async def delete_thread(self, thread_id: str) -> None: ...
 

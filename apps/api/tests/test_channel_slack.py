@@ -83,7 +83,9 @@ def slack(monkeypatch):
     return fake
 
 
-def chat_ir(wf_id: str, *, approval: bool = False, ask: bool = False, answer: str | None = None) -> dict:
+def chat_ir(
+    wf_id: str, *, approval: bool = False, ask: bool = False, answer: str | None = None, approvers: dict | None = None
+) -> dict:
     said = answer or "You asked: {{ state.question }}"
     nodes: list[dict[str, Any]] = [
         {"id": "n_a", "type": "core.set", "name": "answer", "config": {"values": {"answer": said}}}
@@ -96,7 +98,8 @@ def chat_ir(wf_id: str, *, approval: bool = False, ask: bool = False, answer: st
         nodes[1]["config"]["values"]["answer"] = "Team {{ state.team }}: {{ state.question }}"
     if approval:
         nodes.append({"id": "n_ok", "type": "core.approval", "name": "check",
-                      "config": {"show": "answer", "output": "decision"}})  # fmt: skip
+                      "config": {"show": "answer", "output": "decision",
+                                 **({"approvers": approvers} if approvers else {})}})  # fmt: skip
         channels_.append({"name": "decision"})
     order = ["START", *(n["id"] for n in nodes), "END"]
     edges = [
@@ -402,11 +405,14 @@ async def test_only_members_who_may_decide_can_press_the_buttons(app, api_client
     binding, iid, _ = await _waiting(app, api_client, slack)
     await _member(app, "usr_vic", "vic@example.com", "viewer")
     await _member(app, "usr_ext", "ext@example.com", "reviewer")
+    invited = await api_client.put("/v1/org/members", json={"email": "ina@example.com", "role": "admin"})
+    assert invited.status_code == 200
+    slack.emails |= {"U6": "ina@example.com"}  # invited, but has not signed in yet
     slack.emails |= {"U3": "stranger@elsewhere.example", "U4": "vic@example.com", "U5": "ext@example.com"}
     slack.teams["U5"] = "T_OTHER"  # Slack Connect: another workspace says what its people's addresses are
     for user, said in (
         ("U3", "not a member"), ("U4", "reviewer or above"), ("U5", "not a member"),
-        ("U9", "could not say who you are"),
+        ("U6", "not a member"), ("U9", "could not say who you are"),
     ):  # fmt: skip
         r = await press(api_client, binding, "approve", iid, user)
         assert r.status_code == 200
@@ -468,6 +474,31 @@ async def test_a_new_message_while_an_approval_waits_starts_nothing(app, api_cli
 
 
 # ----------------------------------------------------------------------------------------------- outbox ---
+async def test_a_message_with_a_file_is_answered_and_says_the_file_is_not_read(app, api_client, slack):
+    _, binding = await connect(api_client, slack)
+
+    async def dm(text: str, ts: str, **more) -> None:
+        event = {"type": "message", "channel_type": "im", "user": "U1", "text": text, "ts": ts, "channel": "D1", **more}
+        await send(
+            api_client, binding, {"type": "event_callback", "team_id": "T1", "event_id": f"Ev{ts}", "event": event}
+        )
+        await settle(app)
+
+    shared = {"subtype": "file_share", "files": [{"id": "F1", "name": "invoice.pdf"}]}
+    await dm("please check this", "1700000000.000100", **shared)
+    assert [m["text"] for m in slack.of("chat.postMessage")] == [channels.FILES_LEFT, channels.WORKING]
+    assert slack.of("chat.update")[-1]["text"] == "You asked: please check this"
+    slack.clear()
+    await dm("", "1700000001.000100", **shared)  # nothing to run: said, not left unanswered
+    assert [m["text"] for m in slack.of("chat.postMessage")] == [channels.FILES_ONLY] and not slack.of("chat.update")
+    slack.clear()
+    await dm("to everyone", "1700000002.000100", subtype="thread_broadcast")
+    assert slack.of("chat.update")[-1]["text"] == "You asked: to everyone"
+    slack.clear()
+    await dm("edited", "1700000003.000100", subtype="message_changed")
+    assert not slack.calls
+
+
 async def test_replies_are_tried_again_and_a_deleted_working_message_is_posted_anew(app, api_client, slack):
     _, binding = await connect(api_client, slack)
     slack.fail["chat.update"] = "ratelimited"
@@ -498,6 +529,24 @@ async def test_a_revoked_token_is_not_tried_again_and_the_builder_is_told(app, a
     assert row.status == "failed" and "revoked" in (row.last_error or "")
     out = (await api_client.get(f"/v1/deployments/{dep}/channels/slack")).json()
     assert out["status"] == "error" and "revoked" in out["last_error"]
+
+
+async def test_the_next_message_that_goes_out_ends_the_error_on_the_panel(app, api_client, slack):
+    dep, binding = await connect(api_client, slack)
+    url = f"/v1/deployments/{dep}/channels/slack"
+    slack.fail["chat.postMessage"] = "not_in_channel"
+    await send(api_client, binding, mention("hi", "1700000000.000100"))
+    slack.fail.clear()
+    assert (await api_client.get(url)).json()["status"] == "error"
+    await settle(app)  # the answer, from the outbox
+    out = (await api_client.get(url)).json()
+    assert (out["status"], out["last_error"]) == ("ready", None)
+    slack.fail["chat.postMessage"] = "not_in_channel"
+    await send(api_client, binding, mention("hi", "1700000400.000100"))
+    slack.fail = {"chat.update": "ratelimited"}  # no answer from the outbox: "Working on it…" alone says it works
+    await send(api_client, binding, mention("hi", "1700000500.000100"))
+    out = (await api_client.get(url)).json()
+    assert (out["status"], out["last_error"]) == ("ready", None)
 
 
 async def test_a_switched_off_app_or_an_unpublished_deployment_answers_nothing_or_says_so(app, api_client, slack):

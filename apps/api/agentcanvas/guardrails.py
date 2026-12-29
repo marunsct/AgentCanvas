@@ -27,9 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from jsonschema import Draft202012Validator
-
-from agentcanvas import safe_regex
+from agentcanvas import safe_regex, schema_check
 
 CASES_DIR = Path(__file__).parent / "registry" / "guardrails"
 GUARD_TYPES = ("guard.pii", "guard.injection", "guard.moderation", "guard.schema")
@@ -311,10 +309,11 @@ def replacement(value: str, kind: str, strategy: str) -> str:
 
 
 def redact(text: str, matches: Sequence[PiiMatch], strategy: str = "redact") -> str:
-    out = text
-    for m in sorted(matches, key=lambda m: m.start, reverse=True):
-        out = out[: m.start] + replacement(text[m.start : m.end], m.kind, strategy) + out[m.end :]
-    return out
+    out, at = [], 0
+    for m in sorted(matches, key=lambda m: m.start):
+        out += [text[at : m.start], replacement(text[m.start : m.end], m.kind, strategy)]
+        at = m.end
+    return "".join([*out, text[at:]])
 
 
 def _plural(name: str, n: int) -> str:
@@ -847,7 +846,7 @@ def _json_or_none(text: str) -> Any:
 
 
 def schema_errors(data: Any, schema: dict[str, Any], limit: int = 10) -> list[str]:
-    errors = sorted(Draft202012Validator(schema).iter_errors(data), key=lambda e: list(e.absolute_path))
+    errors = sorted(schema_check.errors(schema, data), key=lambda e: list(e.absolute_path))
     out = []
     for e in errors[:limit]:
         where = "/".join(str(p) for p in e.absolute_path)

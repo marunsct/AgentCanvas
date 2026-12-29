@@ -20,9 +20,14 @@ MAX_ANSWER = 1_000_000
 def endpoint(conn: GuardConnection, value: Any, *, public_only: bool) -> str:
     """The connection's address, checked: https (http only on the company's network), with a host."""
     url = str(value or "").strip().rstrip("/")
-    parts = urlsplit(url)
+    try:
+        parts = urlsplit(url)
+        if parts.scheme not in ("https", "http") or not parts.hostname or parts.port == 0:
+            parts = None
+    except ValueError:  # "https://[x", a port out of range
+        parts = None
     private = bool(conn.config.get("allow_private_network")) and not public_only
-    if parts.scheme not in ("https", "http") or not parts.hostname:
+    if parts is None:
         raise GuardUnavailable(f"the guard connection '{conn.name}' has no valid address")
     if parts.scheme == "http" and not private:
         raise GuardUnavailable(f"the guard connection '{conn.name}' must use https (or allow the private network)")

@@ -32,7 +32,9 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.sql.functions import FunctionElement
 from sqlalchemy.types import TypeDecorator
 
 from agentcanvas.db.sealed import SealedJson, SealedText
@@ -61,6 +63,24 @@ BigId = BigInteger().with_variant(Integer(), "sqlite")  # SQLite autoincrement n
 
 class Base(DeclarativeBase):
     type_annotation_map: ClassVar[dict[Any, Any]] = {dict[str, Any]: Json, list[Any]: Json, datetime: UtcDateTime()}
+
+
+class _Moment(FunctionElement[datetime]):
+    """The database's time with its fractions, as an insert's value: SQLite's CURRENT_TIMESTAMP, which a column's
+    default there cannot do without rebuilding the table, has whole seconds. Written as SQLAlchemy writes a datetime."""
+
+    type = UtcDateTime()
+    inherit_cache = True
+
+
+@compiles(_Moment)
+def _moment(element: Any, compiler: Any, **kw: Any) -> str:
+    return "CURRENT_TIMESTAMP"
+
+
+@compiles(_Moment, "sqlite")
+def _moment_sqlite(element: Any, compiler: Any, **kw: Any) -> str:
+    return "strftime('%Y-%m-%d %H:%M:%f000', 'now')"
 
 
 def _now() -> Mapped[datetime]:
@@ -859,7 +879,10 @@ class Run(Base):
     # the models that answered it ("provider:model", sorted), so its scores can be counted for them (AIQ-06b,
     # services/model_stats.py); NULL before it was kept, or when no model answered
     models: Mapped[list[Any] | None] = mapped_column(Json)
-    started_at: Mapped[datetime] = _now()
+    # to the millisecond on SQLite too: how long a run took, and a canary's response times, count from here
+    started_at: Mapped[datetime] = mapped_column(
+        UtcDateTime(), default=_Moment(), server_default=text("CURRENT_TIMESTAMP"), nullable=False
+    )
     ended_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
     # OPS-12: the blob of a finished run whose events and recording AGENTCANVAS_RUN_ARCHIVE_DAYS moved out of the row
     # (services/run_archive.py; `events` and `recording` are NULL then, and `hydrate` reads them back)

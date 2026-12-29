@@ -77,12 +77,12 @@
       "fix": "Connect each path (the dots on its right) to exactly one step, or to Finish."
     },
     "E013": {
-      "what": "A condition (rule) is not written correctly.",
-      "fix": "Check the rule in the Inspector. Example of a valid rule: state.priority == \"high\"."
+      "what": "A condition (rule) is not written correctly, or uses a function there is not.",
+      "fix": "Check the rule in the Inspector. Examples: state.priority == \"high\", state.text.contains(\"refund\"), state.answer.matches(\"(?i)yes\") for upper and lower case, size(state.items) > 0."
     },
     "E014": {
-      "what": "The text template has a typo, usually unbalanced {{ }} brackets.",
-      "fix": "Every {{ needs a matching }}. Example: Hello {{ state.name }}."
+      "what": "The text template has a typo, usually unbalanced {{ }} brackets, or uses a filter or function there is not.",
+      "fix": "Every {{ needs a matching }}. Examples: Hello {{ state.name }}, {{ state.name|upper }}, {{ state.rows|length }}."
     },
     "E015": {
       "what": "This step is a dead end: nothing comes after it.",
@@ -218,8 +218,8 @@
     },
     "E131": {
       "what": "A step that sends (Send email, HTTP request, Post message, Add row) names a connection of the wrong kind, or, when publishing, one this project does not have.",
-      "fix": "Add the connection under Settings \u203a Connections with that name, or pick another one in the step's \u201cSend from\u201d, \u201cSign in with\u201d, \u201cPost to\u201d or \u201cOr send the row to\u201d setting.",
-      "link": {"to": "/settings/action-connections", "label": "Open Connections"}
+      "fix": "Add the connection under Settings \u203a Mailboxes and webhooks with that name, or pick another one in the step's \u201cSend from\u201d, \u201cSign in with\u201d, \u201cPost to\u201d or \u201cOr send the row to\u201d setting.",
+      "link": {"to": "/settings/action-connections", "label": "Open Mailboxes and webhooks"}
     },
     "E098": {
       "what": "This AI model is not one of your organisation's approved models, so runs that use it are refused.",
@@ -243,6 +243,10 @@
       "what": "The block takes a saved prompt the project does not have, or a label the prompt does not have. Publishing would pin the block\u2019s own text, which nobody chose for this release.",
       "fix": "Save the prompt under Settings \u203a Prompts, point the label at a version, or unlink the setting so the block keeps its own text.",
       "link": {"to": "/settings/prompts", "label": "Open Prompts"}
+    },
+    "E135": {
+      "what": "This step sends or changes something outside. An “Ask for approval” step comes before it, but nothing on the way looks at the answer, so the step runs even when the person presses Reject.",
+      "fix": "Add a “Choose a path” step after the approval, with the decision as its condition, for example state.approved == true. Lead that path to this step, and the other path to Finish or back to the step that writes the text."
     },
     "E150": {
       "what": "A block uses a custom block, tool or script from the organisation library, and this project pins no version of the library, or the version it pins does not have it.",
@@ -393,6 +397,18 @@
       "what": "There are more steps in a row than one run may take (the recursion limit), so a run stops before it reaches Finish.",
       "fix": "Click empty canvas and raise Recursion limit in the workflow settings to at least the number of steps, or do more in each step."
     },
+    "W038": {
+      "what": "Google Sheets reads a name such as Q4 as the cell in column Q, row 4, of the first sheet. A row for a sheet called Q4 is then added to the first sheet instead, and the run still succeeds.",
+      "fix": "Choose the sheet again from the list, which writes its name in quotes, or type the quotes yourself: 'Q4'. If you did mean that cell, write the sheet's name before it, as in Sheet1!Q4."
+    },
+    "W037": {
+      "what": "This step sends or changes something outside, and it is set to go on when that fails. No later step looks at whether it worked, so a run whose e-mail was never sent still ends as succeeded, and nobody is told.",
+      "fix": "Set “If it fails” to stop: the run then fails and shows why, and failure alerts reach you. Or add a “Choose a path” step after it on the saved result, for example state.email_result.ok == true, and tell someone on the other path."
+    },
+    "W036": {
+      "what": "Ask AI saves its answer as text, even when the prompt asks for JSON. A later step reads a single field of that answer, such as state.score.tier. Text has no fields, so the run fails there.",
+      "fix": "Use an AI Agent with an answer format instead: it fills structured_response, whose fields later steps can read. To pick one of a few options, use “Decide with AI”. Or read the whole answer, without the field."
+    },
     "W035": {
       "what": "Ask AI sends only its prompt. This one holds no data field, so the AI never sees what the run was started with or what earlier steps found, and answers every run alike.",
       "fix": "Click the step and insert the data field the prompt is about, for example: Write a polite reply to this message: {{ state.message }}. If the answer is not meant to depend on any data, you can leave it."
@@ -436,8 +452,17 @@
     },
     "W132": {
       "what": "A step that sends (Send email, HTTP request, Post message, Add row) names a connection this project does not have yet. Dry runs and saved tests only preview the step and say the connection is missing; a live run would fail, and publishing waits until it is added.",
-      "fix": "Add the connection under Settings \u203a Connections with the name the step shows (a template names the one it needs), or pick another one in the step.",
-      "link": {"to": "/settings/action-connections", "label": "Open Connections"}
+      "fix": "Add the connection under Settings \u203a Mailboxes and webhooks with the name the step shows (a template names the one it needs), or pick another one in the step.",
+      "link": {"to": "/settings/action-connections", "label": "Open Mailboxes and webhooks"}
+    },
+    "W136": {
+      "what": "The step searches a knowledge base this project does not have, so a run would stop there with an error.",
+      "fix": "Open Knowledge and add a knowledge base with the name the step shows, with your documents or the sample ones, or pick another one in the step.",
+      "link": {"to": "/knowledge", "label": "Open Knowledge"}
+    },
+    "W137": {
+      "what": "The block calls an address at example.com (or example.org, example.net), which only shows where yours goes. Nothing answers there, so a run that reaches the block fails.",
+      "fix": "Select the block and put in the address of your own service, or remove the block if you do not need it."
     },
     "W133": {
       "what": "The block takes a saved prompt the project does not have, or a label the prompt does not have. Test runs use the block\u2019s own text instead, and publishing is refused until it is found.",
@@ -454,6 +479,11 @@
     }
   },
   "run_errors": [
+    {
+      "pattern": "the condition .* cannot be worked out",
+      "what": "A path's condition reads something that is not there: a field that is still empty, a single field of an answer that was saved as text, or a text compared with a number. The run stops, because it cannot tell which way to go.",
+      "fix": "The message names the field. If an Ask AI step fills it, its answer is text: use an AI Agent with an answer format, or let the step that chooses (“Decide with AI”) pick the path. If the field may stay empty, check it first: has(state.order) && state.order.total > 100."
+    },
     {
       "pattern": "your organisation's safety rule",
       "what": "One of your organisation's guards found a problem (personal data, prompt injection, harmful content, or what an outside checking service flagged) and stopped it: the run's start, its answer, a step that sends, or a tool's answer. Guards apply to every run they cover, whatever the workflow says. When a guard's checking service cannot answer, it stops the text too, unless the guard lets it through.",
@@ -486,6 +516,87 @@
       "link": {"to": "/settings/secrets", "label": "Open Secrets"}
     },
     {
+      "pattern": "the connection '[^']*' does not exist|no mail server: choose|the connection '[^']*' has no (web address|bot token)|^the mail server('s From address| has no host)|: the mail server('s From address is not set| has no host)",
+      "what": "A step that sends or saves uses a connection this project does not have yet, or one whose settings are not complete. Nothing was sent by this step.",
+      "fix": "Add or complete the connection under Settings › Mailboxes and webhooks, with the name in the message, or open the step and choose another one. To try the workflow without sending, tick Dry run in the Run panel.",
+      "link": {"to": "/settings/action-connections", "label": "Open Mailboxes and webhooks"}
+    },
+    {
+      "pattern": "nobody to send to",
+      "what": "The step had no address to send to: its To setting was empty once the data was filled in. Nothing was sent.",
+      "fix": "Fill in the run input the To setting reads (the step's settings show which one), or write an address there. To stop earlier, mark that input as required."
+    },
+    {
+      "pattern": "not an e-mail address|not a web address \\(https|nothing to post \\(the Message is empty\\)|say which Slack channel",
+      "what": "A setting of a step that sends was empty or not usable once the data was filled in. Nothing was sent.",
+      "fix": "The message names the step and the text it got. Correct the run input it reads, or the setting itself."
+    },
+    {
+      "pattern": "knowledge base '[^']*' not found",
+      "what": "The step searches a knowledge base this project does not have.",
+      "fix": "Add a knowledge base with the name in the message on the Knowledge page (the sample one is a click away there), or open the search step and choose one you have.",
+      "link": {"to": "/knowledge", "label": "Open Knowledge"}
+    },
+    {
+      "pattern": "exceeded its (run|idle) timeout|NodeTimeoutError",
+      "what": "One step took longer than its own time limit and was stopped. Long answers and slow or local models need more time.",
+      "fix": "Click the block named in the message and raise Timeout (seconds) under Runtime policies, or ask for a shorter answer. Retries start the step again from the beginning, so a longer limit helps more than another try."
+    },
+    {
+      "pattern": "is not switched on: an admin|business connectors are (switched off|not available)|an admin first enters the client id",
+      "what": "The step uses a business app that is not switched on, or not set up, in this organisation.",
+      "fix": "Ask an admin to set it up under Settings › Connectors, or remove the step.",
+      "link": {"to": "/settings/connectors", "label": "Open Connectors"}
+    },
+    {
+      "pattern": "the mail server|SMTP\\w*Error",
+      "what": "The mail server did not take the message, or could not be reached.",
+      "fix": "Check the mailbox under Settings › Mailboxes and webhooks (address, port, user and password) and use its Test button. If the message says the server may have taken the mail, look in the mailbox before you run again.",
+      "link": {"to": "/settings/action-connections", "label": "Open Mailboxes and webhooks"}
+    },
+    {
+      "pattern": "answered (HTTP )?(401|403)\\b|ToolException: HTTP (401|403) from|answered 40[13]:",
+      "what": "The service named in the message refused the sign-in, or does not allow this account to do that.",
+      "fix": "Check the key or sign-in of the connection the step uses: Settings › Connectors for a business app, Settings › Mailboxes and webhooks for an address of your own. A tool with its own address takes its key from Settings › Secrets."
+    },
+    {
+      "pattern": "answered (HTTP )?(404|410)\\b|HTTP (404|410) from",
+      "what": "The service named in the message was reached, but the page or item asked for is not there.",
+      "fix": "Check the address in the step or tool, and the ids in the run input (a folder, a ticket, a channel)."
+    },
+    {
+      "pattern": "answered (HTTP )?429\\b|HTTP 429 from",
+      "what": "The service named in the message gets too many requests from you and asks you to wait.",
+      "fix": "Wait a minute and run again, or run less often."
+    },
+    {
+      "pattern": "answered (HTTP )?[45]\\d\\d\\b|HTTP [45]\\d\\d from|could not reach \\S+: |cannot reach \\S+: |did not answer in time or broke off|gave no answer in time|broke off before it answered",
+      "what": "A service the step calls (not the AI model) could not be reached or refused the call. The message names it and what it said.",
+      "fix": "Check the address in the step and what the message says is wrong. If the service was down, run again; when the message says it may have received the request, look there first, so that nothing is done twice."
+    },
+    {
+      "pattern": "MCP ?Error|MCP server|MCP tools of|\\bMCP\\b.*(not found|refused|failed)",
+      "what": "The tool server (MCP) of a step could not be used: its address is wrong, it is not running, or it refused the sign-in.",
+      "fix": "Open the MCP server block, check its address and key, and use its button to load the tools. A template's address at example.com only shows where yours goes."
+    },
+    {
+      "pattern": "only text output is supported|response_format|json_schema[^\\n]*not supported|does not support (structured|tools)|tool choice[^\\n]*not supported",
+      "what": "The AI model, or the server it runs on, cannot give the kind of answer this step asks for (fixed fields, or tool calls).",
+      "fix": "Choose another model in the AI model block, or remove the answer format or the tools from the step. For a local model, check that its server is started with tool calling.",
+      "link": {"to": "/settings/models", "label": "Open Models"}
+    },
+    {
+      "pattern": "(secret|variable) '[^']*' is not set",
+      "what": "The workflow uses a secret or variable this project does not have.",
+      "fix": "Add it, with exactly the name in the message, under Settings › Secrets.",
+      "link": {"to": "/settings/secrets", "label": "Open Secrets"}
+    },
+    {
+      "pattern": "\\.(py|js|ts|mjs)(:\\w+)? (failed:|crashed)",
+      "what": "The code of a code step stopped with an error of its own.",
+      "fix": "Open the step's file: the message says what went wrong in it. The Copilot can mend it if you ask."
+    },
+    {
       "pattern": "api[_ ]?key|authentication|unauthori[sz]ed|\\b401\\b|invalid x-api-key|credentials",
       "what": "The AI provider refused the API key (missing or wrong).",
       "fix": "Check the key in Settings \u203a Secrets: keys are project secrets named after the provider, e.g. ANTHROPIC_API_KEY (a block can also name its own key). Replace it if it was revoked or mistyped.",
@@ -504,19 +615,19 @@
     },
     {
       "pattern": "connection refused|ECONNREFUSED|failed to establish|connect(ion)? error|name or service not known|getaddrinfo",
-      "what": "Could not reach the AI model's server.",
-      "fix": "A local model (Ollama, LM Studio\u2026): make sure its server is running and the block's Base URL is right; inside Docker, localhost is the container itself, so use host.docker.internal. A hosted provider (Anthropic, OpenAI\u2026): check this server's internet connection. Settings \u203a Models shows whether the project's model answers.",
+      "what": "Could not reach a server the step needs, most often the AI model's.",
+      "fix": "A local model (Ollama, LM Studio…): make sure its server is running and the block's Base URL is right; inside Docker, localhost is the container itself, so use host.docker.internal. A hosted provider (Anthropic, OpenAI…): check this server's internet connection. Settings › Models shows whether the project's model answers.",
       "link": {"to": "/settings/models", "label": "Open Models"}
     },
     {
-      "pattern": "model.*not.?found|not_found_error|does not exist|unknown model|\\b404\\b",
+      "pattern": "model[^\\n]*(not.?found|does not exist)|not_found_error|unknown model|Error code: 404",
       "what": "The AI provider does not know this model name.",
       "fix": "Check the model name in the AI model block (e.g. anthropic:claude-sonnet-5-5), or pick one from the list."
     },
     {
       "pattern": "timed? ?out|timeout",
-      "what": "A step took too long and was stopped.",
-      "fix": "Run again; if it keeps happening, raise Timeout on the AI model block or simplify the prompt."
+      "what": "The AI model, or a tool, did not answer in time.",
+      "fix": "Run again; if it keeps happening, raise Timeout (s) on the AI model block (or on the tool), or ask for a shorter answer."
     },
     {
       "pattern": "recursion limit|GraphRecursionError|without reaching END",
@@ -524,19 +635,25 @@
       "fix": "In a loop, add a \u201cChoose a path\u201d step with a way out of it, or a limit add-on on the agent. A long workflow: click empty canvas and raise Recursion limit in the workflow settings."
     },
     {
-      "pattern": "undefined|UndefinedError|KeyError|has no attribute",
+      "pattern": "undefined|UndefinedError|KeyError|has no attribute|template error in .* has not been filled",
       "what": "A step used a data field that had no value yet.",
       "fix": "Check the {{ state.<field> }} names in your prompts match your data fields, and that the run input fills them, e.g. {\"question\": \"\u2026\"}."
     },
     {
       "pattern": "expecting value|invalid json|not valid json|JSONDecodeError",
-      "what": "Some input was not in the expected format.",
-      "fix": "Run input must be JSON, e.g. {\"question\": \"What is AI?\"}: curly braces, field names in double quotes."
+      "what": "A text that should have been JSON was not: the run's input, or what a model, tool or service answered.",
+      "fix": "Run input must be JSON, e.g. {\"question\": \"What is AI?\"}: curly braces, field names in double quotes. If the input is right, look at the last step in the Timeline: its answer was cut off or in another format; run again, or choose a more capable model."
     },
     {
-      "pattern": "workflow has errors|validation",
+      "pattern": "workflow (still )?has (errors|problems)|WorkflowHasErrors|errors/validation",
       "what": "The workflow still has problems, so it cannot run.",
       "fix": "Open Problems at the bottom; each one says how to fix it."
+    },
+    {
+      "pattern": "PermissionDenied|Error code: 403",
+      "what": "The AI provider does not let this key use this model.",
+      "fix": "Choose a model your key may use in the AI model block, or have it allowed in the provider's own settings.",
+      "link": {"to": "/settings/models", "label": "Open Models"}
     },
     {
       "pattern": "forbidden|\\b403\\b",

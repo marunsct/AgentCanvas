@@ -21,7 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.api.audit import note
-from agentcanvas.api.deps import CurrentUser, current_user, get_session
+from agentcanvas.api.deps import CurrentUser, also, current_user, get_session
 from agentcanvas.db.repositories import ProjectRepo
 from agentcanvas.errors import InvalidInput
 from agentcanvas.registry import ProviderInfo, default_registry, installed_providers
@@ -108,7 +108,15 @@ def _default_model(body: SetupIn, p: ProviderInfo, key_given: bool) -> DefaultMo
     if base_url and not _is_address(base_url):
         raise InvalidInput(f"'{base_url[:100]}' is not a server address: it starts with http:// or https://")
     optional = p.optional_key_env or (COMPATIBLE_KEY if p.base_url_required else None)
-    api_key = {"$secret": optional} if optional and not p.key_env and key_given else None
+    if p.key_env and base_url and not key_given:
+        # a run refuses it too (the provider's stored key is not sent to another address), but only at its first call
+        raise InvalidInput(
+            f"{p.label} at an address of its own ({host(base_url)}) needs the key for that address: type it here. "
+            f"The stored {p.key_env} is not sent to another address by itself"
+        )
+    # a hosted provider's own key needs no mention at its own address; at another one a run wants it named
+    named = (p.key_env if base_url else None) if p.key_env else optional
+    api_key = {"$secret": named} if named and key_given else None
     return DefaultModel(model=body.model, base_url=base_url, api_key=api_key)
 
 
@@ -118,12 +126,15 @@ def _same(a: str | None, b: str | None) -> bool:
 
 def stored_key_may_go(project_settings: dict[str, Any], p: ProviderInfo, base_url: str | None) -> bool:
     """Whether a key stored for provider `p` (project secret or server variable) may be sent to `base_url`: its own
-    address (none given, or the provider's), or the server the project saved with it in setup. Anywhere else the key
-    must be given with the request: a builder could otherwise point a model at a server they run and read the
-    project's key from the request it receives (2026-10-29 review, S-4)."""
+    address (none given, or the provider's), or the server the project saved with a key in setup. Anywhere else (also
+    a server saved without a key, or saving it first would be the way round) the key must be given with the request: a
+    builder could otherwise point a model at a server they run and read the project's key from the request it receives
+    (2026-10-29 review, S-4)."""
     if not base_url or _same(base_url, p.base_url):
         return True
     saved = (project_settings or {}).get("default_model") or {}
+    if not saved.get("api_key"):
+        return False
     return str(saved.get("model", "")).partition(":")[0] == p.id and _same(base_url, saved.get("base_url"))
 
 
@@ -141,10 +152,15 @@ async def get_setup(project_id: str, request: Request, session: AsyncSession = D
     p = default_registry().provider(dm.model.partition(":")[0]) if dm else None
     name = _key_secret(p) if p else None
     key_set = _key_set(request, project_id, name)
-    needed = dm and p and p.key_env and not (dm.api_key or key_set)  # a hosted provider's key, nowhere
+    ref = (dm.api_key or {}).get("$secret") if dm else None
+    # a hosted provider's key: the one the model names, or, at the provider's own address, the stored one
+    there = _key_set(request, project_id, ref) if ref else key_set and not (dm and dm.base_url)
+    needed = dm and p and p.key_env and not there
+    lacks = "is not set" if not key_set else "is not sent to another address by itself"
     return SetupOut(
         done=bool(settings.get("setup_done")), default_model=dm, key_secret=name, key_set=key_set,
-        warning=f"{p.key_env} is not set, so runs with {dm.model} fail until it is added in Settings > Secrets"
+        warning=f"{p.key_env} {lacks}, so runs with {dm.model} fail until "
+        + ("it is added in Settings > Secrets" if ref or not dm.base_url else "the model is saved again with its key")
         if needed and p and dm else None,
     )  # fmt: skip
 
@@ -157,9 +173,10 @@ async def put_setup(
     session: AsyncSession = Depends(get_session),
     user: CurrentUser = Depends(current_user),
 ) -> SetupOut:
-    """Save the default model (and its key as a project secret) and mark setup as done. A model the organisation
-    does not allow (Settings > Models) is refused. Drafts whose blocks follow the project's model use it from their
-    next run; published versions keep the model they were saved with (`GET .../setup/reach` lists them)."""
+    """Save the default model (and its key as a project secret, for which the caller must be allowed to manage
+    secrets) and mark setup as done. A model the organisation does not allow (Settings > Models) is refused. Drafts
+    whose blocks follow the project's model use it from their next run; published versions keep the model they were
+    saved with (`GET .../setup/reach` lists them)."""
     project = await ProjectRepo(session).require(project_id)
     p = _provider(body.model)
     _, lists = await org_models.load_for_project(session, project_id)
@@ -167,7 +184,10 @@ async def put_setup(
         raise InvalidInput(f"{why}; pick an approved model, or ask an admin (Settings > Models)")
     key = (body.api_key or "").strip()
     name = _key_secret(p)
-    dm = _default_model(body, p, bool(key) or _key_set(request, project_id, name))
+    if key and name:
+        also(user, "secrets.manage", "also.setupKey", name=name)
+    stored = _key_set(request, project_id, name) and stored_key_may_go(project.settings or {}, p, body.base_url)
+    dm = _default_model(body, p, bool(key) or stored)
     if key and name:
         await SecretService(session, request.app.state.keyring).put(project_id, name, key, user.id)
         await request.app.state.secrets.refresh(project_id)  # runs here see it right away, other instances soon

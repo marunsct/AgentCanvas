@@ -19,6 +19,7 @@ from collections import deque
 from collections.abc import Callable
 from typing import Any
 
+from agentcanvas import schema_check
 from agentcanvas.connectors.manifest import builtin
 from agentcanvas.importers import (
     AGENT_REPLY,
@@ -815,7 +816,7 @@ def _checked(schema: dict[str, Any], args: dict[str, str]) -> tuple[dict[str, st
     kept = {}
     for key, value in args.items():
         pattern = obj(props.get(key)).get("pattern")
-        if value.strip() and not (pattern and "{{" not in value and not re.search(pattern, value)):
+        if value.strip() and not (pattern and "{{" not in value and not schema_check.fits(pattern, value)):
             kept[key] = value
     return kept, [k for k in schema.get("required") or [] if k not in kept]
 

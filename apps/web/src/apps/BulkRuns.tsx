@@ -8,9 +8,10 @@ import type { BatchOut, BatchPage, BatchPreview, BatchRowPage } from "../api/gen
 import { useCan } from "../api/session";
 import { msg, rich, useT } from "../i18n";
 import { Badge, type Tone } from "../ui/Badge";
+import { confirmDialog } from "../ui/dialog";
 import { errorText } from "../ui/QueryStatus";
 import { ago, exact } from "../ui/time";
-import { cancelBatch, chosen, downloadResults, kindOf, previewBatch, progress, startBatch } from "./batches";
+import { cancelBatch, chosen, downloadResults, kindOf, previewBatch, progress, retryBatch, startBatch } from "./batches";
 import { asText, cellText } from "./shape";
 
 // labels are message keys
@@ -127,6 +128,14 @@ function Batch({ appId, b, onOpen, onChanged }: { appId: string; b: BatchOut; on
     setError(null);
     try { await fn(); onChanged(); } catch (e) { setError(errorText(e)); }
   };
+  const failed = b.status === "running" ? 0 : (b.counts?.error ?? 0);
+  const fresh = Math.min(b.never_started ?? 0, failed); // failed, and did nothing
+  const started = failed - fresh;
+  const retry = async () => {
+    const body = <>{t("bulk.retryStarted", { n: started })}{fresh > 0 && <> {t("bulk.retryFresh", { n: fresh })}</>}</>;
+    if (started > 0 && !(await confirmDialog({ title: t("bulk.retryAsk"), body, confirm: t("bulk.retryAll"), danger: true }))) return;
+    await act(() => retryBatch(appId, b.id, started > 0));
+  };
   return (
     <li className="app-bulk-item" data-testid={`bulk-${b.id}`}>
       <div className="row gap">
@@ -146,6 +155,10 @@ function Batch({ appId, b, onOpen, onChanged }: { appId: string; b: BatchOut; on
       {b.note && <p className="warn-text small" role="status">{b.note}</p>}
       <div className="row gap">
         {b.status === "running" && <button type="button" className="small" onClick={() => void act(() => cancelBatch(appId, b.id))}>{t("bulk.stop")}</button>}
+        {failed > 0 && <button type="button" className="small" onClick={() => void retry()}>{t("bulk.retry", { n: failed })}</button>}
+        {fresh > 0 && started > 0 && (
+          <button type="button" className="link small" onClick={() => void act(() => retryBatch(appId, b.id, false))}>{t("bulk.retryOnlyFresh", { n: fresh })}</button>
+        )}
         <button type="button" className="small" onClick={() => void act(() => downloadResults(appId, b, kind))}>{t("bulk.download")}</button>
         <button type="button" className="link small" onClick={() => void act(() => downloadResults(appId, b, other))}>{other === "xlsx" ? t("bulk.asExcel") : t("bulk.asCsv")}</button>
         <button type="button" className="link small" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? t("bulk.hideRows") : t("bulk.showRows")}</button>

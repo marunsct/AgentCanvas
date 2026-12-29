@@ -188,10 +188,12 @@ async def test_schedules_and_webhooks_skip_while_runs_are_held(app, api_client):
     assert await app.state.cron.tick(at("2026-10-06T09:00")) == []
     body = jsonlib.dumps({"who": "x"}).encode()
     res = await api_client.post(hook["url"], content=body, headers=signed(hook["secret"], body))
-    assert res.status_code == 202 and res.json()["run_id"] is None and "incident 7" in res.json()["skipped"]
+    assert res.status_code == 202 and res.json()["run_id"] is None and "paused" in res.json()["skipped"]
+    assert "incident 7" not in res.text  # the admin's words are for the organisation: the trigger has them
     trigs = {t["id"]: t for t in (await api_client.get(f"/v1/workflows/{wf}/triggers")).json()}
     for t in (cron, hook):  # a skip is shown, but is not a failure (no alert, no failure count)
         assert trigs[t["id"]]["last_error"].startswith("skipped:") and trigs[t["id"]]["failures"] == 0
+        assert "incident 7" in trigs[t["id"]]["last_error"]
     await api_client.delete(f"/v1/org/runs/holds/{held['id']}")
     fired = await app.state.cron.tick(at("2026-10-06T09:01"))
     assert len(fired) == 1

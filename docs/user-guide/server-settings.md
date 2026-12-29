@@ -128,7 +128,7 @@ Lists are JSON (`["a", "b"]`), booleans `true` or `false`. Settings whose names 
 | `AGENTCANVAS_LANGSMITH_SNAPSHOT` |  | snapshot name/id to boot from; None = LangSmith's default snapshot |
 | `AGENTCANVAS_LANGSMITH_SANDBOX_ENDPOINT` |  | None = the SDK default (LANGSMITH_ENDPOINT) |
 | `AGENTCANVAS_LANGSMITH_IDLE_S` | `600` | idle sandboxes stop after this (a multiple of 60) |
-| `AGENTCANVAS_RECURSION_LIMIT` | `50` | steps one run may take before it stops (LangGraph's recursion limit) |
+| `AGENTCANVAS_RECURSION_LIMIT` | `10000` | the most steps a run may take on this server. The lower of this and the workflow's own recursion limit (50 unless changed) applies, in every framework, to drafts and published versions; a run this one stops says so. An exported workflow carries its own limit, not this one |
 | `AGENTCANVAS_COPILOT_ENGINE` | `"loop"` | the Copilot's engine: our own tool loop, or LangChain's Deep Agents harness (the loop stays the default until Deep Agents has passed the same suite and the real-model evaluation) |
 | `AGENTCANVAS_CORS_ORIGINS` | `['http://localhost:5173']` | browser origins allowed to call the API |
 | `AGENTCANVAS_PUBLIC_URL` |  | where people reach the web app, e.g. https://canvas.example.com: OAuth sign-ins to app connectors return to <public_url>/oauth/callback and (https only) authorization servers fetch our client metadata document from <public_url>/api/v1/oauth/client-metadata.json. Unset: the first CORS origin (the development server). |
@@ -230,7 +230,7 @@ Lists are JSON (`["a", "b"]`), booleans `true` or `false`. Settings whose names 
 | `AGENTCANVAS_DISPATCH_POLL_S` | `2.0` | how often a worker looks for runs to take when no notice reached it (Postgres LISTEN/NOTIFY wakes it at once; a connection pooler in transaction mode drops those notices), in seconds |
 | `AGENTCANVAS_BATCH_MAX_ROWS` | `1000` | the most rows one bulk run of an app may have (a CSV file or Excel sheet uploaded on the app's page, HELP-7); a longer file is refused, so split it |
 | `AGENTCANVAS_BATCH_CONCURRENCY` | `4` | the most rows of one bulk run that run at once; a person may choose fewer. The organisation's limit on runs at once still holds for all of them together |
-| `AGENTCANVAS_BATCH_POLL_S` | `2.0` | how often a server looks for bulk runs' rows to start, in seconds |
+| `AGENTCANVAS_BATCH_POLL_S` | `2.0` | how often a server looks for bulk runs' rows to start, in seconds, besides each time one of its rows ends |
 | `AGENTCANVAS_RUN_EVENTS` | `"local"` | where a run's events are kept for streaming (docs/user-guide/operations.md, "Streaming a run from any server"): local = in the memory of the server that runs it, as before (a request for its events on another server gets a 404 that names its conversation); shared = also in the database for a moment, written in small batches as they happen, so any server streams any run live (several replicas behind a load balancer). Servers whose AGENTCANVAS_ROLE is api or worker always share |
 | `AGENTCANVAS_RUN_EVENTS_KEEP_S` | `600.0` | how long a run's shared events are kept after it ended, in seconds (its own row keeps what lasts) |
 

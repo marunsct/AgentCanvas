@@ -53,14 +53,21 @@ Organisations can do the same without a release (`POST /v1/org/connectors/from-o
   parameter only where the provider insists) or `basic` (user name and password, as Twilio's API key SID and secret).
   Admins enter OAuth client credentials per connector; several connectors may share one OAuth app (Google's four,
   Microsoft's four, Jira and Confluence).
+- **`auth.old_token_urls`**: when the app moves its token address, put the new one in `token_url` and the old one here.
+  A connection keeps the address it was made with, so without this it would go on renewing at the old one.
 - **`params`** are an organisation's settings (a subdomain, a tenant, Twilio's Account SID). Each has an anchored
   `pattern` and an `example`, because a parameter may go into a host name: `{{ params.subdomain }}.zendesk.com`.
 - **`allowed_hosts`** is the whole list of hosts requests may go to (`*.example.com` for any subdomain). Keep it to a
   handful; the review refuses more than three. Every request, a next-page link included, is checked against it, and
   goes through the pinned HTTP client (no private or metadata addresses).
-- **`test`** names a read action that needs no input: **Test** runs it.
+- **`test`** names a read action that needs no input: **Test** runs it. Choose one that every key the help
+  recommends may call: a key the app refuses there (401) is marked as expired. `"may_refuse": true` on a request says
+  that a 401 there does not mean so.
 - **`error_ok_path`** (Slack's `ok: false`) and **`error_path`** (GraphQL's `errors` in a 200 answer) say when an
-  answer is a failure though its status is not.
+  answer is a failure though its status is not. For such an app give also `error_code_path` (where the error's code
+  is), `error_signin` (the codes that refuse the token, as a 401 does elsewhere: the token is renewed, or the
+  connection asks to be made again and its triggers stop) and `error_unsure` (the codes after which the work may have
+  been done all the same: a write refused with any other code is tried again when the run goes on).
 
 ### Actions
 
@@ -110,6 +117,10 @@ event, and each item id starts at most one run.
 - `cursor.start_now: true` keeps the time of the first poll as the cursor when it found nothing, for providers that can
   only be asked "what changed since" (Asana's `modified_since: {{ cursor or now }}`).
 - `exclude` leaves out items whose field has a value (`{"status": "cancelled"}`).
+- `own` leaves out what the connection wrote itself, where the app marks it (Slack's `bot_id`): the `request` that
+  tells who the connection writes as, the `path` of that in its answer, and the item's `field` to compare. Without it a
+  workflow that answers where it listens starts itself again and again. Where the app cannot tell the connection from
+  the person behind it, say in the description that its own items count too.
 - `sample` is one item as the provider sends it: people map its fields to the workflow's input before any real one
   arrived.
 - Do not ship a trigger whose cursor is coarser than the provider's events (Notion rounds times to the minute): it
@@ -131,6 +142,8 @@ step, app trigger and wizard forms show a list beside it. Typing the id stays po
 - A picker's `action` is one of the read actions, or one of `lists`: read calls only pickers use, never offered to
   agents or steps. A list asks for as few scopes as it can: one the actions do not have yet makes people sign in again.
 - `value` and `label` (and `detail`, a word more) are paths in an item; `*` stands for whichever key has something.
+- `fill` is what is written in the field, a template over `value`, when the value alone would mean something else
+  there: a sheet's name in quotes for a field that takes a range (`Q4` is a cell).
 - `search` names the list's argument for typed words; without one, the first pages are read and searched here.
 - `needs` are fields to fill in first (each has a picker of its own); `uses` are sent when they are filled in. `sets`
   fills in other fields from the chosen item (a repository's owner). `only` keeps the items with these values.

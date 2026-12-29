@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { accessToken, initAuth, maturaMode, portalUrl, signInAgain, signInEnabled, type AuthConfig } from "./auth";
+import { accessToken, fetchAuthConfig, initAuth, maturaMode, portalUrl, signInAgain, signInEnabled, type AuthConfig } from "./auth";
 import { apiFetch, authFetch } from "./client";
 import * as dialog from "../ui/dialog";
 
@@ -201,6 +201,31 @@ describe("an address that names an organisation (?matura_tenant=)", () => {
     expect(await open("/?matura_tenant=globex", { ...MATURA, mode: "oidc" })).toBe("app");
     expect(here()).toBe("/?matura_tenant=globex");
     expect(idp.redirects).toEqual([]);
+  });
+});
+
+describe("coming back from the sign-in", () => {
+  const cfg: AuthConfig = { mode: "oidc", issuer: "https://idp.test", client_id: "web" };
+  const back = async (state: unknown) => {
+    history.replaceState(null, "", "/auth/callback?code=c&state=s");
+    idp.callback = async () => ({ access_token: "t", expired: false, state });
+    try { return await initAuth(cfg); } finally { idp.callback = async () => null; history.replaceState(null, "", "/"); }
+  };
+
+  it("opens the page the person was on, and only a page of this app", async () => {
+    expect(await back("/w/wf_1?tab=runs")).toBe("/w/wf_1?tab=runs");
+    expect(await back("https://evil.example.com/")).toBe("/");
+    expect(await back(undefined)).toBe("/");
+    expect(accessToken()).toBe("t");
+  });
+});
+
+describe("the sign-in configuration", () => {
+  it("that cannot be loaded says so, instead of being read as one", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 502 })));
+    await expect(fetchAuthConfig()).rejects.toThrow("cannot load the sign-in configuration (HTTP 502)");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response('{"mode":"dev"}')));
+    expect(await fetchAuthConfig()).toEqual({ mode: "dev" });
   });
 });
 

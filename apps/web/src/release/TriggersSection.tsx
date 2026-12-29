@@ -151,7 +151,7 @@ export function TriggersSection({ wfId }: { wfId: string }) {
                   : (t.failures ?? 0) > 0 ? tr("triggers.appFailed", { why: t.last_error }) : tr("triggers.appSkipped", { why: t.last_error })}
               </p>
             )}
-            {t.kind === "email" && t.last_error && (
+            {t.kind === "email" && t.last_error && !listed(t) && (
               <p className={`small ${(t.failures ?? 0) > 0 ? "error-text" : "muted"}`} role="status">
                 {(t.failures ?? 0) > 0 ? tr("triggers.mailFailed", { why: t.last_error }) : tr("triggers.mailSkipped", { why: t.last_error })}
               </p>
@@ -162,6 +162,12 @@ export function TriggersSection({ wfId }: { wfId: string }) {
       </ul>
     </section>
   );
+}
+
+/** Whether an e-mail trigger's last word is about a mail it lists as not run (EmailRow), so it is not said twice. */
+function listed(t: TriggerOut): boolean {
+  const last = t.skipped_mail?.[0];
+  return !!last && !!t.last_error && t.last_error.replace(/^not run: /, "").startsWith(last.detail);
 }
 
 /** A trigger that names no environment (N1): that it runs the draft, past the release rules when there are some, and a

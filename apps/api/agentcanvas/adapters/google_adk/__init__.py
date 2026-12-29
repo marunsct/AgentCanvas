@@ -22,7 +22,7 @@ from agentcanvas.adapters.google_adk import codegen
 from agentcanvas.ir.models import Workflow
 from agentcanvas.registry.adapters import all_manifests
 
-WORKER_FILES = ["expr.py", "adapters/google_adk/runtime.py", "adapters/google_adk/worker.py"]
+WORKER_FILES = ["expr.py", "schema_check.py", "adapters/google_adk/runtime.py", "adapters/google_adk/worker.py"]
 INSTALL_HINT = (
     "Google ADK is not installed on this server: run `make framework FW=google_adk` (a separate Python environment "
     f"with google-adk=={codegen.ADK_VERSION}) or set AGENTCANVAS_GOOGLE_ADK_PYTHON, then restart the server"
@@ -38,7 +38,10 @@ class AdkWorker(CrewWorker):
     label = "Google ADK"
     package = "google_adk"
     files = WORKER_FILES
-    extra_env: ClassVar[dict[str, str]] = {"ADK_DISABLE_TELEMETRY": "true", "LITELLM_LOG": "ERROR"}
+    extra_env: ClassVar[dict[str, str]] = {
+        "ADK_DISABLE_TELEMETRY": "true", "LITELLM_LOG": "ERROR",
+        "LITELLM_LOCAL_MODEL_COST_MAP": "True", "LITELLM_LOCAL_ANTHROPIC_BETA_HEADERS": "True",
+    }  # fmt: skip
 
 
 class GoogleADKAdapter(CrewAIAdapter):

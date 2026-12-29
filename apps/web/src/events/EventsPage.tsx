@@ -55,7 +55,8 @@ export function EventsPage() {
   const [result, setResult] = useState<EventResult | null>(null);
   let parsed: Record<string, unknown> | null = null;
   try {
-    parsed = JSON.parse(data || "{}") as Record<string, unknown>;
+    const value: unknown = JSON.parse(data || "{}");
+    if (value && typeof value === "object" && !Array.isArray(value)) parsed = value as Record<string, unknown>; // the server takes nothing else
   } catch {
     parsed = null;
   }

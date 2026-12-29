@@ -16,14 +16,13 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
 
-from jsonschema import Draft202012Validator
 from sqlalchemy import select
 
+from agentcanvas import schema_check
 from agentcanvas.connectors import auth, hooks, named
 from agentcanvas.connectors.executor import (
     Answer,
@@ -57,6 +56,7 @@ class ConnectorOff(DomainError):
     """The connector is not switched on in this organisation, or lacks a setting it needs."""
 
     status, title, type_ = 409, "Connector not set up", "https://agentcanvas.dev/errors/connector-off"
+    outside = "outside.policy"
 
 
 @dataclass
@@ -131,7 +131,7 @@ def check_params(manifest: Manifest, given: dict[str, Any] | None, *, complete: 
             if p.required and complete:
                 raise ConnectorOff(f"{manifest.title} needs its setting '{p.title}': an admin gives it in Settings")
             continue
-        if not isinstance(value, str) or not re.fullmatch(p.pattern, value):
+        if not isinstance(value, str) or not schema_check.fits(p.pattern, value, full=True):
             raise InvalidInput(f"{manifest.title}: '{p.title}' is not a valid value (e.g. {p.example})")
         out[p.name] = value
     return out
@@ -147,7 +147,7 @@ async def setup(org_id: str, connector_id: str) -> tuple[Manifest, dict[str, str
     if row is None or not row.enabled:
         raise ConnectorOff(f"{manifest.title} is not switched on: an admin switches it on in Settings > Connectors")
     lists = allow_lists.of(own)  # AIQ-01: the organisation's approved connectors, when it keeps a list
-    if lists.mode == "block" and not allow_lists.connector_approved({connector_id.lower()}, lists.connectors):
+    if lists.mode == "block" and not allow_lists.app_approved(connector_id, lists):
         raise ConnectorOff(
             f"{manifest.title} is not one of the organisation's approved connectors: an admin adds it in "
             "Settings > Policies"
@@ -177,27 +177,39 @@ async def whose(identity: str, manifest: Manifest, connection: str | None = None
     return org_id, user_id
 
 
+async def _signer(manifest: Manifest, identity: str, connection: str | None) -> tuple[str, str, str | None]:
+    """(organisation, owner, id of the service connection) of the connection that signs a call."""
+    org_id, owner = await whose(identity, manifest, connection)
+    ident = CURRENT.get()
+    which: str | None = None
+    if owner == oauth.SERVICE and ident is not None:
+        async with _runtime().db.sessionmaker() as s:
+            which = ident.connection_id or (await named.resolve(
+                s, org_id, manifest.id, manifest.title, connection, project_id=ident.project_id,
+                environment=ident.environment,
+            )).id  # fmt: skip
+    return org_id, owner, which
+
+
+async def _kept(manifest: Manifest, org_id: str, owner: str, which: str | None) -> dict[str, Any]:
+    """What `after_connect` kept with a connection (Jira's site): the templates' `connection`, no secret."""
+    async with _runtime().db.sessionmaker() as s:
+        q = select(OAuthConnection.meta).where(
+            OAuthConnection.org_id == org_id, OAuthConnection.owner == owner,
+            OAuthConnection.resource == auth.resource_for(manifest.id),
+        )  # fmt: skip
+        meta = await s.scalar(q.where(OAuthConnection.id == which) if which else q)
+    return dict((meta or {}).get("values") or {})
+
+
 async def credential(manifest: Manifest, identity: str, connection: str | None = None) -> Credential:
     """The secret that signs the connector's calls for whoever the current run acts for. `connection`: the name of the
     organisation's service connection to use (none: the default one); a person has one connection, without a name."""
     rt = _runtime()
     resource = auth.resource_for(manifest.id)
-    org_id, owner = await whose(identity, manifest, connection)
-    ident = CURRENT.get()
-    which: str | None = None
-    async with rt.db.sessionmaker() as s:
-        if owner == oauth.SERVICE and ident is not None:
-            which = ident.connection_id or (await named.resolve(
-                s, org_id, manifest.id, manifest.title, connection, project_id=ident.project_id,
-                environment=ident.environment,
-            )).id  # fmt: skip
+    org_id, owner, which = await _signer(manifest, identity, connection)
     token = await rt.tokens.access_token(org_id, owner, resource, connection_id=which)
-    async with rt.db.sessionmaker() as s:
-        q = select(OAuthConnection.meta).where(
-            OAuthConnection.org_id == org_id, OAuthConnection.owner == owner, OAuthConnection.resource == resource
-        )
-        meta = await s.scalar(q.where(OAuthConnection.id == which) if which else q)
-    values = dict((meta or {}).get("values") or {})
+    values = await _kept(manifest, org_id, owner, which)
 
     async def renew(rejected: str) -> str:
         try:
@@ -230,8 +242,11 @@ async def execute(
         return await calls.action(act, args, max_items)
 
 
-async def preview(connector_id: str, action: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
-    """The request an action would send (its credential left out), without sending it."""
+async def preview(
+    connector_id: str, action: str, args: dict[str, Any] | None = None, identity: str = "starter"
+) -> dict[str, Any]:  # fmt: skip
+    """The request an action would send with this connection (its credential left out), without sending it. Where the
+    address does not depend on the connection, none has to be there."""
     org_id, _ = oauth.whom()
     manifest, params = await setup(org_id, connector_id)
     act = manifest.action(action)
@@ -239,7 +254,14 @@ async def preview(connector_id: str, action: str, args: dict[str, Any] | None = 
         raise NotFound(f"{manifest.title} has no action '{action}'")
     args = check_args(act, args or {})
     calls = Calls(manifest, params, None)
-    return calls.preview(calls.build(act.request, calls.names(args=args), action=act.name))
+    names = calls.names(args=args)
+    if "after_connect" in manifest.hooks:  # Jira, Salesforce: the address holds what the connection was made to
+        names["connection"] = await _kept(manifest, *await _signer(manifest, identity, None))
+        if not names["connection"]:
+            raise InvalidInput(
+                f"connect {manifest.title} first: the address its requests go to comes from the connection"
+            )
+    return calls.preview(calls.build(act.request, names, action=act.name))
 
 
 async def test_connection(connector_id: str, identity: str = "starter") -> dict[str, Any]:
@@ -284,7 +306,7 @@ def check_config(manifest: Manifest, config: dict[str, Any]) -> dict[str, Any]:
     k = _knowledge(manifest)
     if not isinstance(config, dict):
         raise InvalidInput(f"{manifest.title}: a knowledge source's settings are an object")
-    error = next(iter(Draft202012Validator(k.config_schema).iter_errors(config)), None)
+    error = schema_check.first(k.config_schema, config)
     if error is not None:
         where = ".".join(str(p) for p in error.absolute_path)
         raise InvalidInput(f"{manifest.title}: {where + ': ' if where else ''}{error.message[:300]}")
@@ -299,7 +321,7 @@ async def browse(connector_id: str, path: str | None = None, *, identity: str = 
     k = _knowledge(manifest)
     if k.browse is None:
         return []
-    if path is not None and not re.fullmatch(k.browse_path_pattern, path):
+    if path is not None and not schema_check.fits(k.browse_path_pattern, path, full=True):
         raise InvalidInput(f"{manifest.title}: '{path[:100]}' is not a folder id")
     cred = await credential(manifest, identity)
     rt = _runtime()

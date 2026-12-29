@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { setLocale } from "../i18n";
 import { ApiError, apiFetch } from "./client";
 
 describe("apiFetch", () => {
@@ -22,6 +23,21 @@ describe("apiFetch", () => {
     const pending = apiFetch("/slow", { signal: stop.signal }).catch((e) => e);
     stop.abort();
     expect(await pending).not.toBeInstanceOf(ApiError);
+  });
+
+  it("asks for its messages in the page's language, and names none in English", async () => {
+    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const sent = () => [...(fetchMock.mock.lastCall![1].headers as Headers)].filter(([, v]) => v === "de");
+    await apiFetch("/x");
+    expect(sent()).toEqual([]);
+    await setLocale("de");
+    try {
+      await apiFetch("/x");
+      expect(sent()).toHaveLength(1);
+    } finally {
+      await setLocale("en");
+    }
   });
 
   it("reads a 204 and a plain-text answer", async () => {

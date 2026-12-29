@@ -30,7 +30,8 @@ from typing import Any
 from sqlalchemy import ColumnElement, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agentcanvas.db.models import Membership, Organization, Project, ProjectMember, ScimGroup, ScimGroupMember
+from agentcanvas.db.models import AppUser, Membership, Organization, Project, ProjectMember, ScimGroup, ScimGroupMember
+from agentcanvas.db.repositories import has_signed_in
 from agentcanvas.security import permissions
 from agentcanvas.security.permissions import RoleDef
 
@@ -194,11 +195,12 @@ async def load(
 
 async def member_roles(session: AsyncSession, org_id: str, project_id: str) -> dict[str, str]:
     """User id -> role in the project, for every active member of the organisation who sees it (who may be told
-    about, and decide, what waits there)."""
+    about, and decide, what waits there). Not someone invited who has not signed in yet."""
     found = await session.execute(
-        select(Membership.user_id, Membership.role).where(
-            Membership.org_id == org_id, Membership.accepted.is_(True), Membership.suspended.is_(False)
-        )
+        select(Membership.user_id, Membership.role)
+        .join(AppUser, AppUser.id == Membership.user_id)
+        .where(Membership.org_id == org_id, Membership.accepted.is_(True), Membership.suspended.is_(False))
+        .where(has_signed_in())
     )
     org_roles = dict(found.tuples().all())
     shared = not await is_private(session, org_id)

@@ -1,15 +1,18 @@
 """Form triggers (HELP-4): which of a workflow's input fields a form's page asks for, and what a submission may be.
 
 The page is public: anyone with its link may send it. So what is sent is read strictly: only the form's own fields,
-each of the type its data field says (text no longer than `MAX_TEXT`, a number, yes or no, a list or an object no
-larger than `MAX_JSON`), a conversation's field as one message, and a file field only as files sent with the form
-(their bytes, which the run stores: never a reference to a file the project already keeps).
+each of the type its data field says (one of its choices, a date that exists, text no longer than `MAX_TEXT`, a
+number, yes or no, a list or an object no larger than `MAX_JSON`), a conversation's field as one message, and a file
+field only as files sent with the form (their bytes, which the run stores: never a reference to a file the project
+already keeps).
 """
 
 from __future__ import annotations
 
 import json
+import math
 import re
+from datetime import date, datetime
 from typing import Any
 
 from agentcanvas.errors import InvalidInput
@@ -19,6 +22,10 @@ from agentcanvas.ir.models import Channel, Workflow
 EMAIL = re.compile(r"[^\s@,;<>]{1,200}@[^\s@,;<>]{1,200}")
 MAX_TEXT = 20_000  # characters of one text field
 MAX_JSON = 100_000  # characters of one list or object, as JSON
+MAX_WHOLE = 2**63  # a larger one cannot be kept in a run's state
+MAX_CHOICES_SAID = 20  # of a field's choices, in the words that refuse another
+DAY = re.compile(r"\d{4}-\d\d-\d\d", re.ASCII)
+MOMENT = re.compile(r"\d{4}-\d\d-\d\d[Tt ]\d\d:\d\d(:\d\d(\.\d{1,6})?)?([Zz]|[+-]\d\d:\d\d)?", re.ASCII)
 MAX_FILES = 5  # files of one file field
 
 
@@ -115,6 +122,44 @@ def _file_refs(name: str, value: Any, multiple: bool) -> Any:
     return refs if multiple else refs[0]
 
 
+def _same(a: Any, b: Any) -> bool:
+    return a == b and isinstance(a, bool) == isinstance(b, bool)  # True is no 1
+
+
+def _real_day(text: str) -> bool:
+    try:
+        return DAY.fullmatch(text) is not None and date.fromisoformat(text) is not None
+    except ValueError:  # 2027-02-31
+        return False
+
+
+def _real_time(text: str) -> bool:
+    try:
+        return MOMENT.fullmatch(text) is not None and datetime.fromisoformat(text) is not None
+    except ValueError:
+        return False
+
+
+def check_answer(label: str, schema: dict[str, Any], value: Any, asked: str | None = None) -> None:
+    """Refuse an answer that is none of its field's choices (`enum`, also of a list's items), or no real date
+    (`format: date` or `date-time`, or a form that asks for a date: `asked`). A run would take either as it is."""
+    if isinstance(value, list):
+        items = schema.get("items")
+        if isinstance(items, dict):
+            for v in value:
+                check_answer(label, items, v)
+    choices = schema.get("enum")
+    if isinstance(choices, list) and not any(_same(value, c) for c in choices):
+        shown = ", ".join(str(c) for c in choices[:MAX_CHOICES_SAID] if c is not None)
+        raise InvalidInput(f"'{label}' takes one of: {shown}{', …' if len(choices) > MAX_CHOICES_SAID else ''}")
+    if not isinstance(value, str):
+        return
+    if (schema.get("format") == "date" or asked == "date") and not _real_day(value):
+        raise InvalidInput(f"'{label}' takes a date that exists, written like 2027-02-28")
+    if schema.get("format") == "date-time" and not _real_time(value):
+        raise InvalidInput(f"'{label}' takes a date and time that exist, written like 2027-02-28T14:30")
+
+
 def submission(form_fields: list[dict[str, Any]], values: Any) -> dict[str, Any]:
     """The run's input from what was sent, or `InvalidInput` saying what is wrong (in words a visitor follows)."""
     if not isinstance(values, dict):
@@ -142,22 +187,23 @@ def submission(form_fields: list[dict[str, Any]], values: Any) -> dict[str, Any]
                 raise InvalidInput(f"'{label}' takes a message of at most {MAX_TEXT} characters")
             out[name] = [{"role": "user", "content": text}]
             continue
-        kind = (f["type"] or {}).get("type")
+        kind, kept = (f["type"] or {}).get("type"), value
         if kind == "string" or (kind is None and isinstance(value, str)):
             if not isinstance(value, str) or len(value) > MAX_TEXT:
                 raise InvalidInput(f"'{label}' takes text of at most {MAX_TEXT} characters")
             if f.get("input") == "email":  # it may be written to: one address, nothing a mail header would read as more
                 if not EMAIL.fullmatch(value.strip()):
                     raise InvalidInput(f"'{label}' takes one e-mail address, such as name@example.com")
-                out[name] = value.strip()
-                continue
+                kept = value.strip()
         elif kind in ("number", "integer"):
             whole = isinstance(value, int) or (isinstance(value, float) and value.is_integer())
             if isinstance(value, bool) or not isinstance(value, (int, float)) or (kind == "integer" and not whole):
                 raise InvalidInput(f"'{label}' takes {'a whole number' if kind == 'integer' else 'a number'}")
+            kept_whole = isinstance(value, int) or kind == "integer"
+            if abs(value) >= MAX_WHOLE if kept_whole else not math.isfinite(value):
+                raise InvalidInput(f"'{label}' takes a smaller number")
             if kind == "integer":
-                out[name] = int(value)
-                continue
+                kept = int(value)
         elif kind == "boolean":
             if not isinstance(value, bool):
                 raise InvalidInput(f"'{label}' takes yes or no")
@@ -169,5 +215,6 @@ def submission(form_fields: list[dict[str, Any]], values: Any) -> dict[str, Any]
                 raise InvalidInput(f"'{label}' takes an object")
         elif _json_size(value) > MAX_JSON:
             raise InvalidInput(f"'{label}' is too large")
-        out[name] = value
+        check_answer(label, f["type"] or {}, kept, f.get("input"))
+        out[name] = kept
     return out

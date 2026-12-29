@@ -21,7 +21,7 @@ from agentcanvas.api.deps import get_session
 from agentcanvas.api.public import admit, client_network
 from agentcanvas.db.models import Trigger
 from agentcanvas.db.repositories import ScopeRepo
-from agentcanvas.errors import NotFound, Unavailable
+from agentcanvas.errors import DomainError, NotFound, Unavailable
 from agentcanvas.ids import new_id
 from agentcanvas.ir.models import Workflow
 from agentcanvas.log import get_logger
@@ -39,7 +39,7 @@ class TriggerFormField(BaseModel):
     description: str | None = Field(None, description="a line under the field, for the person who fills it in")
     type: dict[str, Any] = Field(description="the field's JSON Schema (`title`: its label)")
     input: str | None = Field(
-        None, description="text fields: line, email or text (a longer text, also when none is set)"
+        None, description="text fields: line, email, date or text (a longer text, also when none is set)"
     )
     required: bool = Field(False, description="it must be filled in: a form sent without it is refused")
     reducer: str = Field("replace", description="add_messages: a conversation's field, sent as one message")
@@ -139,6 +139,10 @@ async def submit_form(
         await mark_skipped(request.app.state.db, trig.id, skipped(exc))
         await note_skipped(request.app.state.db, trig, {})
         raise Unavailable("this form is not taking answers right now: try again later", retry_after=300) from None
+    except DomainError as exc:
+        if exc.outside is not None:  # the visitor is told less: the trigger says why
+            await mark_skipped(request.app.state.db, trig.id, f"refused: {exc.detail}"[:500])
+        raise
     await s.started(trig.id, h.run_id)
     return _sent(request, trig, cfg, h.thread_id)
 

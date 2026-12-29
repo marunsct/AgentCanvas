@@ -20,7 +20,7 @@ Triggers (checked on a schedule, for workflows that start when something happens
 
 | Trigger | What starts it |
 |---|---|
-| **New task in a project** (`new_task`) | A task added to a project (its id, from List projects). |
+| **New task in a project** (`new_task`) | A task added to a project (its id, from List projects). One a workflow creates counts too: a workflow this starts must not create another in the same place. |
 
 Scopes it asks for when someone connects:
 

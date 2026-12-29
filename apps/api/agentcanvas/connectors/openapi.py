@@ -19,11 +19,10 @@ from typing import Any
 from urllib.parse import urljoin, urlsplit
 
 import yaml
-from jsonschema import Draft202012Validator
-from jsonschema.exceptions import SchemaError
 
+from agentcanvas import schema_check
 from agentcanvas.connectors.manifest import HOST, ID, parse
-from agentcanvas.errors import InvalidInput
+from agentcanvas.errors import DomainError, InvalidInput
 
 MAX_DOCUMENT_BYTES = 3_000_000  # a document larger than this is refused
 MAX_ACTIONS = 60  # past this, the admin names the operations to keep
@@ -66,6 +65,8 @@ def load(text: str | bytes) -> dict[str, Any]:
         doc = json.loads(text) if text.lstrip().startswith("{") else _yaml(text)
     except (ValueError, yaml.YAMLError) as exc:
         raise InvalidInput(f"the OpenAPI document is neither JSON nor YAML: {str(exc)[:200]}") from None
+    except RecursionError:
+        raise InvalidInput("the OpenAPI document is nested too deeply to read") from None
     return check(doc)
 
 
@@ -164,9 +165,9 @@ class _Refs:
         for key in ("anyOf", "oneOf", "allOf"):
             if isinstance(value.get(key), list) and value[key]:
                 out[key] = [self.schema(v, depth + 1, seen) for v in value[key][:20]]
-        try:
-            Draft202012Validator.check_schema(out)
-        except SchemaError:
+        if "pattern" in out and schema_check.pattern_problem(out["pattern"]):
+            del out["pattern"]  # not one this server can check: the service that wrote it does
+        if schema_check.problem(out):
             return {"description": out["description"]} if "description" in out else {}
         return out
 
@@ -406,12 +407,28 @@ def _scopes(op: dict[str, Any], scheme: str | None) -> list[str]:
     return list(dict.fromkeys(found))
 
 
+# what a damaged document (a list where an object belongs, an address no parser reads) fails with somewhere below
+_DAMAGED = (AttributeError, KeyError, TypeError, ValueError, IndexError, OverflowError, RecursionError)
+
+
 def generate(
     doc: dict[str, Any], *, connector_id: str, title: str | None = None, operations: list[str] | None = None,
     server: str | None = None, test: str | None = None, source_url: str | None = None,
 ) -> Generated:  # fmt: skip
     """A connector manifest (as a dict, already checked) for the operations of `doc` (those named in `operations`,
     by operationId or by the action name made from it; every one without)."""
+    try:
+        return _generate(doc, connector_id, title, operations, server, test, source_url)
+    except DomainError:
+        raise
+    except _DAMAGED as exc:
+        raise InvalidInput(f"the OpenAPI document could not be read ({type(exc).__name__}: {str(exc)[:200]})") from exc
+
+
+def _generate(
+    doc: dict[str, Any], connector_id: str, title: str | None, operations: list[str] | None, server: str | None,
+    test: str | None, source_url: str | None,
+) -> Generated:  # fmt: skip
     doc = check(doc)
     if not re.fullmatch(ID, connector_id):
         raise InvalidInput("a connector's id is 2 to 41 lower-case letters, digits and _, starting with a letter")

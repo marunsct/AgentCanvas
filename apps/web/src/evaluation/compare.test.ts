@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ExperimentOut, ExperimentResultOut } from "../api/generated";
-import { compare, firstDataset, frameworksToCompare, grid, passed } from "./compare";
+import { compare, firstDataset, frameworksToCompare, grid, passed, pct } from "./compare";
 
 const result = (example_id: string, target: number, ok: boolean, position = 0): ExperimentResultOut => ({
   id: `exr_${example_id}_${target}`, target, example_id, position, status: "done", run_id: null, thread_id: null,
@@ -30,6 +30,25 @@ describe("evaluation helpers", () => {
     const flaky = [result("a", 0, true), { ...result("a", 0, false), repetition: 1 }];
     const c = compare(experiment(1, 1), [result("a", 0, true)], experiment(0.5, 0.5), flaky);
     expect(c.regressed).toEqual(["a"]);
+  });
+
+  it("does not take a lost pairwise verdict for a failed example", () => {
+    const lost = { ...result("a", 0, true) };
+    lost.scores = [...lost.scores, { evaluator: "better", score: 0, passed: false, comment: "the first answer is better" }];
+    expect(passed(lost, ["better"])).toBe(true);
+    expect(passed(lost)).toBe(false);
+    const c = compare(experiment(1, 1), [result("a", 0, true)], { ...experiment(1, 1), pairwise: ["better"] }, [lost]);
+    expect(c).toMatchObject({ regressed: [], passRate: { delta: 0 } }); // "Regressed: a" next to an unchanged pass rate
+  });
+
+  it("shows the scores and pass rates of both sides, an evaluator of one side only, and no change where one is missing", () => {
+    const later = experiment(0.75, 1);
+    later.summary[0].evaluators.push({ ...later.summary[0].evaluators[0], evaluator: "judge", mean: 0.4 });
+    const c = compare(experiment(0.5, 0.5), [result("a", 0, false), result("b", 0, true)], later,
+      [result("a", 0, true), { ...result("b", 0, false), status: "running" }, result("new", 0, false)]);
+    expect(c.evaluators).toEqual([{ evaluator: "exact", before: 0.5, after: 0.75, delta: 0.25 }, { evaluator: "judge", before: null, after: 0.4, delta: null }]);
+    expect(c.passRate).toEqual({ before: 0.5, after: 1, delta: 0.5 });
+    expect([c.improved, c.regressed]).toEqual([["a"], []]); // one still running, and one the baseline did not have, say nothing
   });
 
   it("keeps each run of a repeated example on its own row", () => {
@@ -69,5 +88,11 @@ describe("firstDataset", () => {
     expect(firstDataset([empty, attacks, mine])?.id).toBe("new");
     expect(firstDataset([attacks])?.id).toBe("rt");
     expect(firstDataset(undefined)).toBeUndefined();
+  });
+});
+
+describe("a rate in percent", () => {
+  it("is 100% only when all passed, and 0% only when none did", () => {
+    expect([1, 0.996, 0.99996, 0.83, 0.004, 0.0001, 0, null].map(pct)).toEqual(["100%", "99.6%", "99.9%", "83%", "0.4%", "0.1%", "0%", "—"]);
   });
 });

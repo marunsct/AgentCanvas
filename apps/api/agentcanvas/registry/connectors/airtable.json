@@ -9,7 +9,7 @@
     "type": "api_key",
     "header": "Authorization",
     "prefix": "Bearer ",
-    "help": "Create a personal access token at airtable.com/create/tokens with the data.records scopes and the bases it may reach."
+    "help": "Create a personal access token at airtable.com/create/tokens with the scopes data.records:read, data.records:write, schema.bases:read (to list your bases and tables) and user.email:read, and the bases it may reach."
   },
   "base_url": "https://api.airtable.com/v0",
   "allowed_hosts": ["api.airtable.com"],

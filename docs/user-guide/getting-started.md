@@ -13,7 +13,7 @@ model. See [Models and API keys](models.md). You can skip this when running with
 Until a model is set up, the Copilot box, a template and the guided build first say **Set up a model first**, with a
 link to it. A model that is set up but cannot answer now (its key is missing, or its local server is not running)
 stops them the same way, with **Your model does not answer**, the reason and the fix (**Add the key** or **Fix the
-model**). **Continue anyway** goes ahead, for a server that has keys of its own; the Copilot offers it only when it
+model**). **Continue anyway** (in a template's preview **Use it anyway**) goes ahead, for a server that has keys of its own; the Copilot offers it only when it
 has a model to go on with (yours, or one of its own in **Settings › Copilot**), since without one it could not
 answer at all. **Cancel** closes the message. The model's status is also shown on Home, beside each model block and
 at the top of the Run tab.
@@ -21,18 +21,18 @@ at the top of the Run tab.
 ## Set up a job in a few questions
 
 The quickest way to something that does real work: on **Home**, under **Set up a job in a few questions** (or
-**Set up a job** at `/wizards`), pick one of seven jobs and answer three to seven questions. Each question is a
+**Set up a job** at `/wizards`), pick one of seven jobs and answer four to seven questions. Each question is a
 choice, a picker or a short text; there is nothing to write in a template language.
 
 | Job | What it asks | What it makes |
 |---|---|---|
 | **Answer a support inbox** | where the messages arrive (Gmail, Outlook or Zendesk; another mailbox; or Mailgun, SendGrid or Postmark), how to sign the replies, whether each must carry an order or case number (and an example of one), who hears when it stops working | a workflow that sorts each message and drafts a reply a person approves before it is sent, a trigger, failure alerts, a sample test |
-| **Answer from our documents** | which knowledge base, where people ask (a website widget, Slack, Teams or an app), a sample question, who hears when it stops working | a workflow that answers from your documents and says where it found it, failure alerts, a sample test |
-| **A report every morning** | where your numbers are (a Google Sheet, an Excel workbook or a table in this project, picked from a list; or made-up numbers to try it), the time, the time zone, where to post it (a Slack or Teams channel, or a webhook) | a schedule for Monday to Friday, a workflow that reads the newest rows, writes the report and posts it once a person approved it, failure alerts, a sample test |
+| **Answer questions from our documents** | which knowledge base, where people ask (a website widget, Slack, Teams or an app), a sample question, who hears when it stops working | a workflow that answers from your documents and says where it found it, failure alerts, a sample test |
+| **Send a report every morning** | where your numbers are (a Google Sheet, an Excel workbook or a table in this project, picked from a list; or made-up numbers to try it), the time, the time zone, where to post it (a Slack or Teams channel, or a webhook) | a schedule for Monday to Friday, a workflow that reads the newest rows, writes the report and posts it once a person approved it, failure alerts, a sample test |
 | **Approve requests** | the request form's title, the rules a request must meet, who approves, what to answer from (Gmail, Outlook or a mail server) | a form, a workflow that checks each request against the rules and asks an approver, a table of every decision, a sample test |
-| **Handle form or lead submissions** | a form of ours or another tool that posts them, who gets each result | a form or a secret web address, a workflow that rates each lead and suggests the next step, result e-mails, a sample test |
+| **Handle form and lead submissions** | a form of ours or another tool that posts them, who gets each result | a form or a secret web address, a workflow that rates each lead and suggests the next step, result e-mails, a sample test |
 | **Sum up a shared folder** | the Google Drive folder, how often and when, the Slack or Teams channel | a schedule, a workflow in which an agent reads the files that changed and writes a digest a person approves before it is posted, a sample test |
-| **Draft a reply on each support ticket** | the documents it may answer from, how to sign and sound | a trigger for each new Zendesk ticket, a workflow that adds the draft as an internal note only your agents see, a sample test |
+| **Draft replies for support tickets** | the documents it may answer from, how to sign and sound | a trigger for each new Zendesk ticket, a workflow that adds the draft as an internal note only your agents see, a sample test |
 
 Gmail, Outlook, Zendesk, Slack, Teams, Google Drive, Google Sheets and Excel are used through your organisation's
 [business apps](connectors/index.md): nobody enters a password, and a channel or folder is picked from a list. If the
@@ -93,9 +93,10 @@ examples, used in the smoke test.
 1. Click **Classify and route**, then **Use this template**. The editor opens:
     - the **palette** of widgets on the left,
     - the **canvas** in the middle,
-    - the **Inspector / Copilot / Run / Tests / Versions / Code** tabs on the right,
-    - the **Problems / Timeline / Explain / History** dock at the bottom (History lists the workflow's runs).
-2. Click a step on the canvas. The Inspector shows its settings: prompt, output channel, model.
+    - the **Inspector / Copilot / Run / Test cases / Versions / Code** tabs on the right,
+    - the **Problems / Timeline / Explain / Run history** dock at the bottom.
+2. Click a step on the canvas. The Inspector shows its settings: prompt, output channel, model. (After a run, the Run tab
+   keeps the result on screen; a line above it opens the clicked step's settings.)
 3. Open the **Run** tab. It has a field for each of the workflow's inputs, filled with the template's sample input.
    Change a value if you like and click **▶ Run**.
 4. Steps light up as they run and show a *done* badge with tokens and time. The Run tab streams output, then shows
@@ -111,10 +112,10 @@ examples, used in the smoke test.
    are checked as you draw; if one is refused, a message says why. Tip: click a block's right-hand dot to see
    what can come next and add it already connected.
 3. In the Inspector, choose which data field the reviewer sees (*What the person reviews*) and where the
-   decision is written (*Save the decision in*).
+   decision is written (*Save the decision in*): **+ New yes/no field** there makes the field for it.
 4. Watch the **Problems** dock: it lists anything that would stop the workflow from running, and says
    *No problems — the workflow can run.* when it is ready.
-5. Run again. The run pauses with **Approval needed**; approve or reject in the Run tab, or from the **Inbox**.
+5. Run again. The run pauses with **Approve this to continue**; approve or reject in the Run tab, or from the **Inbox**.
 
 Changes save automatically (the header shows *Saved*). Undo and redo with the ↶ ↷ buttons or ⌘Z / ⇧⌘Z.
 

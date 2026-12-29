@@ -30,7 +30,7 @@ import os
 import time
 import uuid
 from collections import Counter
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import asdict, dataclass
 from typing import Any, Protocol
 
@@ -40,9 +40,9 @@ os.environ.setdefault("OTEL_SDK_DISABLED", "true")
 
 from crewai import LLM, Agent
 from crewai.flow import Flow, HumanFeedbackPending, PendingFeedbackContext
-from jsonschema import Draft202012Validator
 
-from agentcanvas.expr import chosen, decide_prompt, decision, eval_condition, render_template
+from agentcanvas import schema_check
+from agentcanvas.expr import about, chosen, decide_prompt, decision, eval_condition, render_template
 
 YES_WORDS = {"yes", "y", "true", "approve", "approved", "ok", "okay"}
 ROLES = {"human": "user", "user": "user", "ai": "assistant", "assistant": "assistant", "system": "system"}
@@ -413,11 +413,13 @@ class Run:
         return {output: made}, f"{self.method}:{chosen(made, default, min_confidence)}"
 
     # ---- people ----
-    def approval(self, *, show: str, output: str) -> dict[str, Any]:
-        """Pause until a person approves or rejects `show` (and maybe edits it)."""
+    def approval(self, *, show: str, output: str, also: Sequence[str] = ()) -> dict[str, Any]:
+        """Pause until a person approves or rejects `show` (and maybe edits it), reading `also` beside it."""
         if self._answer is _MISSING:
-            value = _values(self.flow.state).get(show)
-            raise Interrupted({"kind": "approval", "canvas_node_id": self.node_id, "value": value})
+            values = _values(self.flow.state)
+            raise Interrupted(
+                {"kind": "approval", "canvas_node_id": self.node_id, "value": values.get(show), **about(values, also)}
+            )
         decision = self._answer if isinstance(self._answer, dict) else {"approved": self._answer}
         approved = decision.get("approved")
         if isinstance(approved, str):  # "no" / "false" must not read as approval
@@ -436,7 +438,7 @@ class Run:
         if self._answer is _MISSING:
             raise Interrupted(request)
         if schema:
-            problems = sorted(Draft202012Validator(schema).iter_errors(self._answer), key=str)
+            problems = sorted(schema_check.errors(schema, self._answer), key=str)
             if problems:
                 raise Interrupted({**request, "error": problems[0].message})
         return {output: self._answer}

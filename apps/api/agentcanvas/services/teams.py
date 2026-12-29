@@ -90,6 +90,7 @@ ERRORS = {
     "unreachable": "Microsoft could not be reached",
     "bad_service": "Teams named an address that is not Microsoft's",
 }
+FILE = "application/vnd.microsoft.teams.file.download.info"  # a file sent to the bot in a personal chat
 FINAL = {"invalid_client", "unauthorized_client", "invalid_tenant", "unauthorized", "forbidden", "not_found",
          "refused", "bad_service", "too_large"}  # fmt: skip
 GONE = {"not_found"}  # a "Working on it…" to post anew
@@ -368,6 +369,7 @@ class Incoming:
     text: str
     service_url: str
     value: dict[str, Any] | None = None  # a card's Action.Submit
+    files: bool = False  # it came with files or pictures, which are not read
     reply_to: str | None = None  # the card the button was on
 
     @property
@@ -395,6 +397,15 @@ def plain(text: str, entities: Any, bot_id: str, text_format: str | None = None)
     return re.sub(r"[ \t\r\n]+", " ", out).strip()[:MAX_IN]
 
 
+def _has_files(attachments: Any) -> bool:
+    """Whether an activity carries files or pictures. Teams also attaches what is none: the message's own HTML, a
+    quoted message, a card."""
+    kinds = (
+        [str(_obj(a).get("contentType") or "").lower() for a in attachments] if isinstance(attachments, list) else []
+    )
+    return any(k == FILE or k.startswith(("image/", "audio/", "video/")) for k in kinds)
+
+
 def incoming(b: Bound, act: dict[str, Any]) -> Incoming | None:
     """The message an activity carries, if it is one to answer: a person's message in this bot's tenant (another
     tenant's, bots', and other kinds of activity are not)."""
@@ -414,12 +425,13 @@ def incoming(b: Bound, act: dict[str, Any]) -> Incoming | None:
     value = act.get("value")
     press = value if isinstance(value, dict) and value.get("agentcanvas") == "decide" else None
     text = plain(str(act.get("text") or ""), act.get("entities"), bot, act.get("textFormat"))
-    if press is None and not text:
+    files = _has_files(act.get("attachments"))
+    if press is None and not text and not files:
         return None
     return Incoming(
         tenant=tenant, conversation=conversation, kind=str(conv.get("conversationType") or "personal"), user=user,
         aad=str(sender.get("aadObjectId") or ""), name=str(sender.get("name") or "")[:100], activity_id=activity_id,
-        text=text, service_url=str(act.get("serviceUrl") or ""), value=press,
+        text=text, service_url=str(act.get("serviceUrl") or ""), value=press, files=files,
         reply_to=str(act.get("replyToId") or "") or None,
     )  # fmt: skip
 

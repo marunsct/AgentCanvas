@@ -1,6 +1,6 @@
 # Template gallery
 
-On **Home**, under **…or start from a template**, the gallery holds 41 ready-to-run workflows for common jobs, at
+On **Home**, under **…or start from a template or a pack**, the gallery holds 41 ready-to-run workflows for common jobs, at
 three levels: **beginner**, **intermediate** and **advanced**. Search by name, description or tag (for example
 `email`, `sql` or `approval`), pick a level, or click a category chip to narrow the list. Each card shows the
 category, a short description, tags, how many blocks the workflow has, its level and what else it adds to your

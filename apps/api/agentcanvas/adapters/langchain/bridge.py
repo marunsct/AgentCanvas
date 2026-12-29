@@ -33,6 +33,7 @@ MAX_BODY = 32 * 1024 * 1024
 class _Entry:
     model: Any  # a LangChain chat model
     config: Any  # the run's config, so calls carry its callbacks (traces, usage, token streaming)
+    journal: Any = None  # what the step's agent was answered before it paused (rerun.Journal)
 
 
 class ModelBridge:
@@ -59,10 +60,11 @@ class ModelBridge:
         self.ready.set()
 
     @contextlib.contextmanager
-    def serving(self, model: Any, config: Any = None):
-        """Serve `model` while the block runs; yields the key the agent sends as its API key."""
+    def serving(self, model: Any, config: Any = None, journal: Any = None):
+        """Serve `model` while the block runs; yields the key the agent sends as its API key. `journal`: answers of
+        the model's that are known already are given again, and new ones are kept in it (rerun.Journal)."""
         key = "ac-" + secrets.token_urlsafe(24)
-        self._models[key] = _Entry(model, config)
+        self._models[key] = _Entry(model, config, journal)
         try:
             yield key
         finally:
@@ -112,6 +114,18 @@ class ModelBridge:
         await _send(writer, 404, {"error": {"type": "not_found_error", "message": f"not served: {path}"}})
 
     # ------------------------------------------------------------------ calls ----
+    async def _answer(self, entry: _Entry, *asked: Any) -> AIMessage:
+        """The model's answer, or the one it gave to the same request before the step paused."""
+        if entry.journal is None:
+            return await self._call(entry, *asked)
+        if (known := entry.journal.reply()) is not None:
+            return known
+        reply = await self._call(entry, *asked)
+        for call in reply.tool_calls:  # the ids the agent sees must be the same when it is given again
+            call["id"] = call.get("id") or "call_" + uuid.uuid4().hex[:20]
+        entry.journal.answered(reply)
+        return reply
+
     async def _call(
         self, entry: _Entry, messages: list[BaseMessage], tools: list[dict[str, Any]], schema: dict[str, Any] | None
     ) -> AIMessage:
@@ -157,7 +171,7 @@ class ModelBridge:
         tools = [t for t in body.get("tools") or [] if t.get("type") == "function"]
         fmt = body.get("response_format") or {}
         schema = (fmt.get("json_schema") or {}).get("schema") if fmt.get("type") == "json_schema" else None
-        reply = await self._call(entry, _from_openai(body.get("messages") or []), tools, schema)
+        reply = await self._answer(entry, _from_openai(body.get("messages") or []), tools, schema)
         text, calls = _text(reply), _calls(reply)
         usage = _usage(reply)
         base = {"id": "chatcmpl-" + uuid.uuid4().hex[:24], "created": int(time.time()), "model": body.get("model", "")}
@@ -188,7 +202,7 @@ class ModelBridge:
                  for t in body.get("tools") or [] if t.get("name") and "input_schema" in t]  # fmt: skip
         fmt = body.get("output_format") or {}
         schema = fmt.get("schema") if fmt.get("type") == "json_schema" else None
-        reply = await self._call(entry, _from_anthropic(body), tools, schema)
+        reply = await self._answer(entry, _from_anthropic(body), tools, schema)
         text, calls = _text(reply), _calls(reply)
         content: list[dict[str, Any]] = [{"type": "text", "text": text}] if text or not calls else []
         content += [{"type": "tool_use", "id": c["id"], "name": c["name"], "input": c["args"]} for c in calls]

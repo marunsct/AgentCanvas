@@ -66,11 +66,11 @@
           "max_attempts": 3
         },
         "timeout": {
-          "run_timeout": 60
+          "run_timeout": 300
         }
       },
       "config": {
-        "prompt": "Check the document against each rule of the policy. For every broken rule, name the rule and quote the passage that breaks it. If nothing is broken, say so.\n\nPolicy:\n{{ state.policy }}\n\nDocument:\n{{ state.document }}",
+        "prompt": "Check the document against each rule of the policy. For every broken rule, name the rule and quote the passage that breaks it. If nothing is broken, say so. Report nothing the document does not show; never invent a quote. Reply with the findings only, in the document's language.\n\nPolicy:\n{{ state.policy }}\n\nDocument:\n{{ state.document }}",
         "output": "findings"
       }
     },
@@ -84,11 +84,11 @@
           "max_attempts": 3
         },
         "timeout": {
-          "run_timeout": 60
+          "run_timeout": 300
         }
       },
       "config": {
-        "prompt": "Answer with one word, compliant or issues: does this review report any broken rule?\n\n{{ state.findings }}",
+        "prompt": "Answer with one word and nothing else, compliant or issues: does this review report any broken rule?\n\n{{ state.findings }}",
         "output": "verdict"
       }
     },
@@ -100,7 +100,7 @@
       "config": {
         "cases": [
           {
-            "when": "state.verdict == \"compliant\"",
+            "when": "state.verdict.matches(r\"^[\\W_]*(compliant|Compliant|COMPLIANT)([\\W_]|$)\")",
             "route": "compliant"
           }
         ],
@@ -125,6 +125,7 @@
       "label": "Reviewer decides",
       "config": {
         "show": "findings",
+        "also_show": ["document"],
         "output": "approved"
       }
     }

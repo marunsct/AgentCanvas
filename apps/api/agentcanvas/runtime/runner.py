@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import re
 import time
 import traceback
 from collections import OrderedDict
@@ -32,6 +33,7 @@ from agentcanvas.db.models import (
     Deployment,
     InterruptTask,
     Run,
+    RunCallback,
     RunEvent,
     RunScore,
     SpendArchive,
@@ -51,12 +53,20 @@ from agentcanvas.runtime import masking, previews, streaming
 from agentcanvas.runtime.admission import Admission, PodFull, Priority, QueueTimeout, priority_of
 from agentcanvas.runtime.event_stream import TERMINAL, EventStream, background, remote_events, status_of
 from agentcanvas.runtime.identity import CURRENT, GUARDS, RunIdentity
+from agentcanvas.runtime.step_limit import capped, explained
 from agentcanvas.runtime.tracing import trace_ref
 from agentcanvas.runtime.trajectory import compact
 from agentcanvas.runtime.types import CLIENT_TOOL, REPLAYABLE, ResumeSpec, RunMode, RunSpec
 from agentcanvas.security import run_content
-from agentcanvas.services import dispatch, offboarding, outbound, version_code
-from agentcanvas.services.approvers import answered, escalate_at, node_approvers, over, still_waits, withdraw
+from agentcanvas.services import continuations, dispatch, offboarding, outbound, version_code
+from agentcanvas.services.approvers import (
+    answered,
+    escalate_at,
+    node_approvers,
+    over,
+    still_waits,
+    withdraw,
+)
 from agentcanvas.services.files import DEFAULT_MAX_BYTES, FileService
 from agentcanvas.services.secrets import sizing_masker, to_hide
 from agentcanvas.services.spend_caps import SpendCaps, SpendCapStop, periods
@@ -72,6 +82,8 @@ CANCELLED_BY_USER = "cancelled by user"  # Stop pressed on the run
 CONVERSATION_DELETED = "its conversation was deleted"
 # experiments run their examples again themselves, and a test case's or Copilot test's caller is gone with the server
 TEST_NOT_CONTINUED = "its server stopped; test runs are not continued on another server"
+# its row was saved and nothing else: no step ran, so running it again repeats nothing (services/redeploy.py)
+NEVER_STARTED = "its server stopped before the run started, and its input was not kept: nothing ran; run it again"
 REMOTE_KEEP_S = 60.0  # a dispatched run's handle is kept this long after it ended (its caller reads it)
 
 
@@ -136,6 +148,7 @@ class RunHandle:
     workflow: Any = None  # the workflow as the run executes it (its public streams ask runtime/streaming.py about it)
     fresh: bool = False  # it started a new conversation (created its thread)
     project_id: str | None = None
+    began: datetime = field(default_factory=lambda: datetime.now(UTC))  # the day its spending counts in
     priority: int = 0  # in the run queue: 1 high, 0 normal, -1 low (runtime/admission.py)
     caller_run_id: str | None = None  # the run that called this deployment run (A2A, MCP): it works within its slot
     waiting: bool = False  # in the run queue, waiting for a slot: it has not begun its work
@@ -230,6 +243,8 @@ def _result_columns(h: RunHandle, interrupts: list[dict[str, Any]]) -> dict[str,
 
 class BudgetExceeded(Exception):
     """A run went over its workflow budget (FR-X-15)."""
+
+    ends_run = True  # also when it comes up inside a tool an agent called (`nodes.ends_run`)
 
 
 def rubric_scores(h: Any) -> list[RunScore]:
@@ -519,6 +534,7 @@ class Runner:
         # awaited once the run's organisation is known, before anything is saved (held runs, the policy gate): one
         # raises to refuse the run, or returns events the run publishes first (`ac.policy`)
         self.start_checks: list[Callable[[StartCheck], Awaitable[list[dict[str, Any]]]]] = []
+        self.max_steps: int | None = None  # the server's limit on a run's steps (AGENTCANVAS_RECURSION_LIMIT)
         self.draining = False  # shutting down: no new runs (FR-X-10)
         # picks the models of blocks that list `cheapest_of` (db session, workflow, project id, and the
         # run id when its scores will count for the models that answer it -> workflow, notes)
@@ -714,6 +730,7 @@ class Runner:
         environment: str | None = None,
         readmit: bool = False,
         code_commit: str | None = None,
+        keep_callback: bool = True,
     ) -> RunHandle:
         """Start a run. `context=None` reuses the context of the last run on `context_from` (default: this thread).
         A deployment's run takes only files given to that deployment (`visitor_hash`: a share link's visitor, whose
@@ -731,7 +748,8 @@ class Runner:
         hand-over knows it); `readmit`: a hand-over of a trigger's run that never began (it waited in the run
         queue): holds and policies are checked again, as for the trigger's new runs. `code_commit`: the workspace
         commit whose files it loads, for a run of what is about to become a version (a publish's tests and gate); a
-        run with a `version_id` loads its version's."""
+        run with a `version_id` loads its version's. `keep_callback`: an answer's run calls back where the run that
+        asked was to (services/callbacks.py); not when the caller answers and gets the result itself."""
         if self.draining:
             raise Unavailable("this server is restarting; retry the request", retry_after=5)
         # the caller (a route, a trigger, a job) read what to run with a session of its own: its connection goes back
@@ -878,6 +896,13 @@ class Runner:
                     event_depth=event_depth,
                     trigger_id=trigger_id,
                 )
+                if input is not None and resume is None:  # until it saved it itself: what starts it again
+                    row.pending = _pending_of(
+                        input, None, [], mode=mode, breakpoints_before=breakpoints_before or [],
+                        breakpoints_after=breakpoints_after or [], durability=durability, checkpoint_id=checkpoint_id,
+                        pins=pins or {}, mocks=mocks or {}, dry_run=dry_run, user_id=user_id,
+                        service_connection=service_connection or deployment_id is not None, fresh=fresh,
+                    )  # fmt: skip
                 s.add(row)
                 decided: list[str] = []
                 requested_by, unattended = user_id, deployment_id is not None
@@ -889,6 +914,8 @@ class Runner:
                     asked_by = select(InterruptTask.requested_by).where(InterruptTask.id.in_(decided))
                     askers = (await s.scalars(asked_by)).all()
                     requested_by = next((u for u in askers if u), None)
+                    if again := await continuations.callback_of(s, decided) if keep_callback else None:
+                        s.add(RunCallback(run_id=run_id, deployment_id=again.deployment_id, url=again.url))
                     # a trigger's run stays nobody's when a person answers its approval: what comes after it acts as
                     # the organisation, like what came before (a pause a person's own message led to is theirs)
                     started_by_nobody = thread is not None and thread.created_by is None and org_id is not None
@@ -902,6 +929,10 @@ class Runner:
                         .where(InterruptTask.kind == "timer")
                         .values(status="cancelled", decided_at=datetime.now(UTC))
                     )
+                if resume is not None or handed_over:
+                    held_by = queue_key if handed_over else None
+                    kept = await continuations.labels_after(s, thread_id, decided, held_by)
+                    row.labels = {**(row.labels or {}), **kept} or None
                 if self.dispatch:  # role api: a worker runs it, from what its row keeps (services/dispatch.py)
                     row.queued, row.handover = True, True
                     row.pending = _pending_of(
@@ -1171,8 +1202,11 @@ class Runner:
             async with self.db.sessionmaker() as s:
                 own_connectors = await own.load(s, org_id, wf)
             own.refuse(own_connectors, wf)
-            async with self.db.sessionmaker() as s:  # read: from here on the run holds it (a hand-over keeps its own)
-                await s.execute(update(Run).where(Run.id == run_id).values(pending=None))
+            again = None  # from here on the run holds it; its input stays until it ends (`start`)
+            if kept.get("input") is not None and answer is None:
+                again = {k: v for k, v in kept.items() if k != "dispatch"} | {"fresh": bool(d.get("fresh"))}
+            async with self.db.sessionmaker() as s:
+                await s.execute(update(Run).where(Run.id == run_id).values(pending=again))
                 await s.commit()
         except BaseException:
             self.active_by_thread.pop(thread_id, None)
@@ -1597,10 +1631,20 @@ class Runner:
             adapter = self.adapter_for(spec.workflow)
             h.holds_pauses = supports(adapter, "thread_state")
             h.time_limit_s = await self._time_limit(h, budget)
-            events = adapter.execute(spec, resources)
+            # a run that saves its state as it goes shows by it that it began; any other says so before it does
+            saves = h.holds_pauses and (spec.durability or spec.workflow.settings.durability) != "exit"
+            unsaid = spec.input is not None and spec.resume is None and not saves
+            if unsaid and not h.holds_pauses:
+                await self._begun(h)
+                unsaid = False
+            asked = spec.workflow.settings.recursion_limit
+            events = adapter.execute(replace(spec, workflow=capped(spec.workflow, self.max_steps)), resources)
             first = True
             async with asyncio.timeout(h.time_limit_s):
                 async for unmasked in events:
+                    if unsaid and unmasked["type"] == "STEP_STARTED":  # the step starts once this is taken
+                        await self._begun(h)
+                        unsaid = False
                     if first:  # the workflow answered: how long it took from the slot (graph build, state, step)
                         first = False
                         for hook in self.first_event_hooks:
@@ -1640,7 +1684,10 @@ class Runner:
                             if ev["type"] == "RUN_ERROR":
                                 status, error, interrupts = "error", ev.get("message"), []
                     elif ev["type"] == "RUN_ERROR":
-                        status, error = "error", ev.get("message")
+                        raw = {**raw, "message": in_words(raw.get("message"))}
+                        if raw.get("code") == "recursion_limit" and self.max_steps and asked > self.max_steps:
+                            raw["message"] = explained(raw["message"], asked, self.max_steps)
+                        status, error = "error", raw["message"]
                         if ev.get("code") == "unknown_interrupt" and ev.get("reason") == "not_pending":
                             refused = set(ev.get("interrupt_ids") or [])  # moved past: no answer can apply
                             h.withdrawn = [i for i in h.decided if i in refused]
@@ -1746,6 +1793,8 @@ class Runner:
             h.status = status
             await self._finish(h, status, error, interrupts)
         finally:  # even if finalising was cut short: the thread is released and the last events are published
+            if self.caps is not None:
+                self.caps.ended(h.run_id)
             if self.active_by_thread.get(h.thread_id) == h.run_id:  # the thread is free for its next run
                 del self.active_by_thread[h.thread_id]
             for event in held:
@@ -1777,6 +1826,12 @@ class Runner:
             except Exception:
                 log.exception("run.finish_hook_failed", run_id=h.run_id)
 
+    async def _begun(self, h: RunHandle) -> None:
+        """Its first step starts now and nothing it saved will show it: from here on it is never started again."""
+        async with self.db.sessionmaker() as s:
+            await s.execute(update(Run).where(Run.id == h.run_id).values(pending={"begun": True}))
+            await s.commit()
+
     async def _finish(self, h: RunHandle, status: str, error: str | None, interrupts: list[dict[str, Any]]) -> None:
         thread_status = {"success": "idle", "interrupted": "interrupted", "cancelled": "idle"}.get(status, "error")
         try:
@@ -1797,6 +1852,7 @@ class Runner:
                         recording=_recording(h, status),
                         events=compact([*h.events, *h.held], h.event_times, time.time_ns()),
                         handover=h.drained,
+                        **({} if h.drained else {"pending": None}),  # else its next server may need it
                         **_result_columns(h, interrupts),
                     )
                 )
@@ -1915,6 +1971,8 @@ class Runner:
             h.usage["priced"] = False  # at least one model has no catalog price: the cost is a lower bound
         else:
             h.usage["cost_usd"] += v["cost_usd"]
+            if self.caps is not None and v["cost_usd"]:
+                self.caps.note(h.project_id, h.run_id, float(h.usage["cost_usd"]), h.began)
         return {**raw, "value": v}
 
     async def _spent(self, h: RunHandle, budget: Budget) -> Spent:
@@ -2262,7 +2320,7 @@ def _pending(h: RunHandle, spec: RunSpec) -> dict[str, Any]:
         spec.input, spec.resume, h.decided, mode=spec.mode, breakpoints_before=spec.breakpoints_before,
         breakpoints_after=spec.breakpoints_after, durability=spec.durability, checkpoint_id=spec.checkpoint_id,
         pins=spec.pins, mocks=spec.mocks, dry_run=spec.dry_run, user_id=spec.user_id,
-        service_connection=spec.service_connection,
+        service_connection=spec.service_connection, fresh=h.fresh,
     )  # fmt: skip
 
 
@@ -2311,6 +2369,15 @@ def _waiting(intr: dict[str, Any]) -> dict[str, Any]:
         "wait_key": None if key in (None, "") else str(key), "claimed_until": None, "approvers": None,
         "escalate_at": None, "noticed": "timer",
     }  # fmt: skip
+
+
+_OURS = re.compile(r"^(?:ActionError|ExpressionError): ")
+
+
+def in_words(message: Any) -> Any:
+    """A run's error without the name of our own exception in front: those are written for the person who reads it.
+    Other names stay (a KeyError says little without it)."""
+    return _OURS.sub("", message) if isinstance(message, str) else message
 
 
 def _is_drift(value: Any) -> bool:

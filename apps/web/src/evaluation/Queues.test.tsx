@@ -39,3 +39,35 @@ it("offers runs people can review, and counts the ones added at once", async () 
   expect(added).toEqual(["run_api"]);
   expect(await screen.findByText("0 of 1")).toBeTruthy(); // the queue's own row said "0 of 0" until a reload
 });
+
+it("shows a run of the queue that is open, scored on that queue's rubric, without the last one's refusal", async () => {
+  const { apiFetch } = await import("../api/client");
+  const usual = vi.mocked(apiFetch).getMockImplementation()!;
+  const q = (id: string, criterion: string) => ({ ...queue(), id, name: id, rubric: [{ name: criterion, scale: 2 }] });
+  const queues: Record<string, ReturnType<typeof q>> = { qa: q("qa", "helpful"), qb: q("qb", "polite") };
+  const item = (id: string) => ({ id, run_id: `run_${id}`, thread_id: "t", reason: "failed", run_status: "error", scores: [], annotations: [], input: {}, output: {}, created_at: "2026-12-01T09:00:00Z", reviewed_by_me: false });
+  vi.mocked(apiFetch).mockImplementation((async (path: string, init?: { method?: string }) => {
+    if (init?.method === "POST") throw new Error("already reviewed");
+    if (path === "/workflows/wf1/annotation-queues") return Object.values(queues);
+    if (path.includes("/items?")) return path.includes("qa") ? [item("a1"), item("a2")] : [item("b1")];
+    if (path.startsWith("/annotation-queues/")) return queues[path.split("/")[2]];
+    if (path.startsWith("/annotation-items/")) return item(path.split("/")[2]);
+    return path.startsWith("/threads") ? { items: [] } : [];
+  }) as never);
+  try {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={qc}><MemoryRouter><Queues wfId="wf1" /></MemoryRouter></QueryClientProvider>);
+    fireEvent.click((await screen.findAllByRole("button", { name: "Review" }))[0]);
+    const runs = await screen.findAllByTitle("failed");
+    fireEvent.click(runs[0]);
+    fireEvent.click(await screen.findByLabelText("yes"));
+    fireEvent.click(screen.getByRole("button", { name: "Submit review" }));
+    expect(await screen.findByText("already reviewed")).toBeTruthy();
+    fireEvent.click(runs[1]);
+    expect(await screen.findByText(/Run run_a2/)).toBeTruthy();
+    expect(screen.queryByText("already reviewed")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Review" })); // the other queue
+    expect(await screen.findByRole("radiogroup", { name: "polite" })).toBeTruthy();
+    expect(await screen.findByText(/Run run_b1/)).toBeTruthy(); // was run_a2, to be scored as polite
+  } finally { vi.mocked(apiFetch).mockImplementation(usual); }
+});
