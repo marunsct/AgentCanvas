@@ -149,7 +149,7 @@
       "config": {
         "cases": [
           {
-            "when": "state.structured_response.issues_read == true",
+            "when": "has(state.structured_response.issues_read) && state.structured_response.issues_read == true",
             "route": "yes"
           }
         ],
@@ -180,7 +180,7 @@
       "label": "Say why nothing was posted",
       "config": {
         "values": {
-          "not_posted": "{{ state.structured_response.digest }}"
+          "not_posted": "{{ (state.structured_response or {}).digest | default('The agent gave no usable answer.', true) }}"
         }
       }
     }

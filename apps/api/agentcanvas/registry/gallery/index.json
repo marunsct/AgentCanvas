@@ -125,7 +125,7 @@
     {
       "id": "github-issues-to-slack",
       "name": "GitHub issues digest to Slack",
-      "version": "1.0.3",
+      "version": "1.0.5",
       "description": "An agent reads a repository's open issues in GitHub and writes a short digest, the most urgent first; then the digest is posted to a Slack channel. When the issues cannot be read, nothing is posted and the run says why. An admin switches GitHub and Slack on in Settings › Connectors and connects the organisation's accounts there; to try it, connect your own.",
       "author": "AgentCanvas",
       "category": "Engineering",
@@ -136,8 +136,8 @@
         "agent tools"
       ],
       "pack_url": "github-issues-to-slack.acpack",
-      "sha256": "76403db3047d99632e0adbfff91bf3d748e3687971ea40ebdbb2b41570e8bb31",
-      "size": 3148,
+      "sha256": "9bb4bae9f56724d4121f4511f2b9fd25023a14d887274566c3e410b7f9e29cbd",
+      "size": 3199,
       "needs": {
         "models": [
           "anthropic:claude-haiku-5-5"
