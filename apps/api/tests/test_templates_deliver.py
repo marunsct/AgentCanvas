@@ -115,3 +115,33 @@ async def test_approved_all_the_way_it_previews_its_actions_and_sends_nothing(ap
     assert not nothing_leaves
     async with app.state.db.sessionmaker() as s:
         assert not (await s.scalars(select(AuditLog).where(AuditLog.action == "flow_action"))).all()
+
+
+@pytest.mark.parametrize("read", [True, False])
+async def test_the_issues_digest_is_posted_only_when_the_issues_were_read(app, api_client, monkeypatch, read):
+    """The agent's "I could not reach the repository" went to the team's Slack channel as the digest."""
+    from test_catalog import scripted, tool_call
+
+    from agentcanvas import connectors
+
+    posted: list[dict[str, Any]] = []
+
+    async def execute(connector: str, action: str, arguments: dict[str, Any], *_: Any, **__: Any) -> dict[str, Any]:
+        posted.append(arguments)
+        return {"channel": "C0123456789", "ts": "1.1"}
+
+    monkeypatch.setattr(connectors, "execute", execute)
+    text = "#7 crash on start" if read else "GitHub answered 404 for acme/website"
+    answer = scripted(tool_call("IssueDigest", {"issues_read": read, "digest": text}))
+    demo = demo_resources(app, overrides={"digest_model": answer})
+    demo.preview_actions = False  # it does post, to the stand-in above
+    app.state.resources_factory = lambda thread_id, wf: demo
+    name = "github_issues_to_slack"
+    wf = (await api_client.post(f"{P}/workflows", json={"name": name, "template": name})).json()
+    r = await api_client.post(f"/v1/workflows/{wf['id']}/runs/stream", json={"input": template_input(name)})
+    last = events(r.text)[-1]
+    assert last["type"] == "RUN_FINISHED", last
+    if read:
+        assert text in json.dumps(posted) and not last["output"].get("not_posted")
+    else:
+        assert posted == [] and last["output"]["not_posted"] == text

@@ -2,7 +2,7 @@
   "ir_version": "1.1",
   "id": "tpl_github_issues_to_slack",
   "name": "GitHub issues digest to Slack",
-  "description": "An agent reads a repository's open issues in GitHub and writes a short digest, the most urgent first; then the digest is posted to a Slack channel. An admin switches GitHub and Slack on in Settings › Connectors and connects the organisation's accounts there; to try it, connect your own.",
+  "description": "An agent reads a repository's open issues in GitHub and writes a short digest, the most urgent first; then the digest is posted to a Slack channel. When the issues cannot be read, nothing is posted and the run says why. An admin switches GitHub and Slack on in Settings › Connectors and connects the organisation's accounts there; to try it, connect your own.",
   "state": {
     "channels": [
       {
@@ -48,12 +48,28 @@
         "description": "The request and the agent's digest"
       },
       {
+        "name": "structured_response",
+        "type": {
+          "type": "object"
+        },
+        "io": "private",
+        "description": "The agent's answer: whether it read the issues, and the digest or the reason"
+      },
+      {
         "name": "posted",
         "type": {
           "type": "object"
         },
         "io": "out",
         "description": "Slack's answer: the channel and the message's timestamp"
+      },
+      {
+        "name": "not_posted",
+        "type": {
+          "type": "string"
+        },
+        "io": "out",
+        "description": "Why nothing was posted, when the agent could not read the issues"
       }
     ]
   },
@@ -104,7 +120,40 @@
         }
       },
       "config": {
-        "system_prompt": "You read a GitHub repository's open issues with the github_list_issues tool (state: open) and write a digest for the team's Slack channel. Put the three most urgent issues first (crashes, data loss, security, many reactions), one line each with its number and title, then one line counting the rest. Never invent an issue. Pull requests also appear in the list: leave them out. Answer with the digest only, as plain text."
+        "system_prompt": "You read a GitHub repository's open issues with the github_list_issues tool (state: open) and write a digest for the team's Slack channel. Put the three most urgent issues first (crashes, data loss, security, many reactions), one line each with its number and title, then one line counting the rest. Never invent an issue. Pull requests also appear in the list: leave them out. No open issues is a digest too: say so in one line. If the tool fails or you cannot read the issues, set issues_read to false and say in one sentence what went wrong instead of a digest: that is never posted.",
+        "response_format": {
+          "title": "IssueDigest",
+          "type": "object",
+          "required": [
+            "issues_read",
+            "digest"
+          ],
+          "properties": {
+            "issues_read": {
+              "type": "boolean",
+              "description": "true only when github_list_issues answered with the repository's issues (none open counts); false when it failed or you could not call it"
+            },
+            "digest": {
+              "type": "string",
+              "description": "The digest as plain text, or what went wrong when issues_read is false"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "n_read",
+      "type": "core.router",
+      "name": "issues_read",
+      "label": "Issues read?",
+      "config": {
+        "cases": [
+          {
+            "when": "state.structured_response.issues_read == true",
+            "route": "yes"
+          }
+        ],
+        "default": "no"
       }
     },
     {
@@ -118,10 +167,21 @@
         "identity": "auto",
         "arguments": {
           "channel": "{{ state.slack_channel }}",
-          "text": "{{ state.messages[-1].content }}"
+          "text": "{{ state.structured_response.digest }}"
         },
         "output": "posted",
         "approve": false
+      }
+    },
+    {
+      "id": "n_why",
+      "type": "core.set",
+      "name": "say_why",
+      "label": "Say why nothing was posted",
+      "config": {
+        "values": {
+          "not_posted": "{{ state.structured_response.digest }}"
+        }
       }
     }
   ],
@@ -153,7 +213,29 @@
         "node": "n_digest"
       },
       "target": {
+        "node": "n_read"
+      }
+    },
+    {
+      "id": "e5",
+      "kind": "flow",
+      "source": {
+        "node": "n_read",
+        "port": "route:yes"
+      },
+      "target": {
         "node": "n_post"
+      }
+    },
+    {
+      "id": "e6",
+      "kind": "flow",
+      "source": {
+        "node": "n_read",
+        "port": "route:no"
+      },
+      "target": {
+        "node": "n_why"
       }
     },
     {
@@ -161,6 +243,16 @@
       "kind": "flow",
       "source": {
         "node": "n_post"
+      },
+      "target": {
+        "node": "END"
+      }
+    },
+    {
+      "id": "e7",
+      "kind": "flow",
+      "source": {
+        "node": "n_why"
       },
       "target": {
         "node": "END"
