@@ -53,6 +53,10 @@ MAX_JSON_INDENT = 100
 MAX_PRECISION = 400  # digits `round` may keep or drop: a float has no more
 MAX_SCAN = 20_000_000_000  # steps of the filters whose work grows with the square of the text (about a second)
 
+# the time limits count this thread's CPU time, not the clock: a render or an evaluation is pure computation in one
+# thread, and on a busy machine a trivial condition waited over a second for the CPU and was stopped as too slow (CI,
+# 2026-12-29); a runaway one still uses the CPU and is stopped all the same
+_spent = time.thread_time
 _deadline: contextvars.ContextVar[float | None] = contextvars.ContextVar("template_deadline", default=None)
 _made: contextvars.ContextVar[list[int] | None] = contextvars.ContextVar("built_bytes", default=None)
 
@@ -74,7 +78,7 @@ def _count(value: Any, each: int = 0) -> Any:
 
 def _tick() -> None:
     deadline = _deadline.get()
-    if deadline is not None and time.monotonic() > deadline:
+    if deadline is not None and _spent() > deadline:
         raise TemplateTooBig(f"the template took longer than {RENDER_SECONDS:g} s")
 
 
@@ -577,7 +581,7 @@ class _BoundedEvaluator(Evaluator):
 
     def visit_children(self, tree: lark.Tree) -> list[Any]:
         deadline = _cel_deadline.get()
-        if deadline is not None and time.monotonic() > deadline:
+        if deadline is not None and _spent() > deadline:
             raise ConditionTooSlow(f"the condition took longer than {CEL_SECONDS:g} s")
         return super().visit_children(tree)
 
@@ -594,7 +598,7 @@ class _BoundedEvaluator(Evaluator):
 
 class _BoundedRunner(celpy.InterpretedRunner):
     def evaluate(self, context: Any) -> Any:
-        token = _cel_deadline.set(time.monotonic() + CEL_SECONDS)
+        token = _cel_deadline.set(_spent() + CEL_SECONDS)
         built = _made.set([0])
         try:
             return _BoundedEvaluator(ast=self.ast, activation=self.new_activation()).evaluate(context)
@@ -732,7 +736,7 @@ def _unfilled(exc: Exception) -> str:
 
 def render_template(source: str, state: dict[str, Any], **names: Any) -> str:
     """Render a sandboxed Jinja template with `state` (and extra names, e.g. `args` for HTTP tool URLs)."""
-    token = _deadline.set(time.monotonic() + RENDER_SECONDS)
+    token = _deadline.set(_spent() + RENDER_SECONDS)
     built = _made.set([0])
     try:
         out: list[str] = []
