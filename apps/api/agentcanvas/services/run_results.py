@@ -61,7 +61,7 @@ def from_handle(h: Any, *, inside: bool = False) -> RunResult:
 
 def _for_outside(res: RunResult) -> RunResult:
     return replace(res, output=outside.names_hidden(res.output), interrupts=outside.names_hidden(res.interrupts),
-                   error=outside.run_error(res.error))  # fmt: skip
+                   error=outside.run_error(res.error, cancelled=res.status == "cancelled"))  # fmt: skip
 
 
 class ResultRepo:

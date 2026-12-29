@@ -18,6 +18,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from agentcanvas.errors import InvalidInput, UpstreamError
+from agentcanvas.project_secrets import or_servers
 from agentcanvas.services.datasets import Example
 
 KEY = "LANGSMITH_API_KEY"
@@ -26,7 +27,7 @@ INTERNAL = {CONTEXT, TRAJECTORY, ORIGIN, "dataset_split"}
 
 
 def api_key(project_secrets: dict[str, str], server_key: bool = True) -> str | None:
-    return project_secrets.get(KEY) or (os.getenv(KEY) if server_key else None) or None
+    return or_servers(KEY, project_secrets) if server_key else project_secrets.get(KEY) or None
 
 
 def make_client(key: str) -> Any:

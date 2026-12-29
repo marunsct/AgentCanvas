@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import os
 import time
 from collections.abc import Callable, Iterable
 from typing import Any, Literal
@@ -33,6 +32,7 @@ from agentcanvas.api.v1.setup import list_server_models
 from agentcanvas.db.repositories import ProjectRepo
 from agentcanvas.errors import Conflict
 from agentcanvas.i18n import said
+from agentcanvas.project_secrets import or_servers
 from agentcanvas.registry import ProviderInfo, Registry, default_registry, installed_providers
 from agentcanvas.security import outbound_errors
 from agentcanvas.services import model_defaults, org_models
@@ -66,7 +66,7 @@ def _providers() -> dict[str, ProviderInfo]:
 
 
 def _has_key(p: ProviderInfo, secrets: dict[str, str]) -> bool:
-    return bool(p.key_env and (p.key_env in secrets or os.environ.get(p.key_env)))
+    return bool(p.key_env and or_servers(p.key_env, secrets))
 
 
 def _cloud_ready(model: str, secrets: dict[str, str], hosted: bool) -> bool:
@@ -84,7 +84,7 @@ async def _served(
 
     async def listed(p: ProviderInfo) -> list[tuple[ProviderInfo, str]]:
         name = p.optional_key_env
-        key = (secrets.get(name) or os.environ.get(name)) if name else None
+        key = or_servers(name, secrets) if name else None
         base = str(base_url_for(p.id) or p.base_url)
         found = await list_server_models(request, p, base, key, timeout=LOCAL_LIST_TIMEOUT_S)
         return [(p, m) for m in found.models] if found.ok else []
@@ -248,7 +248,7 @@ async def model_health(
     if not base:
         return out.model_copy(update={"status": "unknown", "detail": said("model.needsUrl", provider=p.label)})
     name = p.optional_key_env or (setup.COMPATIBLE_KEY if p.base_url_required else None)
-    key = (secrets.get(name) or os.environ.get(name)) if name else None
+    key = or_servers(name, secrets) if name else None
     cache = (project_id, model, base, hashlib.sha256((key or "").encode()).hexdigest()[:12])
     now = time.monotonic()
     if (hit := _health.get(cache)) and now - hit[0] < HEALTH_TTL_S:

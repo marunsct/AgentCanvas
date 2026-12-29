@@ -276,6 +276,8 @@
  "notice.test.workflow": "Notification test",
  "notice.waiting": "{workflow} (project {project}) is waiting for {kind, select, input {an answer} other {a decision}} at the step \"{step}\".",
  "notice.waits": "It waits until someone decides it.",
+ "outside.budget": "The run reached the limit set for it, and was stopped.",
+ "outside.busy": "This service is busy right now. Please try again later.",
  "outside.closed": "This service is not available.",
  "outside.guard": "This cannot be processed: it breaks a safety rule of the people who run this service. Please write it differently.",
  "outside.held": "This service is paused for now. Please try again later.",

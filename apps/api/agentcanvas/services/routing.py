@@ -31,7 +31,6 @@ answered.
 from __future__ import annotations
 
 import copy
-import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -42,6 +41,7 @@ from agentcanvas.connectors import own
 from agentcanvas.db.repositories import PolicyRepo
 from agentcanvas.ir.models import Workflow
 from agentcanvas.log import get_logger
+from agentcanvas.project_secrets import or_servers
 from agentcanvas.registry import ModelInfo, Registry
 from agentcanvas.services import model_stats
 from agentcanvas.services.model_stats import EXPLORE_SHARE, EXPLORE_UNTIL, MIN_CALLS, MIN_SCORES
@@ -130,8 +130,7 @@ def unready(
     if (
         (own_key and str(config.get("model", "")).partition(":")[0] == provider.id)
         or provider.key_env is None
-        or provider.key_env in secrets
-        or os.environ.get(provider.key_env)
+        or or_servers(provider.key_env, secrets)
     ):
         return None
     return f"no {provider.key_env} here"

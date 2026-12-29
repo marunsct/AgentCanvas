@@ -276,6 +276,8 @@
  "notice.test.workflow": "Benachrichtigungstest",
  "notice.waiting": "{workflow} (Projekt {project}) wartet beim Schritt „{step}“ auf {kind, select, input {eine Antwort} other {eine Entscheidung}}.",
  "notice.waits": "Es wartet, bis jemand entscheidet.",
+ "outside.budget": "Der Lauf hat die für ihn gesetzte Grenze erreicht und wurde angehalten.",
+ "outside.busy": "Dieser Dienst ist gerade ausgelastet. Bitte versuchen Sie es später noch einmal.",
  "outside.closed": "Dieser Dienst ist nicht verfügbar.",
  "outside.guard": "Das kann nicht verarbeitet werden: Es verstößt gegen eine Sicherheitsregel der Betreiber dieses Dienstes. Bitte formulieren Sie es anders.",
  "outside.held": "Dieser Dienst macht gerade Pause. Bitte versuchen Sie es später noch einmal.",

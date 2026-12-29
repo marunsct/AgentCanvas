@@ -10,6 +10,28 @@ Merging, deleting branches and anything outward-facing stay with you: work is de
 - No version bump or tag (yours to decide); `CHANGELOG.md` "Unreleased" and `HARDENING.md` are kept current.
 - Prefer checks that grow with the product (driven by the OpenAPI document or the template list) over lists to maintain.
 
+## 2026-12-29 (known issues of the persona test)
+
+The owner asked for these four to be fixed, on `claude/known-issues`. The choices inside them:
+
+### KI-1: a secret that is set but cannot be read stops the call
+Also when only the secret manager is down for a moment and the server has a key that would work: paying from the wrong
+account, and showing it the prompts, is worse than a failed run that says why. An environment's own unreadable value is not
+replaced by the shared one either. Reverse: `ProjectSecrets.unread` in `project_secrets.py`.
+
+### KI-2: outside callers get the kind of an error, never its text
+One rule for workflows with and without a safety check. **This changes what API callers read in `error`**: an integration
+that matched a step's own words has to use an output field instead. Sentences a caller can act on (a pause already
+answered, a cancelled run) stay. Everything not known to be the server's own is hidden, so a new error is safe by default.
+Reverse: `run_error` in `outside.py`.
+
+### KI-3: the digest template asks the agent whether it read the issues
+It trusts the agent's answer. A step that reads GitHub itself would be surer, but the template is there to show an agent
+with an app connector. No approval step was added: it is meant to post on a schedule, and the go-live checklist already points at a step that posts AI text unread.
+
+### KI-4: W031 names the server's limit only when that is what stands in the way
+Reverse: `max_steps` in `validation/engine.py`.
+
 ## 2026-12-27 (test as three personas)
 
 Judgment calls made while fixing what the unit, functional and end-user testers found, on `claude/persona-tests`.
@@ -92,7 +114,6 @@ The run error is seen by more people than the run's data. Reverse: `ExpressionEr
 - Model steps of the templates stop after 5 minutes and are tried three times.
 - The tool selector keeps all tools when the model gives no choice.
 - W136 (no knowledge base) and W137 (example address) are warnings, also when publishing.
-- Open: `github_issues_to_slack` can still post the agent's own failure text to Slack.
 
 ### PT-13: settings, roles and permissions
 - When the list of approved connectors only warns, an app that is not on it still runs (W099).
@@ -101,8 +122,6 @@ The run error is seen by more people than the run's data. Reverse: `ExpressionEr
   webhooks and forms, to the trigger.
 - After a run stops for approval, the focus goes to the card, not to Approve.
 - Imports never delete tables, and never send a stored key to a server that a file names.
-- Open: an unguarded workflow's own error
-  text and "budget exceeded" still reach API callers. The editor's W031 does not know the server's step limit.
 
 ### PT-14: smaller choices in the web app
 - Pages with several actions show the error of the last action only.

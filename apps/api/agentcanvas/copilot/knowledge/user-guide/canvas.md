@@ -147,7 +147,7 @@ state is kept in the database.
 
 The Problems dock validates the workflow continuously. Codes starting with **E** are errors (the workflow can't
 run until they are fixed), **W** are warnings, **I** are hints. Click a problem to jump to the step it is about.
-A warning also tells you when there are more steps in a row than the recursion limit lets a run take (`W031`), and
+A warning also tells you when there are more steps in a row than the recursion limit, or this server, lets a run take (`W031`), and
 about each placeholder an import left for you to replace (`W034`), and about an Ask AI step whose prompt holds no data
 field, so that the AI never sees the input (`W035`), or whose answer a later step reads as if it had fields (`W036`), and about a
 step that sends something, goes on when that fails, and tells nobody (`W037`), and about a Google Sheets row for a

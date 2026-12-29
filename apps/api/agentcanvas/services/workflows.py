@@ -294,7 +294,7 @@ class WorkflowService:
                 wf, registry, edition=settings.edition, allow_local_mcp=settings.allow_local_mcp,
                 isolated=settings.isolates_workspace_code, sandbox_mcp=settings.sandbox_mcp,
                 javascript=settings.runs_javascript, policies=policies, environment=environment,
-                publishing=environment is not None,
+                publishing=environment is not None, max_steps=settings.recursion_limit,
             )  # fmt: skip
             found += await self._connectors(wf, project_id, environment)
         if project_id:

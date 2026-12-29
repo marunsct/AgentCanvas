@@ -15,6 +15,7 @@ from agentcanvas.adapters.langchain import nodes
 from agentcanvas.adapters.langchain.adapter import LangChainAdapter
 from agentcanvas.adapters.langchain.nodes import McpToolDrift, Resources, mcp_tool_hash, mcp_tool_info
 from agentcanvas.adapters.langchain.testing import ToolFakeModel
+from agentcanvas.db.models import Run
 from agentcanvas.ids import new_id
 from agentcanvas.ir.models import Workflow
 from agentcanvas.runtime.types import RunSpec
@@ -232,7 +233,10 @@ async def test_a_connector_set_to_fail_stops_the_deployed_run(app, api_client):
         f"/v1/deployments/{dep}/runs/wait", json={"input": {"messages": []}}, headers={"Authorization": f"Bearer {key}"}
     )
     body = res.json()
-    assert body["status"] == "error" and "changed since this version was published" in body["error"], body
+    assert body["status"] == "error" and "its settings need a change" in body["error"], body  # names no tool outside
+    async with app.state.db.sessionmaker() as s:
+        run = await s.get(Run, body["run_id"])
+    assert "changed since this version was published" in run.error and "lookup_order" in run.error  # the run's page
     [w] = drift_warnings(app, body["run_id"])
     assert w["outcome"] == "failed" and w["changed"] == ["lookup_order"]
 

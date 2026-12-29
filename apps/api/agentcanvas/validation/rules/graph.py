@@ -86,13 +86,23 @@ LIMIT_PER_STEP = {"google_adk", "crewai"}
 @rule
 def path_fits_the_step_limit(ctx: ValidationContext) -> Iterator[Diagnostic]:
     """W031: a way through the workflow longer than the recursion limit always stops before END (loops add to it, and
-    are not counted: W001 is about those)."""
-    limit = ctx.wf.settings.recursion_limit
+    are not counted: W001 is about those). The limit is the lower of the workflow's own and the server's, as when it
+    runs (runtime/step_limit.py)."""
+    own = ctx.wf.settings.recursion_limit
+    limit = own if ctx.max_steps is None else min(own, ctx.max_steps)
     if ctx.wf.framework in LIMIT_PER_STEP or len(ctx.wf.nodes) + 1 <= limit:
         return
     steps = _longest_path(ctx.successors)
     needed = steps + 1 if ctx.wf.framework == "langchain" else steps
-    if needed > limit:
+    if ctx.max_steps is not None and needed > ctx.max_steps:  # raising the workflow's own limit is no help
+        yield warning(
+            "W031",
+            f"the longest way from START to END is {steps} steps, but this server lets no run take more than "
+            f"{ctx.max_steps} steps",
+            hint=f"shorten that way or split the workflow, or ask who runs this server for a limit of {needed} or more "
+            "(AGENTCANVAS_RECURSION_LIMIT)",
+        )
+    elif needed > limit:
         yield warning(
             "W031",
             f"the longest way from START to END is {steps} steps, but a run stops at the recursion limit of {limit}",
@@ -271,7 +281,7 @@ def subgraphs(ctx: ValidationContext) -> Iterator[Diagnostic]:
         inner.settings = inner.settings.model_copy(update={"recursion_limit": limit})
         for d in validate(
             inner, ctx.registry, edition=ctx.edition, allow_local_mcp=ctx.allow_local_mcp, isolated=ctx.isolated,
-            sandbox_mcp=ctx.sandbox_mcp, javascript=ctx.javascript,
+            sandbox_mcp=ctx.sandbox_mcp, javascript=ctx.javascript, max_steps=ctx.max_steps,
         ):  # fmt: skip
             if d.severity == "error":
                 yield error("E018", f"subgraph '{n.name}': {d.code} {d.message}", node_id=n.id, path="config.workflow")
