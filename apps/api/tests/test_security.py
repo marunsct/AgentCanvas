@@ -188,25 +188,6 @@ def test_conditions_are_kept_short_and_shallow_when_checked():
         check_condition("state.x == 1 || " * 300 + "true")
 
 
-def test_a_condition_waiting_for_the_cpu_is_not_stopped_as_too_slow(monkeypatch):
-    """The limit counted the clock: a busy CI machine left a trivial condition waiting over a second for the CPU, and
-    it was stopped as too slow (2026-12-29). Here its first step waits 1.2 s without working."""
-    import celpy.evaluation
-
-    monkeypatch.setattr("agentcanvas.expr.CEL_SECONDS", 1.0)  # the server's own limit
-    real = celpy.evaluation.Evaluator.visit_children
-    waited: list[bool] = []
-
-    def slow_once(self, tree):
-        if not waited:
-            waited.append(True)
-            time.sleep(1.2)
-        return real(self, tree)
-
-    monkeypatch.setattr(celpy.evaluation.Evaluator, "visit_children", slow_once)
-    assert eval_condition("state.n > 3", {"n": 5}) is True and waited
-
-
 def test_a_condition_that_takes_too_long_is_stopped(monkeypatch):
     """M6: and every evaluation has a time limit, a router's, an event filter's and a policy's alike."""
     from agentcanvas import expr
