@@ -16,7 +16,6 @@ import operator
 import re
 import string
 import sys
-import time
 from collections.abc import Callable
 from functools import lru_cache
 from typing import Any
@@ -32,6 +31,8 @@ from jinja2.runtime import Context, Macro
 from jinja2.sandbox import SandboxedEnvironment
 from jinja2.visitor import NodeTransformer
 
+from agentcanvas.working_time import Budget
+
 _cel_env = celpy.Environment()
 
 
@@ -44,7 +45,7 @@ class ExpressionError(ValueError):
 # loops for hours or builds a string of gigabytes, so every render has a time limit (checked at each loop step, call,
 # attribute and operator) and every way to build something big is checked before it allocates. A template can keep what
 # it builds (in a list), so there is also a limit on all of it together.
-RENDER_SECONDS = 1.0  # a template that takes longer stops with an error
+RENDER_SECONDS = 1.0  # a template that works for longer stops with an error
 MAX_TEXT = 10_000_000  # characters a template may output, or build into one string
 MAX_ITEMS = 1_000_000  # items a template may build into one list
 MAX_MADE = 200_000_000  # bytes of all the texts and lists one template, or one condition, may build
@@ -53,7 +54,7 @@ MAX_JSON_INDENT = 100
 MAX_PRECISION = 400  # digits `round` may keep or drop: a float has no more
 MAX_SCAN = 20_000_000_000  # steps of the filters whose work grows with the square of the text (about a second)
 
-_deadline: contextvars.ContextVar[float | None] = contextvars.ContextVar("template_deadline", default=None)
+_budget: contextvars.ContextVar[Budget | None] = contextvars.ContextVar("template_budget", default=None)
 _made: contextvars.ContextVar[list[int] | None] = contextvars.ContextVar("built_bytes", default=None)
 
 
@@ -73,8 +74,8 @@ def _count(value: Any, each: int = 0) -> Any:
 
 
 def _tick() -> None:
-    deadline = _deadline.get()
-    if deadline is not None and time.monotonic() > deadline:
+    budget = _budget.get()
+    if budget is not None and budget.spent():
         raise TemplateTooBig(f"the template took longer than {RENDER_SECONDS:g} s")
 
 
@@ -482,12 +483,12 @@ _jinja = BoundedEnvironment(undefined=StrictUndefined, autoescape=False)
 # A condition runs inside the server process too, on its event loop. Each macro (`exists`, `all`, `map`…) loops over a
 # list, so nesting them multiplies the work (about 40 times per level over a few dozen items, a second at three
 # levels): conditions are kept short and shallow when they are checked, and every evaluation has a time limit.
-CEL_SECONDS = 1.0  # a condition that takes longer stops with an error
+CEL_SECONDS = 1.0  # a condition that works for longer stops with an error
 MAX_CONDITION = 4_000  # characters
 MAX_MACRO_DEPTH = 2  # a macro inside a macro, not deeper
 MACROS = frozenset({"all", "exists", "exists_one", "map", "filter"})
 
-_cel_deadline: contextvars.ContextVar[float | None] = contextvars.ContextVar("cel_deadline", default=None)
+_cel_budget: contextvars.ContextVar[Budget | None] = contextvars.ContextVar("cel_budget", default=None)
 
 
 class ConditionTooSlow(Exception):  # not a ValueError: celpy would turn that into a value and go on
@@ -570,14 +571,14 @@ _FUNCTIONS: dict[str, Any] = {
 
 
 class _BoundedEvaluator(Evaluator):
-    """celpy's evaluator, checking the deadline at each step, in macros' sub-evaluations too."""
+    """celpy's evaluator, checking the time limit at each step, in macros' sub-evaluations too."""
 
     def sub_evaluator(self, ast: lark.Tree) -> Evaluator:
         return _BoundedEvaluator(ast, activation=self.activation)
 
     def visit_children(self, tree: lark.Tree) -> list[Any]:
-        deadline = _cel_deadline.get()
-        if deadline is not None and time.monotonic() > deadline:
+        budget = _cel_budget.get()
+        if budget is not None and budget.spent():
             raise ConditionTooSlow(f"the condition took longer than {CEL_SECONDS:g} s")
         return super().visit_children(tree)
 
@@ -594,7 +595,7 @@ class _BoundedEvaluator(Evaluator):
 
 class _BoundedRunner(celpy.InterpretedRunner):
     def evaluate(self, context: Any) -> Any:
-        token = _cel_deadline.set(time.monotonic() + CEL_SECONDS)
+        token = _cel_budget.set(Budget(CEL_SECONDS))
         built = _made.set([0])
         try:
             return _BoundedEvaluator(ast=self.ast, activation=self.new_activation()).evaluate(context)
@@ -602,7 +603,7 @@ class _BoundedRunner(celpy.InterpretedRunner):
             raise ExpressionError(str(exc)) from None
         finally:
             _made.reset(built)
-            _cel_deadline.reset(token)
+            _cel_budget.reset(token)
 
 
 def _macro_depth(tree: lark.Tree) -> int:
@@ -732,7 +733,7 @@ def _unfilled(exc: Exception) -> str:
 
 def render_template(source: str, state: dict[str, Any], **names: Any) -> str:
     """Render a sandboxed Jinja template with `state` (and extra names, e.g. `args` for HTTP tool URLs)."""
-    token = _deadline.set(time.monotonic() + RENDER_SECONDS)
+    token = _budget.set(Budget(RENDER_SECONDS))
     built = _made.set([0])
     try:
         out: list[str] = []
@@ -747,7 +748,7 @@ def render_template(source: str, state: dict[str, Any], **names: Any) -> str:
         raise ExpressionError(f"template error in '{shown}': {_unfilled(exc)}") from exc
     finally:
         _made.reset(built)
-        _deadline.reset(token)
+        _budget.reset(token)
 
 
 def _jsonable(value: Any) -> Any:

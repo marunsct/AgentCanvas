@@ -88,6 +88,7 @@ RUNTIME_FILES = [
     "workspace/__init__.py",
     "workspace/loader.py",
     "workspace/store.py",
+    "working_time.py",  # the time limit of conditions, templates and schema checks
     "waits.py",  # the Wait step's times and durations
 ]
 FILE_PACKAGES = ["pypdf", "python-docx"]  # added when the workflow has file fields (G-5)

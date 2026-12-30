@@ -10,6 +10,21 @@ Merging, deleting branches and anything outward-facing stay with you: work is de
 - No version bump or tag (yours to decide); `CHANGELOG.md` "Unreleased" and `HARDENING.md` are kept current.
 - Prefer checks that grow with the product (driven by the OpenAPI document or the template list) over lists to maintain.
 
+## 2026-12-31 (time limits that count work)
+
+The owner asked for the open items of PR 167 to be fixed, on `claude/open-items`: the 1 s limit and the one-off failure of
+CrewAI's `feedback_triage` test.
+
+### TL-1: the 1 s limits count the thread's processor time, less the longest gap
+Processor time alone was not enough: a paused virtual machine may still be charged for its pause (CI runs on them), and a
+full memory clean-up takes about 0.2 s here. So the longest gap between two steps is left out. The price: work that is
+stopped may have had one long step more. On a machine that shares its processors, 1 s of work can hold the event loop for
+longer than 1 s. The limit for all the cells of one file (10 s) stays on the clock. Reverse: `Budget` in `working_time.py`.
+
+### TL-2: the `feedback_triage` failure is taken as the same fault
+Its error was not kept, so this is not proven. Freezing CrewAI's worker for 1.2 s inside the test's condition failed that
+test ("the condition took longer than 1 s"), and no longer does; ten runs frozen at random moments found nothing else.
+
 ## 2026-12-29 (known issues of the persona test)
 
 The owner asked for these four to be fixed, on `claude/known-issues`. The choices inside them:
