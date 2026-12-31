@@ -22,7 +22,13 @@ from agentcanvas.adapters.google_adk import codegen
 from agentcanvas.ir.models import Workflow
 from agentcanvas.registry.adapters import all_manifests
 
-WORKER_FILES = ["expr.py", "schema_check.py", "adapters/google_adk/runtime.py", "adapters/google_adk/worker.py"]
+WORKER_FILES = [
+    "expr.py",
+    "schema_check.py",
+    "working_time.py",
+    "adapters/google_adk/runtime.py",
+    "adapters/google_adk/worker.py",
+]
 INSTALL_HINT = (
     "Google ADK is not installed on this server: run `make framework FW=google_adk` (a separate Python environment "
     f"with google-adk=={codegen.ADK_VERSION}) or set AGENTCANVAS_GOOGLE_ADK_PYTHON, then restart the server"

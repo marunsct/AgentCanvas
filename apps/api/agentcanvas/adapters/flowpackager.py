@@ -43,7 +43,7 @@ from agentcanvas.workspace import bundle
 
 API_ROOT = Path(__file__).parents[1]  # the `agentcanvas` package directory
 PINNED = ["jsonschema", "cel-python", "jinja2"]
-VENDORED = ["expr.py", "knowledge_search.py", "schema_check.py", "adapters/supersteps.py"]
+VENDORED = ["expr.py", "knowledge_search.py", "schema_check.py", "working_time.py", "adapters/supersteps.py"]
 
 
 @dataclass
