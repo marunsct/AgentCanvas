@@ -20,6 +20,8 @@ import pytest
 STREAMS = {
     ("GET", "/v1/runs/{run_id}/events"),
     ("GET", "/v1/projects/{project_id}/events"),
+    # It never ends while its workflow exists: the whole sweep met it only after a DELETE had removed the workflow.
+    ("GET", "/v1/workflows/{wf_id}/presence/stream"),
 }
 # Webhook-style routes authenticate by a secret in the URL or a signature, not by the session.
 TIMEOUT_S = 20
@@ -123,12 +125,17 @@ def empty_mcp_registry(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-async def test_no_route_answers_hostile_input_with_a_server_error(api_client, app, monkeypatch):
+SLICES = 8  # one sweep of every route took 294 s of a 300 s limit and grows with each route: eight share the workers
+
+
+@pytest.mark.parametrize("part", range(SLICES))
+async def test_no_route_answers_hostile_input_with_a_server_error(api_client, app, monkeypatch, part):
     """Hostile bodies and ids against every operation; a 5xx, an escaped exception or a hang names the call."""
     empty_mcp_registry(monkeypatch)
     spec = app.openapi()
-    operations = _operations(spec)
-    assert len(operations) > 150  # the sweep really covers the API
+    every = _operations(spec)
+    assert len(every) > 150  # the sweep really covers the API
+    operations = every[part::SLICES]
     wf = (await api_client.post("/v1/projects/prj_default/workflows", json={"name": "Sweep"})).json()
     real = {"project_id": "prj_default", "wf_id": wf["id"]}
     failures: list[str] = []
@@ -155,8 +162,9 @@ async def test_no_route_answers_hostile_input_with_a_server_error(api_client, ap
             seen[r.status_code] = seen.get(r.status_code, 0) + 1
             if r.status_code >= 500 and r.status_code != 503:  # 503 = a dependency said it is not set up
                 failures.append(f"{method} {url[:80]} body={str(body)[:60]!r}: HTTP {r.status_code} {r.text[:120]}")
-    assert calls > 3000
-    assert seen.get(422, 0) > 500 and seen.get(404, 0) > 500, seen  # the hostile input really reached validation
+    assert calls > 3000 // SLICES
+    # the hostile input really reached validation
+    assert seen.get(422, 0) > 500 // SLICES and seen.get(404, 0) > 500 // SLICES, seen
     assert not failures, f"{len(failures)} hostile calls broke the API:\n" + "\n".join(sorted(set(failures))[:40])
 
 

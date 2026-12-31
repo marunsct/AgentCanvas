@@ -21,8 +21,15 @@ SLOW = linear(script("n_slow", "examples.scripts:slow"), channels=("out", "secon
 async def _start_slow(app, api_client, wf: str) -> str:
     r = await api_client.post(f"/v1/workflows/{wf}/runs/stream", json={"input": {"seconds": 30}, "stream": False})
     run_id = r.json()["run_id"]
-    for _ in range(200):  # its row turns running once its task starts
-        if (await run_row(app, run_id)).status == "running" and run_id in app.state.runner.active():
+    for _ in range(200):  # its row is running from the start, but under a run limit the run may still wait for its
+        # slot: it has started once it is admitted (else the next run is told it is second in the queue)
+        h = app.state.runner.handles.get(run_id)
+        if (
+            (await run_row(app, run_id)).status == "running"
+            and h is not None
+            and h.admitted.is_set()
+            and not h.done.is_set()
+        ):
             return run_id
         await asyncio.sleep(0.05)
     raise AssertionError("the run did not start")

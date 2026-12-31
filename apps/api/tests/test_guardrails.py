@@ -280,6 +280,34 @@ async def test_own_patterns_search_all_of_a_long_text():
 
 
 @pytest.mark.asyncio
+async def test_a_regex_search_is_timed_from_when_its_worker_can_run_it(monkeypatch):
+    """A new pool's workers start a Python process each: on a loaded machine that took longer than the 2 s limit, and
+    `AB-\\d{6}` timed out (CI, 2026-12-26). Here the workers take 1.5 s to start and the search has 1 s."""
+    import multiprocessing
+    import time
+
+    from agentcanvas import safe_regex
+
+    def slow_pool():
+        with safe_regex._lock:
+            if "pool" not in safe_regex._state:
+                ctx = multiprocessing.get_context("spawn")
+                safe_regex._state["pool"] = ctx.Pool(1, initializer=time.sleep, initargs=(1.5,))
+            return safe_regex._state["pool"]
+
+    old = safe_regex._state.pop("pool", None)
+    monkeypatch.setattr(safe_regex, "_get_pool", slow_pool)
+    try:
+        assert await safe_regex.spans(r"AB-\d{6}", "order AB-123456", timeout=1.0) == [(6, 15)]
+    finally:
+        pool = safe_regex._state.pop("pool", None)
+        if pool is not None:
+            pool.terminate()
+        if old is not None:
+            old.terminate()
+
+
+@pytest.mark.asyncio
 async def test_own_patterns_miss_nothing_after_many_matches(monkeypatch):
     """After 1,000 matches of an own pattern the rest of the text went through as it was, without a word."""
     from agentcanvas import guardrails, safe_regex
