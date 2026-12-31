@@ -124,12 +124,22 @@ local)
 *) echo "tiers: MODE is compose or local, not $MODE" >&2; exit 2 ;;
 esac
 
+rm -f "$OUT/not-carried.txt"
 for rate in $RATES; do
   echo "== $rate runs/s for ${HOLD_S}s"
-  (cd apps/api && timeout --kill-after=10 $((HOLD_S + 300)) uv run --frozen python "$ROOT/infra/load/measure.py" rate \
-    --base "$BASES" --rate "$rate" --seconds "$HOLD_S" --sample-s 5 "${SAMPLE[@]}") > "$OUT/rate-$rate.json"
+  # a rate the servers cannot carry never drains: it is written down, the higher ones are left out, and the report
+  # of the rates measured is still written (before, the timeout ended the script and no report was left)
+  if ! (cd apps/api && timeout --kill-after=10 $((HOLD_S + 300)) uv run --frozen python "$ROOT/infra/load/measure.py" \
+    rate --base "$BASES" --rate "$rate" --seconds "$HOLD_S" --sample-s 5 "${SAMPLE[@]}") > "$OUT/rate-$rate.part"; then
+    echo "$rate runs/s did not finish within $((HOLD_S + 300)) s (${HOLD_S} s of starts and 300 s to drain)" \
+      | tee "$OUT/not-carried.txt"
+    rm -f "$OUT/rate-$rate.part"
+    break
+  fi
+  mv "$OUT/rate-$rate.part" "$OUT/rate-$rate.json"
 done
 python3 infra/load/report.py "$OUT" --tiers --mode "$MODE" --apis "$APIS" --workers "$WORKERS" --slots "$SLOTS" \
   --model-ms "$MODEL_MS" > "$OUT/report.md"
 cat "$OUT/report.md"
 echo "== result file: $OUT/report.md"
+[ ! -s "$OUT/not-carried.txt" ] || exit 1

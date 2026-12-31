@@ -146,7 +146,10 @@ def tiers_report(docs: list[dict[str, Any]], args: argparse.Namespace) -> list[s
     errors = [f"- {d['rate']:g}/s: {why}, {n} times" for d in docs for why, n in sorted(d["failures"].items())]
     if errors:
         out += ["", "Errors:", "", *errors]
-    late = max((d["late"]["p99_ms"] or 0) for d in docs)
+    not_carried = args.dir / "not-carried.txt"
+    if not_carried.is_file():
+        out += ["", f"**Not carried:** {not_carried.read_text().strip()}; higher rates were not tried."]
+    late = max(((d["late"]["p99_ms"] or 0) for d in docs), default=0)
     out += ["", f"The driver started runs at most {late:g} ms late (p99 of the worst rate)"
             + ("." if late < 50 else ": **the driver was busy too: the times are partly its own.**"), ""]  # fmt: skip
     return out
