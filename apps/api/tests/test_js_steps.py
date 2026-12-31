@@ -244,6 +244,16 @@ async def test_an_exported_javascript_step_runs_with_node(ws):
     assert callable(script_node(import_path="scripts.named:run", language="javascript"))  # found at call time
 
 
+@needs_node
+async def test_text_with_unicode_line_separators_comes_back(ws):
+    """JSON.stringify writes U+2028 as it is, so the answer's line must not be cut there."""
+    from agentcanvas.adapters.langchain.nodes import node_script
+
+    said = "a\u2028b\u2029c\x85d"
+    assert (await js(ws, "scripts.enrich:run", {"who": said, "n": 1}))["greeting"] == "hello " + said
+    assert (await node_script("scripts.enrich:run", ws)({"who": said}))["greeting"] == "hello " + said
+
+
 def test_the_server_never_runs_javascript_outside_its_sandbox():
     from agentcanvas.adapters.crewai import CrewAIAdapter
 

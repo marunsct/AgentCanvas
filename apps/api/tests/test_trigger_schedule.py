@@ -5,10 +5,12 @@ from __future__ import annotations
 import asyncio
 from datetime import UTC, datetime
 
+import pytest
 from test_publish import make_greeter
 from test_run_queue import limited  # noqa: F401 - a fixture
 
 from agentcanvas.api.v1.triggers import next_runs
+from agentcanvas.services.triggers import CronConfig
 
 
 def at(s: str) -> datetime:
@@ -42,6 +44,9 @@ def test_next_runs_find_rare_and_impossible_schedules():
     assert next_runs("0 0 29 2 *", "UTC", at("2027-03-01T00:00"), n=1) == [at("2028-02-29T00:00")]
     assert next_runs("0 0 31 2 *", "UTC", at("2027-03-01T00:00")) == []  # 31 February never comes
     assert next_runs("not a schedule", "UTC", at("2027-03-01T00:00")) == []
+    assert next_runs("0 0 * * *", "Z" * 5000, at("2027-03-01T00:00")) == []
+    with pytest.raises(ValueError, match="not a time zone"):  # it failed as a file name that is too long: a 500
+        CronConfig(schedule="0 0 * * *", timezone="Z" * 5000)
 
 
 async def test_the_trigger_list_says_when_a_schedule_runs_next_and_how_its_last_run_went(app, api_client):

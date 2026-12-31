@@ -1,6 +1,6 @@
 # Template gallery
 
-On **Home**, under **…or start from a template**, the gallery holds 41 ready-to-run workflows for common jobs, at
+On **Home**, under **…or start from a template or a pack**, the gallery holds 41 ready-to-run workflows for common jobs, at
 three levels: **beginner**, **intermediate** and **advanced**. Search by name, description or tag (for example
 `email`, `sql` or `approval`), pick a level, or click a category chip to narrow the list. Each card shows the
 category, a short description, tags, how many blocks the workflow has, its level and what else it adds to your
@@ -44,7 +44,7 @@ text goes out.
 | **Daily metrics report** | Posts the approved report to your team's channel every weekday morning. |
 | **Lead scoring with research** | Sends the approved first e-mail to a hot lead and saves every lead in your CRM. |
 | **Support inbox from email events** | Sends each approved reply in the customer's thread and logs it in the *Support log* table. |
-| **GitHub issues digest to Slack** | Posts the digest to a Slack channel through the Slack business app. |
+| **GitHub issues digest to Slack** | Posts the digest to a Slack channel through the Slack business app; nothing when the issues could not be read. |
 | **Shared folder digest** | Posts the approved digest to a Slack channel through the Slack business app. |
 | **Draft a reply on each ticket** | Adds the draft to the Zendesk ticket as an internal note. |
 
@@ -168,7 +168,7 @@ shown instead of the packs that come with the server; there is no public AgentCa
 | Template | What it does | Level |
 |---|---|---|
 | **Code review assistant** | Reviews a diff from two angles (bugs and security, then readability and tests) and writes one review comment. | intermediate |
-| **GitHub issues digest to Slack** | An agent reads a repository's open issues in GitHub and writes a short digest, the most urgent first; then the digest is posted to a Slack channel. An admin switches GitHub and Slack on in Settings › Connectors and connects the organisation's accounts there; to try it, connect your own. | beginner |
+| **GitHub issues digest to Slack** | An agent reads a repository's open issues in GitHub and writes a short digest, the most urgent first; then the digest is posted to a Slack channel. When the issues cannot be read, nothing is posted and the run says why. An admin switches GitHub and Slack on in Settings › Connectors and connects the organisation's accounts there; to try it, connect your own. | beginner |
 | **Incident summary** | Turns raw incident notes (alerts, chat, timeline) into a timeline and a blameless summary; the incident lead approves it, then it is posted to your status channel in Slack or Teams. | beginner |
 | **SQL query helper** | Drafts a SQL query that answers a question about your tables and explains it in plain English. It never connects to a database: you review and run the query yourself. | beginner |
 | **Parallel code review panel** | Security, performance and readability reviewers look at a pull request at the same time (a group of steps with parallel branches and a Wait for all), and a lead reviewer writes one verdict. | advanced |

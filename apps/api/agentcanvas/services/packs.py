@@ -56,6 +56,7 @@ from agentcanvas.services import template_kit, template_preview
 from agentcanvas.services.gitsync import safe_relative
 from agentcanvas.workspace.bundle import ROOTS
 from agentcanvas.workspace.store import HIDDEN, LIBRARY_DIR, MAX_FILE_BYTES, TEXT_SUFFIXES, workflow_key
+from agentcanvas.zips import UNREADABLE
 
 FORMAT = "agentcanvas.pack"
 FORMAT_VERSION = 1
@@ -494,7 +495,7 @@ def read(raw: bytes) -> Pack:
     try:
         zf = zipfile.ZipFile(io.BytesIO(raw))
         infos = zf.infolist()
-    except (zipfile.BadZipFile, zipfile.LargeZipFile, ValueError, OSError, EOFError):
+    except UNREADABLE:
         raise _refuse("it is not a zip file") from None
     if len(infos) > MAX_ENTRIES:
         raise _refuse(f"it holds more than {MAX_ENTRIES} files")
@@ -515,7 +516,7 @@ def read(raw: bytes) -> Pack:
         try:
             with zf.open(i) as fh:
                 data = fh.read(left + 1)  # what the header says is not trusted
-        except (zipfile.BadZipFile, RuntimeError, NotImplementedError, OSError, EOFError, ValueError) as exc:
+        except UNREADABLE as exc:
             raise _refuse(f"'{name[:200]}' cannot be read ({type(exc).__name__})") from None
         left -= len(data)
         if left < 0:

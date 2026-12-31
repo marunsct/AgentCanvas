@@ -141,6 +141,8 @@ async def test_the_http_tool_reads_only_what_the_model_may_see():
 class SpendsThen:
     """A graph whose model call reports usage, then fails or hangs before the next update."""
 
+    checkpointer = None
+
     def __init__(self, then: str):
         self.then = then
 
@@ -228,6 +230,8 @@ async def test_a_run_saved_the_bare_way_keeps_its_usage(app, api_client, monkeyp
 # ------------------------------------------------------------------ RT-13 ----
 class BackupFailed:
     """A graph whose model gateway reports a failed backup whose error echoes the key."""
+
+    checkpointer = None
 
     async def astream(self, graph_input: Any, cfg: Any, **kw: Any):
         from uuid import uuid4

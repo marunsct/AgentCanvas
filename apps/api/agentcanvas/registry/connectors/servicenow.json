@@ -436,7 +436,7 @@
       "scopes": [
         "useraccount"
       ],
-      "description": "An incident is opened, optionally only one an encoded query matches (e.g. assignment_group.name=Service Desk).",
+      "description": "An incident is opened, optionally only one an encoded query matches (e.g. assignment_group.name=Service Desk). One a workflow creates counts too: a workflow this starts must not create another in the same place.",
       "input_schema": {
         "type": "object",
         "properties": {

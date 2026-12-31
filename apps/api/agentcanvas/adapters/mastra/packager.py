@@ -459,7 +459,7 @@ node src/main.ts '{{"input": {{}}}}'
 ```
 
 A run that pauses (an approval, a question or a tool call to approve) prints what it waits for and saves itself in
-`.runs/<thread>.json`; continue it with the answer:
+`data/runs/<thread>.json` (`RUNS_DIR` in `.env`); continue it with the answer:
 
 ```bash
 node src/main.ts '{{"thread_id": "t1", "resume": {{"approved": true}}}}'
@@ -556,7 +556,8 @@ def package(
     if actionkit.acting(wf):  # steps that act: our code for them, with its address checks
         files.update(actionkit.files("python/agentcanvas"))
         files["python/agentcanvas/adapters/__init__.py"] = ""
-        files["python/agentcanvas/expr.py"] = (API_ROOT / "expr.py").read_bytes()
+        for rel in ("expr.py", "working_time.py"):
+            files[f"python/agentcanvas/{rel}"] = (API_ROOT / rel).read_bytes()
     for rel in found.files if found else []:  # JavaScript code steps' files run in Node.js itself, from js/
         folder = "js" if rel.endswith(".mjs") else "python"
         files[f"{folder}/{rel}"] = (workspace / rel).read_bytes()  # pyright: ignore[reportOptionalOperand]

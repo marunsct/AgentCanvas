@@ -501,46 +501,46 @@
        },
        "response": {
         "json": {
-         "updated": "2026-12-24T09:00:00.000Z",
+         "updated": "2099-12-24T09:00:00.000Z",
          "items": []
         }
        }
       }
      ],
      "ids": [],
-     "next_cursor": "2026-12-24T09:00:00.000Z"
+     "next_cursor": "2099-12-24T09:00:00.000Z"
     },
     {
-     "cursor": "2026-12-24T09:00:00.000Z",
+     "cursor": "2099-12-24T09:00:00.000Z",
      "exchanges": [
       {
        "request": {
         "method": "GET",
         "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events",
         "query": {
-         "updatedMin": "2026-12-24T09:00:00.000Z",
+         "updatedMin": "2099-12-24T09:00:00.000Z",
          "showDeleted": "false",
          "maxResults": 250
         }
        },
        "response": {
         "json": {
-         "updated": "2026-12-24T10:30:00.000Z",
+         "updated": "2099-12-24T10:30:00.000Z",
          "items": [
           {
            "id": "ev2",
            "status": "confirmed",
-           "updated": "2026-12-24T10:00:00.000Z"
+           "updated": "2099-12-24T10:00:00.000Z"
           },
           {
            "id": "ev3",
            "status": "cancelled",
-           "updated": "2026-12-24T10:30:00.000Z"
+           "updated": "2099-12-24T10:30:00.000Z"
           },
           {
            "id": "ev1",
            "status": "confirmed",
-           "updated": "2026-12-24T09:30:00.000Z"
+           "updated": "2099-12-24T09:30:00.000Z"
           }
          ]
         }
@@ -551,7 +551,7 @@
       "ev1",
       "ev2"
      ],
-     "next_cursor": "2026-12-24T10:30:00.000Z"
+     "next_cursor": "2099-12-24T10:30:00.000Z"
     }
    ]
   }

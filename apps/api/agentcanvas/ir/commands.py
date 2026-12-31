@@ -14,7 +14,7 @@ be temporarily invalid.
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
@@ -290,6 +290,7 @@ Command = Annotated[
     Field(discriminator="op"),
 ]
 CommandList = TypeAdapter(list[Command])
+COMMAND_OPS = frozenset(cls.model_fields["op"].default for cls in get_args(get_args(Command)[0]))
 
 
 def parse_commands(raw: list[dict[str, Any]]) -> list[Command]:

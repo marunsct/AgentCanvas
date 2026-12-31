@@ -31,7 +31,7 @@
   ],
   "apps": ["google_drive"],
   "edits": [
-    {"drop_channels": ["slack_channel"], "kit_text": {"1AbCdEfGhIjKlMnOp": "{{ answers.folder.folder_id }}"}},
+    {"drop": ["n_known", "n_who"], "edges": [{"id": "e0", "kind": "flow", "source": {"node": "START"}, "target": {"node": "n_since"}}], "drop_channels": ["slack_channel"], "kit_text": {"1AbCdEfGhIjKlMnOp": "{{ answers.folder.folder_id }}"}},
     {"when": {"where": "teams"}, "nodes": [
       {"id": "n_post", "type": "connector.action", "name": "post_digest", "label": "Post the digest to Teams",
        "config": {"connector": "microsoft_teams", "action": "post_message", "identity": "auto", "output": "posted",
@@ -43,6 +43,7 @@
     ]}
   ],
   "set": [
+    {"node": "n_ok", "path": "config.also_show", "value": ["period"]},
     {"node": "n_post", "path": "config.arguments.channel", "value": "{{ answers.slack_channel.channel }}", "when": {"where": "slack"}}
   ],
   "triggers": [

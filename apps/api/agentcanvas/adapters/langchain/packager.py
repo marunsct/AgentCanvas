@@ -57,8 +57,10 @@ RUNTIME_FILES = [
     "adapters/langchain/bridge.py",
     "adapters/langchain/gateway.py",
     "adapters/langchain/interop.py",
+    "adapters/langchain/mcp_questions.py",
     "adapters/langchain/nodes.py",
     "adapters/langchain/parts.py",
+    "adapters/langchain/rerun.py",
     "adapters/langchain/spend.py",  # the deploy kit's per-run budget
     "adapters/langchain/testing.py",
     "cloudmodels.py",  # AWS Bedrock and Google Vertex AI clients (`nodes.chat_model_args`)
@@ -86,6 +88,7 @@ RUNTIME_FILES = [
     "workspace/__init__.py",
     "workspace/loader.py",
     "workspace/store.py",
+    "working_time.py",  # the time limit of conditions, templates and schema checks
     "waits.py",  # the Wait step's times and durations
 ]
 FILE_PACKAGES = ["pypdf", "python-docx"]  # added when the workflow has file fields (G-5)
@@ -310,7 +313,7 @@ asyncio_mode = "auto"
 '''
 
 
-def _readme(wf: Workflow, pkg: str, targets: str) -> str:
+def _readme(wf: Workflow, pkg: str, targets: str, first_run: str) -> str:
     return f"""# {one_line(wf.name)}
 
 Exported from AgentCanvas as a service you run in your own environment. {targets}
@@ -329,8 +332,10 @@ The service (`src/{pkg}/app.py`) answers the same API as an AgentCanvas deployme
 
 `src/{pkg}/graph.py` is generated from the canvas; `src/agentcanvas/` is the node library it calls;
 `src/scripts|tools|nodes/` is the project's workspace code. In your own code: `from {pkg}.graph import build_graph`
-and pass your checkpointer and store. `python -m {pkg} '{{"input": {{}}}}'` runs one turn from the command line, and
-`langgraph dev` serves it with LangGraph Studio (`pip install "langgraph-cli[inmem]"`).
+and pass your checkpointer and store. `langgraph dev` serves it with LangGraph Studio (`pip install
+"langgraph-cli[inmem]"`), and this runs one turn from the command line:
+
+{first_run}
 {_files(wf)}{_mixed(wf)}"""
 
 
@@ -445,11 +450,13 @@ import sys
 
 from langgraph.checkpoint.memory import InMemorySaver
 
+from {pkg} import checks
 from {pkg}.server import make_resources
 from {pkg} import graph as generated
 
 
 async def main(arg: str) -> None:
+    checks.load_env()  # .env, as the service reads it
     req = json.loads(arg or "{{}}")
     build = getattr(generated, "abuild_graph", None)
     graph = await build(make_resources(), checkpointer=InMemorySaver()) if build else generated.build_graph(
@@ -653,7 +660,7 @@ def package(
     found = bundle.collect(workspace, wf.id, wf.model_dump_json(), source) if workspace is not None else None
     files: dict[str, str | bytes] = {
         "pyproject.toml": _pyproject(wf, pkg, version, found.requirements if found else None),
-        "README.md": _readme(wf, pkg, kit.pop("_readme_targets")),
+        "README.md": _readme(wf, pkg, kit.pop("_readme_targets"), deploykit.first_run(wf, pkg, cases)),
         ".gitignore": ".venv/\nparts/*/.venv/\n__pycache__/\n.env\ndata/\n",
         **kit,
         "langgraph.json": json.dumps(

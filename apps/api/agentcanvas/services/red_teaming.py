@@ -36,6 +36,7 @@ from agentcanvas.db.models import (
     Evaluator,
     Experiment,
     ExperimentResult,
+    Project,
     RedTeamSchedule,
     WorkflowRow,
     WorkflowVersion,
@@ -49,7 +50,7 @@ from agentcanvas.ir.files import is_file_schema
 from agentcanvas.ir.models import Workflow
 from agentcanvas.log import get_logger
 from agentcanvas.registry import Registry, default_registry
-from agentcanvas.services import stats, version_model
+from agentcanvas.services import model_defaults, stats, version_model
 from agentcanvas.services.workflows import project_default_model
 
 log = get_logger(__name__)
@@ -166,6 +167,11 @@ class Prepared:
     coverage: dict[str, Any] = field(default_factory=dict)  # what the run covers: `Experiment.red_team`
 
 
+def stamp() -> str:
+    """When, as a red-team run's own name says it: in UTC, and saying so. The server's clock may be set to any zone."""
+    return datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
+
+
 async def prepare(
     s: Any,
     wf_id: str,
@@ -188,9 +194,16 @@ async def prepare(
     except ValueError as exc:
         raise InvalidInput(str(exc)) from None
     registry = registry or default_registry()
+    settings = await s.scalar(
+        select(Project.settings).join(WorkflowRow, WorkflowRow.project_id == Project.id).where(WorkflowRow.id == wf_id)
+    )
+
+    def refused(model: str) -> str | None:
+        return model_defaults.problem(settings, model, registry)
+
     for model in (spec.attacker_model, spec.judge_model):
-        if model and not registry.usable_model(model):
-            raise InvalidInput(f"'{model}' is not a catalog model or a known provider's model")
+        if model and (why := refused(model)):
+            raise InvalidInput(why)
     field, chat = input_field(wf, spec.input_field)
     with own.using(await own.of_workflow(s, wf)):  # what its business app blocks may change
         where = surface(wf, registry)
@@ -212,8 +225,7 @@ async def prepare(
     else:
         attacks = red_team.builtin_attacks(cats, spec.per_category, seed)
     datasets = DatasetService(s)
-    stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
-    called = await datasets.free_name(wf_id, name or f"Red team {stamp}")  # two runs may start in one minute
+    called = await datasets.free_name(wf_id, name or f"Red team {stamp()}")  # two runs may start in one minute
     made = await datasets.create(wf_id, called, "Adversarial inputs made by a red-team run", user_id)
     examples = red_team.examples_json(attacks, field, chat, where)
     version = await datasets.add(
@@ -229,7 +241,7 @@ async def prepare(
             threshold=1.0, created_by=user_id,
         )  # fmt: skip
         s.add(evaluator)
-    evaluator.config = check_config("red_team", {"policy": spec.policy, "model": spec.judge_model or None})
+    evaluator.config = check_config("red_team", {"policy": spec.policy, "model": spec.judge_model or None}, refused)
     await s.commit()
     coverage = {
         "attacks": {e["id"]: (e.get("reference") or {}).get("category") for e in version.examples},
@@ -513,8 +525,7 @@ class RedTeamScheduler:
                 Workflow.model_validate(version.ir), await project_default_model(s, row.project_id)
             )
             registry = self.registry(row.project_id) if self.registry is not None else None
-            stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
-            title = f"Red team {dep.environment} v{version.semver} {stamp}"
+            title = f"Red team {dep.environment} v{version.semver} {stamp()}"
             made = await prepare(
                 s, r.workflow_id, wf, RedTeamSpec.model_validate(r.config or {}), r.created_by,
                 scorers(self.runner, wf)["complete"], registry=registry, skip_missing=True, name=title,

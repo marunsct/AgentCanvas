@@ -304,7 +304,10 @@ class Settings(BaseSettings):
     langsmith_snapshot: str | None = None  # snapshot name/id to boot from; None = LangSmith's default snapshot
     langsmith_sandbox_endpoint: str | None = None  # None = the SDK default (LANGSMITH_ENDPOINT)
     langsmith_idle_s: int = 600  # idle sandboxes stop after this (a multiple of 60)
-    recursion_limit: int = 50  # steps one run may take before it stops (LangGraph's recursion limit)
+    # the most steps a run may take on this server. The lower of this and the workflow's own recursion limit (50 unless
+    # changed) applies, in every framework, to drafts and published versions; a run this one stops says so. An exported
+    # workflow carries its own limit, not this one
+    recursion_limit: int = Field(default=10_000, ge=1)
     # the Copilot's engine: our own tool loop, or LangChain's Deep Agents harness (the loop stays the default until Deep
     # Agents has passed the same suite and the real-model evaluation)
     copilot_engine: Literal["loop", "deepagents"] = "loop"
@@ -564,7 +567,7 @@ class Settings(BaseSettings):
     # the most rows of one bulk run that run at once; a person may choose fewer. The organisation's limit on runs at
     # once still holds for all of them together
     batch_concurrency: int = Field(default=4, ge=1, le=50)
-    # how often a server looks for bulk runs' rows to start, in seconds
+    # how often a server looks for bulk runs' rows to start, in seconds, besides each time one of its rows ends
     batch_poll_s: float = Field(default=2.0, gt=0)
     # where a run's events are kept for streaming (docs/user-guide/operations.md, "Streaming a run from any server"):
     # local = in the memory of the server that runs it, as before (a request for its events on another server gets a

@@ -132,11 +132,18 @@ describe("share page postMessage API (G-15)", () => {
   const command = (origin: string, text = "Where is my order?") =>
     window.dispatchEvent(new MessageEvent("message", { data: { agentcanvas: 1, type: "prefill", text }, source: window.parent, origin }));
 
+  /** The message box, once the page listens for commands too (its effects run just after the box is drawn). */
+  const messageBox = async () => {
+    const box = (await screen.findByLabelText("Your message")) as HTMLTextAreaElement;
+    await act(async () => undefined);
+    return box;
+  };
+
   it("fills the message box on a prefill command from an allowed site only", async () => {
     isEmbed.mockReturnValue(true);
     info.frame_origins = ["https://shop.example"];
     render(<SharePage />);
-    const box = (await screen.findByLabelText("Your message")) as HTMLTextAreaElement;
+    const box = await messageBox();
     act(() => command("https://evil.example"));
     expect(box.value).toBe("");
     act(() => command("https://shop.example"));
@@ -147,15 +154,33 @@ describe("share page postMessage API (G-15)", () => {
   it("takes any site's prefill when the link lists no sites, but not outside the widget", async () => {
     isEmbed.mockReturnValue(true);
     render(<SharePage />);
-    const box = (await screen.findByLabelText("Your message")) as HTMLTextAreaElement;
+    const box = await messageBox();
     act(() => command("https://anywhere.example", "Hi"));
     expect(box.value).toBe("Hi");
     cleanup();
     isEmbed.mockReturnValue(false);
     render(<SharePage />);
-    const full = (await screen.findByLabelText("Your message")) as HTMLTextAreaElement;
+    const full = await messageBox();
     act(() => command("https://anywhere.example", "Hi"));
     expect(full.value).toBe(""); // a full page is not framed: it takes no commands
+  });
+
+  it("tells the site that Escape was pressed: the frame has the keyboard, so its widget could not close", async () => {
+    isEmbed.mockReturnValue(true);
+    const post = vi.fn();
+    const own = Object.getOwnPropertyDescriptor(window, "parent")!;
+    Object.defineProperty(window, "parent", { configurable: true, value: { postMessage: post } });
+    try {
+      render(<SharePage />);
+      const box = await messageBox();
+      fireEvent.keyDown(box, { key: "Escape", isComposing: true }); // ends an input method's word
+      const said = () => post.mock.calls.map(([m]) => (m as { type: string }).type);
+      expect(said()).not.toContain("escape");
+      fireEvent.keyDown(box, { key: "Escape" });
+      expect(said()).toContain("escape");
+    } finally {
+      Object.defineProperty(window, "parent", own);
+    }
   });
 });
 
@@ -167,6 +192,9 @@ describe("share page, a saved message still being answered", () => {
       loadConversation.mockResolvedValue({ thread_id: "th_1", busy: true, messages: [{ role: "user", text: "hi" }] });
       render(<SharePage />);
       expect(await screen.findByText(/still being answered/)).toBeTruthy();
+      fireEvent.change(screen.getByLabelText("Your message"), { target: { value: "and then?" } });
+      const send = screen.getByRole("button", { name: "Send" }) as HTMLButtonElement;
+      expect(send.disabled).toBe(true); // it looked ready, and did nothing
       await act(async () => undefined); // the page has started its timer before the clock is moved
       await act(async () => { vi.advanceTimersByTime(AWAY_POLL_MS * (AWAY_POLLS + 5)); });
       const calls = loadConversation.mock.calls.length;
@@ -176,6 +204,7 @@ describe("share page, a saved message still being answered", () => {
       fireEvent.click(screen.getByRole("button", { name: "Stop waiting" }));
       expect(screen.queryByTestId("share-gave-up")).toBeNull();
       expect(screen.queryByText(/still being answered/)).toBeNull();
+      expect(send.disabled).toBe(false);
     } finally {
       vi.useRealTimers();
       loadConversation.mockResolvedValue({ thread_id: null, busy: false, messages: [] });

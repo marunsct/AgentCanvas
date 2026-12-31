@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import httpx
 from langgraph.cache.base import BaseCache
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import CachePolicy
@@ -39,9 +40,24 @@ async def abuild_graph(wf: Workflow, resources: ac.Resources, checkpointer=None,
     return build_from_plan(plan, resources, checkpointer=checkpointer, store=store, cache=cache)
 
 
+class ToolServerError(RuntimeError):
+    """A wired MCP server that could not be asked for its tools; says which block it is."""
+
+
 async def prepare(plan: Plan, resources: ac.Resources) -> None:
+    if not plan.mcp:
+        return
+    from mcp.shared import exceptions
+
+    # its name in mcp 1.x, which other frameworks still install beside us, is McpError
+    failed: type[Exception] = getattr(exceptions, "MCPError", None) or getattr(exceptions, "McpError")  # noqa: B009
     for pr in plan.mcp:
-        await resources.load_mcp(pr.resource.name, pr.resource.config)
+        try:
+            await resources.load_mcp(pr.resource.name, pr.resource.config)
+        except (failed, httpx.HTTPError, OSError) as exc:  # "MCPError: Not Found" said neither which block nor where
+            raise ToolServerError(
+                f"the MCP server '{pr.resource.name}' did not list its tools ({type(exc).__name__}: {exc})"
+            ) from exc
 
 
 def _flat(objs: dict[str, Any], names: list[str]) -> list[Any]:
@@ -260,7 +276,7 @@ def build_from_plan(plan: Plan, resources: ac.Resources, checkpointer=None, stor
     org_guards = getattr(resources, "guards", None)
     tool_guard = None
     if org_guards is not None and hasattr(org_guards, "tool_result"):
-        tool_guard = ac.tool_guard_middleware(org_guards.tool_result)
+        tool_guard = ac.tool_guard_middleware(org_guards)
     first = [tool_guard] if tool_guard is not None else []
 
     async def outside(content: Any) -> Any:
@@ -343,7 +359,7 @@ def build_from_plan(plan: Plan, resources: ac.Resources, checkpointer=None, stor
                 append=p.append_outputs,
             )
         elif n.type == "core.approval":
-            fn = ac.approval_node(node_id=n.id, show=cfg["show"], output=cfg["output"])
+            fn = ac.approval_node(node_id=n.id, show=cfg["show"], output=cfg["output"], also=cfg.get("also_show") or ())
         elif n.type == "core.human_input":
             fn = ac.human_input_node(
                 node_id=n.id, prompt=cfg["prompt"], output=cfg["output"], response_schema=cfg.get("response_schema")

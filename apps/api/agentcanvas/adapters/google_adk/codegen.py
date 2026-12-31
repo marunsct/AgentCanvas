@@ -210,7 +210,8 @@ def _step(wf: Workflow, n: Node, names: _Names) -> tuple[str, str, str]:
     if n.type == "core.agent":
         return _agent(wf, n, names)
     if n.type == "core.approval":
-        return "", f"return run.approval(show={_py(c['show'])}, output={_py(c['output'])})", ""
+        also = f", also={_py(c['also_show'])}" if c.get("also_show") else ""
+        return "", f"return run.approval(show={_py(c['show'])}, output={_py(c['output'])}{also})", ""
     if n.type == "core.human_input":
         schema = f", schema={_py(c['response_schema'])}" if c.get("response_schema") else ""
         return "", f"return run.ask(prompt={_py(c['prompt'])}, output={_py(c['output'])}{schema})", ""

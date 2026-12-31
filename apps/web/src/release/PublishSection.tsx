@@ -130,14 +130,16 @@ export function PublishSection({ wfId }: { wfId: string }) {
   return (
     <section className="publish" aria-label={t("publish.section")}>
       <h4>{t("publish.title")}</h4>
-      {can("builder") && offered.length > 1 && (
+      {can("builder") && <div className="row gap publish-to">
+      {offered.length > 1 && (
         <select aria-label={t("publish.environment")} value={target} onChange={(e) => setEnv(e.target.value)} className="env-select">
           {offered.map((e) => <option key={e} value={e}>{e}</option>)}
         </select>
       )}
-      {can("builder") && <button type="button" className="primary" disabled={publish.isPending} onClick={() => publish.mutate(undefined)}>
+      <button type="button" className="primary" disabled={publish.isPending} onClick={() => publish.mutate(undefined)}>
         {publish.isPending ? t("goLive.checking") : t("publish.to", { environment: target })}
-      </button>}
+      </button>
+      </div>}
       {publish.error && <p className="error-text small" role="alert">{(publish.error as Error).message}</p>}
       {actionError && <p className="error-text small" role="alert">{actionError}</p>}
       {publish.error && can("admin") && onlyGateFailed(checks) && (

@@ -29,8 +29,20 @@ describe("checkConnection (M2-T6)", () => {
     const wf = triage();
     expect(checkConnection(wf, manifests, c("END", null, "n_cls", "in")).ok).toBe(false);
     expect(checkConnection(wf, manifests, c("n_cls", "next", "START", null)).ok).toBe(false);
-    expect(checkConnection(wf, manifests, c("n_rt", "route:high", "n_ag", "in")).reason).toMatch(/already has a target/);
+    expect(checkConnection(wf, manifests, c("n_rt", "route:high", "n_ag", "in"))).toMatchObject({ ok: false, reason: expect.stringMatching(/already has a target/) });
     expect(checkConnection(wf, manifests, c("n_esc", "next", "END", "in"))).toEqual({ ok: true, kind: "flow" });
+  });
+
+  it("refuses an arrow dropped on nothing, on a coloured input, or drawn a second time", () => {
+    const wf = triage();
+    const flow = wf.edges.find((e) => e.kind === "flow" && !e.source.port && e.source.node !== "START" && e.target.node !== "END")!;
+    for (const [conn, why] of [
+      [c("n_cls", "next", "", null), /on a dot of another block/],
+      [c("", null, "n_cls", "in"), /on a dot of another block/],
+      [c("n_cls", "next", "n_ag", "model"), /coloured inputs take add-ons/],
+      [c(flow.source.node, "next", flow.target.node, "in"), /already connected/],
+      [c("r_fast", "model", "n_ag", "nope"), /drop it on .* input|has no input/],
+    ] as const) expect(checkConnection(wf, manifests, conn), String(why)).toMatchObject({ ok: false, reason: expect.stringMatching(why) });
   });
 });
 

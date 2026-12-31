@@ -73,7 +73,7 @@ export function Queues({ wfId }: { wfId: string }) {
           {create.error && <p role="alert" className="error-text">{errorText(create.error)}</p>}
         </form>
       )}
-      {open && <QueueReview wfId={wfId} queueId={open} />}
+      {open && <QueueReview key={open} wfId={wfId} queueId={open} />}
     </section>
   );
 }
@@ -179,7 +179,7 @@ function QueueReview({ wfId, queueId }: { wfId: string; queueId: string }) {
         </>
       )}
       <QueryStatus q={items} what="items" empty={<p className="muted">Nothing to review.</p>} />
-      {active && q && <ItemReview wfId={wfId} queue={q} itemId={active} onDone={() => setCurrent(null)} />}
+      {active && q && <ItemReview key={active} wfId={wfId} queue={q} itemId={active} onDone={() => setCurrent(null)} />}
     </div>
   );
 }

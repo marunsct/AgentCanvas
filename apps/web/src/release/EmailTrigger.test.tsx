@@ -79,6 +79,22 @@ describe("e-mail triggers (HELP-4)", () => {
     expect(await screen.findByText("Copied.")).toBeTruthy();
   });
 
+  it("lists the e-mails that did not start a run, and why", () => {
+    const t = { id: "tr_s", kind: "email", enabled: true, config: { source: "imap" }, address: "help@example.com", url: null, secret_set: false,
+      skipped_mail: [
+        { at: "2026-12-26T10:00:00Z", sender: "eve@example.org", subject: "Offer", why: "sender", detail: "x" },
+        { at: "2026-12-26T09:00:00Z", sender: "bo@example.com", subject: "", why: "refused", detail: "the deployment is not published" },
+        { at: "2026-12-26T08:00:00Z", sender: "", subject: "", why: "too_large", detail: "12 MB" },
+      ] } as never;
+    wrap(<EmailRow t={t} act={async (c) => { await c(); }} onShown={() => {}} wf={wf} />);
+    const box = screen.getByTestId("email-skipped");
+    expect(box.querySelector("summary")?.textContent).toBe("3 e-mails did not start a run (last seven days)");
+    const rows = [...box.querySelectorAll("li")].map((l) => l.textContent);
+    expect(rows[0]).toContain("eve@example.org · “Offer”: this trigger takes no mail from this sender");
+    expect(rows[1]).toContain("bo@example.com · “(no subject)”: the run could not start: the deployment is not published");
+    expect(rows[2]).toMatch(/: larger than may be read$/);
+  });
+
   it("asks for Mailgun's key until it is pasted", async () => {
     const t = { id: "tr_g", kind: "email", enabled: true, config: { source: "mailgun", auth: "preset", preset: "mailgun" },
       url: "/v1/hooks/tr_g", secret_set: false } as never;

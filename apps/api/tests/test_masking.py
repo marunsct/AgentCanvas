@@ -170,3 +170,14 @@ async def test_masking_works_out_the_secret_list_once_per_change(app, api_client
     assert masking.secret_values()[0] == max(masking.secret_values(), key=len)  # longest first
     app.state.projects.secrets.setdefault("prj_x", {})["X_TOKEN"] = "written-some-other-way"
     assert masking.mask("written-some-other-way") == "***"
+
+
+async def test_a_replaced_secret_is_hidden_with_its_new_value(app, api_client):
+    """As many secrets as before: only the change itself says that the list is out of date."""
+    for value in (SECRET, "an0ther-secret-value", "a-th1rd-secret-value"):
+        assert (await api_client.put(f"{P}/secrets/TRACE_TOKEN", json={"value": value})).status_code == 204
+        assert masking.mask(f"Bearer {value}") == "Bearer ***"
+    own = f"{P}/secrets/TRACE_TOKEN?environment=prod"
+    for value in ("a-prod-secret-value", "the-next-prod-value"):  # an environment's own
+        assert (await api_client.put(own, json={"value": value})).status_code == 204
+        assert masking.mask(f"Bearer {value}") == "Bearer ***"

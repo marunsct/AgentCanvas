@@ -13,10 +13,12 @@ from __future__ import annotations
 
 import asyncio
 import os
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
-from agentcanvas.errors import InvalidInput
+from agentcanvas.errors import InvalidInput, UpstreamError
+from agentcanvas.project_secrets import or_servers
 from agentcanvas.services.datasets import Example
 
 KEY = "LANGSMITH_API_KEY"
@@ -25,7 +27,7 @@ INTERNAL = {CONTEXT, TRAJECTORY, ORIGIN, "dataset_split"}
 
 
 def api_key(project_secrets: dict[str, str], server_key: bool = True) -> str | None:
-    return project_secrets.get(KEY) or (os.getenv(KEY) if server_key else None) or None
+    return or_servers(KEY, project_secrets) if server_key else project_secrets.get(KEY) or None
 
 
 def make_client(key: str) -> Any:
@@ -41,6 +43,27 @@ def client_for(project_secrets: dict[str, str], server_key: bool = True) -> Any:
         either = " (or the server's)" if server_key else ""
         raise InvalidInput(f"LangSmith is not configured: set the project secret {KEY}{either}")
     return make_client(key)
+
+
+async def _ask[T](call: Callable[[], T]) -> T:
+    """What LangSmith answers, asked in a thread; its refusals and failures as errors that say what to do."""
+    import requests
+    from langsmith import utils as ls
+
+    try:
+        return await asyncio.to_thread(call)
+    except (ls.LangSmithError, requests.RequestException) as exc:
+        text = str(exc)
+        if isinstance(exc, ls.LangSmithAuthError) or "403" in text or "Forbidden" in text:
+            raise InvalidInput(f"LangSmith refused the key: check the secret {KEY}, and that it may use datasets "
+                               "(a self-hosted or EU LangSmith also needs LANGSMITH_ENDPOINT)") from None  # fmt: skip
+        if isinstance(exc, ls.LangSmithNotFoundError):
+            raise InvalidInput("LangSmith does not have the linked dataset (any more): push a version again") from None
+        if isinstance(exc, ls.LangSmithConflictError):
+            raise InvalidInput("LangSmith has a dataset of this name already: rename this one, or that one") from None
+        if isinstance(exc, ls.LangSmithRateLimitError):
+            raise UpstreamError("LangSmith is limiting requests: try again later") from None
+        raise UpstreamError(f"LangSmith did not answer as expected ({type(exc).__name__}): try again later") from None
 
 
 def to_langsmith(ex: Example) -> dict[str, Any]:
@@ -98,7 +121,7 @@ def _push(client: Any, link: dict[str, Any] | None, name: str, description: str,
 async def push(client: Any, link: dict[str, Any] | None, name: str, description: str, number: int,
                examples: list[Example]) -> dict[str, Any]:  # fmt: skip
     """Make the linked LangSmith dataset (created if needed) hold these examples; the new link."""
-    return await asyncio.to_thread(_push, client, link, name, description, number, examples)
+    return await _ask(lambda: _push(client, link, name, description, number, examples))
 
 
 async def pull(client: Any, link: dict[str, Any]) -> list[Example]:
@@ -107,4 +130,4 @@ async def pull(client: Any, link: dict[str, Any]) -> list[Example]:
     def run() -> list[Example]:
         return [from_langsmith(e) for e in client.list_examples(dataset_id=link["dataset_id"])]
 
-    return await asyncio.to_thread(run)
+    return await _ask(run)

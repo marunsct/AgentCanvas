@@ -20,7 +20,7 @@ Triggers (checked on a schedule, for workflows that start when something happens
 
 | Trigger | What starts it |
 |---|---|
-| **New issue in a project** (`new_issue`) | An issue is created in a project. |
+| **New issue in a project** (`new_issue`) | An issue is created in a project. One a workflow creates counts too: a workflow this starts must not create another in the same place. |
 
 Scopes it asks for when someone connects:
 

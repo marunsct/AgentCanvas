@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from agentcanvas.errors import InvalidInput
 from agentcanvas.ir.models import Resource, Workflow
 from agentcanvas.registry import Registry
+from agentcanvas.services import model_defaults
 from agentcanvas.validation.allow_lists import AllowLists
 from agentcanvas.validation.policies import Policy, check_policies
 
@@ -60,10 +61,7 @@ def endpoint_for(model: str, settings: CopilotSettings, project_settings: dict[s
     provider = model.partition(":")[0]
     if settings.model and settings.model.partition(":")[0] == provider:
         return {k: v for k, v in (("base_url", settings.base_url), ("api_key", settings.api_key)) if v}
-    default = (project_settings or {}).get("default_model") or {}
-    if str(default.get("model", "")).partition(":")[0] == provider:
-        return {k: v for k, v in default.items() if k in ("base_url", "api_key")}
-    return {}
+    return model_defaults.endpoint_of(project_settings, model)
 
 
 def resolve(

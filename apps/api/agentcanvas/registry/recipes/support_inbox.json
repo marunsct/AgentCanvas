@@ -35,6 +35,7 @@
      "help": "E-mail addresses, separated by commas."}
   ],
   "edits": [
+    {"drop": ["n_from"]},
     {"when": {"reference": "no"}, "drop": ["n_ask"], "drop_channels": ["details"]},
     {"when": {"reference": "yes"},
      "files": {"scripts/support_inbox_clean.py": ["\\b[A-Z]{2}-\\d{6}\\b", "{{ answers.reference_example.pattern }}"]},
@@ -98,6 +99,7 @@
   ],
   "set": [
     {"node": "n_check", "path": "config.cases", "value": [{"when": "state.suspicious == true", "route": "suspicious"}], "when": {"reference": "no"}},
+    {"node": "n_check", "path": "config.cases", "value": [{"when": "state.suspicious == true", "route": "suspicious"}, {"when": "state.needs_details == true", "route": "missing_order"}], "when": {"reference": "yes"}},
     {"node": "n_draft", "path": "config.prompt", "replace": ["Order number: {{ state.order_number or state.details or \"not given\" }}\n\n", "\n"], "when": {"reference": "no"}},
     {"node": "n_ask", "path": "config.prompt", "replace": ["for example AB-123456", "for example {{ answers.reference_example.text }}"], "when": {"reference": "yes"}},
     {"node": "n_send", "path": "config.connection", "value": "{{ answers.send_from }}", "when": {"source": ["imap", "mailgun", "sendgrid", "postmark"]}},

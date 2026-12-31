@@ -20,7 +20,9 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
+from functools import partial
 from typing import Any, cast
 
 from sqlalchemy import Text, and_, delete, func, select
@@ -57,7 +59,21 @@ from agentcanvas.services import legal_holds, run_archive
 from agentcanvas.services.files import delete_files, forget_deleted_blobs
 from agentcanvas.services.offboarding import erase_profile
 
-NAMESPACES = 100_000  # memory namespaces looked through per erasure
+NAMESPACES = 100_000  # memory namespaces, and memories of one, asked for at first: when there are more, all of them
+MEMORIES = 10_000
+
+
+async def all_of(ask: Callable[[int], Awaitable[list[Any]]], first: int) -> list[Any]:
+    """Everything `ask(limit)` has: asked again for more while it fills the limit. A person's export or erasure that
+    stopped at a number would say it is complete when it is not."""
+    while len(found := await ask(first)) >= first:
+        first *= 10
+    return found
+
+
+async def org_namespaces(memory: MemoryAbility, prefix: tuple[str, ...]) -> list[tuple[str, ...]]:
+    """Every memory namespace under `prefix`."""
+    return [tuple(ns) for ns in await all_of(lambda n: memory.memory_namespaces(prefix, limit=n), NAMESPACES)]
 
 
 def org_projects(org_id: str) -> Any:
@@ -73,8 +89,7 @@ async def memory_namespaces(runner: Any, org_id: str, label: str) -> list[tuple[
     if not supports(runner.adapter, "memory_store"):
         return []
     memory = cast(MemoryAbility, runner.adapter)
-    found = await memory.memory_namespaces((f"org:{org_id}",), limit=NAMESPACES)
-    return [tuple(ns) for ns in found if label in tuple(ns)[1:]]
+    return [ns for ns in await org_namespaces(memory, (f"org:{org_id}",)) if label in ns[1:]]
 
 
 async def erase_memories(runner: Any, org_id: str, label: str) -> int:
@@ -291,8 +306,8 @@ async def end_user_namespaces(
 ) -> list[tuple[str, ...]]:
     if not supports(runner.adapter, "memory_store"):
         return []
-    found = await cast(MemoryAbility, runner.adapter).memory_namespaces((f"org:{org_id}",), limit=NAMESPACES)
-    return [tuple(ns) for ns in found if any(_is_end_user(lb, user_id, deployments) for lb in tuple(ns)[1:])]
+    found = await org_namespaces(cast(MemoryAbility, runner.adapter), (f"org:{org_id}",))
+    return [ns for ns in found if any(_is_end_user(lb, user_id, deployments) for lb in ns[1:])]
 
 
 async def erase_end_user(
@@ -356,7 +371,7 @@ async def memories_in(runner: Any, org_id: str, namespaces: list[tuple[str, ...]
     memory = cast(MemoryAbility, runner.adapter)
     items: list[dict[str, Any]] = []
     for ns in namespaces:
-        for item in await memory.memory_items(ns, None, 10_000):
+        for item in await all_of(partial(memory.memory_items, ns, None), MEMORIES):
             if tuple(item["namespace"]) == ns:  # a search also returns deeper namespaces: each is listed itself
                 items.append({**item, "namespace": list(ns[1:])})
     return items

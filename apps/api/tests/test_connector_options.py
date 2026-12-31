@@ -97,6 +97,13 @@ def test_every_picker_has_a_scripted_case():
         assert used == set(m.pickers), cid
 
 
+def test_a_list_sends_the_headers_every_action_sends():
+    """Notion refuses a call without its version: every one of its pickers failed."""
+    m = builtin()["notion"].model_dump(mode="json", exclude_none=True)
+    m["lists"][0]["request"].pop("headers")
+    assert review(parse(m)) == [f"{m['lists'][0]['name']} does not send Notion-Version, which every action sends"]
+
+
 @pytest.mark.parametrize("cid", sorted(CASES))
 async def test_each_picker_lists_names_and_ids(cclient, monkeypatch, cid):  # noqa: F811
     f = fixture(cid)

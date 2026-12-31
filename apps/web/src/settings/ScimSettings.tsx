@@ -8,6 +8,7 @@ import { useCanOrg } from "../api/session";
 import { confirmDialog, toast } from "../ui/dialog";
 import { ShownOnce } from "../ui/ShownOnce";
 import { ago } from "../ui/time";
+import { latestError } from "./latest";
 
 /** The SCIM base URL as the identity provider reaches it: the API sits under `/api` behind the web container. */
 export function scimBaseUrl(origin: string, basePath: string): string {
@@ -59,7 +60,7 @@ export function ScimSettings() {
             }}>Switch off</button>
         )}
       </div>
-      {(create.error || remove.error) && <p className="error-text small" role="alert">{((create.error || remove.error) as Error).message}</p>}
+      {latestError(create, remove) && <p className="error-text small" role="alert">{latestError(create, remove)!.message}</p>}
     </>
   );
 }

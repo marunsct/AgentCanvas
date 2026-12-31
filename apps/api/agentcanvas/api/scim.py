@@ -173,13 +173,17 @@ async def delete_user(user_id: str, svc: ScimService = Depends(scim_service)) ->
 # --- groups -------------------------------------------------------------------------------------------------------
 
 
+def _with_members(excluded: str | None) -> bool:
+    """Whether a group is answered with its members: a directory that only checks that it exists leaves them out."""
+    return "members" not in (excluded or "").lower().replace(" ", "").split(",")
+
+
 @router.get("/Groups")
 async def list_groups(
     request: Request, filter: str | None = None, startIndex: int | None = None, count: int | None = None,
     excludedAttributes: str | None = None, svc: ScimService = Depends(scim_service),
 ) -> JSONResponse:  # fmt: skip
-    members = "members" not in (excludedAttributes or "").lower().replace(" ", "").split(",")
-    return reply(await svc.list_groups(filter, startIndex, count, members))
+    return reply(await svc.list_groups(filter, startIndex, count, _with_members(excludedAttributes)))
 
 
 @router.post("/Groups")
@@ -189,8 +193,10 @@ async def create_group(request: Request, svc: ScimService = Depends(scim_service
 
 
 @router.get("/Groups/{group_id}")
-async def get_group(group_id: str, svc: ScimService = Depends(scim_service)) -> JSONResponse:
-    return reply(await svc.get_group(group_id))
+async def get_group(
+    group_id: str, excludedAttributes: str | None = None, svc: ScimService = Depends(scim_service)
+) -> JSONResponse:
+    return reply(await svc.get_group(group_id, _with_members(excludedAttributes)))
 
 
 @router.put("/Groups/{group_id}")

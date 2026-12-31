@@ -1,4 +1,5 @@
 /** Template gallery (S23): categories in a stable order and the search/category filter, kept free of React. */
+import { t } from "../i18n";
 import type { KitOut } from "../api/generated";
 import type { TemplateInfo } from "../api/types";
 
@@ -50,5 +51,6 @@ export function kitNote(kit: KitOut | null | undefined): string | null {
     kit.triggers ? "a schedule (switched off)" : "",
   ].filter(Boolean);
   const kept = kit.files_kept?.length ? ` Kept your existing ${kit.files_kept.join(", ")}.` : "";
-  return parts.length || kept ? `${parts.length ? `Also added ${parts.join(", ")}.` : ""}${kept}`.trim() : null;
+  const left = kit.left_out?.length ? ` ${t("gallery.leftOut", { what: kit.left_out.join(", ") })}` : "";
+  return parts.length || kept || left ? `${parts.length ? `Also added ${parts.join(", ")}.` : ""}${kept}${left}`.trim() : null;
 }

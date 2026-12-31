@@ -467,7 +467,7 @@
       "scopes": [
         "read"
       ],
-      "description": "A ticket is created (by e-mail, the web form, chat or the API).",
+      "description": "A ticket is created (by e-mail, the web form, chat or the API). One a workflow creates counts too: a workflow this starts must not create another in the same place.",
       "request": {
         "method": "GET",
         "path": "/tickets.json",

@@ -71,6 +71,18 @@ describe("cookie sessions", () => {
     expect(Object.fromEntries(url.searchParams)).toEqual({ return_to: path, prompt: "login", step: "true", acr_values: "gold" });
   });
 
+  it("someone who signs out moments after signing in is asked to sign in again, not shown an error", async () => {
+    void initAuth({ mode: "saml", session: "cookie" }); // signs in, and is back a moment later
+    document.cookie = "ac_csrf=v; path=/";
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ redirect: "/" })));
+    await signOut();
+    clearCookies(); // as the API answers a sign-out
+    assign.mockReset();
+    void initAuth({ mode: "saml", session: "cookie" });
+    await Promise.resolve();
+    expect(assign).toHaveBeenCalledWith(`/api/v1/auth/login?return_to=${encodeURIComponent(path)}`);
+  });
+
   it("signing out ends the session at the API and follows it to the provider's sign-out", async () => {
     document.cookie = "ac_csrf=v; path=/";
     await initAuth({ mode: "oidc", session: "cookie" });

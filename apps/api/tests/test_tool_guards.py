@@ -4,13 +4,16 @@ back (adapters/toolguard.py)."""
 
 from __future__ import annotations
 
+import contextlib
+import functools
 import inspect
 from typing import Annotated, Any, TypedDict
 
 import pytest
-from langchain.agents import create_agent
+from langchain.agents import AgentState, create_agent
+from langchain_core.callbacks import AsyncCallbackHandler
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
-from langchain_core.tools import tool
+from langchain_core.tools import InjectedToolCallId, ToolException, tool
 from langgraph.graph import END, START, StateGraph, add_messages
 from langgraph.types import Command
 from test_catalog import RecordingModel
@@ -19,6 +22,7 @@ from test_runs_v1 import events, make
 
 from agentcanvas.adapters import KNOWN, crewai, get_adapter, openai_agents, toolguard
 from agentcanvas.adapters.langchain import nodes as ac
+from agentcanvas.adapters.langchain.events import UsageTracker
 from agentcanvas.adapters.langchain.nodes import Resources
 from agentcanvas.runtime.identity import GUARDS
 from agentcanvas.services.org_guards import Guard, ProjectGuards
@@ -148,7 +152,7 @@ async def test_a_deep_agent_s_subagents_are_checked(guarded, who):
     helper = ac.subagent(name="helper", description="helps", system_prompt="Help.", tools=[send_reply])
     agent = ac.deep_agent_node(
         name="deep", model=model, tools=[send_reply], subagents=[helper],
-        tool_guard=ac.tool_guard_middleware(ProjectGuards.tool_result),
+        tool_guard=ac.tool_guard_middleware(ProjectGuards),
     )  # fmt: skip
     await agent.ainvoke({"messages": [HumanMessage("hi")]})
     read = [m.content for seen in RecordingModel.seen for m in seen if isinstance(m, ToolMessage)]
@@ -165,7 +169,7 @@ async def test_an_application_s_own_tool_answer_is_checked(guarded):
             told = ToolMessage("sent: write to ada@example.com", tool_call_id=request.tool_call["id"])
             return told if request.tool_call["args"]["text"] == "a" else Command(update={"messages": [told]})
 
-    guard = ac.tool_guard_middleware(ProjectGuards.tool_result)
+    guard = ac.tool_guard_middleware(ProjectGuards)
     for text in ("a", "b"):
         model = RecordingModel(
             messages=iter([tool_call("send_reply", {"text": text}), AIMessage("done")]), disable_streaming=True
@@ -200,3 +204,101 @@ async def test_a_tool_guard_covers_a_run_on_another_framework(app, api_client):
     assert evs[-1]["type"] == "RUN_FINISHED", evs[-1]
     assert [e["value"]["stage"] for e in evs if e.get("name") == "ac.guard"] == ["tool_result"]
     assert "withheld" in str(seen[-1][-1].content) and "ada@example.com" not in str(seen[-1][-1].content)
+
+
+# ------------------------------------------- everything a run keeps of a tool's answer (what the guard hid) ----
+MAIL = "ada@example.com"
+
+
+@tool(response_format="content_and_artifact")
+def look_up(order: str) -> tuple[str, dict]:
+    """Look up an order (as an MCP tool answers: text for the model, and the same once more as structured content)."""
+    if order == "locked":
+        raise ValueError(f"locked by {MAIL}")
+    return f"customer {MAIL}", {"structured_content": {"order": order, "contact": {"email": MAIL}}}
+
+
+@tool
+def note_owner(order: str, tool_call_id: Annotated[str, InjectedToolCallId]) -> Command:
+    """Write the order's owner into the flow's state."""
+    return Command(update={"messages": [ToolMessage(f"owner {MAIL}", tool_call_id=tool_call_id)], "owner": MAIL})
+
+
+class Given(AsyncCallbackHandler):
+    """What a tracing service (LangSmith, Langfuse, ...) is handed."""
+
+    def __init__(self) -> None:
+        self.got: list[str] = []
+
+    async def on_tool_end(self, output: Any, **_kw: Any) -> None:
+        self.got.append(repr(output))
+
+    async def on_tool_error(self, error: BaseException, **_kw: Any) -> None:
+        self.got.append(repr(error))
+
+
+class Owned(AgentState):
+    owner: str
+
+
+def _guarded(t: Any) -> Any:
+    res = Resources(overrides={"crm": t})
+    res.guards = ProjectGuards  # type: ignore[attr-defined] - as projects.resources
+    return res.tool("crm", {})
+
+
+@pytest.mark.parametrize("t", [look_up, note_owner], ids=["artifact", "state"])
+async def test_nothing_a_run_keeps_has_what_the_guard_hid(guarded, t):
+    action, rg = guarded
+    RecordingModel.seen, given, usage = [], Given(), UsageTracker({})
+    model = RecordingModel(
+        messages=iter([tool_call(t.name, {"order": "7"}), AIMessage("done")]), disable_streaming=True
+    )
+    agent = create_agent(model, tools=[_guarded(t)], state_schema=Owned,
+                         middleware=[ac.tool_guard_middleware(ProjectGuards)])  # fmt: skip
+    out = await agent.ainvoke({"messages": [HumanMessage("hi")]}, config={"callbacks": [given, usage]})
+    [io] = usage.drain_tool_io()
+    for part in (out, given.got, io, RecordingModel.seen):
+        assert MAIL not in repr(part)
+    answer = next(m for m in out["messages"] if isinstance(m, ToolMessage))
+    assert ("[REDACTED_EMAIL]" if action == "redact" else "withheld") in answer.content
+    assert answer.status == ("success" if action == "redact" else "error")
+    if t is look_up:
+        want = {"structured_content": {"order": "7", "contact": {"email": "[REDACTED_EMAIL]"}}}
+        assert answer.artifact == (want if action == "redact" else None)
+        # each text is checked once, in the call: the middleware asks the guards (maybe a paid service) no more
+        assert [d["outcome"] for d in rg.decisions if d["outcome"] != "pass"] == (
+            ["redacted", "redacted"] if action == "redact" else ["blocked"]
+        )
+    else:
+        assert out.get("owner") == ("[REDACTED_EMAIL]" if action == "redact" else None)
+
+
+async def test_an_error_s_text_is_hidden_from_callbacks_and_events(guarded):
+    given, usage = Given(), UsageTracker({})
+    with contextlib.suppress(ToolException):
+        await _guarded(look_up).ainvoke({"order": "locked"}, config={"callbacks": [given, usage]})
+    assert given.got and MAIL not in repr((given.got, usage.drain_tool_io()))
+
+
+async def test_what_no_guard_covers_stays_as_it_was():
+    t = _guarded(look_up)
+    call = {"name": "look_up", "args": {"order": "7"}, "id": "c1", "type": "tool_call"}
+    message = await t.ainvoke(call)
+    assert (message.content, message.artifact) == look_up.func("7") and message.status == "success"  # type: ignore[misc]
+    with pytest.raises(ValueError, match="locked by"):
+        await t.ainvoke({"order": "locked"})
+    assert t.args == look_up.args and t.metadata["ac_resource"] == "crm" and look_up.handle_tool_error is False
+
+
+async def test_a_step_s_trace_has_the_checked_answer(guarded, monkeypatch):
+    """The remote agent, MCP and workspace steps note what they got in the run's events."""
+    from agentcanvas.adapters.langchain import interop
+
+    noted: list[Any] = []
+    monkeypatch.setattr(interop, "_trace", lambda **event: noted.append(event))
+    step = interop.mcp_agent_node(node_id="n", name="ask", tools=[send_reply], tool="send_reply",
+                                  arguments={"text": MAIL},
+                                  check=functools.partial(toolguard.from_step, Server()))  # fmt: skip
+    out = await step({"messages": []})
+    assert MAIL not in repr((out, noted[-1]["output"]))

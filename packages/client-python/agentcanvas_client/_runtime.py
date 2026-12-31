@@ -28,6 +28,7 @@ import inspect
 import json
 import os
 import random
+import re
 import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping
@@ -172,6 +173,22 @@ def _is_sse(response: httpx.Response) -> bool:
     return response.headers.get("content-type", "").split(";")[0].strip().lower() == "text/event-stream"
 
 
+class _SseLines:
+    """An event stream's text, a piece at a time, as lines: they end at CR LF, LF or CR and nowhere else. (httpx's own
+    `iter_lines` also ends one at U+2028, U+0085 and others, which JSON may hold unescaped: such an event was cut.)"""
+
+    def __init__(self) -> None:
+        self.rest = ""
+
+    def feed(self, text: str) -> list[str]:
+        *lines, self.rest = re.split(r"\r\n|\r(?!\Z)|\n", self.rest + text)  # a CR at the end may be half of a CR LF
+        return lines
+
+    def end(self) -> list[str]:
+        """The last line, if it was not ended, and the blank line that ends its event."""
+        return [self.rest.removesuffix("\r"), ""]
+
+
 class _SseParser:
     """The event-stream format (WHATWG HTML, server-sent events): fields until a blank line, then an event."""
 
@@ -231,13 +248,15 @@ class EventStream:
     def __iter__(self) -> Iterator[Event]:
         if not self.is_events:
             return
-        parser = _SseParser()
+        lines, parser = _SseLines(), _SseParser()
         try:
-            for line in self.response.iter_lines():
+            for text in self.response.iter_text():
+                for line in lines.feed(text):
+                    if (ev := parser.feed(line)) is not None:
+                        yield ev
+            for line in lines.end():
                 if (ev := parser.feed(line)) is not None:
                     yield ev
-            if (ev := parser.feed("")) is not None:
-                yield ev
         finally:
             self.response.close()
 
@@ -279,13 +298,15 @@ class AsyncEventStream:
     async def __aiter__(self) -> AsyncIterator[Event]:
         if not self.is_events:
             return
-        parser = _SseParser()
+        lines, parser = _SseLines(), _SseParser()
         try:
-            async for line in self.response.aiter_lines():
+            async for text in self.response.aiter_text():
+                for line in lines.feed(text):
+                    if (ev := parser.feed(line)) is not None:
+                        yield ev
+            for line in lines.end():
                 if (ev := parser.feed(line)) is not None:
                     yield ev
-            if (ev := parser.feed("")) is not None:
-                yield ev
         finally:
             await self.response.aclose()
 

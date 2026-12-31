@@ -252,7 +252,7 @@ async function save(workflowId: string): Promise<void> {
         : e.status ? `the server answered ${e.status}` : "the server did not answer in time";
       set({
         pending: [...batch, ...get().pending],
-        retrying: `Your edits are kept in this tab: ${reason} (${(e as Error).message}). Trying again in ${Math.round(wait / 1000)} s.`,
+        retrying: `Your edits are kept in this tab: ${reason}${e instanceof TypeError ? "" : ` (${(e as Error).message})`}. Trying again in ${Math.round(wait / 1000)} s.`,
       });
       if (flushTimer) clearTimeout(flushTimer);
       flushTimer = null;
@@ -477,10 +477,16 @@ export const useEditor = create<EditorState>((set, get) => ({
     if (get().workflowId !== workflowId) return;
     const { pending, undoStack } = get();
     set({
-      version: res.version, irHash: res.ir_hash, diagnostics: res.diagnostics, unsaved: null,
-      wf: pending.length ? applyAll(normalize(res.ir), pending) : normalize(res.ir),
+      version: res.version, irHash: res.ir_hash, diagnostics: res.diagnostics, unsaved: null, wf: normalize(res.ir),
       undoStack: [...undoStack, res.inverse].slice(-200), redoStack: [],
     });
+    if (!pending.length) return;
+    try {
+      set({ wf: applyAll(normalize(res.ir), pending) });
+    } catch { // e.g. a block edited meanwhile that the change took out: the change is saved all the same
+      const text = "The edits made meanwhile no longer fit the changed workflow and were not saved. Make them again.";
+      set({ pending: [], notice: { kind: "error", text }, unsaved: text });
+    }
   },
   refactor: async (kind, body) => {
     const { workflowId, flush } = get();

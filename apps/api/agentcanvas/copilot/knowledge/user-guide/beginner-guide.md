@@ -55,14 +55,16 @@ The **Problems** list at the bottom now says *No problems — the workflow can r
 *What is an AI agent?* in the **question** box and press **▶ Run**. The block turns green and the answer appears.
 
 Want a person to check the answer before it is used? Click the arrow into Finish, press Delete, then click the
-Ask AI block's right-hand dot and choose **Ask for approval**; connect that to Finish and run again.
+Ask AI block's right-hand dot and choose **Ask for approval**. In the right panel choose `answer` under *What the
+person reviews* and press **+ New yes/no field** under *Save the decision in*. Connect the block to Finish and run
+again.
 
 Prefer to learn by doing with a checklist? On the home page, press **Start the guided build**: it opens a workflow
 that is ready to run, and a card walks you through four steps, ticking each one off as you do it.
 
 ## Try a model first: the Playground
 
-Not sure yet what to build? Open **Playground** (top of the home page, or **Try a model in the playground**).
+Not sure yet what to build? Open **Playground** (under **More** at the top of the page, or **Try a model in the playground**).
 Pick a model, write its instructions, and chat with it. **Temperature** makes the answers more predictable (lower)
 or more varied (higher); models that always use their own sampling, such as current Claude models, have it switched
 off. If the project's [Workspace](workspace.md) has tools, tick the ones the model may call: each call and its

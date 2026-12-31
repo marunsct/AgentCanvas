@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -34,6 +34,7 @@ apiFetch.mockImplementation(async (path: string, init?: { method?: string }) => 
 
 const { GoLive, openTarget } = await import("./GoLive");
 const { useUi } = await import("../editor/ui");
+const { panelId } = await import("../editor/Tabs");
 
 afterEach(() => { cleanup(); apiFetch.mockClear(); editor.dispatch.mockClear(); useUi.setState({ publish: null, side: null }); });
 
@@ -65,6 +66,12 @@ describe("the Go-live checklist (HELP-8)", () => {
     expect(screen.getByTestId("go-live-model").textContent).toContain("answered");
     expect(screen.queryByTestId("go-live-fix-model")).toBeNull(); // done: nothing to do
     expect(screen.getByTestId("go-live-fix-trigger").textContent).toBe("Turn the form on");
+  });
+
+  it("has one main button, on the first thing left to do", async () => {
+    renderIt();
+    const first = await screen.findByTestId("go-live-fix-sample_run");
+    expect([...document.querySelectorAll("button.primary")]).toEqual([first]);
   });
 
   it("stays open and says how many warnings stand when nothing is to do (P3)", async () => {
@@ -121,4 +128,16 @@ describe("the Go-live checklist (HELP-8)", () => {
     expect(useUi.getState().side?.tab).toBe("run");
     expect(useUi.getState().publish).toBeNull(); // the drawer closes over the panel it opens
   });
+});
+
+it("opens the section a fix is about, once it is drawn: the button led to four closed lines", async () => {
+  const panel = document.body.appendChild(document.createElement("div"));
+  panel.id = panelId("publish", "share");
+  try {
+    openTarget("publish:share:website", () => {});
+    expect(useUi.getState().publish).toBe("share");
+    panel.innerHTML = `<details data-section="app"><summary>App</summary></details><details data-section="website"><summary>Share</summary></details>`;
+    await waitFor(() => expect(panel.querySelector<HTMLDetailsElement>("[data-section=website]")!.open).toBe(true));
+    expect(panel.querySelector<HTMLDetailsElement>("[data-section=app]")!.open).toBe(false);
+  } finally { panel.remove(); }
 });

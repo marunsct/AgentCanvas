@@ -84,6 +84,9 @@ def export_problems(design: AgentDesign) -> list[str]:
         found.append("connect an AI model block to the agent")
     elif m.provider != "anthropic":
         found.append(f"Claude Managed Agents runs Claude models only; this agent uses '{m.provider}'")
+    elif m.base_url:
+        found.append(f"Claude Managed Agents calls Anthropic's own API; the model block '{m.resource}' has an address "
+                     "of its own, which the export would not use")  # fmt: skip
     elif m.name not in MODELS:
         found.append(f"Claude Managed Agents runs Claude 4.5 and later models (such as claude-opus-5-5), not "
                      f"'{m.name}'")  # fmt: skip

@@ -24,8 +24,13 @@
 - **Configure:** click a card. The Inspector shows its name (used in code and the API), label (shown on the
   card) and a settings form. Prompts and many fields are templates over the state: `{{ state.ticket }}`. A
   template that takes longer than a second to fill in, or builds a text longer than 10 million characters (or a
-  list of over a million items), stops its step with an error.
+  list of over a million items, or more than 200 MB in all), stops its step with an error.
   Conditions (routers, policies, filters) are written in [CEL](https://cel.dev), e.g. `state.urgency == "high"`.
+  A word an AI step wrote rarely comes back letter for letter ("**High**", or "High" and a reason): use **Decide
+  with AI** for the choice, or accept how it is written, as the templates do:
+  `state.urgency.matches(r"^[\W_]*(high|High|HIGH)([\W_]|$)")`.
+  Whole and decimal numbers go together: `state.score >= 0.8` holds for a score of 1, and `state.amount * 1.19` is a
+  decimal number. Two whole numbers divide to a whole number (`7 / 2` is 3; write `7 / 2.0` for 3.5).
   A condition is at most 4,000 characters, nests list macros (`exists`, `all`, `map`, `filter`) at most two deep,
   and one that takes longer than a second stops its step with an error.
 - **Business apps:** the palette's **Apps** group has a **Business app** block (plug it into an agent's tools to let
@@ -54,7 +59,7 @@ conflict instead of overwriting it.
 ## Data fields
 
 Click an empty spot on the canvas to open the **Workflow** panel. There you set the name, description,
-recursion limit (the maximum number of steps per run), **durability** (how eagerly checkpoints are written:
+recursion limit (the maximum number of steps per run; the server may set a lower one), **durability** (how eagerly checkpoints are written:
 *exit* fastest, *async* default, *sync* for workflows with side effects), **Defaults for every block** (retries,
 timeout and cache that a block uses unless it sets its own under Runtime policies; only LangChain flows apply
 them), **Hide these fields from traces** (comma-separated field names whose values never reach a trace), a
@@ -142,9 +147,11 @@ state is kept in the database.
 
 The Problems dock validates the workflow continuously. Codes starting with **E** are errors (the workflow can't
 run until they are fixed), **W** are warnings, **I** are hints. Click a problem to jump to the step it is about.
-A warning also tells you when there are more steps in a row than the recursion limit lets a run take (`W031`), and
+A warning also tells you when there are more steps in a row than the recursion limit, or this server, lets a run take (`W031`), and
 about each placeholder an import left for you to replace (`W034`), and about an Ask AI step whose prompt holds no data
-field, so that the AI never sees the input (`W035`).
+field, so that the AI never sees the input (`W035`), or whose answer a later step reads as if it had fields (`W036`), and about a
+step that sends something, goes on when that fails, and tells nobody (`W037`), and about a Google Sheets row for a
+sheet whose name Google reads as a cell, such as `Q4` (`W038`).
 Organisation [policies](accounts.md#policies) show up here too (`E095`, or `W095` for rules that only apply in
 one environment).
 

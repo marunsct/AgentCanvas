@@ -92,10 +92,13 @@ def _option(p: Picker, item: Any) -> Option | None:
     label = _text(first(item, p.label))
     sets = {name: _text(first(item, path)) for name, path in p.sets.items()}
     return Option(
-        id=str(ident), label=label or detail or str(ident), detail=detail if label else None, folder=folder,
+        id=render(p.fill, {"value": str(ident)}) if p.fill else str(ident),
+        label=label or detail or str(ident),
+        detail=detail if label else None,
+        folder=folder,
         pickable=p.browse is None or p.browse.folders_only or not folder,
         sets={k: v for k, v in sets.items() if v},
-    )  # fmt: skip
+    )
 
 
 def picker_for(m: Manifest, owner: str, name: str) -> Picker:

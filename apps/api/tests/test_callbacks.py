@@ -188,6 +188,77 @@ async def test_an_answered_pause_calls_back_too(app, api_client, receiver):
     assert sent[done["run_id"]]["status"] == "success"
 
 
+async def _paused(app, api, **asked) -> tuple[str, str, dict]:
+    """A published workflow's run, started by its API, that waits for an approval: (deployment, key, the answer)."""
+    from agentcanvas.testing import DemoResources
+
+    app.state.resources_factory = lambda thread_id, wf: DemoResources().with_mocks(HIGH_CASE["mocks"])
+    dep, key = await _publish(api, (await new_triage(api))["id"])
+    await api.post(f"/v1/deployments/{dep}/callback-secret")
+    ran = await api.post(f"/v1/deployments/{dep}/runs/wait", json={"input": {"ticket": "down"}, **asked},
+                         headers=bearer(key))  # fmt: skip
+    assert ran.json()["status"] == "interrupted", ran.text
+    return dep, key, ran.json()
+
+
+async def test_a_run_approved_in_the_inbox_calls_back_again_and_its_first_run_names_it(app, api_client, receiver):
+    dep, key, paused = await _paused(app, api_client, callback_url=HOOK)
+    url = f"/v1/deployments/{dep}/runs/"
+    assert await app.state.callbacks.tick() == [paused["run_id"]]
+    before = (await api_client.get(url + paused["run_id"], headers=bearer(key))).json()
+    assert before["status"] == "interrupted" and before["continued_as"] is before["continued_status"] is None
+
+    [item] = (await api_client.get("/v1/inbox")).json()
+    r = await api_client.post(f"/v1/inbox/{item['id']}/decision", json={"value": {"approved": True}})
+    assert r.status_code in (200, 202), r.text
+    next_id = max(app.state.runner.handles)
+    await asyncio.wait_for(app.state.runner.wait(next_id), 10)
+    for _ in range(2):  # from this server's memory, then from the rows, as any other server
+        now = (await api_client.get(url + paused["run_id"], headers=bearer(key))).json()
+        assert {k: now[k] for k in ("status", "interrupts", "run_id")} == {
+            k: before[k] for k in ("status", "interrupts", "run_id")
+        }  # what it said before stays
+        assert (now["continued_as"], now["continued_status"]) == (next_id, "success")
+        final = (await api_client.get(url + next_id, headers=bearer(key))).json()
+        assert final["status"] == "success" and final["output"] and final["continued_as"] is None
+        app.state.runner.handles.clear()
+
+    assert await app.state.callbacks.tick() == [next_id]
+    first, second = (json.loads(r.content) for r in receiver.got)
+    assert first["status"] == "interrupted" and "first_run_id" not in first
+    assert (second["run_id"], second["status"], second["first_run_id"]) == (next_id, "success", paused["run_id"])
+    assert second["thread_id"] == paused["thread_id"] and second["output"] == final["output"]
+
+
+async def test_a_caller_who_answers_through_the_api_is_called_back_only_when_it_asks(app, api_client, receiver):
+    dep, key, paused = await _paused(app, api_client, callback_url=HOOK)
+    done = (await api_client.post(f"/v1/deployments/{dep}/threads/{paused['thread_id']}/resume",
+                                  json={"value": {"approved": True}}, headers=bearer(key))).json()  # fmt: skip
+    assert done["status"] == "success"
+    assert await app.state.callbacks.tick() == [paused["run_id"]]
+
+
+async def test_a_run_goes_on_from_one_a_restart_moved(app, api_client):
+    """A hand-over's run holds its first run's place: an answer to its pause is that request's too."""
+    from agentcanvas.db.models import InterruptTask, Run
+    from agentcanvas.services import continuations
+
+    _, _, paused = await _paused(app, api_client, callback_url=HOOK)
+    async with app.state.db.sessionmaker() as s:
+        [item] = (await s.scalars(select(InterruptTask))).all()
+        s.add(Run(id="run_moved", thread_id=paused["thread_id"], ir_hash="x", status="interrupted",
+                  queue_key=paused["run_id"], labels={"agentcanvas_started_by": "usr_bo"}))  # fmt: skip
+        await s.flush()
+        item.run_id = "run_moved"
+        await s.commit()
+        labels = await continuations.labels_after(s, paused["thread_id"], [item.id])
+        assert labels == {"agentcanvas_started_by": "usr_bo", continuations.FIRST_RUN: paused["run_id"]}
+        again = await continuations.callback_of(s, [item.id])
+        assert again is not None and again.run_id == paused["run_id"]
+        moved = await continuations.labels_after(s, paused["thread_id"], [], "run_moved")
+        assert moved == {"agentcanvas_started_by": "usr_bo"}
+
+
 async def test_two_servers_deliver_a_callback_once(app, api_client, settings, receiver):
     dep, key, _ = await _greeter(api_client)
     ran = await _called_back(api_client, dep, key)

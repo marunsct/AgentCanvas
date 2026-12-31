@@ -326,9 +326,7 @@ class Admission:
                     go, places, bound = await self._pass(s, org_id, limit, mine)
                 go, held, moving = self._room_for(go, places, mine, by_org=fair)
                 if go:
-                    await s.execute(
-                        update(Run).where(Run.id.in_(go), Run.queued.is_(True)).values(queued=False, pending=None)
-                    )
+                    await s.execute(update(Run).where(Run.id.in_(go), Run.queued.is_(True)).values(queued=False))
                 await s.commit()
         for run_id in go:
             self._local.add(run_id)

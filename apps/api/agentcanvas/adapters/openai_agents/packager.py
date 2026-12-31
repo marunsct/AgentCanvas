@@ -31,7 +31,13 @@ from agentcanvas.validation.analysis import refuse_plain_secrets
 from agentcanvas.workspace import bundle
 
 API_ROOT = Path(__file__).parents[2]  # the `agentcanvas` package directory
-RUNTIME_FILES = ["expr.py", "knowledge_search.py", "schema_check.py", "adapters/openai_agents/runtime.py"]
+RUNTIME_FILES = [
+    "expr.py",
+    "knowledge_search.py",
+    "schema_check.py",
+    "working_time.py",
+    "adapters/openai_agents/runtime.py",
+]
 PINNED = ["jsonschema", "cel-python", "jinja2", "pydantic"]
 
 
@@ -61,8 +67,8 @@ def _spec(block: str, model: str, base_url: Any, key: Any) -> dict[str, Any]:
         )
     return {
         "model": name,
-        "base_url": base_url or designs.OPENAI_URLS[provider],
-        "key_env": key["$secret"] if isinstance(key, dict) else designs.KEY_ENVS.get(provider, "MODEL_API_KEY"),
+        "base_url": designs.model_address(provider, base_url),
+        "key_env": designs.model_key_env(provider, base_url, key),
     }
 
 
@@ -92,7 +98,7 @@ asyncio_mode = "auto"
 '''
 
 
-def _readme(wf: Workflow, pkg: str, models: dict[str, dict[str, Any]]) -> str:
+def _readme(wf: Workflow, pkg: str, models: dict[str, dict[str, Any]], first_run: str) -> str:
     env = "\n".join(
         f"| `{name}` | `{m['model']}` | `{m['base_url']}` | `{m['key_env']}` | `{name.upper()}_MODEL`, "
         f"`{name.upper()}_BASE_URL` |"
@@ -104,17 +110,14 @@ An [OpenAI Agents SDK](https://openai.github.io/openai-agents-python/) flow expo
 in `src/{pkg}/flow.py`: an `Agent` for each AI block of the canvas and a function for each other block, run by
 `src/agentcanvas/adapters/openai_agents/runtime.py`.
 
-```bash
-uv sync
-cp .env.example .env    # then fill in your keys, and `set -a; . ./.env; set +a`
-uv run python -m {pkg} '{{"input": {{}}}}'
-```
+{first_run}
 
 A run that pauses (an approval, a question, a tool that needs a yes) prints what it waits for and saves itself in
-`.runs/<thread>.json`; continue it with the answer:
+`data/runs/<thread>.json`
+(`RUNS_DIR` in `.env`); continue it with the answer:
 
 ```bash
-uv run python -m {pkg} '{{"thread_id": "t1", "resume": {{"approved": true}}}}'
+PYTHONPATH=src uv run python -m {pkg} '{{"thread_id": "t1", "resume": {{"approved": true}}}}'
 ```
 
 ## Models
@@ -279,6 +282,7 @@ from pathlib import Path
 from typing import Any
 
 from agentcanvas.adapters.openai_agents import runtime as rt
+from {pkg} import checks
 from {pkg}.flow import FLOW
 from {pkg}.host import Host
 
@@ -319,11 +323,13 @@ async def run_once(
 
 
 def main(arg: str) -> None:
+    checks.load_env()  # .env, as the service reads it
     req = json.loads(arg or "{{}}")
+    scripted = req.get("mocks")  # {{}} too: a test, which sends nothing
     asyncio.run(
         run_once(
             req.get("input"), thread_id=req.get("thread_id", "t1"), resume=req.get("resume", _NONE),
-            mocks=req.get("mocks"),
+            mocks=scripted if scripted is not None else checks.KIT["demo_mocks"] if checks.demo() else None,
         )
     )
 
@@ -396,7 +402,7 @@ def package(
         "pyproject.toml": _pyproject(
             wf, pkg, version, [*(found.requirements if found else []), *actionkit.requirements(wf)]
         ),
-        "README.md": _readme(wf, pkg, models) + kit_readme,
+        "README.md": _readme(wf, pkg, models, deploykit.first_run(wf, pkg, cases)) + kit_readme,
         ".gitignore": ".venv/\n__pycache__/\n.env\n.runs/\ndata/\n",
         f"src/{pkg}/__init__.py": json.dumps(f"{wf.name} (an OpenAI Agents SDK flow exported from AgentCanvas).")
         + "\n",

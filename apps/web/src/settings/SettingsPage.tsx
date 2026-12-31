@@ -5,7 +5,7 @@
 import { lazy, Suspense, useState } from "react";
 import { Navigate, NavLink, useParams } from "react-router";
 import { PROJECT_NAME } from "../api/queries";
-import { hasPermission, useCan, useCanOrg, useMe, type Role } from "../api/session";
+import { hasPermission, useAppsOnly, useCan, useCanOrg, useMe, type Role } from "../api/session";
 import { CopilotSettings } from "../copilot/CopilotSettings";
 import { useUi } from "../editor/ui";
 import { msg, useT } from "../i18n";
@@ -107,8 +107,9 @@ export function SettingsPage() {
   const orgAdmin = useCanOrg("admin");
   const org = useMe((s) => s.me.org_names?.[s.me.org_id]);
   const me = useMe((s) => s.me);
-  const visible = SECTIONS.filter((s) => s.read !== "admin" || (s.group === "Project" ? projectAdmin : orgAdmin)
-    || (s.group !== "Project" && s.perm !== undefined && hasPermission(me, s.perm)));
+  const appsOnly = useAppsOnly(); // the API refuses them everything but what is their own
+  const visible = SECTIONS.filter((s) => (s.group === "You" || !appsOnly) && (s.read !== "admin" || (s.group === "Project" ? projectAdmin : orgAdmin)
+    || (s.group !== "Project" && s.perm !== undefined && hasPermission(me, s.perm))));
   const current = visible.find((s) => s.id === section);
   const [find, setFind] = useState("");
   const [menu, setMenu] = useState(false); // on a phone the sections are behind a button

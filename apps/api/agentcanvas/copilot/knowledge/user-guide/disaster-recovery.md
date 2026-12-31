@@ -5,11 +5,12 @@ back, how long a recovery takes on each kind of installation, and how to rehears
 
 ## What a backup holds
 
-`python -m agentcanvas.ops.backup` writes three files under one name, `agentcanvas-<UTC time>[-<label>]`:
+`python -m agentcanvas.ops.backup` writes three files (four with SQLite) under one name, `agentcanvas-<UTC time>[-<label>]`:
 
 | File | What it is |
 |---|---|
 | `<name>.dump` | the database: every organisation's workflows, versions, deployments, runs, conversations, secrets (encrypted), audit log. `pg_dump --format=custom`; with SQLite, a copy of the database file |
+| `<name>.checkpoints.sqlite` | with SQLite only: a copy of the file beside the database that holds the conversations' saved state (what a paused run goes on from) and long-term memory. Postgres has them in the database, so in the dump |
 | `<name>.workspaces.tar.gz` | the projects' workspaces. With a shared volume, the folder itself (each git repository with its history); with `AGENTCANVAS_WORKSPACE_STORAGE=object`, each project's published git bundle. Either kind restores into either kind of server |
 | `<name>.manifest.json` | written last, so a backup without one is incomplete: when, which release and database revision, each file's size and sha256, and what a restore needs to decrypt (below) |
 
@@ -68,6 +69,17 @@ itself: `python -m agentcanvas.db.app_role`, which the migration Job runs, sees 
 needs `pg_dump` on the PATH, at least as new as the server, unless `--dump` names a dump already made. The dump and
 the workspaces are taken one after the other, not at one instant: a workspace saved in between may be newer than
 the dump. It exits 1 when anything failed.
+
+**SQLite: two files, one installation.** Beside `agentcanvas.db` lies `agentcanvas.checkpoints.db`: the conversations'
+saved state and long-term memory. The two belong together. The backup command copies both as they were at one instant,
+also while the server runs, and a restore puts both back. **To copy them by hand**, stop the API first, then copy
+`agentcanvas.db`, `agentcanvas.checkpoints.db`, any `-wal` and `-shm` files beside them, and the workspaces folder; put
+all of them back together. With only the first file, every run that waits for a person or a time ends in an error when it
+is answered, and conversations have forgotten what was said.
+
+Backups made with SQLite before the command copied the second file still restore. The restore (and `restore list`,
+`check`) then says under `missing` what the backup lacks, and leaves the server's own `agentcanvas.checkpoints.db`, if
+there is one, as it is: it may be all that is left of those conversations.
 
 **Helm.** `backup.enabled: true` runs it nightly (`backup.schedule`): `pg_dump` in the Postgres image
 (`backup.image`), then the API image adds the workspaces and the manifest. `backup.target: pvc` keeps them in a
@@ -171,6 +183,7 @@ time (after a failover, say) and exits 1 when something is missing (`--json`: al
 |---|---|---|
 | A live version's workspace commit | every run of that deployment is refused with 409 "Workspace code missing" | below |
 | A published workspace (object storage) | the project's files answer 503, and its workflows that use them do not run | wait for the bucket's replication, or point the project at an older bundle, below |
+| A paused run's saved state (SQLite: the `.checkpoints` file) | it is in the Inbox, and answering it ends in an error | bring back the `.checkpoints` file that belongs to this database; otherwise start the run again |
 | An attached file | opening it answers an error; the conversation is there | bring the object back (the bucket's versioning, its replica); otherwise it is lost |
 | An archived run | the run is listed, its steps answer 503 | the same |
 | A gallery pack, an export part | importing or downloading it fails | the same, or publish the pack and make the export again |

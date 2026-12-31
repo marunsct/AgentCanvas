@@ -225,14 +225,15 @@ def spans(h: RunHandle, status: str, error: str | None, content: bool) -> list[d
                 if content:
                     llm["attrs"]["output.value"] = _clip(v.get("reply"), r)
             elif ev["name"] == "ac.tool_io":
-                tool = str(v.get("name") or "tool")
+                tool = str(v.get("tool") or v.get("resource") or "tool")
                 attrs = {"gen_ai.operation.name": "execute_tool", "gen_ai.tool.name": tool,
                          "openinference.span.kind": "TOOL", "tool.name": tool}  # fmt: skip
                 if content:
                     attrs["input.value"] = _clip(v.get("args"), r)
-                    attrs["output.value"] = _clip(v.get("output"), r)
+                    attrs["output.value"] = _clip(v.get("output") if "error" not in v else v["error"], r)
+                failed = (attrs["output.value"] if content else "the tool failed") if "error" in v else None
                 out.append({"name": f"execute_tool {tool}", "parent": parent, "start": t, "end": t, "attrs": attrs,
-                            "error": None})  # fmt: skip
+                            "error": failed})  # fmt: skip
         elif kind == "RUN_FINISHED" and content and ev.get("output") is not None:
             root["attrs"]["output.value"] = _clip(ev.get("output"), r)
     for i in open_steps.values():  # interrupted or failed mid-step

@@ -1,6 +1,7 @@
 import json
 import os
 import pathlib
+import shutil
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -11,7 +12,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from worker_db import recreate, worker_url
 
 from agentcanvas.db import held
-from agentcanvas.db.session import async_url
+from agentcanvas.db.session import async_url, run_alembic
 from agentcanvas.ir.models import Workflow
 from agentcanvas.settings import Settings
 
@@ -159,8 +160,20 @@ async def _truncate(url: str) -> None:
     await engine.dispose()
 
 
+@pytest.fixture(scope="session")
+def migrated_sqlite(tmp_path_factory) -> pathlib.Path | None:
+    """An empty SQLite database at the newest migration, made once per test process and copied for each test: the
+    migrations are most of what starting a server costs. (Migrating itself: test_startup_migrations.py and CI.)"""
+    if TEST_DATABASE_URL:
+        return None
+    path = tmp_path_factory.mktemp("migrated") / "test.db"
+    run_alembic(f"sqlite+aiosqlite:///{path}", "upgrade", "head")
+    assert not path.with_name("test.db-wal").exists()  # all of it is in the one file
+    return path
+
+
 @pytest.fixture
-async def settings(tmp_path) -> Settings:
+async def settings(tmp_path, migrated_sqlite) -> Settings:
     extra: dict[str, Any] = {}
     if TEST_DATABASE_URL:
         await _truncate(TEST_DATABASE_URL)
@@ -168,6 +181,8 @@ async def settings(tmp_path) -> Settings:
         if APP_ROLE:
             url, extra = await _ordinary_role(TEST_DATABASE_URL), {"auto_migrate": False}
     else:
+        assert migrated_sqlite is not None
+        shutil.copyfile(migrated_sqlite, tmp_path / "test.db")
         url = f"sqlite+aiosqlite:///{tmp_path / 'test.db'}"
     # no runs-at-once limit (the server's default is 50): the suites start runs freely, and a test that stops a
     # server's queue (a drain) and plays the next server with the same app would wait for it; test_run_queue.py

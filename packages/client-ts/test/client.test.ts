@@ -247,6 +247,23 @@ describe("events", () => {
     expect(events[2].json<{ type: string }>().type).toBe("RUN_FINISHED");
   });
 
+  test("an event is the same whatever pieces it comes in", async () => {
+    const text = 'event: note\r\ndata: {"t": "Zoë\u2028x"}\r\n\r\ndata: one\r\ndata: two\r\n\r\nevent: last\rdata: end\r\r';
+    const bytes = new TextEncoder().encode(text);
+    for (const size of [1, 2, 7, bytes.length]) {
+      const body = new ReadableStream<Uint8Array>({
+        start(c) {
+          for (let i = 0; i < bytes.length; i += size) c.enqueue(bytes.slice(i, i + size));
+          c.close();
+        },
+      });
+      const { client } = scripted([new Response(body, { headers: { "content-type": "text/event-stream" } })]);
+      const events: ServerEvent[] = [];
+      for await (const ev of await client.apiRunStream("dep", { input: {} })) events.push(ev);
+      expect(events.map((e) => [e.event, e.data])).toEqual([["note", '{"t": "Zoë\u2028x"}'], ["message", "one\ntwo"], ["last", "end"]]);
+    }
+  });
+
   test("a run asked not to stream answers JSON, kept as the result", async () => {
     const { client } = scripted([json(202, { run_id: "run_2", thread_id: "t" })]);
     const stream = await client.startRun("wf", { input: {}, stream: false });

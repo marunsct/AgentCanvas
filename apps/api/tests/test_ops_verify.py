@@ -139,7 +139,12 @@ async def test_a_restore_says_what_did_not_come_back(settings, tmp_path, capsys)
         await publish(api, wf)
     await backup.run(settings, to=f"fs:{folder}")
     out = await restore.command(settings, args("run", source=f"fs:{folder}"))
-    assert out["check"] == {"complete": True, "versions_without_code": 0, "blobs_missing": {}}
+    assert out["check"] == {
+        "complete": True,
+        "versions_without_code": 0,
+        "paused_without_state": 0,
+        "blobs_missing": {},
+    }
     repo = Path(settings.workspaces_dir) / "prj_default"
     shutil.rmtree(repo / ".git")
     subprocess.run(["git", "init", "-q", str(repo)], check=True)

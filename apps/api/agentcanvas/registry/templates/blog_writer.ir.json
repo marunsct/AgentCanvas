@@ -2,7 +2,7 @@
   "ir_version": "1.1",
   "id": "tpl_blog_writer",
   "name": "Blog post writer",
-  "description": "Outline, then draft, then an editor's review: a rejected draft is revised and comes back for review until the editor approves it.",
+  "description": "Outline, then draft, then an editor's review: for a rejected draft the editor says what should change, and it is revised and comes back until the editor approves it.",
   "state": {
     "channels": [
       {
@@ -26,6 +26,10 @@
         "type": {
           "type": "boolean"
         }
+      },
+      {
+        "name": "changes",
+        "description": "What the editor asked to change"
       },
       {
         "name": "status",
@@ -54,11 +58,11 @@
           "max_attempts": 3
         },
         "timeout": {
-          "run_timeout": 60
+          "run_timeout": 300
         }
       },
       "config": {
-        "prompt": "Write a blog post outline about {{ state.topic }} for {{ state.audience }}: a working title and 4 to 6 section headings, each with a one-line note.",
+        "prompt": "Write a blog post outline about {{ state.topic }} for {{ state.audience }}: one title and 4 to 6 section headings, each with a one-line note. Reply with the outline only, in the language of the topic.",
         "output": "outline"
       }
     },
@@ -72,11 +76,11 @@
           "max_attempts": 3
         },
         "timeout": {
-          "run_timeout": 60
+          "run_timeout": 300
         }
       },
       "config": {
-        "prompt": "Write a blog post of about 600 words that follows this outline. Use short paragraphs and end with a clear call to action.\n\nOutline:\n{{ state.outline }}",
+        "prompt": "Write a blog post of about 600 words that follows this outline, in its language: the title, then the text. Use short paragraphs and end with a clear call to action. Make up no statistics, studies, quotes or customers: where the post needs one, write [check: what to look up]. Reply with the post only, without the outline's notes.\n\nOutline:\n{{ state.outline }}",
         "output": "draft"
       }
     },
@@ -106,6 +110,16 @@
       }
     },
     {
+      "id": "n_changes",
+      "type": "core.human_input",
+      "name": "ask_what_to_change",
+      "label": "What should change?",
+      "config": {
+        "prompt": "What should change in the draft? The writer gets your words, for example: shorter, and start with the numbers.",
+        "output": "changes"
+      }
+    },
+    {
       "id": "n_revise",
       "type": "core.llm",
       "name": "revise_draft",
@@ -115,11 +129,11 @@
           "max_attempts": 3
         },
         "timeout": {
-          "run_timeout": 60
+          "run_timeout": 300
         }
       },
       "config": {
-        "prompt": "An editor sent this draft back. Rewrite it to be clearer, more concrete and better structured, keeping to the outline.\n\nOutline:\n{{ state.outline }}\n\nDraft:\n{{ state.draft }}",
+        "prompt": "An editor sent this draft back and says what should change. Make those changes and leave the rest of the draft as it is, in the draft's language. Make up no statistics, studies, quotes or customers: where the post needs one, write [check: what to look up]. Reply with the whole post only: no notes about what you changed.\n\nWhat should change:\n{{ state.changes }}\n\nDraft:\n{{ state.draft }}",
         "output": "draft"
       }
     },
@@ -193,6 +207,16 @@
       "source": {
         "node": "n_gate",
         "port": "route:revise"
+      },
+      "target": {
+        "node": "n_changes"
+      }
+    },
+    {
+      "id": "e6b",
+      "kind": "flow",
+      "source": {
+        "node": "n_changes"
       },
       "target": {
         "node": "n_revise"

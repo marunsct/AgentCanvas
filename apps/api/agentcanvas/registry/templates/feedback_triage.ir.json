@@ -55,11 +55,11 @@
           "max_attempts": 3
         },
         "timeout": {
-          "run_timeout": 60
+          "run_timeout": 300
         }
       },
       "config": {
-        "prompt": "Answer with one word: positive, negative or neutral. What is the sentiment of this customer feedback?\n\n{{ state.feedback }}",
+        "prompt": "Answer with one word and nothing else: positive, negative or neutral. What is the sentiment of this customer feedback?\n\n{{ state.feedback }}",
         "output": "sentiment"
       }
     },
@@ -71,11 +71,11 @@
       "config": {
         "cases": [
           {
-            "when": "state.sentiment == \"negative\"",
+            "when": "state.sentiment.matches(r\"^[\\W_]*(negative|Negative|NEGATIVE)([\\W_]|$)\")",
             "route": "negative"
           },
           {
-            "when": "state.sentiment == \"positive\"",
+            "when": "state.sentiment.matches(r\"^[\\W_]*(positive|Positive|POSITIVE)([\\W_]|$)\")",
             "route": "positive"
           }
         ],
@@ -92,11 +92,11 @@
           "max_attempts": 3
         },
         "timeout": {
-          "run_timeout": 60
+          "run_timeout": 300
         }
       },
       "config": {
-        "prompt": "A customer left negative feedback. Write a short, sincere reply that acknowledges the problem and says what happens next. Do not promise refunds or compensation.\n\n{{ state.feedback }}",
+        "prompt": "A customer left the negative feedback below. Write a short, sincere reply for our team to send, in the language of the feedback: acknowledge the problem in their words and say that a colleague will look into it. You do not know more than the feedback says: promise no refund, compensation, date or change, and never say that something was already checked or done. Reply with the text of the reply only: no heading, no notes, no placeholders, no Markdown.\n\nFeedback:\n{{ state.feedback }}",
         "output": "reply"
       }
     },
@@ -131,7 +131,7 @@
         "table": "Feedback",
         "values": {
           "feedback": "{{ state.feedback }}",
-          "sentiment": "{{ state.sentiment }}",
+          "sentiment": "{{ state.sentiment.split() | first | default('') | trim('*_.,:') | lower }}",
           "reply": "{{ state.reply }}"
         },
         "output": "logged"

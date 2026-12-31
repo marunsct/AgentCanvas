@@ -340,7 +340,7 @@ class RunNotifyJob(OutboxJob):
             return 0
         kind, environment = await self._origin(s, h.trigger_id, h.deployment_id)
         locale = i18n.resolve(await i18n.org_choice(s, self.settings, org_id))  # e-mail: "auto" is English
-        result = from_handle(h)
+        result = from_handle(h, inside=True)
         now, queued = datetime.now(UTC), 0
         for rule in rules:
             if status == "success":

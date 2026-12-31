@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from datetime import UTC, datetime
 from typing import Any, ClassVar
 
 import httpx
@@ -179,6 +180,16 @@ async def test_a_step_that_may_have_sent_is_not_sent_again_when_the_run_continue
     assert [r.detail["status"] for r in await _audit(app)] == ["failed", "duplicate"]
 
 
+async def test_retries_do_not_turn_a_send_nobody_answered_into_a_success(app, api_client, service):
+    service.answers = [httpx.ReadTimeout("slow")]
+    step = http_step()
+    step["policies"] = {"retry": {"max_attempts": 3, "initial_interval": 0}}
+    wf = await make(api_client, linear(DRAFT, step, channels=CHANNELS))
+    evs = await _run(api_client, wf, {"input": {"who": "Ada"}})
+    assert evs[-1]["type"] == "RUN_ERROR" and "may have received the request" in evs[-1]["message"]
+    assert len(service.got) == 1
+
+
 async def test_a_send_that_never_left_is_tried_again(app, api_client, service):
     service.answers = [httpx.ConnectError("refused")]
     wf = await make(api_client, linear(DRAFT, http_step(), channels=CHANNELS))
@@ -248,6 +259,7 @@ async def test_a_connection_signs_in_and_its_key_goes_only_to_its_hosts(app, api
     wf2 = await make(api_client, linear(DRAFT, other, channels=CHANNELS))
     evs = await _run(api_client, wf2, {"input": {"who": "Ada"}})
     assert evs[-1]["type"] == "RUN_ERROR" and "may only be used for api.example.com" in evs[-1]["message"]
+    assert not evs[-1]["message"].startswith("ActionError")  # in words, without our class's name in front
     assert len(service.got) == 1
 
 
@@ -269,6 +281,9 @@ async def test_an_email_is_sent_through_its_connection_with_threading_and_attach
     [(msg, to)] = smtp.sent
     assert to == ["ada@example.com", "boss@example.com"] and smtp.logins == [("support", "pw_s3cret")]
     assert msg["From"] == "Support team <support@example.com>" and msg["Subject"] == "Re: About Ada"
+    sent_at = msg["Date"].datetime
+    assert sent_at.utcoffset() is not None and abs((datetime.now(UTC) - sent_at).total_seconds()) < 60
+    assert msg["Message-ID"] == result["message_id"] and msg["Message-ID"].endswith("@example.com>")
     assert msg["In-Reply-To"] == "<abc@mail.example.com>" and msg["References"] == "<abc@mail.example.com>"
     [part] = list(msg.iter_attachments())
     assert part.get_filename() == "invoice.txt" and part.get_content() == "Hello"
@@ -286,6 +301,24 @@ async def test_an_email_without_a_connection_uses_the_server_s_mail_server_and_i
     assert evs[-1]["type"] == "RUN_ERROR" and "may only send to addresses at example.com" in evs[-1]["message"]
     assert len(smtp.sent) == 1
     assert [r.detail["status"] for r in await _audit(app)] == ["sent", "refused"]
+
+
+def test_a_domain_may_have_letters_of_any_alphabet():
+    """It goes out as mail servers take it, and an allow-list reads it the same way however either is written."""
+    typed = ["a@müller.example", "Bo <b@пример.рф>", "c@xn--mller-kva.example", "d@Straße.example"]
+    assert acts.checked_addresses(acts.addresses(typed), "mail") == [
+        "a@xn--mller-kva.example", "b@xn--e1afmkfd.xn--p1ai", "c@xn--mller-kva.example", "d@xn--strae-oqa.example",
+    ]  # fmt: skip
+    for domains in (["müller.example"], ["xn--mller-kva.example"]):
+        assert acts.domain_allowed("a@müller.example", domains) and acts.domain_allowed(
+            "a@post.müller.example", domains
+        )
+        assert not acts.domain_allowed("a@muller.example", domains)
+    assert not acts.domain_allowed("a@\u0435xample.com", ["example.com"])  # its first letter is Cyrillic
+    assert not acts.domain_allowed("a@example.com", ["-ü-"])  # an entry that is no domain allows nothing
+    for bad in ("a@ü", "a@mü ller.example", "a@-ü-.example", "a@müller.example\nBcc: x@example.org"):
+        with pytest.raises(ActionError, match="is not an e-mail address"):
+            acts.checked_addresses([bad], "mail")
 
 
 async def test_bad_addresses_are_refused_before_anything_is_sent(smtp):

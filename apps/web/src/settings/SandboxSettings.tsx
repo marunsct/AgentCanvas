@@ -32,18 +32,20 @@ export function SandboxSettings() {
     setTimeoutS((q.data.policy.timeout_s as number | undefined) ?? 30);
     setMemory((q.data.policy.memory_mb as number | undefined) ?? 512);
   }, [q.data]);
+  // the hosts with the one typed: Save dropped a host that "Allow host" had not been pressed for
+  const typed = draft.trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+  const all = typed && !hosts.includes(typed) ? [...hosts, typed] : hosts;
   const save = useMutation({
     mutationFn: () => apiFetch<SandboxOut>(url, {
       method: "PUT",
-      json: { ...(q.data?.policy ?? {}), egress: hosts, timeout_s: timeout, memory_mb: memory },
+      json: { ...(q.data?.policy ?? {}), egress: all, timeout_s: timeout, memory_mb: memory },
     }),
-    onSuccess: (out) => { qc.setQueryData(["sandbox", PROJECT_ID], out); toast("Saved the sandbox settings"); },
+    onSuccess: (out) => { qc.setQueryData(["sandbox", PROJECT_ID], out); setDraft(""); toast("Saved the sandbox settings"); },
   });
   if (!q.data) return <section className="settings-card"><h2>Sandbox</h2><QueryStatus q={q} what="the sandbox settings" /></section>;
   const d = q.data;
   const add = () => {
-    const h = draft.trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
-    if (h && !hosts.includes(h)) setHosts([...hosts, h]);
+    setHosts(all);
     setDraft("");
   };
   const inject = (d.policy?.inject as unknown[] | undefined) ?? [];

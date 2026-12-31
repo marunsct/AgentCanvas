@@ -143,13 +143,26 @@ def server_identity(cloud: str, env: Mapping[str, str] = os.environ, root: Path 
     return bool(adc and Path(adc).is_file()) or gcloud.is_file() or bool(env.get("K_SERVICE")) or vendor("Google")
 
 
+def unread_secret(cloud: str, secrets: Mapping[str, str]) -> str | None:
+    """A credential the project has set for `cloud` that cannot be read just now, when the rest does not do without
+    it: the server's identity must not stand in for it."""
+    if cloud == "aws" and secrets.get(BEDROCK_API_KEY):
+        return None
+    lost = getattr(secrets, "unread", ())  # project_secrets.ProjectSecrets; an exported app's are a plain dict
+    return next((name for name in SECRETS[cloud] if name in lost), None)
+
+
 def credentials_problem(
     model_id: str, secrets: Mapping[str, str], *, hosted: bool = False, env: Mapping[str, str] = os.environ
 ) -> str | None:
     """Why the model would have no credentials here, in plain words; None when it has some (or may have: the
     server's identity is a guess)."""
     cloud = cloud_of(model_id)
-    if cloud is None or project_secrets(cloud, secrets):
+    if cloud is None:
+        return None
+    if lost := unread_secret(cloud, secrets):
+        return f"the project secret {lost} is set but cannot be read just now"
+    if project_secrets(cloud, secrets):
         return None
     if hosted:
         return hosted_problem(cloud)

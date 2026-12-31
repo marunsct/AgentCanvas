@@ -19,6 +19,7 @@ from agentcanvas.connectors import own
 from agentcanvas.db.models import (
     Connection,
     Deployment,
+    KnowledgeBase,
     Organization,
     OrgConnector,
     Project,
@@ -293,7 +294,7 @@ class WorkflowService:
                 wf, registry, edition=settings.edition, allow_local_mcp=settings.allow_local_mcp,
                 isolated=settings.isolates_workspace_code, sandbox_mcp=settings.sandbox_mcp,
                 javascript=settings.runs_javascript, policies=policies, environment=environment,
-                publishing=environment is not None,
+                publishing=environment is not None, max_steps=settings.recursion_limit,
             )  # fmt: skip
             found += await self._connectors(wf, project_id, environment)
         if project_id:
@@ -305,10 +306,23 @@ class WorkflowService:
         found += await self._library(wf, project_id)
         found += await self._action_connections(wf, project_id, environment)
         found += await self._saved_prompts(wf, project_id, publishing=environment is not None)
+        found += await self._to_fill_in(wf, project_id)
         if not any(r.type == "mcp.server" for r in wf.resources):
             return sorted(found, key=lambda d: SEVERITY_ORDER[d.severity])
         drift = await self._tool_drift(wf)
         return sorted(found + drift, key=lambda d: SEVERITY_ORDER[d.severity]) if drift else found
+
+    async def _to_fill_in(self, wf: Workflow, project_id: str | None) -> list[Diagnostic]:
+        """W136: a knowledge base the project does not have; W137: an address that only stands for the user's own."""
+        from agentcanvas.validation.rules import to_fill_in
+
+        if not project_id:
+            return []
+        found = to_fill_in.placeholder_addresses(wf)
+        if to_fill_in.searches_knowledge(wf):
+            rows = await self.repo.s.scalars(select(KnowledgeBase.name).where(KnowledgeBase.project_id == project_id))
+            found += to_fill_in.missing_knowledge(wf, set(rows))
+        return found
 
     async def _saved_prompts(self, wf: Workflow, project_id: str | None, *, publishing: bool) -> list[Diagnostic]:
         """W133: a block names a saved prompt (or a label of one) the project does not have: its runs use the

@@ -141,23 +141,31 @@ async def closed_among(session: AsyncSession, org_ids: list[str]) -> set[str]:
     }
 
 
-def refusal(state: Closed) -> Forbidden:
+class OrganisationClosed(Forbidden):
+    """The organisation is suspended, being deleted or deleted. Its members are told which, why and what to do."""
+
+    outside = "outside.closed"
+
+
+def refusal(state: Closed) -> OrganisationClosed:
     if state.deleted_at is not None:
-        return Forbidden(f"organisation '{state.org_id}' was deleted", code="organisation_deleted")
+        return OrganisationClosed(f"organisation '{state.org_id}' was deleted", code="organisation_deleted")
     if state.by_operator is not None:
-        return Forbidden(
+        return OrganisationClosed(
             f"organisation '{state.org_id}' is suspended by the operator of this service: {state.by_operator}",
             code="organisation_suspended_by_operator",
         )
     if state.by_matura == "suspended":
-        return Forbidden(f"organisation '{state.org_id}' is suspended in Matura", code="organisation_suspended")
+        return OrganisationClosed(
+            f"organisation '{state.org_id}' is suspended in Matura", code="organisation_suspended"
+        )
     if state.by_matura == "disabled" and state.suspended_at is None:
-        return Forbidden(
+        return OrganisationClosed(
             f"organisation '{state.org_id}' has switched AgentCanvas off; its admin can enable it again in Matura",
             code="app_disabled",
         )
     when = state.delete_after.date().isoformat() if state.delete_after else "soon"
-    return Forbidden(
+    return OrganisationClosed(
         f"organisation '{state.org_id}' is suspended: it will be deleted on {when}. Until then an admin can take the "
         "deletion back in Settings > Organisation",
         code="organisation_deleting",

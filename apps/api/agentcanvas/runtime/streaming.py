@@ -14,6 +14,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from typing import Any
 
+from agentcanvas import outside
 from agentcanvas.ir.models import Workflow
 
 GUARD_PREFIX = "guard."
@@ -38,7 +39,6 @@ SAFE_CUSTOM: dict[str, tuple[str, ...]] = {
 STEP_KEYS = ("type", "stepName", "canvas_node_id", "status", "task_id", "seq")
 CUSTOM_KEYS = ("type", "name", "canvas_node_id", "seq")
 ERROR_KEYS = ("type", "code", "runId", "threadId", "usage", "duration_ms", "seq")
-STOPPED = "' stopped the run"  # guardrails.stop_message, before its reasons
 
 
 def has_guard_block(wf: Workflow) -> bool:
@@ -88,12 +88,7 @@ def _error(ev: dict[str, Any]) -> dict[str, Any]:
     a format check's findings), so only what failed is said. The run's page has the whole message."""
     if ev.get("code") != "error":
         return ev  # the server's own words (a limit, a guard that withheld the answer, a cancelled run)
-    message = str(ev.get("message") or "")
-    kind, sep, rest = message.partition(": ")
-    if kind == "GuardrailError" and rest.startswith("Safety check '") and STOPPED in rest:
-        said = rest.partition(STOPPED)[0] + STOPPED
-    else:
-        said = f"the run failed ({kind})" if sep and kind.isidentifier() else "the run failed"
+    said = outside.run_error(str(ev.get("message") or ""))
     return {**{k: v for k, v in ev.items() if k in ERROR_KEYS}, "message": said}
 
 
@@ -136,7 +131,10 @@ async def public_events(
     events: AsyncIterator[dict[str, Any]], *, guarded: bool, checked: bool = False
 ) -> AsyncIterator[dict[str, Any]]:
     """A run's events for a public stream: all of them, or for a guarded run only `public_event`s."""
-    async for ev in events:
+    async for whole in events:
+        ev = outside.event(whole)  # no policy's or safety rule's name, no server setting (agentcanvas/outside.py)
+        if ev is None:
+            continue
         if not guarded:
             yield ev
         elif (shown := public_event(ev, checked=checked)) is not None:

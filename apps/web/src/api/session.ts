@@ -18,6 +18,8 @@ export type Me = Omit<MeOut, "role" | "memberships"> & {
   memberships: Record<string, Role>;
   /** the role in the current project (E-10): it can differ from `role`, the organisation's */
   project_role?: Role;
+  /** what they may do in the current project, from the API (a custom role may have more or less than its base) */
+  project_permissions?: string[];
 };
 
 // dev-mode default until `loadMe` answers (and in unit tests)
@@ -39,14 +41,26 @@ export async function loadMe(): Promise<Me> {
   return me;
 }
 
+/** Whether only the operator console is open to them: an operator (OPS-7a) of an organisation that is closed, by
+ * their own suspension or its deletion. The API refuses everything else. */
+export function consoleOnly(me: Me): boolean {
+  return Boolean(me.operator && me.org_closed);
+}
+
 /** The role that counts for what is in the current project: the project's, else the organisation's. */
 export function projectRole(me: Me): Role {
   return me.project_role ?? me.role;
 }
 
-/** Remember the role in the project just chosen. */
-export function setProjectRole(role: Role | null | undefined): void {
-  useMe.setState((s) => ({ me: { ...s.me, project_role: role ?? undefined } }));
+/** Remember the role in the project just chosen, and what it may do there. */
+export function setProjectRole(role: Role | null | undefined, permissions?: string[] | null): void {
+  useMe.setState((s) => ({ me: { ...s.me, project_role: role ?? undefined, project_permissions: permissions ?? undefined } }));
+}
+
+/** Whether they may do what `permission` covers in the current project; redraws when that changes. Unknown (dev
+ * mode's first moment, unit tests): yes, the API checks every call. */
+export function useMay(permission: string): boolean {
+  return useMe((s) => s.me.project_permissions?.includes(permission) ?? true);
 }
 
 /** Remember the organisation's new name, for the places that show it (the Settings rail, the menus). */
@@ -94,6 +108,11 @@ export function runOnly(): boolean {
 /** `isRunOnly`, for components. */
 export function useRunOnly(): boolean {
   return isRunOnly(useMe((s) => s.me));
+}
+
+/** Whether they only run apps here too: not when the current project gives them a role that reads its workflows. */
+export function useAppsOnly(): boolean {
+  return useMe((s) => isRunOnly(s.me) && !(s.me.project_permissions ?? []).includes("workspace.read"));
 }
 
 /** `hasPermission`, for components. */

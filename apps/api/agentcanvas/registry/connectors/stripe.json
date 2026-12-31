@@ -156,7 +156,7 @@
     {
       "name": "new_customer",
       "title": "New customer",
-      "description": "A customer created in Stripe.",
+      "description": "A customer created in Stripe. One a workflow creates counts too: a workflow this starts must not create another in the same place.",
       "request": {"method": "GET", "path": "/customers", "query": {"created[gte]": "{{ cursor }}", "limit": 100}},
       "items_path": "data",
       "id_path": "id",

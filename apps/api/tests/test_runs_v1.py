@@ -2,11 +2,14 @@
 
 import asyncio
 import json
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
+from sqlalchemy import select, text, update
 
 from agentcanvas.adapters.langchain.nodes import Resources
+from agentcanvas.db.models import Run
 from agentcanvas.testing import scripted, tool_call
 from examples.scripts import CALLS
 
@@ -69,6 +72,28 @@ def script(nid: str, path: str, **extra) -> dict:
 
 
 # ----------------------------------------------------------------- happy path ----
+async def test_a_runs_start_has_its_fraction_of_a_second(app, triage_api):
+    """SQLite's CURRENT_TIMESTAMP has whole seconds: a run of 50 ms was said to take up to a second, and a canary's
+    response times with it. Runs kept from before, in whole seconds, stay in order with the new ones."""
+    api, wf = triage_api, triage_api.wf_id
+    while datetime.now(UTC).microsecond < 300_000:
+        await asyncio.sleep(0.02)
+    before = datetime.now(UTC)
+    for thread in ("th_low", "th_low2"):
+        r = await api.post(f"/v1/workflows/{wf}/runs/stream", json={"input": {"ticket": "x"}, "thread_id": thread})
+        assert r.status_code == 200, r.text
+    async with app.state.db.sessionmaker() as s:
+        first, second = (await s.scalars(select(Run).order_by(Run.started_at))).all()
+        assert before - timedelta(milliseconds=2) <= first.started_at < second.started_at <= datetime.now(UTC)
+        assert first.ended_at is None or first.ended_at >= first.started_at
+        exact = await s.scalar(select(Run.id).where(Run.started_at == first.started_at))
+        assert exact == first.id  # a time read back finds its row
+        await s.execute(text("UPDATE run SET started_at = CURRENT_TIMESTAMP WHERE id = :id"), {"id": first.id})
+        later = datetime.now(UTC) + timedelta(seconds=1)
+        await s.execute(update(Run).where(Run.id == second.id).values(started_at=later))
+        assert (await s.scalars(select(Run.id).order_by(Run.started_at.desc()))).all() == [second.id, first.id]
+
+
 async def test_run_pauses_for_tool_approval_and_inbox_resumes(triage_api):
     api, wf = triage_api, triage_api.wf_id
     r = await api.post(f"/v1/workflows/{wf}/runs/stream", json={"input": {"ticket": "Invoice?"}, "thread_id": "th_low"})
@@ -183,6 +208,18 @@ async def test_fork_copy_leaves_original_thread_untouched(triage_api):
     assert new_thread != "th_orig" and events(r.text)[-1]["interrupts"][0]["canvas_node_id"] == "n_ok"
     assert (await api.get("/v1/threads/th_orig")).json()["next"] == ["n_ag"]  # original still waits for the tool
     assert (await api.get(f"/v1/threads/{new_thread}")).json()["next"] == ["n_ok"]
+
+
+async def test_a_fork_that_is_refused_leaves_no_conversation_behind(triage_api):
+    api, wf = triage_api, triage_api.wf_id
+    await api.post(f"/v1/workflows/{wf}/runs/stream", json={"input": {"ticket": "Q"}, "thread_id": "th_kept"})
+    at = (await api.get("/v1/threads/th_kept/history")).json()[1]["checkpoint_id"]
+    body = {"checkpoint_id": at, "mode": "copy", "values": {"urgency": "high"}, "as_node": "nobody"}
+    refused = await api.post("/v1/threads/th_kept/fork", json=body)
+    assert refused.status_code == 422 and "cannot be changed" in refused.text
+    listed = (await api.get("/v1/threads", params={"workflow_id": wf})).json()["items"]
+    assert [t["id"] for t in listed] == ["th_kept"]
+    assert (await api.get("/v1/threads/th_kept")).json()["next"] == ["n_ag"]
 
 
 async def test_one_checkpoint_state_is_read_on_its_own(triage_api):
@@ -504,10 +541,11 @@ async def test_explain_mode_narrates_steps_and_router_decisions(triage_api):
     assert [s["ran"][0]["node_id"] for s in steps] == ["n_cls", "n_rt", "n_esc", "n_ok"]
     assert steps[0]["ran"][0]["wrote"] == {"urgency": "high"}
     decision = steps[1]["ran"][0]["decision"]
+    rule = r'state.urgency.matches(r"^[\W_]*(high|High|HIGH)([\W_]|$)")'
     assert decision == {
         "route": "high",
-        "condition": 'state.urgency == "high"',
-        "reason": '`state.urgency == "high"` is true',
+        "condition": rule,
+        "reason": f"`{rule}` is true",
         "target": "n_esc",
         "target_name": "escalate",
     }

@@ -67,7 +67,7 @@ def test_the_badge_and_what_makes_a_calibration_stale():
 def fake_judge(app, monkeypatch, calls: list[str] | None = None) -> None:
     """A judge that passes greetings starting with Hello: every call 100 tokens in, 10 out."""
 
-    async def complete(resources: Any, model: str, system: str, prompt: str, usage: Any = None) -> str:
+    async def complete(resources: Any, model: str, system: str, prompt: str, usage: Any, config: Any) -> str:
         add_call(usage, model, {"input_tokens": 100, "output_tokens": 10})
         if calls is not None:
             calls.append(model)

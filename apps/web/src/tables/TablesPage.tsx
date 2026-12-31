@@ -14,6 +14,7 @@ import { PageHeader } from "../ui/PageHeader";
 import { QueryStatus } from "../ui/QueryStatus";
 import { ago, exact } from "../ui/time";
 import { TABLES, useTables } from "./tables";
+import { latestError } from "../settings/latest";
 
 export const PAGE = 100;
 export const MOST = 500; // rows shown at most: the CSV has them all
@@ -65,7 +66,7 @@ export function TablesPage() {
     onSuccess: refresh,
   });
   const download = useMutation({ mutationFn: (t: TableOut) => apiDownload(`${base}/${t.id}/csv`, `${t.name}.csv`) });
-  const failed = create.error ?? rename.error ?? empty.error ?? remove.error ?? removeRow.error ?? download.error;
+  const failed = latestError(create, rename, empty, remove, removeRow, download);
 
   const newTable = async () => {
     const name = await promptDialog({ title: "New table", body: "Add row steps can then add rows to it.", confirm: "Next",

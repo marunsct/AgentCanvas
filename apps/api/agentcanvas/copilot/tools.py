@@ -21,11 +21,20 @@ from pydantic import ValidationError
 from agentcanvas import designs
 from agentcanvas.copilot import docs, rules, skillbook
 from agentcanvas.copilot.apps import TRIGGER_ERRORS, AppsAccess
+from agentcanvas.copilot.mend import mended
 from agentcanvas.copilot.pack import block_summary
 from agentcanvas.copilot.runs import RunAccess, RunFinder
 from agentcanvas.errors import InvalidInput, NotFound
 from agentcanvas.ir.commands import Command, CommandError, CommandList, UpdateResource, apply_batch, parse_commands
-from agentcanvas.ir.models import CachePolicySpec, NodePolicies, RetryPolicySpec, TimeoutPolicySpec, Workflow
+from agentcanvas.ir.models import (
+    CachePolicySpec,
+    Node,
+    NodePolicies,
+    Resource,
+    RetryPolicySpec,
+    TimeoutPolicySpec,
+    Workflow,
+)
 from agentcanvas.registry import Registry
 from agentcanvas.registry import adapters as adapter_manifests
 from agentcanvas.services.knowledge import used_knowledge_bases
@@ -67,6 +76,7 @@ class Proposal:
 
 KnowledgeLister = Callable[[], Awaitable[list[dict[str, Any]]]]
 GoLiveReader = Callable[[], Awaitable[dict[str, Any]]]  # the saved draft's Go-live checklist (services/go_live.py)
+FileUsers = Callable[[str], Awaitable[list[str]]]  # a workspace path -> the other workflows' names
 # the workflow as an export gets it (`WorkflowService.for_export`): the project's model where a block follows it
 Exporter = Callable[[Workflow], Awaitable[Workflow]]
 
@@ -90,6 +100,7 @@ class ToolContext:
     carried: dict[str, Any] | None = None  # the open proposal this turn started from: its id and what it added
     knowledge: KnowledgeLister | None = None  # the project's knowledge bases: names, counts, model; never contents
     go_live: GoLiveReader | None = None  # what is left before the workflow goes live (HELP-8)
+    file_users: FileUsers | None = None  # which other workflows of the project run the code of a workspace file
     apps: AppsAccess | None = None  # the project's connections and the organisation's business apps (FIX-10)
     exported: Exporter | None = None  # export_plan reads the workflow as the Export box would export it
     keyless_told: bool = False  # a model with no key here was refused once this turn (`_keyless`)
@@ -265,12 +276,38 @@ def carry_pending(ctx: ToolContext, proposals: list[dict[str, Any]]) -> None:
     }  # fmt: skip
 
 
+def _inside(raw: list[Any]) -> list[Any]:
+    """`raw` with a new block's fields inside the block: a bracket closed too early leaves `policies` beside it, and
+    some models leave the `node` around them out."""
+    out = []
+    for cmd in raw:
+        spec = {"AddNode": ("node", Node), "AddResource": ("resource", Resource)}.get(
+            str(cmd.get("op")) if isinstance(cmd, dict) else ""
+        )
+        if spec:
+            key, model = spec
+            beside = {k: v for k, v in cmd.items() if k != key and k in model.model_fields}
+            block = cmd.get(key, {})
+            if beside and isinstance(block, dict) and not beside.keys() & block.keys():
+                out.append({k: v for k, v in cmd.items() if k not in beside} | {key: {**block, **beside}})
+                continue
+        out.append(cmd)
+    for cmd in out:  # a time limit as a plain number: seconds
+        policies = (
+            cmd.get("node", {}).get("policies") if isinstance(cmd, dict) and isinstance(cmd.get("node"), dict) else None
+        )
+        if isinstance(policies, dict) and type(policies.get("timeout")) in (int, float):
+            policies["timeout"] = {"run_timeout": policies["timeout"]}
+    return out
+
+
 async def propose_changes(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     raw = args.get("commands")
     if not isinstance(raw, list) or not raw:
         return {"ok": False, "error": "send a non-empty list of commands"}
     if len(ctx.proposal.commands) + len(raw) > MAX_COMMANDS:
         return {"ok": False, "error": f"a proposal holds at most {MAX_COMMANDS} commands; propose less at once"}
+    raw = _inside(raw)
     if ctx.project_model:  # a new block that follows the project's model keeps a copy of that model, not of a guess
         raw = with_default_model(raw, ctx.project_model, only_following=True)
     try:
@@ -345,8 +382,8 @@ def _without_gone(wf: Workflow, commands: list[Command]) -> list[Command]:
 
 
 def _command_errors(exc: ValidationError) -> str:
-    """What is wrong with the commands, with the settings a policy takes: a model that wrote `"timeout": 30` was only
-    told that a dictionary was expected, and guessed the names in it one try at a time."""
+    """What is wrong with the commands, with the settings a policy takes: a model that wrote `"timeout": "30 s"` was
+    only told that a dictionary was expected, and guessed the names in it one try at a time."""
     out = []
     for e in exc.errors()[:8]:
         text = f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}"
@@ -711,6 +748,21 @@ async def list_apps(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True, "apps": await ctx.apps.apps(), "note": "call list_apps with `app` for what its actions take"}
 
 
+def _form(config: dict[str, Any]) -> dict[str, Any]:
+    """A form's config with its fields as the page keeps them: models write each field as an object with its label."""
+    fields = config.get("fields")
+    if not isinstance(fields, list) or not any(isinstance(f, dict) and f.get("name") for f in fields):
+        return config
+    whole = [f if isinstance(f, dict) else {"name": f} for f in fields]
+    said = [f for f in whole if isinstance(f.get("name"), str)]
+    return {
+        **config,
+        "fields": [f.get("name") for f in whole],
+        "labels": {f["name"]: str(f["label"]) for f in said if f.get("label")} | (config.get("labels") or {}),
+        "required": config.get("required") or [f["name"] for f in said if f.get("required") is True],
+    }
+
+
 async def propose_triggers(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     """What starts the workflow, part of the proposal: made, switched off, only when the person accepts it."""
     if ctx.apps is None:
@@ -722,10 +774,14 @@ async def propose_triggers(ctx: ToolContext, args: dict[str, Any]) -> dict[str, 
     made: list[dict[str, Any]] = []
     for i, t in enumerate(raw):
         kind, given = str(t.get("kind") or ""), t.get("config")
+        given = given if isinstance(given, dict) else {}
         try:
-            config, title = await ctx.apps.checked(kind, given if isinstance(given, dict) else {})
+            config, title = await ctx.apps.checked(kind, _form(given) if kind == "form" else given)
         except TRIGGER_ERRORS as exc:
-            why = exc.errors()[0]["msg"] if isinstance(exc, ValidationError) else str(exc)
+            why = str(exc)
+            if isinstance(exc, ValidationError):  # with the setting: "should be a valid string" told a model nothing
+                first = exc.errors()[0]
+                why = f"config.{'.'.join(map(str, first['loc']))}: {first['msg']}"
             return {"ok": False, "error": f"trigger #{i}: {why}"}
         fills = config.get("input") if kind == "cron" else config.get("fields") if kind == "form" else \
             config.get("input_mapping")  # fmt: skip
@@ -854,6 +910,11 @@ async def read_workspace_file(ctx: ToolContext, args: dict[str, Any]) -> dict[st
     return {"ok": True, "path": path, "content": text[:MAX_READ], "truncated": len(text) > MAX_READ}
 
 
+def _quoted(names: list[str]) -> str:
+    more = f" and {len(names) - 3} more" if len(names) > 3 else ""
+    return ", ".join(f"'{n}'" for n in names[:3]) + more
+
+
 async def propose_file(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     """A new or changed workspace file, part of the proposal: written (as one commit, credited to the person who
     accepts) only when the person accepts it."""
@@ -869,9 +930,18 @@ async def propose_file(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]
         before = None
     except WorkspaceError as exc:
         return {"ok": False, "error": str(exc)}
+    users = await ctx.file_users(path) if before is not None and before != content and ctx.file_users else []
+    if users and not args.get("shared"):  # two workflows each with a scripts/parse_invoice.py: the older one broke
+        return {
+            "ok": False, "used_by": users,
+            "error": f"{path} exists and {_quoted(users)} runs it too: your change would change that workflow. Use "
+            "another file name; only if the person asked to change the shared code, send it again with shared: true",
+        }  # fmt: skip
     problems = await asyncio.to_thread(ctx.workspace.lint, path, content)
     ctx.proposal.files = [f for f in ctx.proposal.files if f["path"] != path]  # the latest version of a file wins
-    ctx.proposal.files.append({"path": path, "content": content, "before": before})
+    ctx.proposal.files.append(
+        {"path": path, "content": content, "before": before, **({"used_by": users} if users else {})}
+    )
     if summary := " ".join(str(args.get("summary") or "").split()):
         ctx.proposal.summary.append(summary[:200])
     found = [f"line {d['line']}: {d['code']} {d['message']}" for d in problems[:20] if d["code"] != UNCHECKED]
@@ -1154,7 +1224,8 @@ TOOLS: dict[str, Tool] = {
             "propose_triggers",
             "Propose what starts the workflow: each {kind, config}. `app`: {connector, trigger, params, input_mapping: "
             "{input field: template over `body`, the item}} with names from list_apps; `cron`: {schedule: five cron "
-            "fields, timezone, input}; `form`: {title, description, fields, labels}. Made switched off when accepted.",
+            "fields, timezone, input}; `form`: {title, description, fields: [input field names], labels: {field: label}"
+            ", required: [field]}. Made switched off when accepted.",
             {
                 "type": "object",
                 "properties": {
@@ -1200,6 +1271,7 @@ TOOLS: dict[str, Tool] = {
                     "path": {"type": "string"},
                     "content": {"type": "string"},
                     "summary": {"type": "string", "description": "what the file does, in a few words"},
+                    "shared": {"type": "boolean", "description": "change it though another workflow runs it too"},
                 },
                 "required": ["path", "content"],
             },
@@ -1218,10 +1290,14 @@ TOOLS: dict[str, Tool] = {
 READ_ONLY = [name for name, t in TOOLS.items() if not t.writes]
 
 
-def _unquoted(tool: Tool, args: dict[str, Any]) -> tuple[dict[str, Any], str | None]:
+def _size(value: list[Any] | dict[str, Any]) -> str:
+    return f"{len(value)} items" if isinstance(value, list) else f"an object with {', '.join(map(str, value))}"[:200]
+
+
+def _unquoted(tool: Tool, args: dict[str, Any], note: list[str]) -> tuple[dict[str, Any], str | None]:
     """`args` with every list or object the model sent as a string of JSON read (local models often do: a long list
     of commands in quotes was refused as "empty", and the model sent it the same way again), or what is wrong with
-    such a string."""
+    such a string. Miscounted brackets are put right, and `note` says so: the same slip came back at every try."""
     out = dict(args)
     for key, spec in tool.parameters.get("properties", {}).items():
         kind = {"array": list, "object": dict}.get(spec.get("type"))
@@ -1230,7 +1306,13 @@ def _unquoted(tool: Tool, args: dict[str, Any]) -> tuple[dict[str, Any], str | N
             continue
         try:
             value = json.loads(given)
-        except json.JSONDecodeError as exc:  # with the text at the fault: told only its position, a model sent it again
+        except json.JSONDecodeError as exc:
+            value = mended(given)
+            if isinstance(value, kind):
+                out[key] = value
+                note.append(f"`{key}` had a bracket too few or too many; it was read as {_size(out[key])}: check it")
+                continue
+            # with the text at the fault: told only its position, a model sent it again
             at = f"{given[max(0, exc.pos - 60) : exc.pos]}<HERE>{given[exc.pos : exc.pos + 30]}"
             return out, (
                 f"`{key}` is not valid JSON ({exc.msg} at <HERE>, often a missing or extra closing bracket before it): "
@@ -1253,11 +1335,13 @@ async def run_tool(ctx: ToolContext, name: str, args: dict[str, Any], allowed: l
                 "the person can ask you to test more",
             }
         ctx.test_runs += 1
-    args, wrong = _unquoted(tool, args if isinstance(args, dict) else {})
+    read_as: list[str] = []
+    args, wrong = _unquoted(tool, args if isinstance(args, dict) else {}, read_as)
     if wrong:
         return {"ok": False, "error": wrong}
     try:
-        return await tool.run(ctx, args)
+        result = await tool.run(ctx, args)
+        return {**result, "read_as": "; ".join(read_as)} if read_as else result
     except Exception as exc:  # noqa: BLE001 - a tool bug must not end the conversation; the model sees it
         return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
 

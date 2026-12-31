@@ -23,6 +23,8 @@ import { fileFields, uploadProjectFile, withFiles } from "./files";
 import { LiveRunNote } from "./LiveRun";
 import { RunError } from "./RunError";
 import { RunOutput } from "./RunOutput";
+import { RunStatus } from "./RunStatus";
+import { useFocusAfterRun } from "./focus";
 import { RunModels } from "./RunModels";
 import { useInputForm } from "./InputForm";
 import { keepRunTab, type RunMode, useRunTab } from "./runTab";
@@ -80,11 +82,7 @@ export function RunPanel() {
   })));
   // a run that ends or pauses brings its answer, or its question, into view: under a long form it was below the fold
   const panel = useRef<HTMLDivElement>(null);
-  const was = useRef(run.running);
-  useEffect(() => {
-    if (was.current && !run.running) panel.current?.querySelector("[data-testid=run-pause], .run-error, [data-testid=run-output]")?.scrollIntoView?.({ block: "nearest" });
-    was.current = run.running;
-  }, [run.running]);
+  useFocusAfterRun(panel, run.running || run.starting);
   const modeOverride = useRunTab((s) => (wf ? s.byWf[wf.id]?.mode : undefined));
   if (!wf) return null;
   const builder = can("builder"); // running needs builder (the API answers 403 otherwise)
@@ -99,6 +97,7 @@ export function RunPanel() {
 
   return (
     <div className="panel-body run-panel" ref={panel}>
+      <RunStatus />
       <h3>
         Test run{" "}
         {builder && (breakpoints > 0 || pinned > 0 || mocked > 0 || dryRun) && (
@@ -169,8 +168,9 @@ export function RunPanel() {
       )}
       <RunError />
       <Pauses workflowId={wf.id} onStop={builder ? () => void stopWaiting() : undefined} />
-      {!chat && <StreamedOutput wf={wf} />}
+      {/* the answer first: under what every step wrote on the way it was out of sight */}
       {run.finalOutput && !chat && <RunOutput output={run.finalOutput} />}
+      {!chat && <StreamedOutput wf={wf} />}
       {builder && <SaveAsTest />}
     </div>
   );

@@ -41,7 +41,6 @@ export function FilePicker({ label, accept, multiple, value, upload, onChange, d
   const add = async (picked: File[]) => {
     setProblem(null);
     const files = multiple ? picked : picked.slice(0, 1);
-    let next = multiple ? [...current.current] : [];
     for (const file of files) {
       const why = refuse(file, accept, maxMb);
       if (why) { setProblem(why); continue; }
@@ -50,8 +49,8 @@ export function FilePicker({ label, accept, multiple, value, upload, onChange, d
         const ref = await upload(file);
         // the preview shows only what the server says is an image, never what the name or the browser claims
         if (isImage(ref.media_type)) previews.current.set(ref.id, URL.createObjectURL(file));
-        next = multiple ? [...next, ref] : [ref];
-        onChange(next);
+        current.current = multiple ? [...current.current, ref] : [ref]; // as it is now: another file may have come or gone meanwhile
+        onChange(current.current);
       } catch (e) {
         setProblem(e instanceof Error ? e.message : "The file could not be sent.");
       } finally {

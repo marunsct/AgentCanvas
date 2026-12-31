@@ -104,6 +104,12 @@ async def test_a_slack_bot_posts_in_its_channel_and_answers_in_a_thread(app, api
     assert evs[-1]["type"] == "RUN_ERROR" and "invite it first" in evs[-1]["message"]
     async with app.state.db.sessionmaker() as s:
         assert len((await s.scalars(select(EventDedup).where(EventDedup.handler == "action"))).all()) == 1
+    # after some errors it may have posted all the same: that claim stays
+    chat.answers = [(200, {"ok": False, "error": "fatal_error"})]
+    evs = await _run(api_client, wf, {"input": INPUT, "thread_id": "th_doubt"})
+    assert evs[-1]["type"] == "RUN_ERROR"
+    async with app.state.db.sessionmaker() as s:
+        assert len((await s.scalars(select(EventDedup).where(EventDedup.handler == "action"))).all()) == 2
     assert "xoxb-s3cret" not in json.dumps([r.detail for r in await _audit(app)])
 
 

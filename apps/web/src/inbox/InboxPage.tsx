@@ -6,6 +6,7 @@ import { type InboxItem, PROJECT_ID, useInbox, useWithdrawn } from "../api/queri
 import { can } from "../api/session";
 import { rich, useT } from "../i18n";
 import { ReleaseRequestCard, usePendingReleases } from "../release/ApprovalSection";
+import { FailedAfterDecision, useAfterDecision } from "./AfterDecision";
 import { DecisionCard } from "./DecisionCard";
 import { ChooseItem, TogetherBar, useTogether } from "./Together";
 import { WhoDecides } from "./WhoDecides";
@@ -65,12 +66,15 @@ export function InboxPage() {
     for (const key of [["inbox"], ["inbox", "batch", batch]]) qc.setQueryData<InboxItem[]>(key, (items) => items?.filter((i) => i.id !== id));
   };
   const together = useTogether(shown, (why) => setErrors((all) => ({ ...all, ...why })));
-  const decide = async (id: string, value: unknown) => {
+  const after = useAfterDecision();
+  const decide = async (item: InboxItem, value: unknown) => {
+    const { id } = item;
     if (deciding.current.has(id)) return;
     mark(id, true);
     setErrors((all) => Object.fromEntries(Object.entries(all).filter(([k]) => k !== id)));
     try {
-      await apiFetch(`/inbox/${id}/decision`, { method: "POST", json: { value } });
+      const on = await apiFetch<{ run_id?: string } | undefined>(`/inbox/${id}/decision`, { method: "POST", json: { value } });
+      after.follow(item, on?.run_id);
       drop(id);
       toast(t("inbox.decided"));
       setTimeout(() => void qc.invalidateQueries({ queryKey: ["inbox"] }), 300);
@@ -96,6 +100,7 @@ export function InboxPage() {
     <div className="page">
       <PageHeader title={t("inbox.title")} description={t("inbox.intro")} />
       <QueryStatus q={inbox} what={t("inbox.what")} />
+      <FailedAfterDecision after={after} />
       <NoticeOffer />
       {gone && <p className="callout small" data-testid="inbox-gone">{t("inbox.gone")}</p>}
       {linkedWithdrawn && (
@@ -158,7 +163,7 @@ export function InboxPage() {
             <DecisionCard intr={item}
               busy={busy.has(item.id) || (item.kind !== "timer"
                 && (item.may_decide === false || (item.may_decide == null && !can("reviewer"))))}
-              onDecide={(value) => void decide(item.id, value)}
+              onDecide={(value) => void decide(item, value)}
               onStop={item.kind === "timer" && can("builder") ? () => void stop(item) : undefined} />
             {errors[item.id] && <p className="error-text" role="alert">{t("inbox.decideFailed", { why: errors[item.id] })}</p>}
           </article>

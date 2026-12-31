@@ -88,6 +88,16 @@ export function describeDuration(value: unknown): { text: string; ok: boolean } 
   return { text: `waits ${inWords(found.seconds)}`, ok: true };
 }
 
+/** Whether `iso` starts with a day and a time that exist: `Date` reads February 30th as March 2nd, and the server
+ * refuses it. */
+function onTheCalendar(iso: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(iso);
+  if (!m) return false;
+  const [year, month, day, hour, minute] = m.slice(1).map(Number);
+  const last = new Date(Date.UTC(year, month, 0)).getUTCDate(); // day 0 of the month after
+  return month >= 1 && month <= 12 && day >= 1 && day <= last && hour <= 23 && minute <= 59;
+}
+
 /** What a time setting says: the moment in this browser's time, or why it is not one. A time without an offset is
  * in the step's time zone (UTC when it has none). */
 export function describeTime(value: unknown, timezone?: string): { text: string; ok: boolean } {
@@ -96,7 +106,7 @@ export function describeTime(value: unknown, timezone?: string): { text: string;
   if (isTemplate(text)) return { text: "set when the run gets here", ok: true };
   const iso = text.length > 10 ? text.replace(" ", "T") : `${text}T00:00`;
   const offset = /(Z|[+-]\d{2}:?\d{2})$/i.test(iso);
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(iso)) return { text: "not a date and time (e.g. 2026-12-01T09:00)", ok: false };
+  if (!onTheCalendar(iso)) return { text: "not a date and time (e.g. 2026-12-01T09:00)", ok: false };
   if (!offset && timezone && timezone !== "UTC") return { text: `in ${timezone}`, ok: true }; // the server converts it
   const at = new Date(offset ? iso : `${iso}Z`);
   if (Number.isNaN(at.getTime())) return { text: "not a date and time (e.g. 2026-12-01T09:00)", ok: false };

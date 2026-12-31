@@ -244,8 +244,9 @@ class SyncOperations(SyncBase):
         r"""Api Run Get (`GET /v1/deployments/{dep_id}/runs/{run_id}`).
 
         A run of this deployment: `running` while it works (or waits for a run slot), then its output, the pauses it
-        waits for, or its error. Any server answers; a run another deployment made (or, signed in, another person) is not
-        found.
+        waits for, or its error. A paused run stays `interrupted`; once its pause is answered, `continued_as` names the
+        run that went on: read that one for the final output. Any server answers; a run another deployment made (or,
+        signed in, another person) is not found.
         """
         return self._request("GET", "/v1/deployments/{dep_id}/runs/{run_id}", path={"dep_id": dep_id, "run_id": run_id}, timeout=timeout)
 
@@ -1353,7 +1354,8 @@ class SyncOperations(SyncBase):
         Erase a member (GDPR Art. 17): remove them, revoke their API tokens and app-connector sign-ins, delete their
         long-term memories, Copilot chats and bulk runs (with each row's input), and, when asked, the conversations they
         started. Their account's email and name are removed when they belong to no other organisation; audit entries keep
-        their id. Also for someone already removed who belongs nowhere else. Admins, with a real sign-in.
+        their id. Also for someone already removed who belongs nowhere else. Needs the permission `data.export` too, and, as
+        for removing, a role that can do no less than theirs. With a real sign-in.
 
         The server may take up to 15 minutes to answer; the client waits as long.
         """
@@ -1660,9 +1662,9 @@ class SyncOperations(SyncBase):
         """
         return self._request("GET", "/v1/workflows/{wf_id}/go-live", path={"wf_id": wf_id}, timeout=timeout)
 
-    def get_group(self, group_id: str, *, timeout: float | None = None) -> Any:
+    def get_group(self, group_id: str, *, excludedattributes: str | None = None, timeout: float | None = None) -> Any:
         r"""Get Group (`GET /scim/v2/Groups/{group_id}`)."""
-        return self._request("GET", "/scim/v2/Groups/{group_id}", path={"group_id": group_id}, timeout=timeout)
+        return self._request("GET", "/scim/v2/Groups/{group_id}", path={"group_id": group_id}, query={"excludedAttributes": excludedattributes}, timeout=timeout)
 
     def get_incident(self, incident_id: str, *, timeout: float | None = None) -> m.IncidentOut:
         r"""Get Incident (`GET /v1/org/incidents/{incident_id}`)."""
@@ -3433,9 +3435,10 @@ class SyncOperations(SyncBase):
     def put_setup(self, project_id: str, body: m.SetupIn, *, timeout: float | None = None) -> m.SetupOut:
         r"""Put Setup (`PUT /v1/projects/{project_id}/setup`).
 
-        Save the default model (and its key as a project secret) and mark setup as done. A model the organisation
-        does not allow (Settings > Models) is refused. Drafts whose blocks follow the project's model use it from their
-        next run; published versions keep the model they were saved with (`GET .../setup/reach` lists them).
+        Save the default model (and its key as a project secret, for which the caller must be allowed to manage
+        secrets) and mark setup as done. A model the organisation does not allow (Settings > Models) is refused. Drafts
+        whose blocks follow the project's model use it from their next run; published versions keep the model they were
+        saved with (`GET .../setup/reach` lists them).
         """
         return self._request("PUT", "/v1/projects/{project_id}/setup", path={"project_id": project_id}, json=body, timeout=timeout)
 
@@ -3680,6 +3683,16 @@ class SyncOperations(SyncBase):
         and the projects whose model it is; soonest first.
         """
         return self._request("GET", "/v1/org/models/retiring", timeout=timeout)
+
+    def retry_batch(self, app_id: str, app_batch_id: str, *, body: m.RetryIn | None | None = None, timeout: float | None = None) -> m.BatchOut:
+        r"""Retry Batch (`POST /v1/apps/{app_id}/batches/{app_batch_id}/retry`).
+
+        Run the failed rows of one of your ended bulk runs again, in the same bulk run and with the app as it is now;
+        the other rows keep their results. Rows whose run never started are always repeated. Rows whose run failed on the
+        way are only repeated with `repeat_started`, since nobody can tell what they did before the error; when there are
+        no others the answer is 409 and says so. 409 too while the bulk run is running, or when no row failed.
+        """
+        return self._request("POST", "/v1/apps/{app_id}/batches/{app_batch_id}/retry", path={"app_id": app_id, "app_batch_id": app_batch_id}, json=body, timeout=timeout)
 
     def review_examples(self, ds_id: str, body: m.ReviewIn, *, timeout: float | None = None) -> m.DatasetDetail:
         r"""Review Examples (`POST /v1/datasets/{ds_id}/examples/review`).
@@ -4592,7 +4605,9 @@ class SyncOperations(SyncBase):
         r"""Webhook (`POST /v1/hooks/{trigger_id}`).
 
         Start a run from a webhook delivery signed by AgentCanvas's signature or by the sending app's own (401 on a
-        bad, stale or missing signature, before anything else happens; 409 for a delivery already received).
+        bad, stale or missing signature, before anything else happens). A delivery already received starts nothing: 409,
+        or, for an app that takes that for a failure and sends it again, 200 with `duplicate: true`. Mailgun and Postmark
+        take only 200 for received, so that is what they get instead of 202.
         """
         return self._request("POST", "/v1/hooks/{trigger_id}", path={"trigger_id": trigger_id}, keyed=True, idempotency_key=idempotency_key, timeout=timeout)
 

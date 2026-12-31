@@ -20,6 +20,7 @@ approved connectors allow it; `approved` lists only those; `off` lists none.
 from __future__ import annotations
 
 import ipaddress
+import json
 import re
 import time
 import unicodedata
@@ -325,16 +326,46 @@ def judge(servers: list[RegistryServer], lists: allow_lists.AllowLists, mode: Mo
 # --- probing one server ---------------------------------------------------------------------------------------------
 
 
+PING = {"jsonrpc": "2.0", "id": 1, "method": "ping"}
+
+
+def _streams(r: httpx.Response) -> bool:
+    return r.headers.get("content-type", "").lower().startswith("text/event-stream")
+
+
+async def _json_rpc(r: httpx.Response) -> bool:
+    """Whether the answer is a JSON-RPC message, an error included ("no valid session", "method not found")."""
+    body = bytearray()
+    async for piece in r.aiter_bytes():
+        body += piece
+        if len(body) > 64 * 1024:
+            return False
+    try:
+        message = json.loads(body)
+    except ValueError:
+        return False
+    return isinstance(message, dict) and message.get("jsonrpc") == "2.0"
+
+
 async def probe(url: str, *, public_only: bool) -> Probe:
     """How a remote MCP server wants to be signed in to: none, a sign-in per person (OAuth), or a key in a header."""
     checked = server_url(url, public_only=public_only)
     if checked is None:
         raise InvalidInput("the address must be an https address of an MCP server (no {placeholders})")
+    host = urlsplit(checked).hostname
+    accept = {"Accept": "text/event-stream, application/json"}
     try:
         async with client_factory(public_only) as client:
-            r = await client.get(checked, headers={"Accept": "text/event-stream, application/json"})
+            # a server opens an event stream or, when it offers none, answers 405 (MCP Streamable HTTP)
+            async with client.stream("GET", checked, headers=accept) as r:
+                known = r.status_code in (401, 403, 405) or (r.is_success and _streams(r))
+            if not known:  # some answer a GET otherwise: a ping needs no session and changes nothing
+                async with client.stream("POST", checked, headers=accept, json=PING) as r:
+                    known = r.status_code in (401, 403) or (r.is_success and _streams(r)) or await _json_rpc(r)
     except (httpx.HTTPError, OSError) as exc:
-        raise UpstreamError(f"cannot reach {urlsplit(checked).hostname}: {type(exc).__name__}") from None
+        raise UpstreamError(f"cannot reach {host}: {type(exc).__name__}") from None
+    if not known:
+        raise UpstreamError(f"{host} has no MCP server at this address: it answered HTTP {r.status_code}")
     if r.status_code not in (401, 403):
         return Probe(auth="none", note="it answered without credentials")
     challenge = r.headers.get("www-authenticate", "")

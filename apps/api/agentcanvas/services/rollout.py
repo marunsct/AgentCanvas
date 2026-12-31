@@ -57,10 +57,10 @@ from collections import OrderedDict
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from prometheus_client import Counter
-from pydantic import BaseModel, Field, field_validator
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints, field_validator
 from sqlalchemy import Text, and_, case, cast, extract, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -151,6 +151,12 @@ class RolloutRules(BaseModel):
     )  # fmt: skip
 
 
+# why an admin releases over a failed gate, as the audit log keeps it: blanks alone are no reason
+OverrideReason = Annotated[
+    Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] | None, AfterValidator(lambda v: v or None)
+]
+
+
 class RolloutIn(BaseModel):
     version: str = Field(min_length=1, max_length=40, description="the candidate, by version id or semver")
     mode: Literal["canary", "shadow"] = "canary"
@@ -161,8 +167,8 @@ class RolloutIn(BaseModel):
     percent: int | None = Field(default=None, ge=1, le=100, description="shadow: the share of live runs mirrored (100)")
     rules: RolloutRules = Field(default_factory=RolloutRules)
     message: str = Field("", max_length=500)
-    override_reason: str | None = Field(
-        default=None, max_length=500, description="admins: start although the release gate fails (audited)"
+    override_reason: OverrideReason = Field(
+        default=None, description="admins: start although the release gate fails (audited)"
     )
 
     @field_validator("steps")

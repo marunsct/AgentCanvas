@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "../api/client";
 import type { ContractChange, ContractOut } from "../api/generated";
 import { useT } from "../i18n";
+import { QueryStatus } from "../ui/QueryStatus";
 
 const fields = (m: Record<string, { type?: unknown }> | undefined) =>
   Object.entries(m ?? {}).map(([k, v]) => `${k}: ${String(v?.type ?? "any")}`).join(", ") || "—";
@@ -14,7 +15,7 @@ export function ContractSection({ wfId, against }: { wfId: string; against: stri
     queryKey: ["contract-diff", wfId, against], enabled: Boolean(against),
     queryFn: () => apiFetch<ContractChange[]>(`/workflows/${wfId}/versions/${against}/contract-diff/draft`),
   });
-  if (!c.data) return null;
+  if (!c.data) return c.isError ? <QueryStatus q={c} what={t("contract.label")} /> : null;
   const breaking = (diff.data ?? []).filter((d) => d.severity === "breaking");
   return (
     <section aria-label={t("contract.label")} data-testid="contract" className="small contract">

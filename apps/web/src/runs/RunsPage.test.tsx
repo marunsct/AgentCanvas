@@ -158,3 +158,16 @@ describe("RunsPage freshness", () => {
     }
   });
 });
+
+it("does not say that a test which ended at a question waits for a person: it is in nobody's Inbox", async () => {
+  const before = state.threads;
+  const asked = (id: string, source: string) => ({ ...thread(id, "wf_a"), status: "interrupted", source });
+  state.threads = [asked("t1", "test"), asked("t2", "form")];
+  try {
+    renderPage();
+    expect(await screen.findAllByText("ended at a question")).toHaveLength(1);
+    expect(screen.getAllByText("waiting for a person").filter((e) => e.tagName !== "OPTION")).toHaveLength(1);
+  } finally {
+    state.threads = before;
+  }
+});

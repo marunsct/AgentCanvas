@@ -5,6 +5,8 @@ its action needs, and an app block is plugged into something that uses it.
   switched off, removed or unreadable (`connectors/own.py`).
 * E061 error — it names an action the app does not have (or a step names none).
 * E062 error — a step leaves out a field its action requires, or fills in one the action does not take.
+* W038 warning — Google Sheets, Add a row: a sheet named like a cell (Q4) without quotes is read as that cell of the
+  first sheet, so the row lands there. The list writes the quotes now; steps set up before hold the bare name.
 * W061 warning — a Business app block is not plugged into any agent, so nothing can use its actions.
 
 W060 (an agent may take an action that changes something without a person's approval) is checked with the other
@@ -15,10 +17,13 @@ project may use).
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 
 from agentcanvas.connectors import blocks, own
 from agentcanvas.validation.engine import Diagnostic, ValidationContext, error, rule, warning
+
+_CELL = re.compile(r"[A-Za-z]{1,3}[1-9]\d{0,6}")
 
 
 @rule
@@ -65,3 +70,10 @@ def connector_blocks(ctx: ValidationContext) -> Iterator[Diagnostic]:
             for field in sorted(set(cfg.get("arguments") or {}) - set(props)):
                 yield error("E062", f"'{el.name}': {act.title} takes no field '{field}'", node_id=el.id,
                             path=f"config.arguments.{field}", hint="remove it")  # fmt: skip
+        sheet = str((cfg.get("arguments") or {}).get("range") or "").strip()
+        if (m.id, act.name) == ("google_sheets", "append_row") and _CELL.fullmatch(sheet):
+            yield warning(
+                "W038", f"'{el.name}': Google reads {sheet} as a cell of the first sheet, so the row is added there",
+                node_id=el.id, path="config.arguments.range",
+                hint=f"if {sheet} is a sheet's name, choose it again from the list, or write '{sheet}' in quotes",
+            )  # fmt: skip

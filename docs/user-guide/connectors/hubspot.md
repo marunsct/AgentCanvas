@@ -24,8 +24,8 @@ Triggers (checked on a schedule, for workflows that start when something happens
 
 | Trigger | What starts it |
 |---|---|
-| **New contact** (`new_contact`) | A contact is created in HubSpot. |
-| **New deal** (`new_deal`) | A deal is created in HubSpot. |
+| **New contact** (`new_contact`) | A contact is created in HubSpot. One a workflow creates counts too: a workflow this starts must not create another in the same place. |
+| **New deal** (`new_deal`) | A deal is created in HubSpot. One a workflow creates counts too: a workflow this starts must not create another in the same place. |
 
 Scopes it asks for when someone connects:
 

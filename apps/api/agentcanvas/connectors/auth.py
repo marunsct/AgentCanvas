@@ -17,7 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.connectors import named
-from agentcanvas.connectors.manifest import Manifest, OAuth2, render_plain
+from agentcanvas.connectors.manifest import Manifest, OAuth2, builtin, render_plain
 from agentcanvas.db.models import OAuthClient, OAuthConnection
 from agentcanvas.errors import InvalidInput
 from agentcanvas.ids import new_id
@@ -34,6 +34,15 @@ def resource_for(connector_id: str) -> str:
 
 def connector_of(resource: str) -> str | None:
     return resource.removeprefix(PREFIX) if resource.startswith(PREFIX) else None
+
+
+def token_address(resource: str, kept: str) -> str:
+    """Where a connection renews its token: the address it was made with (`kept`), or the app's present one when the app
+    has moved from it (HubSpot switches its first one off on 2027-02-16)."""
+    manifest = builtin().get(connector_of(resource) or "")
+    if manifest is None or not isinstance(manifest.auth, OAuth2) or kept not in manifest.auth.old_token_urls:
+        return kept
+    return manifest.auth.token_url
 
 
 def _oauth(manifest: Manifest) -> OAuth2:

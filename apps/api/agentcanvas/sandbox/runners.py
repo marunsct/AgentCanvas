@@ -249,7 +249,7 @@ def relay_events(result: dict) -> None:
 
 def _parse(import_path: str, stdout: str, stderr: str, exit_code: int | None) -> dict:
     """The child's result line (the last line on stdout)."""
-    lines = [ln for ln in stdout.splitlines() if ln.strip()]
+    lines = [ln for ln in stdout.split("\n") if ln.strip()]  # JavaScript writes U+2028 as it is: no splitlines()
     try:
         result = json.loads(lines[-1])
     except (IndexError, json.JSONDecodeError):

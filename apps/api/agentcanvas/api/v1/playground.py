@@ -26,6 +26,7 @@ from agentcanvas.model_errors import safe_failure
 from agentcanvas.observability import counted_stream
 from agentcanvas.runtime.runner import tokens_of
 from agentcanvas.sampling import without_sampling
+from agentcanvas.services import model_defaults
 from agentcanvas.services.secrets import redact
 from agentcanvas.services.workflows import WorkflowService
 
@@ -85,14 +86,13 @@ def _picked(request: Request, project_id: str, paths: list[str]) -> list[dict[st
 
 
 async def _model(session: AsyncSession, project_id: str, model: str | None) -> tuple[str, dict[str, Any]]:
-    """The model to use and its settings (the default model's address and key when it is the default)."""
+    """The model to use and its settings (the project's address and key when it is of its model's provider)."""
     project = await ProjectRepo(session).require(project_id)
     default = (project.settings or {}).get("default_model") or {}
     chosen = model or default.get("model")
     if not chosen:
         raise InvalidInput("choose a model, or set the project's model in Settings > Models first")
-    config = {k: v for k, v in default.items() if k != "model" and v} if chosen == default.get("model") else {}
-    return chosen, config
+    return chosen, model_defaults.endpoint_of(project.settings, chosen)
 
 
 async def _prepare(
@@ -109,11 +109,11 @@ async def _prepare(
         tool = projects.resources(project_id).tool(entry["name"], {"import_path": entry["import_path"]})
         tools[request.app.state.models.tool_spec(tool)["name"]] = tool
     factory = getattr(request.app.state, "resources_factory", None)
-    secrets = projects.secrets.get(project_id, {})
+    secrets = projects.secrets_for(project_id)
     resources = (
         factory(f"playground:{project_id}", None)
         if factory
-        else projects.adapter.new_resources(secrets=dict(secrets), resources_class=projects.resources_class)
+        else projects.adapter.new_resources(secrets=secrets.copy(), resources_class=projects.resources_class)
     )
     messages = [{"role": "system", "content": body.system_prompt}] if body.system_prompt.strip() else []
     messages += [m.model_dump() for m in body.messages]

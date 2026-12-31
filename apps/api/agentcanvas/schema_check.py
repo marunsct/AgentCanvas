@@ -41,6 +41,8 @@ from jsonschema.exceptions import SchemaError, ValidationError
 from jsonschema.validators import extend, validator_for
 from referencing.jsonschema import DRAFT202012
 
+from agentcanvas.working_time import Budget
+
 try:
     import re2
 except ImportError:  # an environment without cel-python: every pattern is searched under MAX_WAYS
@@ -326,13 +328,15 @@ def pattern_problem(pattern: Any) -> str | None:
 
 
 # ------------------------------------------------------------------------------------------------- schemas ----
-_ends = threading.local()  # when the check going on in this thread has to be done
+_ends = threading.local()  # the time the check going on in this thread has
 
 
 def _timed(keyword: Callable[..., Any]) -> Callable[..., Any]:
     def check(validator: Any, value: Any, instance: Any, schema: Any) -> Iterator[ValidationError]:
-        if time.monotonic() > _ends.at:
-            raise Unchecked(f"checking it took longer than {_ends.limit:g} s")
+        if _ends.budget.spent():
+            raise Unchecked(f"checking it took longer than {_ends.budget.seconds:g} s")
+        if _ends.at is not None and time.monotonic() > _ends.at:
+            raise Unchecked("there was no time left to check it")
         yield from keyword(validator, value, instance, schema) or ()
 
     return check
@@ -424,16 +428,13 @@ def errors(
 ) -> list[ValidationError]:
     """What is wrong with `data` by `schema` (at most `MAX_ERRORS`), as jsonschema says it. What cannot be checked (a
     pattern that would take too long, a reference to another document or to itself without end, a broken schema, more
-    than `MAX_SECONDS`) is an error too. `until`: a time (`time.monotonic`) for all of several checks together; `base`:
-    the validator of an older draft."""
-    outer = getattr(_ends, "at", None), getattr(_ends, "limit", None), getattr(_ends, "patterns", None)
-    now = time.monotonic()
-    _ends.at, _ends.limit = now + MAX_SECONDS, MAX_SECONDS
-    if until is not None:
-        _ends.at = min(_ends.at, until)
+    than `MAX_SECONDS` of work) is an error too. `until`: a time (`time.monotonic`) for all of several checks together;
+    `base`: the validator of an older draft."""
+    outer = getattr(_ends, "at", None), getattr(_ends, "budget", None), getattr(_ends, "patterns", None)
+    _ends.at, _ends.budget = until, Budget(MAX_SECONDS)
     _ends.patterns = lru_cache(maxsize=1)(lambda: _patterns(schema))
     try:
-        if until is not None and now > until:
+        if until is not None and time.monotonic() > until:
             raise Unchecked("there was no time left to check it")
         return list(itertools.islice(_checker(base)(schema, registry=_registry()).iter_errors(data), MAX_ERRORS))
     except Unchecked as exc:
@@ -445,7 +446,7 @@ def errors(
     except Exception as exc:  # noqa: BLE001 - jsonschema trips over a broken schema in any way there is
         why = f"its schema is not a valid JSON Schema ({type(exc).__name__})"
     finally:
-        _ends.at, _ends.limit, _ends.patterns = outer
+        _ends.at, _ends.budget, _ends.patterns = outer
     return [ValidationError(f"it cannot be checked: {why}", instance=None)]
 
 

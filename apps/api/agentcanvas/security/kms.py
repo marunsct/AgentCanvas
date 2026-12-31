@@ -329,6 +329,12 @@ class Keyring:
             raise KeyUnavailable(entry.error or "the organisation's data key cannot be unwrapped")
         return entry.cipher
 
+    def due(self, org_id: str) -> float:
+        """When (monotonic) what this organisation's data key decrypted must not be used any more without unwrapping the
+        key again: when it leaves the cache (whoever wraps it: another server may just have changed that)."""
+        entry = self._cache.get(org_id)
+        return entry.until if entry is not None else time.monotonic()
+
     # -------------------------------------------------------------------------------------- master keys ----
     def master_of(self, row: OrgDataKey | _Wrapped) -> MasterKey:
         """The master key that wrapped this data key (raises KeyUnavailable when this server does not have it)."""

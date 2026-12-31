@@ -9,6 +9,7 @@ const item = (id: string) => ({
 });
 const decisions: string[] = [];
 let listed: Record<string, unknown>[] | null = null;
+let runs: { status: string; error: string | null }[] = [];
 let withdrawn: Record<string, unknown>[] = [];
 let releases: Record<string, unknown>[] = [];
 vi.mock("../api/client", () => ({
@@ -18,12 +19,14 @@ vi.mock("../api/client", () => ({
     if (path === "/inbox") return listed ?? [item("a"), item("b")];
     if (path.startsWith("/inbox?status=withdrawn")) return withdrawn;
     if (path.startsWith("/release-requests")) return releases;
+    if (path === "/runs/run_on") return runs.length > 1 ? runs.shift() : runs[0];
     if (path.startsWith("/runs/")) {
       decisions.push(path);
       return { cancelled: true, pending: false };
     }
     const id = /\/inbox\/(\w+)\/decision/.exec(path)?.[1] ?? "";
     decisions.push(id);
+    if (id === "mail") return { run_id: "run_on", thread_id: "t" };
     if (id === "b") throw new Error("already decided by someone else");
     if (id === "offline") throw new TypeError("Failed to fetch");
     return {};
@@ -58,6 +61,33 @@ describe("Inbox", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
     expect((await screen.findByRole("alert")).textContent).toContain("the API cannot be reached");
     listed = null;
+  });
+
+  it("says it when the run fails after the decision, and nothing when it ends well", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      for (const ends of ["success", "error"]) {
+        listed = [{ ...item("mail"), workflow_name: "Bike shop", node_label: "Ask for approval" }];
+        runs = [{ status: "running", error: null }, { status: ends, error: ends === "error" ? "'send_email': nobody to send to" : null }];
+        const qc = new QueryClient({ defaultOptions: { queries: { retry: false, refetchInterval: false } } });
+        render(<QueryClientProvider client={qc}><MemoryRouter><InboxPage /></MemoryRouter></QueryClientProvider>);
+        fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
+        await waitFor(() => expect(screen.queryByTestId("inbox-item")).toBeNull());
+        await vi.advanceTimersByTimeAsync(5000);
+        if (ends === "success") expect(screen.queryByTestId("inbox-then-failed")).toBeNull();
+        else {
+          const said = await screen.findByTestId("inbox-then-failed");
+          expect(said.textContent).toContain("Ask for approval was taken, but Bike shop then failed");
+          expect(said.textContent).toContain("nobody to send to");
+          fireEvent.click(within(said).getByRole("button", { name: "Close" }));
+          expect(screen.queryByTestId("inbox-then-failed")).toBeNull();
+        }
+        cleanup();
+      }
+    } finally {
+      vi.useRealTimers();
+      listed = null;
+    }
   });
 
   it("says who decides an item and keeps the buttons off for someone it does not name", async () => {

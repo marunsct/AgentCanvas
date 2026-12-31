@@ -426,7 +426,7 @@ class PollScheduler:
         return out
 
     async def _switch_off(self, trig: Trigger, org_id: str, project_id: str, why: str) -> PollOutcome:
-        text = f"switched off: {why} Then switch this trigger on again."[:500]
+        text = f"switched off: {why.rstrip('. ')}. Then switch this trigger on again."[:500]
         log.warning("app_trigger.switched_off", trigger=trig.id)
         async with self.db.sessionmaker() as s:
             await s.execute(

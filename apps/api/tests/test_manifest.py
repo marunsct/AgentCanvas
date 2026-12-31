@@ -204,6 +204,17 @@ async def test_apply_deletes_only_with_prune(api_client):
     assert len(await ok(await api_client.get("/v1/org/policies"))) == 1
 
 
+async def test_a_dataset_with_unicode_line_separators_goes_out_and_in(api_client):
+    wf, _ = await rich_project(api_client)
+    [ds] = await ok(await api_client.get(f"/v1/workflows/{wf}/datasets"))
+    said = "a\u2028b\u2029c\x85d"
+    line = json.dumps({"input": {"who": said}, "reference": {}}, ensure_ascii=False)
+    await ok(await api_client.post(f"/v1/datasets/{ds['id']}/import", json={"format": "jsonl", "content": line}))
+    files = await export(api_client)
+    assert "\u2028" in files["workflows/greeter/datasets/smoke-tests.jsonl"]
+    assert changed(await plan(api_client, files)) == []
+
+
 async def test_apply_changes_what_the_files_say(api_client):
     wf, _ = await rich_project(api_client)
     files = await export(api_client)
@@ -321,6 +332,13 @@ async def test_a_manifest_is_checked(api_client):
     bad = dict(files)
     bad["workflows/greeter/triggers.yaml"] = "- {name: x, kind: webhook, config: {secret: whsec_planted}}\n"
     assert (await api_client.post(f"{P}/manifest/plan", json={"files": bad})).status_code == 422
+    listed = dict(files)
+    root = yaml.safe_load(files["agentcanvas.yaml"])
+    listed["agentcanvas.yaml"] = yaml.safe_dump({**root, "secrets": ["API_TOKEN"]})  # names alone: every environment's
+    assert changed(await plan(api_client, listed)) == []
+    listed["agentcanvas.yaml"] = yaml.safe_dump({**root, "secrets": [["API_TOKEN"]]})  # was a 500
+    bad = await api_client.post(f"{P}/manifest/plan", json={"files": listed})
+    assert bad.status_code == 422 and "UPPER_SNAKE_CASE" in bad.text
     # the downloaded zip, sent back as it is, plans to nothing
     archive = base64.b64encode((await api_client.get(f"{P}/manifest")).content).decode()
     p = await ok(await api_client.post(f"{P}/manifest/plan", json={"archive": archive}))

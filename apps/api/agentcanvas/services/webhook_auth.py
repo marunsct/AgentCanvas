@@ -14,11 +14,12 @@ import binascii
 import hashlib
 import hmac
 import json
+import math
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import cache
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 from urllib.parse import parse_qsl, urlsplit, urlunsplit
 
 from pydantic import BaseModel, Field, field_validator
@@ -42,6 +43,22 @@ class Part:
     data: bytes
 
 
+class TextField(NamedTuple):
+    """A text field of a multipart form, and the character set its part names (None: it names none)."""
+
+    name: str
+    data: bytes
+    charset: str | None
+
+
+def decoded(data: bytes, charset: str | None) -> str:
+    """Bytes as text: in `charset`, else (none, or one Python does not know) in UTF-8. Never fails."""
+    try:
+        return data.decode(charset or "utf-8", errors="replace")
+    except LookupError:
+        return data.decode("utf-8", errors="replace")
+
+
 class Refused(Exception):
     """The delivery is not signed by the trigger's sender (the reason is for logs and tests, never the sender)."""
 
@@ -56,6 +73,7 @@ class Delivery:
     url: str = ""
     _form: list[tuple[str, str]] | None = field(default=None, repr=False)
     _files: list[Part] | None = field(default=None, repr=False)
+    _raw: dict[str, bytes] = field(default_factory=dict, repr=False)
 
     def __post_init__(self) -> None:
         self.headers = {k.lower(): v for k, v in self.headers.items()}
@@ -74,20 +92,28 @@ class Delivery:
     def form(self) -> list[tuple[str, str]]:
         """The body's form fields, in order (an x-www-form-urlencoded body, or a multipart form's text fields; none
         otherwise)."""
-        if self._form is None:
-            self._form = []
+        if self._form is None:  # kept only once read: a form that cannot be is refused each time it is asked for
+            fields: list[tuple[str, str]] = []
             if self.content_type == "application/x-www-form-urlencoded":
                 try:
                     text = self.body.decode()
                 except UnicodeDecodeError:
                     raise Refused("the form is not UTF-8") from None
-                self._form = parse_qsl(text, keep_blank_values=True, max_num_fields=MAX_FIELDS)
+                fields = parse_qsl(text, keep_blank_values=True, max_num_fields=MAX_FIELDS)
             elif self.content_type == "multipart/form-data":
                 try:
-                    self._form, self._files = parse_multipart(self.body, self.headers.get("content-type") or "")
+                    sent, self._files = parse_multipart(self.body, self.headers.get("content-type") or "")
                 except ValueError as exc:
                     raise Refused(str(exc)) from None
+                fields = [(f.name, decoded(f.data, f.charset)) for f in sent]
+                self._raw = {f.name: f.data for f in sent}
+            self._form = fields
         return self._form
+
+    def raw(self, name: str) -> bytes | None:
+        """A multipart form's text field as its bytes, for a sender that names their character set elsewhere."""
+        self.form()
+        return self._raw.get(name)
 
     def files(self) -> list[Part]:
         """The files of a multipart form (none for any other body)."""
@@ -145,6 +171,10 @@ class Preset(BaseModel):
     dedup_header: list[str] = Field(default_factory=list)
     dedup_field: str | None = None  # a dotted path into the body
     dedup_window_s: int = 600
+    # what the app takes for "received": most take any 2xx, some only 200, and an app that got no answer sends the
+    # delivery again until it gets one, so a repeat is answered as received too (conflict: 409, for a caller's own code)
+    received_status: Literal[200, 202] = 202
+    repeats: Literal["received", "conflict"] = "received"
     # hmac / ecdsa
     signature_header: list[str] = Field(default_factory=list)
     algorithm: Literal["sha1", "sha256", "sha512"] = "sha256"
@@ -200,6 +230,8 @@ def timestamp_of(value: str) -> float:
         except ValueError:
             raise Refused("the timestamp is not a time") from None
         return (t if t.tzinfo else t.replace(tzinfo=UTC)).timestamp()
+    if not math.isfinite(n):  # "nan" is as old as any time
+        raise Refused("the timestamp is not a time")
     return n / 1000 if n > 1e11 else n
 
 
@@ -265,6 +297,8 @@ def check_twilio(p: Preset, token: str, d: Delivery) -> None:
         query = dict(parse_qsl(urlsplit(d.url).query))
         if not same(hashlib.sha256(d.body).hexdigest(), query.get("bodySHA256", "")):
             raise Refused("body hash mismatch")
+    elif d.body and d.content_type != "application/x-www-form-urlencoded":  # Twilio sends no other, and signs no other
+        raise Refused("the signature does not cover this body")
     if not any(same(twilio_signature(token, u, params, p.algorithm), sent.strip()) for u in twilio_urls(d.url)):
         raise Refused("signature mismatch")
 
@@ -274,7 +308,7 @@ def check_mailgun(p: Preset, key: str, d: Delivery, now: float) -> str:
     of an event webhook's JSON, or as form fields of a route's post. Returns the token (each delivery's own)."""
     if d.content_type == "application/json":
         try:
-            sig = json.loads(d.body or b"{}").get("signature") or {}
+            sig = read_json(d.body).get("signature") or {}
         except (ValueError, AttributeError):
             raise Refused("not JSON") from None
     else:
@@ -335,7 +369,7 @@ def basic_password(d: Delivery) -> str:
         raise Refused("no basic credentials")
     try:
         _, _, password = base64.b64decode(value.strip(), validate=True).decode().partition(":")
-    except (binascii.Error, UnicodeDecodeError):
+    except ValueError:  # not base64, not UTF-8, or not even ASCII
         raise Refused("malformed basic credentials") from None
     return password
 
@@ -363,6 +397,14 @@ hash_token = token_hash.hash_token
 
 
 # ------------------------------------------------------------------------------------------------ bodies ----
+def read_json(raw: bytes | str) -> Any:
+    """A JSON body ({} for an empty one); ValueError when it is not one, or nests deeper than can be read."""
+    try:
+        return json.loads(raw or "{}")
+    except RecursionError:
+        raise ValueError("the JSON is nested too deeply") from None
+
+
 def parse_body(d: Delivery, form_json_field: str | None = None) -> Any:
     """The delivery's body as data: JSON, or a form's fields (`a=1&b=2` → {"a": "1", "b": "2"}; a name sent more
     than once → a list). A multipart form's files are described (file name, type, size), not carried. ValueError
@@ -378,13 +420,13 @@ def parse_body(d: Delivery, form_json_field: str | None = None) -> Any:
             out[f.field] = [*_listed(out[f.field]), described] if f.field in out else described
         if form_json_field and isinstance(out.get(form_json_field), str):
             try:
-                out[form_json_field] = json.loads(out[form_json_field])
+                out[form_json_field] = read_json(out[form_json_field])
             except ValueError:
                 pass  # left as the text it is
         return out
     if d.content_type.startswith("multipart/"):
         raise ValueError("only multipart/form-data is accepted: send JSON, a URL-encoded form or a multipart form")
-    return json.loads(raw or b"{}")
+    return read_json(raw)
 
 
 def _listed(value: Any) -> list[Any]:
@@ -398,7 +440,7 @@ def _grouped(pairs: list[tuple[str, str]]) -> dict[str, Any]:
     return out
 
 
-def parse_multipart(body: bytes, content_type: str) -> tuple[list[tuple[str, str]], list[Part]]:
+def parse_multipart(body: bytes, content_type: str) -> tuple[list[TextField], list[Part]]:
     """A multipart/form-data body's text fields (in order) and files. ValueError when it is not one (no boundary, no
     parts, more than `MAX_PARTS`). Read with the standard library's MIME parser: a form is a MIME multipart."""
     from email import policy
@@ -415,7 +457,7 @@ def parse_multipart(body: bytes, content_type: str) -> tuple[list[tuple[str, str
         raise ValueError("the multipart body has no form fields")
     if len(parts) > MAX_PARTS:
         raise ValueError(f"a multipart body has at most {MAX_PARTS} parts")
-    fields: list[tuple[str, str]] = []
+    fields: list[TextField] = []
     files: list[Part] = []
     for part in parts:
         name = part.get_param("name", header="content-disposition")
@@ -427,11 +469,7 @@ def parse_multipart(body: bytes, content_type: str) -> tuple[list[tuple[str, str
         if filename is not None:
             files.append(Part(name, filename, part.get_content_type(), data))
         else:
-            charset = part.get_content_charset() or "utf-8"
-            try:
-                fields.append((name, data.decode(charset, errors="replace")))
-            except LookupError:  # a charset Python does not know
-                fields.append((name, data.decode("utf-8", errors="replace")))
+            fields.append(TextField(name, data, part.get_content_charset()))
     return fields, files
 
 
@@ -440,7 +478,7 @@ def at_path(value: Any, path: str) -> Any:
     for step in path.split("."):
         if isinstance(value, dict):
             value = value.get(step)
-        elif isinstance(value, list) and step.isdigit() and int(step) < len(value):
+        elif isinstance(value, list) and step.isdecimal() and int(step) < len(value):
             value = value[int(step)]
         else:
             return None

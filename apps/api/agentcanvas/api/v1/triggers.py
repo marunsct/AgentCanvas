@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agentcanvas import connectors, i18n
+from agentcanvas import connectors, i18n, outside
 from agentcanvas.api import idempotency, paging
 from agentcanvas.api.audit import note
 from agentcanvas.api.confined import may_change
@@ -23,13 +23,14 @@ from agentcanvas.api.deps import CurrentUser, current_user, get_session, project
 from agentcanvas.api.urls import api_base
 from agentcanvas.db.models import Deployment, Run, Trigger, WorkflowRow
 from agentcanvas.db.repositories import ScopeRepo
-from agentcanvas.errors import InvalidInput, NotFound
+from agentcanvas.errors import Conflict, DomainError, InvalidInput, NotFound
 from agentcanvas.expr import ExpressionError
-from agentcanvas.services import draft_triggers, push_triggers, webhook_auth
+from agentcanvas.services import draft_triggers, push_triggers, skipped_mail, webhook_auth
 from agentcanvas.services.run_hold import RunsHeld
 from agentcanvas.services.triggers import (
     MINUTE,
     PRIVATE,
+    Accepted,
     Cron,
     TriggerIn,
     TriggerPatch,
@@ -45,6 +46,17 @@ from agentcanvas.services.triggers import (
 
 router = APIRouter(tags=["triggers"])
 public_router = APIRouter(tags=["triggers"])  # signed webhooks, not user sign-in
+
+
+class SkippedMail(BaseModel):
+    at: datetime
+    sender: str = Field(description="the address in its From line (empty: it was too large to read)")
+    subject: str
+    why: Literal["automatic", "sender", "too_large", "held", "refused"] = Field(
+        description="automatic: an auto-reply, a bounce or a mailing list; sender: not one the trigger takes mail "
+        "from; too_large: not read; held: new runs were on hold; refused: the run could not start (`detail`)"
+    )
+    detail: str
 
 
 class TriggerOut(BaseModel):
@@ -81,6 +93,11 @@ class TriggerOut(BaseModel):
     polled_at: datetime | None = Field(default=None, description="app triggers: when the app was last polled")
     primed: bool = Field(
         default=False, description="app triggers: its first poll was made (it starts runs for what is new since)"
+    )
+    skipped_mail: list[SkippedMail] = Field(
+        default_factory=list,
+        description="e-mail: the last e-mails that did not start a run and why, newest first (at most 10, for a week), "
+        "for builders only",
     )
 
 
@@ -182,6 +199,8 @@ async def _more(s: TriggerService, t: Trigger, request: Request) -> dict[str, An
         conn = await s.s.get(ConnectionRow, str(t.config["connection_id"]))
         if conn is not None:
             out["address"] = (conn.config or {}).get("address") or (conn.config or {}).get("username")
+    if t.kind == "email" and _builder(request):
+        out["skipped_mail"] = await skipped_mail.listed(s, t)
     if t.kind == "form" and _builder(request):
         token = await s.form_token(t)
         out["form_url"] = f"/f/{token}" if token else None
@@ -395,7 +414,9 @@ async def delete_trigger(trigger_id: str, s: TriggerService = Depends(svc)) -> R
 @public_router.post("/hooks/{trigger_id}", status_code=202, dependencies=[Depends(idempotency.accepts_key)])
 async def webhook(trigger_id: str, request: Request, s: TriggerService = Depends(svc)) -> Any:
     """Start a run from a webhook delivery signed by AgentCanvas's signature or by the sending app's own (401 on a
-    bad, stale or missing signature, before anything else happens; 409 for a delivery already received)."""
+    bad, stale or missing signature, before anything else happens). A delivery already received starts nothing: 409,
+    or, for an app that takes that for a failure and sends it again, 200 with `duplicate: true`. Mailgun and Postmark
+    take only 200 for received, so that is what they get instead of 202."""
     return await _deliver(trigger_id, None, request, s)
 
 
@@ -420,8 +441,16 @@ async def _deliver(trigger_id: str, token: str | None, request: Request, s: Trig
     )
     await idempotency.begin(request, lambda: ScopeRepo(s.s).org_of("trigger", trig.id), f"hook:{trig.id}")
     p = accepted.preset
-    if trig.kind == "email":
-        return await _mail(request, s, trig, delivery)
+    out = await (_mail(request, s, trig, delivery) if trig.kind == "email" else _hook(request, s, accepted, delivery))
+    if isinstance(out, dict) and p is not None:  # what the app takes for "received", or it sends the delivery again
+        status = 200 if out.get("duplicate") else p.received_status
+        return JSONResponse(out, status_code=status) if status != 202 else out
+    return out
+
+
+async def _hook(request: Request, s: TriggerService, accepted: Accepted, delivery: webhook_auth.Delivery) -> Any:
+    """Start the run a webhook's delivery asks for, or say why not."""
+    trig, p, raw = accepted.trigger, accepted.preset, delivery.body
     try:
         body = webhook_auth.parse_body(delivery, p.form_json_field if p else None)
     except ValueError as exc:
@@ -432,7 +461,11 @@ async def _deliver(trigger_id: str, token: str | None, request: Request, s: Trig
         return JSONResponse({"challenge": str(body.get("challenge", ""))}, status_code=200)  # Slack's URL check
     if source := trig.config.get("source"):  # an instant app trigger: its app's event, as the polled one gives it
         org_id = await ScopeRepo(s.s).org_of("trigger", trig.id)
-        await connectors.setup(org_id or "", str(source["connector"]))  # 409 once an admin switched the app off
+        try:
+            await connectors.setup(org_id or "", str(source["connector"]))  # 409 once an admin switched the app off
+        except connectors.ConnectorOff as exc:
+            await _refused(request, trig, exc)
+            raise
         found = push_triggers.item(source, body, delivery.headers)
         if isinstance(found, str):
             return {"run_id": None, "thread_id": None, "ignored": found[:200]}
@@ -451,7 +484,12 @@ async def _deliver(trigger_id: str, token: str | None, request: Request, s: Trig
         )  # fmt: skip
     except (ValueError, ExpressionError) as exc:
         raise InvalidInput(f"cannot map the webhook body to the workflow input: {exc}") from None
-    claim = await s.claim_delivery(trig, accepted.dedup, accepted.window_s)
+    try:
+        claim = await s.claim_delivery(trig, accepted.dedup, accepted.window_s)
+    except Conflict:
+        if p is None or p.repeats == "conflict":
+            raise
+        return {"run_id": None, "thread_id": None, "duplicate": True}
     try:
         wf, kw = await s.target(trig)
         h = await request.app.state.runner.start(wf, input=payload, origin="trigger", trigger_id=trig.id, **kw)
@@ -459,16 +497,24 @@ async def _deliver(trigger_id: str, token: str | None, request: Request, s: Trig
         await s.release_delivery(claim)  # the same delivery sent again after the hold starts its run
         await mark_skipped(request.app.state.db, trig.id, skipped(exc))
         await note_skipped(request.app.state.db, trig, {})
-        return {"run_id": None, "thread_id": None, "skipped": exc.detail}
-    except Exception:
+        return {"run_id": None, "thread_id": None, "skipped": outside.refusal(exc)[0]}
+    except Exception as exc:
         await s.release_delivery(claim)
+        await _refused(request, trig, exc)
         raise
     return {"run_id": h.run_id, "thread_id": h.thread_id}
 
 
+async def _refused(request: Request, trig: Trigger, exc: Exception) -> None:
+    """The sender of a refused delivery is told less than the organisation's members: the trigger says why."""
+    if isinstance(exc, DomainError) and exc.outside is not None:
+        await mark_skipped(request.app.state.db, trig.id, f"refused: {exc.detail}"[:500])
+
+
 async def _mail(request: Request, s: TriggerService, trig: Trigger, delivery: webhook_auth.Delivery) -> Any:
     """An e-mail a mail service posted: read the way that service posts it, then run as every e-mail is. A
-    redelivered e-mail (the same Message-ID) is answered 202 without a second run, so the service stops retrying."""
+    redelivered e-mail (the same Message-ID) is answered as received, without a second run, so the service stops
+    retrying."""
     from agentcanvas.services import mail_in
 
     try:
@@ -479,4 +525,7 @@ async def _mail(request: Request, s: TriggerService, trig: Trigger, delivery: we
     max_bytes = int(request.app.state.settings.max_upload_mb * 1024 * 1024)
     out = await mail_in.handle(s, request.app.state.runner, request.app.state.db, trig, mail, datetime.now(UTC),
                                max_bytes)  # fmt: skip
-    return out.answer()
+    answer = out.answer()
+    if str(getattr(out.skipped, "key", "")).startswith("held."):  # why new runs are held: the trigger tells members
+        answer["skipped"] = i18n.t(str(RunsHeld.outside), i18n.DEFAULT)
+    return answer

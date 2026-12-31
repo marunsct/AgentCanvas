@@ -51,7 +51,9 @@ editor says so (W020). To make answers more varied or more exact, say so in the 
 
 A stored key goes only where it was stored for: a provider's key to that provider, a server's key to the address saved
 with it. A model whose **Base URL** points anywhere else gets a key only when its own **API key** setting names one
-(a secret, chosen on purpose), so a workflow cannot send the project's keys to a server of its choosing. Local models vary in how well they call tools and
+(a secret, chosen on purpose), so a workflow cannot send the project's keys to a server of its choosing. A
+key the project has set but that cannot be read just now (its encryption key was revoked, its secret manager does not
+answer) stops the call and names the secret: the server's own key never stands in for it. Local models vary in how well they call tools and
 produce structured output: if an agent misbehaves, try a larger model.
 
 When AgentCanvas runs in Docker, `localhost` is the container itself: local servers are reached through
@@ -225,6 +227,9 @@ Open it from **Choose a model** on Home (until setup is done) or **Settings › 
    create from templates afterwards use it instead of the template's own models (their other settings, such as
    temperature, are kept).
 
+A key goes to the server it was typed for: when you give a model another server address, type the key for that
+address too. A hosted provider at an address of its own (an Azure endpoint, a company gateway) is not saved without it.
+
 **Changing it later** reaches the drafts whose blocks follow the project's model, from their next run. What is
 published keeps the model it was saved with ([Publish](publish.md#publish)): the page lists those workflows, with the
 model each runs, so you can publish them again. If a model's server moves to another address, change it here and
@@ -348,6 +353,13 @@ require `resource.model.zero_retention`, environments `prod`.
 Evaluators that use a model (LLM judge, pairwise judge) and simulated users accept any catalog model or any
 `provider:model` of a known provider, local ones included, so you can evaluate with a model on your own machine.
 They use the project's keys the same way.
+
+They name a model only, never an address. When the project's model (**Settings › Models**) is on a server of your own,
+with a Base URL and a key, a judge, a simulated user, a red team's attacker or judge, a knowledge base's model
+re-ranking, generated dataset examples and the playground call any model **of the same provider** at that address with
+that key. A model of another provider is called at its provider's own address with its own key: the project's address
+and its key are never used for it. An `openai_compatible:…` model is refused for these until it, or another model of
+that kind, is the project's model, since nothing else says where its server is.
 
 ## Which model is used, when nothing names one
 

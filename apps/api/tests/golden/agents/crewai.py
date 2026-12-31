@@ -9,6 +9,9 @@ from __future__ import annotations
 import os
 from typing import Literal
 
+os.environ.setdefault("CREWAI_DISABLE_TELEMETRY", "true")  # nothing about your runs goes to CrewAI
+os.environ.setdefault("CREWAI_TRACING_ENABLED", "false")
+
 from crewai import LLM, Agent
 from crewai.tools import tool
 from pydantic import BaseModel, Field

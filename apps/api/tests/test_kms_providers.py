@@ -6,6 +6,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import time
 
 import httpx
 import pytest
@@ -17,6 +18,7 @@ from agentcanvas.db.models import OrgDataKey, Secret
 from agentcanvas.security import kms
 from agentcanvas.security.kms import DataCipher, Keyring, KeyUnavailable, LocalKey, master_key, org_master_key
 from agentcanvas.security.kms_http import AzureCredential, AzureKeyVaultKey, KeyServiceError, VaultTransitKey
+from agentcanvas.services import secrets as secrets_service
 from agentcanvas.services.secrets import SecretService
 
 P = "/v1/projects/prj_default"
@@ -297,6 +299,49 @@ async def test_an_admin_uses_the_organisations_own_key_and_secrets_stay_readable
         row = await s.get(OrgDataKey, "org_default")
         assert row is not None and row.master_spec is None and row.master_key_id == MASTER.id
     assert (await api_client.get(f"{P}/secrets")).status_code == 200
+
+
+async def test_a_revoked_key_takes_the_secrets_back_from_a_running_server(app, api_client, org_keys, monkeypatch):
+    """The runs' copy of the values was kept until a secret changed: a run went on with them after the revocation."""
+    from agentcanvas.db.models import Organization, Project
+
+    async with app.state.db.sessionmaker() as s:
+        s.add(Organization(id="org_b", name="B"))
+        await s.flush()
+        s.add(Project(id="prj_b", org_id="org_b", name="B"))
+        await s.commit()
+        await SecretService(s, app.state.keyring).put("prj_b", "B_TOKEN", "token-b", None)
+    held, clock = app.state.secrets, [time.monotonic()]
+    await held.sync()
+    assert (await api_client.put(f"{P}/secrets/API_TOKEN", json={"value": "token-1"})).status_code == 204
+    assert (await api_client.put("/v1/org/encryption-key", json={"key": ARN})).status_code == 200
+    res = app.state.projects.resources("prj_default", "production")
+    token = {"$secret": "API_TOKEN"}
+    assert res.resolve(token) == "token-1"
+    clock[0] = time.monotonic()  # after the setup, however long that took
+    monkeypatch.setattr(secrets_service.time, "monotonic", lambda: clock[0])
+
+    clock[0] += app.state.keyring.cache_s + 1
+    asked = org_keys.keys[ARN].unwraps
+    for _ in range(3):
+        await held.refresh("prj_default")  # as each run's start does
+    assert res.resolve(token) == "token-1" and org_keys.keys[ARN].unwraps == asked + 1  # one call, not one per run
+
+    org_keys.keys[ARN].revoked = True
+    await held.refresh("prj_default")
+    assert res.resolve(token) == "token-1"  # still within the time the docs give
+    assert 0 < held._wait() <= held.interval_s
+    clock[0] += app.state.keyring.cache_s + 1
+    await held.sync()  # the background job; a run's start finds the same
+    assert app.state.projects.secrets["prj_default"] == {} and "token-1" not in held.all_values()
+    with pytest.raises(PermissionError, match="encryption key is not available"):
+        res.resolve(token)
+    assert app.state.projects.secrets["prj_b"] == {"B_TOKEN": "token-b"}  # another organisation's stay
+
+    org_keys.keys[ARN].revoked = False
+    clock[0] += kms.NEGATIVE_TTL_S + 1
+    await held.refresh("prj_default")
+    assert res.resolve(token) == "token-1"
 
 
 async def test_a_key_that_does_not_work_changes_nothing(app, api_client, org_keys):

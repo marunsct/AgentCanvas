@@ -11,6 +11,9 @@ import argparse
 import contextlib
 import json
 import os
+import sqlite3
+import threading
+from itertools import pairwise
 from pathlib import Path
 
 import httpx
@@ -19,6 +22,7 @@ from fake_s3 import ACCESS_KEY, SECRET_KEY, FakeS3
 from sqlalchemy import select
 
 from agentcanvas.db.models import Project
+from agentcanvas.db.session import checkpoints_beside
 from agentcanvas.ops import archive, backup, restore
 from agentcanvas.ops.archive import Refused
 from agentcanvas.storage import blob
@@ -67,8 +71,9 @@ async def test_a_backup_to_a_bucket_names_its_keys_by_id_and_never_holds_one(set
     name = out["backup"]
     kind = "sqlite" if settings.database_url.startswith("sqlite") else "postgresql"
     assert out["database"] == kind and out["workspaces"] == "volume" and out["projects"] >= 1
-    assert {k.removeprefix("dr/") for k in fake.objects} == {f"{name}.dump", f"{name}.workspaces.tar.gz",
-                                                             f"{name}.manifest.json"}  # fmt: skip
+    second = [f"{name}.checkpoints.sqlite"] if kind == "sqlite" else []
+    assert {k.removeprefix("dr/") for k in fake.objects} == {
+        f"{name}.dump", *second, f"{name}.workspaces.tar.gz", f"{name}.manifest.json"}  # fmt: skip
     text = fake.objects[f"dr/{name}.manifest.json"][0].decode()
     manifest = json.loads(text)
     for file, want in manifest["files"].items():
@@ -216,6 +221,146 @@ async def test_a_backup_comes_back_whole_after_a_loss(settings, tmp_path):
         assert (await c.get(f"{P}/files/scripts/after.py")).status_code == 404
         names = [s["name"] for s in (await c.get(f"{P}/secrets")).json()]
         assert "API_TOKEN" in names
+
+
+def approval(wf_id: str) -> dict:
+    """Set a word, wait for a person, then set another."""
+    set_ = lambda i, name, field: {"id": i, "type": "core.set", "name": name, "config": {"values": {field: name}}}  # noqa: E731
+    flow = ["START", "n_a", "n_ok", "n_b", "END"]
+    return {
+        "id": wf_id, "name": "Asks",
+        "state": {"channels": [{"name": "before"}, {"name": "after"}, {"name": "ok", "type": {"type": "boolean"}}]},
+        "nodes": [set_("n_a", "first", "before"), set_("n_b", "second", "after"),
+                  {"id": "n_ok", "type": "core.approval", "name": "ask", "config": {"show": "before", "output": "ok"}}],
+        "edges": [{"id": f"e{i}", "kind": "flow", "source": {"node": a}, "target": {"node": b}}
+                  for i, (a, b) in enumerate(pairwise(flow))],
+    }  # fmt: skip
+
+
+def two_files(settings) -> Path:
+    """The file beside the SQLite database (Postgres keeps the conversations' state in the database itself)."""
+    if not settings.database_url.startswith("sqlite"):
+        pytest.skip("SQLite only")
+    return checkpoints_beside(Path(backup.sqlite_path(settings.database_url)))
+
+
+async def paused(c: httpx.AsyncClient, thread: str) -> str:
+    wf = (await c.post(f"{P}/workflows", json={"name": "Asks"})).json()["id"]
+    r = await c.put(f"/v1/workflows/{wf}", json={"ir": approval(wf)}, headers={"If-Match": "1"})
+    assert r.status_code == 200, r.text
+    ran = await c.post(f"/v1/workflows/{wf}/runs/stream", json={"input": {}, "thread_id": thread})
+    assert '"interrupted"' in ran.text, ran.text
+    return wf
+
+
+async def approve(c: httpx.AsyncClient, thread: str) -> str:
+    return (await c.post(f"/v1/threads/{thread}/resume", json={"value": {"approved": True}})).text
+
+
+async def test_a_run_waiting_for_a_person_goes_on_after_a_restore(settings, tmp_path, capsys):
+    """T-8: with SQLite the state a paused run goes on from is in a second file, which no backup had."""
+    source, beside = f"fs:{tmp_path / 'backups'}", two_files(settings)
+    async with server(settings) as (_, c):
+        await paused(c, "th_asks")
+        made = await backup.run(settings, to=source)  # while the server runs
+    for f in tmp_path.glob("**/*.db*"):  # the disk is lost
+        f.unlink()
+    assert not beside.exists()
+    out = await restore.command(settings, args("run", source=source))
+    async with server(settings) as (_, c):
+        text = await approve(c, "th_asks")
+        assert "RUN_FINISHED" in text and '"after":"second"' in text.replace(" ", ""), text
+    assert made["conversations"] == "file" and "missing" not in out and out["check"]["paused_without_state"] == 0
+
+
+async def test_a_backup_from_before_the_second_file_restores_and_says_what_is_missing(settings, tmp_path, capsys):
+    folder, beside = tmp_path / "backups", two_files(settings)
+    async with server(settings) as (_, c):
+        await paused(c, "th_old")
+    name = (await backup.run(settings, to=f"fs:{folder}"))["backup"]
+    (folder / f"{name}.checkpoints.sqlite").unlink()  # as an earlier release made it
+    manifest = json.loads((folder / f"{name}.manifest.json").read_text())
+    del manifest["conversations"], manifest["files"][f"{name}.checkpoints.sqlite"]
+    (folder / f"{name}.manifest.json").write_text(json.dumps(manifest))
+    main = Path(backup.sqlite_path(settings.database_url))
+    kept = beside.read_bytes()
+    out = await restore.command(settings, args("run", source=f"fs:{folder}"))
+    assert out["restored"] and "waiting for a person" in out["missing"]
+    assert beside.read_bytes() == kept  # all there is left of it: not thrown away
+    assert out["check"]["paused_without_state"] == 0
+    listed = await restore.command(settings, args("list", source=f"fs:{folder}"))
+    assert "saved state" in listed["backups"][0]["missing"]
+
+    for f in main.parent.glob(f"{main.stem}*"):  # onto a new disk
+        f.unlink()
+    capsys.readouterr()
+    out = await restore.command(settings, args("run", source=f"fs:{folder}"))
+    assert out["restored"] and out["check"] == {**out["check"], "complete": False, "paused_without_state": 1}
+    assert "Asks, conversation th_old" in capsys.readouterr().err
+
+
+async def test_the_restored_files_belong_together(settings, tmp_path):
+    """What the server wrote after the backup, its unfinished write-ahead logs included, does not come through."""
+    source, beside = f"fs:{tmp_path / 'backups'}", two_files(settings)
+    async with server(settings) as (_, c):
+        await paused(c, "th_one")
+    beside.unlink()
+    assert (await backup.run(settings, to=source))["conversations"] == "none"  # a server that never saved any
+    async with server(settings) as (_, c):
+        await paused(c, "th_two")
+    Path(f"{beside}-wal").write_bytes(b"left")
+    assert "missing" not in await restore.command(settings, args("run", source=source))
+    assert not beside.exists() and not Path(f"{beside}-wal").exists()
+
+
+def test_both_files_are_copied_as_they_were_at_one_instant(tmp_path):
+    """A server that writes one file and then the other, all the time: the copies never disagree by more than the
+    write that was going on."""
+    files = [tmp_path / "a.db", tmp_path / "a.checkpoints.db"]
+    for f in files:
+        conn = sqlite3.connect(f)
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("CREATE TABLE t (n INTEGER)")
+        conn.execute("INSERT INTO t VALUES (0)")
+        conn.execute("CREATE TABLE big (x BLOB)")
+        conn.executemany("INSERT INTO big VALUES (?)", [(bytes(1_000_000),)] * 30)  # a copy that takes a while
+        conn.commit()
+        conn.close()
+    stop = threading.Event()
+    failed: list[Exception] = []
+
+    def write() -> None:
+        conns = [sqlite3.connect(f, timeout=15) for f in files]
+        n = 0
+        try:
+            while not stop.is_set():
+                n += 1
+                for conn in conns:
+                    conn.execute("UPDATE t SET n = ?", (n,))
+                    conn.commit()
+        except Exception as exc:  # noqa: BLE001
+            failed.append(exc)
+        finally:
+            for conn in conns:
+                conn.close()
+
+    writer = threading.Thread(target=write)
+    writer.start()
+    try:
+        for i in range(5):
+            copies = [tmp_path / f"copy{i}.{k}" for k in range(2)]
+            backup.snapshot(list(zip(files, copies, strict=True)))
+            seen = []
+            for copy in copies:
+                conn = sqlite3.connect(copy)
+                seen.append(conn.execute("SELECT n FROM t").fetchone()[0])
+                assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+                conn.close()
+            assert 0 <= seen[0] - seen[1] <= 1, seen
+    finally:
+        stop.set()
+        writer.join()
+    assert not failed and seen[0] > 0
 
 
 async def test_object_workspaces_are_backed_up_as_bundles_and_restored_into_either_storage(settings, tmp_path):

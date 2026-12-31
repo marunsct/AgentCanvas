@@ -225,6 +225,8 @@ one parent.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `continued_as` | string or null |  | for a paused run whose pause was answered since: the id of the run that went on from it (the newest, when it paused again), which GET answers too |
+| `continued_status` | one of `"success"`, `"interrupted"`, `"error"`, `"cancelled"`, `"running"` or null |  | how the run named in `continued_as` is |
 | `error` | string or null |  |  |
 | `generated_by` | [`GeneratedBy`](#generatedby) |  | marks the output as AI-generated (AI Act Art. 50) |
 | `interrupts` | array of object |  |  |
@@ -551,6 +553,7 @@ An audio part.
 | `ended_at` | string (date-time) or null |  |  |
 | `id` | string | yes |  |
 | `name` | string | yes | the uploaded file's name |
+| `never_started` | integer |  | of the rows in error, those whose run never started: they did nothing, so a retry is safe Default `0`. |
 | `note` | string or null |  | why its rows wait, or why it stopped |
 | `started_by` | string | yes | the member whose runs these are |
 | `status` | string | yes | running, done (every row started and none runs) or cancelled |
@@ -3180,6 +3183,7 @@ What creating the workflow added beside it.
 | `evaluators` | integer |  | Default `0`. |
 | `files_kept` | array of string |  | already in the workspace: left as they were |
 | `files_written` | array of string |  |  |
+| `left_out` | array of string |  | what else it brings, not made: your role may not manage evaluation |
 | `prompts` | array of string |  | saved prompts made in the project |
 | `prompts_kept` | array of string |  | the project's own: left as they were |
 | `tests` | integer |  | Default `0`. |
@@ -3663,6 +3667,7 @@ Limits of a local (stdio) app connector's sandbox: it lives for a run, or a conv
 | `locale` | string |  | the language the web app shows: the person's choice, else the organisation's default Default `"en"`. |
 | `memberships` | object of string | yes |  |
 | `operator` | boolean |  | an operator of this service (AGENTCANVAS_OPERATOR_EMAILS): the operator console is theirs Default `false`. |
+| `org_closed` | string or null |  | why this organisation refuses every other request (suspended, being deleted); only an operator, or an admin while it is being deleted, still gets this answer then. Null: it is open |
 | `org_id` | string | yes |  |
 | `org_names` | object of string |  |  |
 | `permissions` | array of string |  | what you may do in the organisation (a project may give you more) |
@@ -4834,6 +4839,7 @@ One person (by the email they are a member of the organisation with) or one SCIM
 | `created_at` | string (date-time) | yes |  |
 | `id` | string | yes |  |
 | `name` | string | yes |  |
+| `permissions` | array of string or null |  | what your role may do in this project |
 | `role` | one of `"admin"`, `"builder"`, `"reviewer"`, `"viewer"`, `"user"` or null |  | your role in this project |
 | `workspace_id` | string or null |  |  |
 
@@ -5616,6 +5622,12 @@ An answer to one interrupt, sent on the run that continues from it.
 | `project_name` | string | yes |  |
 | `workflow_id` | string | yes |  |
 | `workflow_name` | string | yes |  |
+
+## RetryIn { #retryin }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `repeat_started` | boolean |  | also the rows whose run started and failed: what their steps did before the error (a message sent, a record written) is done again Default `false`. |
 
 ## RetryPolicySpec { #retrypolicyspec }
 
@@ -6599,6 +6611,16 @@ Fields left out keep their value; `null` for a limit removes it.
 | `reason` | string | yes |  |
 | `ref` | string | yes |  |
 
+## SkippedMail { #skippedmail }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `at` | string (date-time) | yes |  |
+| `detail` | string | yes |  |
+| `sender` | string | yes | the address in its From line (empty: it was too large to read) |
+| `subject` | string | yes |  |
+| `why` | one of `"automatic"`, `"sender"`, `"too_large"`, `"held"`, `"refused"` | yes | automatic: an auto-reply, a bounce or a mailing list; sender: not one the trigger takes mail from; too_large: not read; held: new runs were on hold; refused: the run could not start (`detail`) |
+
 ## SlackIn { #slackin }
 
 | Field | Type | Required | Description |
@@ -7509,6 +7531,7 @@ A project's trace destination (stored in the project's settings under `trace_exp
 | `secret` | string or null |  |  |
 | `secret_set` | boolean |  | webhooks: it has what it checks deliveries with Default `false`. |
 | `secret_url` | string or null |  | a secret address (auth=token): the path to POST, once |
+| `skipped_mail` | array of [`SkippedMail`](#skippedmail) |  | e-mail: the last e-mails that did not start a run and why, newest first (at most 10, for a week), for builders only |
 | `url` | string or null |  | webhooks and e-mail a mail service posts: where to POST (a secret address shows its token only when made: `secret_url`) |
 | `warnings` | array of string |  | what would stop this trigger's runs from working |
 
@@ -7519,7 +7542,7 @@ A project's trace destination (stored in the project's settings under `trace_exp
 | `accept` | string or null |  | file fields: the kinds of file it takes, e.g. image/* |
 | `description` | string or null |  | a line under the field, for the person who fills it in |
 | `file` | boolean |  | Default `false`. |
-| `input` | string or null |  | text fields: line, email or text (a longer text, also when none is set) |
+| `input` | string or null |  | text fields: line, email, date or text (a longer text, also when none is set) |
 | `label` | string or null |  | what people see; the field's name when none is set |
 | `multiple` | boolean |  | Default `false`. |
 | `name` | string | yes |  |
@@ -7561,6 +7584,7 @@ A project's trace destination (stored in the project's settings under `trace_exp
 | `primed` | boolean |  | app triggers: its first poll was made (it starts runs for what is new since) Default `false`. |
 | `sample_at` | string (date-time) or null |  | webhooks: when the kept sample delivery arrived |
 | `secret_set` | boolean |  | webhooks: it has what it checks deliveries with Default `false`. |
+| `skipped_mail` | array of [`SkippedMail`](#skippedmail) |  | e-mail: the last e-mails that did not start a run and why, newest first (at most 10, for a week), for builders only |
 | `url` | string or null |  | webhooks and e-mail a mail service posts: where to POST (a secret address shows its token only when made: `secret_url`) |
 | `warnings` | array of string |  | what would stop this trigger's runs from working |
 

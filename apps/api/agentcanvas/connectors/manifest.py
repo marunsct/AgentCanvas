@@ -94,6 +94,11 @@ class OAuth2(_Strict):
     issuer: str = Field(description="the provider's sign-in server, as admins' client credentials are keyed")
     authorize_url: str
     token_url: str
+    old_token_urls: list[str] = Field(
+        default_factory=list,
+        description="addresses `token_url` had before (without settings in them): connections made then renew at "
+        "`token_url` too",
+    )
     revoke_url: str | None = None
     scopes: list[str] = Field(default_factory=list, description="asked for always; each action adds its own")
     scope_separator: str = " "
@@ -158,6 +163,11 @@ class Request(_Strict):
     body: Any = None
     body_type: Literal["json", "form"] = "json"
     graphql: GraphQL | None = None
+    may_refuse: bool = Field(
+        False,
+        description="the app answers 401 here also to a key that works elsewhere (Twilio's account, to a Standard "
+        "API key): the call fails, and the connection stays",
+    )
 
     @model_validator(mode="after")
     def _where(self) -> Request:
@@ -279,7 +289,7 @@ class Cursor(_Strict):
     param: str = Field(description="sent as `cursor` to the request's templates")
     start_now: bool = Field(
         False,
-        description="the first poll keeps the time it was made (`now`) as the cursor when the app answers nothing "
+        description="the first poll keeps the time it was made (`now`) as the cursor unless the app answers something "
         "newer: for an app whose list cannot be asked for its newest items, so the first poll asks only for what "
         "changed from now on (Asana's modified_since)",
     )
@@ -288,6 +298,16 @@ class Cursor(_Strict):
         description="the app answers only what comes after the cursor, never items at it, though several can share "
         "it (Gmail's history): a poll cut among those goes back to the value before",
     )
+
+
+class Own(_Strict):
+    """How to tell what this connection wrote itself, so a workflow that answers where it listens does not start itself
+    again and again: `path` of the answer to `request` is who the connection writes as, and an item with that value at
+    `field` is not an event. Asked once a poll, only when an item has a value there."""
+
+    request: Request
+    path: str = Field(pattern=PATH)
+    field: str = Field(pattern=PATH)
 
 
 class Trigger(_Strict):
@@ -319,6 +339,7 @@ class Trigger(_Strict):
         description="items whose field (a dotted path) has this value are not events (Google Calendar's cancelled "
         "events, which a 'changed since' list includes)",
     )
+    own: Own | None = Field(None, description="how to leave out what this connection wrote itself (Slack's bot_id)")
     scopes: list[str] = Field(default_factory=list)
 
     @field_validator("exclude")
@@ -446,6 +467,11 @@ class Picker(_Strict):
     title: str = Field(description="what is picked, as people say it: a channel")
     action: str = Field(pattern=NAME, description="what lists them: a read action, or one of the connector's `lists`")
     value: str = Field(pattern=ITEM_PATH)
+    fill: str | None = Field(
+        None,
+        description="what is written in the field, a template over `value` (a sheet's name quoted, for a field that "
+        "also takes a range); left out: the value itself",
+    )
     label: str = Field(pattern=ITEM_PATH)
     detail: str | None = Field(None, pattern=ITEM_PATH, description="more words, to tell two of the same name apart")
     args: dict[str, Any] = Field(default_factory=dict, description="arguments the list is always asked with")
@@ -476,6 +502,11 @@ class Picker(_Strict):
             raise ValueError("address has a group: the id")
         return v
 
+    @field_validator("fill")
+    @classmethod
+    def _fill(cls, v: str | None) -> str | None:
+        return v if v is None else _template(v)
+
     @field_validator("args")
     @classmethod
     def _args(cls, v: dict[str, Any]) -> dict[str, Any]:
@@ -500,6 +531,19 @@ class Manifest(_Strict):
         None,
         pattern=PATH,
         description="a non-empty value here means the call failed, whatever the status (GraphQL's errors)",
+    )
+    error_code_path: str | None = Field(
+        None, pattern=PATH, description="where such an answer says which error it is, as a code (Slack's error)"
+    )
+    error_signin: list[str] = Field(
+        default_factory=list,
+        description="codes that refuse the token itself (Slack's token_revoked), as a 401 does elsewhere: it is "
+        "renewed, or the connection asks to be made again",
+    )
+    error_unsure: list[str] = Field(
+        default_factory=list,
+        description="codes of failures that may come after the work was done, in part or whole (Slack's fatal_error); "
+        "a write refused with any other code did nothing, so it may be tried again",
     )
     actions: list[Action] = Field(min_length=1)
     triggers: list[Trigger] = Field(default_factory=list)

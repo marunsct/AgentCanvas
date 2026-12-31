@@ -112,10 +112,12 @@ def check(root: Path, tag: str | None = None) -> list[str]:
     return problems
 
 
-def _key(version: str) -> tuple[int, int, int, int, str]:
+def _key(version: str) -> tuple[int, int, int, int, list[tuple[int, int, str]]]:
+    """Semver's order: a pre-release sorts before its release, and its numbers as numbers (rc.9 before rc.10)."""
     major, minor, patch = (int(x) for x in version.split("-", 1)[0].split("."))
     pre = version.partition("-")[2]
-    return major, minor, patch, 0 if pre else 1, pre  # a pre-release sorts before its release
+    parts = [(0, int(p), "") if p.isdigit() else (1, 0, p) for p in pre.split(".") if p]
+    return major, minor, patch, 0 if pre else 1, parts
 
 
 def _sub(text: str, pattern: re.Pattern[str], version: str, path: str) -> str:

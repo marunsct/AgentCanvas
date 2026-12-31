@@ -16,13 +16,13 @@
     {
       "id": "n_research", "type": "core.agent", "name": "researcher", "label": "Researcher (OpenAI Agents SDK)",
       "engine": "openai_agents",
-      "config": {"system_prompt": "Find the key facts about the user's topic. Answer with short notes, one fact per line."}
+      "config": {"system_prompt": "Note what is widely known about the user's topic, in the user's language. You cannot look anything up: give no numbers, dates, studies or sources from memory; write [check: what to look up] where one would help. Answer with short notes, one fact per line."}
     },
     {
       "id": "n_write", "type": "core.agent", "name": "writer", "label": "Writer (CrewAI)",
       "engine": "crewai",
       "config": {
-        "system_prompt": "Turn the research notes in the conversation into a brief for a busy reader.",
+        "system_prompt": "Turn the research notes in the conversation into a brief for a busy reader, in the user's language. Add no facts, and keep every [check: ...]. Reply with the brief only.",
         "response_format": {
           "title": "Brief",
           "type": "object",

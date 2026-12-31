@@ -4476,6 +4476,17 @@
           "format": "channel",
           "description": "The data field shown to the person (they may edit it)."
         },
+        "also_show": {
+          "type": "array",
+          "title": "Also show, to read",
+          "items": {
+            "type": "string",
+            "format": "channel"
+          },
+          "uniqueItems": true,
+          "maxItems": 20,
+          "description": "Data fields the person needs to judge it, such as the message a draft answers. They cannot be edited."
+        },
         "output": {
           "type": "string",
           "title": "Save the decision in",
@@ -4575,7 +4586,9 @@
     ],
     "channel_map_fields": [],
     "list_write_fields": [],
-    "list_read_fields": [],
+    "list_read_fields": [
+      "also_show"
+    ],
     "conditional_writes": {},
     "template_fields": [],
     "builtin_tools": [],

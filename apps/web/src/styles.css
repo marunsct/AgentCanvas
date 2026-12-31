@@ -190,6 +190,9 @@ label.row input { width: auto; margin: 0; }
 .row { display: flex; align-items: center; }
 .row.gap { gap: 8px; }
 .row.gap > label { flex: 1; }
+.publish-to { flex-wrap: wrap; }
+.publish-to > select { width: auto; min-width: 140px; } /* as wide as the page, with the button stuck under it */
+.publish-to > button { flex: none; width: auto; }
 .muted { color: var(--muted); }
 .mono, .json, code { font-family: var(--mono); font-size: 12.5px; }
 :not(pre) > code { background: var(--bg-subtle); border: 1px solid var(--border); border-radius: 5px; padding: 0 5px; }
@@ -347,10 +350,13 @@ html { overflow-x: clip; }
 }
 .editor-left { grid-area: palette; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--border); background: var(--panel); }
 .editor-left > .palette { flex: 1 1 0; min-height: 0; border-right: 0; }
+/* stacked (phones) the row is as high as the palette: from 0 it stayed a strip of 25 px with no block in it */
+@media (max-width: 700px) { .editor-left > .palette { flex: 0 1 auto; } }
 .palette { overflow: auto; border-right: 1px solid var(--border); background: var(--panel); padding: 12px 10px; }
 .stage { grid-area: stage; position: relative; min-width: 0; }
 .side { grid-area: side; border-left: 1px solid var(--border); background: var(--panel); overflow: auto; display: flex; flex-direction: column; }
-.side > :not(.tabs) { flex: 1 0 auto; }
+.side > :not(.tabs):not(.side-pick) { flex: 1 0 auto; }
+.side-pick { margin: 0; padding: 6px 12px; border-bottom: 1px solid var(--border); }
 /* a tab's panel (role=tabpanel) passes the side's and the dock's column layout through to what it shows */
 .side > .tab-panel, .dock > .tab-panel { display: flex; flex-direction: column; min-height: 0; }
 .side > .tab-panel > * { flex: 1 0 auto; }
@@ -565,6 +571,7 @@ p a, small a, .small a, li > a:not([class]), td a:not([class]), td a[title] { te
 .value-editor textarea, .value-editor input:not([type="checkbox"]) { width: 100%; }
 @media (max-width: 600px) { .value-fields > div { grid-template-columns: 1fr; } }
 .interrupt-card .link.small { color: color-mix(in srgb, var(--accent) 75%, var(--text)); } /* readable on the amber */
+.decision-about { margin: 8px 0; display: grid; gap: 8px; max-height: 40vh; overflow-y: auto; overflow-wrap: anywhere; }
 .interrupt-card .card-step { margin: 0 0 2px; font-weight: 600; }
 .json.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
 .stream { margin: 4px 0 12px; overflow-wrap: anywhere; }
@@ -767,6 +774,8 @@ summary h4 { display: inline; }
 /* Policies */
 .policy-form { display: flex; flex-direction: column; gap: 8px; max-width: 760px; margin-bottom: 12px; }
 .policy-form > label, .policy-choices > label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; min-width: 0; }
+/* a tick box and its words: one line at the left; the rule above stacked and centred them */
+.policy-form > label.row { flex-direction: row; align-items: center; gap: 6px; }
 .policy-form label > input:not([type]), .policy-choices select { width: 100%; margin: 0; }
 .policy-form .row > .fit { flex: none; width: auto; margin-right: 8px; }
 .policies form .row > button { flex: none; width: auto; white-space: nowrap; }
@@ -826,7 +835,9 @@ label.button:has(+ input:focus-visible) { outline: 2px solid var(--accent); outl
 .port-tip.flow-in { top: 30px; left: -10px; }
 .port-tip.resource-out { top: 30px; right: -10px; }
 .port-row:hover .port-tip, .port-row:focus-within .port-tip, .react-flow__handle:hover + .port-tip, .react-flow__handle:focus-visible + .port-tip { display: flex; }
-.react-flow .react-flow__node:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; border-radius: var(--radius-sm); }
+/* React Flow's own style comes after this file in the built app and takes the outline away: .selectable outweighs it */
+.react-flow .react-flow__node:focus-visible, .react-flow .react-flow__node.selectable:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; border-radius: var(--radius-sm); }
+.react-flow .react-flow__edge:focus-visible .react-flow__edge-path, .react-flow .react-flow__edge.selectable:focus-visible .react-flow__edge-path { stroke: var(--accent) !important; stroke-width: 5px !important; }
 .react-flow__handle:focus-visible { outline: 2px solid var(--accent, #2563eb); outline-offset: 2px; }
 .react-flow__node:has(.port-row:hover), .react-flow__node:has(.react-flow__handle:hover) { z-index: 1000 !important; }
 .react-flow__handle { cursor: pointer; }
@@ -1388,6 +1399,7 @@ button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background:
 .list-tools h2 { margin: 0; }
 .list-tools input[type=search] { width: 220px; }
 .list-tools select { width: auto; max-width: 100%; }
+.list-tools + .inbox-list { margin-top: 12px; }
 
 /* phones (PLAN section 5: Inbox, a share page and Runs work at 390 px): the Runs table becomes one card per conversation */
 @media (max-width: 640px) {
@@ -1396,6 +1408,7 @@ button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background:
   .runs-table thead { display: none; } /* each value carries its own label (data-label) */
   .runs-table tr { position: relative; margin: 0 0 10px; padding: 10px 12px 8px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); }
   .runs-table td { display: flex; gap: 10px; padding: 2px 0; border: 0; min-width: 0; }
+  .runs-what { flex: 1; min-width: 0; overflow-wrap: anywhere; } /* one under the other: side by side the name was four letters wide */
   .runs-table td[data-label]::before { content: attr(data-label); flex: none; width: 64px; color: var(--muted); font-size: 12px; }
   .runs-table td > :not(.badge) { min-width: 0; overflow-wrap: anywhere; }
   .runs-table td.actions { justify-content: flex-end; padding-top: 6px; }
@@ -1634,3 +1647,8 @@ button.trajectory-toggle { width: 18px; padding: 0; flex-shrink: 0; }
 .prompts .chip, .saved-prompt .chip { margin-right: 4px; border: 1px solid var(--border); }
 .saved-prompt { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0; }
 .saved-prompt select { max-width: 12rem; }
+
+/* a callout on a plain page (the Inbox): a box of its own */
+.callout.boxed { border: 1px solid var(--warn); border-radius: var(--radius); background: var(--tint-warn); padding: 10px 14px; margin: 12px 0; }
+.callout.boxed p { margin: 0 0 6px; }
+.callout.boxed p:last-child { margin: 0; }

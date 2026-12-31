@@ -212,6 +212,39 @@ async def test_probing_says_how_a_server_signs_in(api_client, monkeypatch):
         assert (await api_client.post("/v1/mcp-registry/probe", json={"url": url})).status_code == 422, url
 
 
+PONG = {"jsonrpc": "2.0", "id": 1, "result": {}}
+NO_SESSION = {"jsonrpc": "2.0", "id": None, "error": {"code": -32000, "message": "Bad Request: no session"}}
+
+
+@pytest.mark.parametrize(("get", "post", "auth"), [
+    (httpx.Response(200, headers={"content-type": "text/event-stream"}), None, "none"),
+    (httpx.Response(405), None, "none"),
+    (httpx.Response(404), httpx.Response(200, json=PONG), "none"),  # an app that has no route for GET
+    (httpx.Response(400, json=NO_SESSION), httpx.Response(400, json=NO_SESSION), "none"),
+    (httpx.Response(404), httpx.Response(401), "header"),
+    (httpx.Response(404), httpx.Response(404), None),
+    (httpx.Response(501), httpx.Response(501, text="Unsupported method"), None),
+    (httpx.Response(503), httpx.Response(503, json={"error": "down"}), None),
+    (httpx.Response(200, html="<h1>Shop</h1>"), httpx.Response(200, html="<h1>Shop</h1>"), None),
+], ids=["stream", "405", "no GET", "no session", "POST wants a key", "404", "501", "503", "a web page"])  # fmt: skip
+async def test_only_an_mcp_server_counts_as_an_answer(api_client, monkeypatch, get, post, auth):
+    def serve(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return get
+        assert post is not None and json.loads(request.content)["method"] == "ping"  # no session is opened
+        return post
+
+    monkeypatch.setattr(
+        mcp_registry, "client_factory", lambda p=False: httpx.AsyncClient(transport=httpx.MockTransport(serve))
+    )
+    r = await api_client.post("/v1/mcp-registry/probe", json={"url": "https://shop.example.com/mcp"})
+    if auth is None:
+        assert r.status_code == 502 and "has no MCP server at this address" in r.json()["detail"], r.text
+        assert f"HTTP {post.status_code}" in r.json()["detail"]
+    else:
+        assert r.status_code == 200 and r.json()["auth"] == auth, r.text
+
+
 async def test_only_builders_probe_and_viewers_browse(api_client, registry):
     from agentcanvas.security import permissions
 

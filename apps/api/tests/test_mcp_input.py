@@ -186,6 +186,8 @@ def test_a_question_becomes_a_form_and_its_answer_the_resume_value(payload, cont
     assert all(p["type"] in mcp_input.PRIMITIVE for p in schema["properties"].values())  # a form can show it
     assert mcp_input.answer(interrupt, {"action": "accept", "content": content}, None) == ("resume", value)
     assert mcp_input.answer(interrupt, {"action": "decline"}, None)[0] == "declined"
+    asked = {**interrupt, "payload": {**interrupt["payload"], "can_decline": True}}  # by a connector's tool
+    assert mcp_input.answer(asked, {"action": "decline"}, None) == ("resume", {"action": "decline"})
 
 
 def test_a_tool_approval_lists_the_calls():

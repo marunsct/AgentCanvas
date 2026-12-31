@@ -53,6 +53,7 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas import i18n, observability
+from agentcanvas.adapters.langchain.actions import ascii_address, stamp
 from agentcanvas.db.models import (
     ApprovalNotice,
     AppUser,
@@ -68,7 +69,7 @@ from agentcanvas.db.models import (
     Thread,
     WorkflowRow,
 )
-from agentcanvas.db.repositories import AuditRepo
+from agentcanvas.db.repositories import AuditRepo, has_signed_in
 from agentcanvas.errors import InvalidInput
 from agentcanvas.ids import new_id
 from agentcanvas.log import get_logger
@@ -417,6 +418,8 @@ def send_email(settings: Settings, to: list[str], subject: str, text: str) -> No
         raise DeliveryError("the server has no mail server (AGENTCANVAS_SMTP_HOST and AGENTCANVAS_SMTP_FROM)")
     msg = EmailMessage()
     msg["From"], msg["To"], msg["Subject"] = settings.smtp_from, "undisclosed-recipients:;", _one_line(subject)
+    stamp(msg, settings.smtp_from)
+    msg["Auto-Submitted"] = "auto-generated"  # no out-of-office reply to it, and no e-mail trigger runs it
     msg.set_content(text)
     context = ssl.create_default_context()
     try:
@@ -431,9 +434,16 @@ def send_email(settings: Settings, to: list[str], subject: str, text: str) -> No
                 server.starttls(context=context)
             if settings.smtp_username:
                 server.login(settings.smtp_username, settings.smtp_password or "")
-            server.send_message(msg, to_addrs=to)
+            server.send_message(msg, to_addrs=[_deliverable(a) for a in to])
     except (OSError, smtplib.SMTPException) as exc:
         raise DeliveryError(f"the mail server: {type(exc).__name__}: {str(exc)[:200]}") from None
+
+
+def _deliverable(address: str) -> str:
+    try:
+        return ascii_address(address)
+    except ValueError:  # the mail server says what is wrong with it
+        return address
 
 
 Mailer = Callable[[Settings, list[str], str, str], None]
@@ -525,14 +535,16 @@ async def deciders_of(
 ) -> list[str]:
     """The user ids of the organisation's active members who may decide an item: those it names (with the role it
     was escalated to), else every member with the reviewer role or above. Of `project_id`'s, only those who see the
-    project, by their role there (services/project_access.py): a private project's item is not sent to the rest."""
+    project, by their role there (services/project_access.py): a private project's item is not sent to the rest.
+    Nobody who is invited but has not signed in yet."""
     if project_id is not None:
         roles = await project_access.member_roles(session, org_id, project_id)
     else:
         found = await session.execute(
-            select(Membership.user_id, Membership.role).where(
-                Membership.org_id == org_id, Membership.accepted.is_(True), Membership.suspended.is_(False)
-            )
+            select(Membership.user_id, Membership.role)
+            .join(AppUser, AppUser.id == Membership.user_id)
+            .where(Membership.org_id == org_id, Membership.accepted.is_(True), Membership.suspended.is_(False))
+            .where(has_signed_in())
         )
         roles = dict(found.tuples().all())
     wanted = [*policy.roles, *([assignee_role] if assignee_role else [])] if policy.named else list(ROLES)

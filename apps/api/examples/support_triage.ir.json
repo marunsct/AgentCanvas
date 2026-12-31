@@ -16,9 +16,9 @@
   ],
   "nodes": [
     {"id": "n_cls",  "type": "core.llm", "name": "classify", "label": "Classify ticket",
-     "config": {"prompt": "Answer only 'high' or 'low'. How urgent is: {{ state.ticket }}", "output": "urgency"}},
+     "config": {"prompt": "Answer with one word and nothing else: high or low. How urgent is: {{ state.ticket }}", "output": "urgency"}},
     {"id": "n_rt",   "type": "core.router", "name": "route_urgency",
-     "config": {"cases": [{"when": "state.urgency == \"high\"", "route": "high"}], "default": "normal"}},
+     "config": {"cases": [{"when": "state.urgency.matches(r\"^[\\W_]*(high|High|HIGH)([\\W_]|$)\")", "route": "high"}], "default": "normal"}},
     {"id": "n_esc",  "type": "core.set", "name": "escalate",
      "config": {"values": {"summary": "ESCALATED: {{ state.ticket }}"}}},
     {"id": "n_ok",   "type": "core.approval", "name": "manager_approval",
@@ -26,7 +26,7 @@
     {"id": "n_msg",  "type": "core.set", "name": "pass_ticket", "label": "Pass the ticket on",
      "config": {"values": {"messages": "{{ state.ticket }}"}}},
     {"id": "n_ag",   "type": "core.agent", "name": "reply_drafter", "label": "Reply drafter",
-     "config": {"system_prompt": "Draft a short reply and send it with send_reply.", "approve_tools": ["send_reply"]}}
+     "config": {"system_prompt": "Write a short, friendly reply to the customer's ticket, in its language, and send it with send_reply. You cannot look anything up: never invent a status, a date or a promise; say that a colleague will check and get back to them.", "approve_tools": ["send_reply"]}}
   ],
   "edges": [
     {"id": "e1", "kind": "flow", "source": {"node": "START"}, "target": {"node": "n_cls"}},
