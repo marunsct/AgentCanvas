@@ -32,7 +32,13 @@ from agentcanvas.validation.analysis import refuse_plain_secrets
 from agentcanvas.workspace import bundle
 
 API_ROOT = Path(__file__).parents[2]  # the `agentcanvas` package directory
-RUNTIME_FILES = ["expr.py", "knowledge_search.py", "schema_check.py", "adapters/google_adk/runtime.py"]
+RUNTIME_FILES = [
+    "expr.py",
+    "knowledge_search.py",
+    "schema_check.py",
+    "working_time.py",
+    "adapters/google_adk/runtime.py",
+]
 PINNED = ["jsonschema", "cel-python", "jinja2"]  # ADK brings its own pydantic
 
 

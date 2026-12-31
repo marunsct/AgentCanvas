@@ -148,7 +148,7 @@ def _installed(framework: str) -> bool:
 def test_the_project_carries_what_its_steps_need_and_says_what_differs(framework, tmp_path):
     folder = _unpack(_wf(framework, *SENDS), tmp_path)
     ours = folder / ("python" if framework == "mastra" else "src") / "agentcanvas"
-    for rel in [*actionkit.FILES, "adapters/langchain/nodes.py", "expr.py"]:
+    for rel in [*actionkit.FILES, "adapters/langchain/nodes.py", "expr.py", "working_time.py"]:
         compile((ours / rel).read_text(), rel, "exec")
     assert "langchain_core" not in (ours / "adapters/langchain/nodes.py").read_text()
     needs = (folder / ("python/requirements.txt" if framework == "mastra" else "pyproject.toml")).read_text()

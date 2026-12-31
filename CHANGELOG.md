@@ -7,6 +7,13 @@ All notable changes to AgentCanvas. Versions follow [semver](https://semver.org)
 The product pass ([PLAN.md](docs/developer/history/product-plan-2026-10.md): one app shell, Settings, the Copilot), the hardening passes and the deep
 review of 2026-10-29 ([HARDENING.md](docs/developer/hardening.md)); no version has been tagged for them yet.
 
+### Time limits that count work, 2026-12-31
+
+- **Fixed:** a run no longer fails with "the condition took longer than 1 s" because the server stood still for a moment
+  (a busy host, a paused virtual machine). The limits of conditions, templates and schema checks count the time spent
+  working, on every framework and in exported projects; work without end is stopped as before. Projects exported before
+  keep the old limit until they are exported again.
+
 ### Known issues of the persona test, 2026-12-29
 
 - **Fixed:** a project whose own model key could not be read (a value encrypted with another key, a revoked encryption key,
